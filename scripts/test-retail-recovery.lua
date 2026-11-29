@@ -1760,9 +1760,13 @@ end
 -- Native formatting failure preserves either the previous reading or the unknown-value unit.
 do
     local secretSpeed, speed, combat = {}, 7, false
+    local unavailable = false
     local function getUnitSpeed() return 0, speed, 0, 0 end
-    local function getParryChance() return combat and secretSpeed or 5 end
+    local function getParryChance()
+        if not unavailable then return combat and secretSpeed or 5 end
+    end
     local env, _, test = loadStatsPro("enUS", {
+        specIndex = 1, specID = 64,
         inCombatLockdown = function() return combat end,
         issecretvalue = function(value) return rawequal(value, secretSpeed) end,
         getUnitSpeed = getUnitSpeed,
@@ -1794,16 +1798,25 @@ do
         "parry has a clean percentage before combat")
     speed, combat = secretSpeed, true
     env.__fireEvent("PLAYER_REGEN_DISABLED")
-    assert(displayedStat("splitTertiary", "Movement"):find(forever and "100%" or "?%", 1, true),
-        flavor .. ": protected movement formatting failure keeps the previous reading when supported")
-    assert(displayedStat("splitDefensive", "Parry"):find(forever and "5.00%" or "?%", 1, true),
-        flavor .. ": protected parry formatting failure keeps the previous reading when supported")
+    assert(displayedStat("splitTertiary", "Movement"):find(forever and "100%" or "100.0%", 1, true),
+        flavor .. ": protected movement formatting failure keeps the previous reading")
+    assert(displayedStat("splitDefensive", "Parry"):find(forever and "5.00%" or "5.0%", 1, true),
+        flavor .. ": protected parry formatting failure keeps the previous reading")
     if forever then
         env.__fireEvent("PLAYER_EQUIPMENT_CHANGED")
         assert(displayedStat("splitTertiary", "Movement"):find("100%", 1, true),
             "Forever equipment changes preserve readable movement for the same movement mode")
         assert(displayedStat("splitDefensive", "Parry"):find("5.00%", 1, true),
             "Forever equipment changes preserve the last readable parry")
+    else
+        speed, unavailable = nil, true
+        assert(plain(displayedStat("splitTertiary", "Movement")) == "100.0%"
+            and plain(displayedStat("splitDefensive", "Parry")) == "5.0%",
+            "unavailable Retail readings also preserve Movement and Parry")
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16)
+        assert(displayedStat("splitTertiary", "Movement") == ""
+            and displayedStat("splitDefensive", "Parry") == "",
+            "Retail fallback clears after an equipment change")
     end
 end
 
@@ -2402,6 +2415,7 @@ end
 if not forever then
     local spec, combat = 64, false
     local haste, mastery = 18.5, 24.8
+    local rating = 300
     local protectedHaste, protectedMastery = {}, {}
     local hasteText, masteryText = "23.0%", "30.0%"
     local formatterReady = true
@@ -2411,7 +2425,7 @@ if not forever then
         statsProArchonTargets = archonTargetsFixture(),
         getHaste = function() return haste end,
         getMasteryEffect = function() return mastery, 1 end,
-        getCombatRating = function() return 300 end,
+        getCombatRating = function() return rating end,
         inCombatLockdown = function() return combat end,
         issecretvalue = function(value) return value == protectedHaste or value == protectedMastery end,
         setFormattedText = function(_, _, value)
@@ -2445,6 +2459,10 @@ if not forever then
     settings.showRating, settings.hideZeroOffensive = true, true
     test.cacheSettings()
     assertPercentages("300 |18.5%", "300 |24.8%", "dual columns and Hide Zero")
+    rating = nil
+    assertPercentages("300 |18.5%", "300 |24.8%", "dual columns retain only readable rating snapshots")
+    rating = 320
+    assertPercentages("320 |18.5%", "320 |24.8%", "live ratings take priority")
     settings.showRating = false
     test.cacheSettings()
     haste, mastery = protectedHaste, protectedMastery
@@ -2485,6 +2503,141 @@ if not forever then
     env.__fireEvent("PLAYER_LEVEL_CHANGED", 80, 79)
     assert(#test.buildRenderBlocks()[2].labels == 0, "a changed level invalidates prior percentages")
     print("Retail Haste and Mastery display fallback regressions passed")
+end
+
+if not forever then
+    local spec, combat, formatterReady = 64, false, true
+    local pct, rating = {}, {}
+    local livePercent, liveRating = "22.5%", "500"
+    local env, addon, test = loadStatsPro("enUS", {
+        unitClassToken = "MAGE", specIndex = 1,
+        getSpecializationInfo = function() return spec, "Mage", nil, nil, "DAMAGER", 4 end,
+        getCombatRatingBonus = function() return combat and pct or 10 end,
+        getVersatilityBonus = function() return 0 end,
+        getCombatRating = function() return combat and rating or 377 end,
+        inCombatLockdown = function() return combat end,
+        issecretvalue = function(value) return value == pct or value == rating end,
+        setFormattedText = function(_, _, value)
+            assert(formatterReady)
+            return value == pct and livePercent or liveRating
+        end,
+        roundToNearestString = function() error("native rounding unavailable") end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    assert(test.profileOps.enableAccountWide(test.profileState().profileID))
+    local settings = test.profileState().settings
+    settings.showOffensive, settings.showVersatility = true, true
+    settings.showCrit, settings.showHaste, settings.showMastery = false, false, false
+    settings.showRating, settings.showPercentage, settings.hideZeroOffensive = true, true, true
+    test.cacheSettings()
+    local function expect(ratingText, percentText, phase)
+        assert(addon:RunUpdateStatsSafe(), phase)
+        local block = test.buildRenderBlocks()[2]
+        assert(#block.labels == 1 and plain(block.ratings[1]) == ratingText
+            and plain(block.values[1]) == percentText, phase)
+    end
+    expect("377 |", "10.0%", "clean Versatility seeds both columns")
+    combat = true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    expect("500 |", "22.5%", "protected Versatility displays live")
+    livePercent, liveRating = "29.0%", "640"
+    expect("640 |", "29.0%", "consecutive protected Versatility renders live")
+    formatterReady = false
+    expect("377 |", "10.0%", "failed native formatters preserve both clean columns")
+    assert(test.versatilityState().rating == 377 and test.versatilityState().total == 10)
+    settings.showRating = false
+    test.cacheSettings()
+    expect("10.0%", "", "percentage-only formatter failure preserves the clean total")
+    spec = 63
+    env.__fireEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
+    assert(#test.buildRenderBlocks()[2].labels == 0, "the new spec never uses the previous spec's fallback")
+    combat = false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    expect("10.0%", "", "Versatility recovers on the next clean reading")
+    print("Retail Versatility protected formatter fallback regressions passed")
+end
+
+if not forever then
+    local melee, ranged, spell = 15, 12, 17
+    local restricted, formatterReady = {}, true
+    local live = "22.5%"
+    local env, addon, test = loadStatsPro("enUS", {
+        unitClassToken = "MAGE", specIndex = 1, specID = 64,
+        getCritChance = function() return melee end,
+        getRangedCritChance = function() return ranged end,
+        getSpellCritChance = function() return spell end,
+        issecretvalue = function(value) return value == restricted end,
+        setFormattedText = function(_, _, value)
+            assert(formatterReady and value == restricted)
+            return live
+        end,
+        roundToNearestString = function() error("native rounding unavailable") end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings = test.profileState().settings
+    settings.showOffensive, settings.showCrit = true, true
+    settings.showHaste, settings.showMastery, settings.showVersatility = false, false, false
+    settings.showRating, settings.showPercentage, settings.hideZeroOffensive = false, true, true
+    settings.labelStyle = "full"
+    test.cacheSettings()
+    local function expect(label, percent, phase)
+        assert(addon:RunUpdateStatsSafe(), phase)
+        local block = test.buildRenderBlocks()[2]
+        assert(#block.labels == 1 and plain(block.labels[1]) == label
+            and plain(block.ratings[1] .. block.values[1]) == percent, phase)
+    end
+    expect("Crit:", "17.0%", "clean Crit establishes the aggregate")
+    melee, ranged, spell = restricted, restricted, restricted
+    expect("Spell Crit:", "22.5%", "live proxy retains its actual source label")
+    live = "31.0%"
+    expect("Spell Crit:", "31.0%", "new protected value keeps updating")
+    formatterReady = false
+    expect("Crit:", "17.0%", "failed proxy formatting preserves the aggregate with its own label")
+    melee, ranged, spell = nil, nil, nil
+    expect("Crit:", "17.0%", "unavailable readings preserve the last complete aggregate")
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16)
+    assert(#test.buildRenderBlocks()[2].labels == 0, "Crit cannot borrow the former gear's aggregate")
+    melee, ranged, spell = 14, 18, 16
+    expect("Crit:", "18.0%", "clean aggregate recovers")
+    print("Retail Crit aggregate display fallback regressions passed")
+end
+
+if not forever then
+    local unavailable = {}
+    local agility, stamina, avoidance = 115, 130, 8
+    local env, addon, test = loadStatsPro("enUS", {
+        unitClassToken = "DRUID", specIndex = 2, specID = 103, primaryStat = 2,
+        unitStat = function(_, statID)
+            if statID == 2 then return agility, agility end
+            if statID == 3 then return stamina, stamina end
+        end,
+        getAvoidance = function() return avoidance end,
+        issecretvalue = function(value) return value == unavailable end,
+        setFormattedText = function() error("native formatter unavailable") end,
+        roundToNearestString = function() error("native rounding unavailable") end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings = test.profileState().settings
+    settings.showMainStat, settings.showStamina, settings.showTertiary, settings.showAvoidance = true, true, true, true
+    settings.showLeech, settings.showSpeed, settings.showRating, settings.hideZeroTertiary = false, false, false, false
+    settings.showPercentage = true
+    test.cacheSettings()
+    local function expect(primary, second, tertiary)
+        assert(addon:RunUpdateStatsSafe())
+        local blocks = test.buildRenderBlocks()
+        assert(#blocks[1].labels == 2 and #blocks[3].labels == 1)
+        assert(plain(blocks[1].ratings[1] .. blocks[1].values[1]) == primary)
+        assert(plain(blocks[1].ratings[2] .. blocks[1].values[2]) == second)
+        assert(plain(blocks[3].ratings[1] .. blocks[3].values[1]) == tertiary)
+    end
+    expect("115", "130", "8.0%")
+    agility, stamina, avoidance = unavailable, unavailable, unavailable
+    expect("115", "130", "8.0%")
+    agility, stamina, avoidance = nil, nil, nil
+    expect("115", "130", "8.0%")
+    agility, stamina, avoidance = 125, 140, 11
+    expect("125", "140", "11.0%")
+    print("Retail primary and tertiary fallback regressions passed")
 end
 
 if not forever then
@@ -2559,8 +2712,9 @@ if not forever then
     settings.showPercentage = false
     test.cacheSettings()
     local ratingOnly = test.buildRenderBlocks()[2]
-    assert(#ratingOnly.labels == 1 and plain(ratingOnly.ratings[1]) == "1200",
-        "rating-only Hide Zero retains a previous nonzero Versatility read for the same gear")
+    assert(#ratingOnly.labels == 2 and plain(ratingOnly.ratings[1]) == "1200"
+        and plain(ratingOnly.ratings[2]) == "1200",
+        "rating-only Hide Zero retains previously readable Haste and Versatility ratings for the same gear")
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED")
     assert(#test.buildRenderBlocks()[2].labels == 0, "rating-only fallback cannot cross an equipment change")
     assert(not test.getArchonTooltip():IsShown() and not addon.archonTargets.ShowTooltip(env.UIParent, priorMeta),
@@ -2611,8 +2765,9 @@ if not forever then
     settings.showRating, settings.showPercentage, rating = true, false, nil
     test.cacheSettings()
     local newlyVisible = test.buildRenderBlocks()[2]
-    assert(#newlyVisible.labels == 1 and plain(newlyVisible.ratings[1]) == "670",
-        "a recent nonzero rating sample stays eligible when its column becomes visible")
+    assert(#newlyVisible.labels == 2 and plain(newlyVisible.ratings[1]) == "670"
+        and plain(newlyVisible.ratings[2]) == "670",
+        "recent nonzero Haste and Versatility ratings stay eligible when their column becomes visible")
     settings.showPercentage = true
     test.cacheSettings()
 

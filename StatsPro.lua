@@ -1666,7 +1666,7 @@ cached = {
     versTotal = nil,
     versTotalRating = nil,
     hasReadVersatilityPercent = false,
-    directOffensivePercent = {},
+    retailStatValues = {},
     armorDR = nil,
     armorDRCurrent = nil,
     itemLevelOverall = nil,
@@ -5107,8 +5107,10 @@ end
 -- 12.x: hideZero check on a possibly-secret value.
 -- Secret values cannot be compared with 0, so hide-zero rows reuse the last clean
 -- visibility decision. Cold secret reads stay hidden rather than surfacing fake 0 rows.
-local function shouldShow(rowKey, val, hideZero)
-    if not IsRenderablePercentValue(val) then return false end
+local function shouldShow(rowKey, val, hideZero, lastValue)
+    if not IsRenderablePercentValue(val) then
+        return lastValue ~= nil and (not hideZero or lastValue ~= 0)
+    end
     local isSecret = issecretvalue(val)
     if not isSecret and rowKey then
         cached.cleanRowVisibility[rowKey] = val ~= 0
@@ -5125,6 +5127,15 @@ local function shouldShowUnknown(rowKey, isUnknown, hideZero)
     if not isUnknown then return false end
     if not hideZero then return true end
     return rowKey and cached.cleanRowVisibility[rowKey] == true
+end
+
+function SAFE_NUM.LastRetailStatValue(rowKey, currentValue)
+    if not rowKey or not addon.critRuntime.specID then return nil end
+    if currentValue ~= nil then
+        cached.retailStatValues[rowKey] = currentValue
+        return nil
+    end
+    return cached.retailStatValues[rowKey]
 end
 
 function addon.durabilityRuntime.TryCoinFormatter(formatter, copper, formatArgument)
@@ -12139,48 +12150,53 @@ function SAFE_NUM.FormatColorNumber(colorHex, value, format, secretSuffix)
     return "|cff" .. colorHex .. text .. "|r", placeholder
 end
 
--- Compose colored "X.X%" string. 5-callsite hot path; centralizes precision.
-local function FmtColorPct(colorHex, pct)
-    return SAFE_NUM.FormatColorNumber(colorHex, pct, "%.1f%%", "%")
+function SAFE_NUM.FormatColorNumberWithFallback(colorHex, value, format, suffix, lastValue)
+    local text, placeholder = SAFE_NUM.FormatColorNumber(colorHex, value, format, suffix)
+    if (placeholder or type(text) ~= "string") and lastValue ~= nil then
+        return SAFE_NUM.FormatColorNumber(colorHex, lastValue, format, suffix), true
+    end
+    return text, false
+end
+
+local function FmtColorPct(colorHex, pct, lastPercent)
+    return SAFE_NUM.FormatColorNumberWithFallback(colorHex, pct, "%.1f%%", "%", lastPercent)
 end
 
 -- Format a stat value (rating + percentage variants honoring user toggles).
--- Returns TWO strings (ratingStr, valueStr) — see IsDualColMode for routing rules.
+-- Return the routed columns and whether the percentage came from a clean fallback.
 local function FmtRatingPct(rating, pct, statColor, forceUnknownPercent,
-        formattedValue, hasFormattedValue, lastPercent)
+        formattedValue, hasFormattedValue, lastPercent, lastRating)
     local cs = cached.colorStrings
     local rc = (cached.matchValueColorToStat and statColor) or cs.rating
     local pc = (cached.matchValueColorToStat and statColor) or cs.percentage
-    local ratingStr = SAFE_NUM.FormatColorNumber(rc, rating, "%d") or ("|cff" .. rc .. "?|r")
-    local pctStr
+    local ratingStr = SAFE_NUM.FormatColorNumberWithFallback(rc, rating, "%d", nil, lastRating)
+        or ("|cff" .. rc .. "?|r")
+    local pctStr, usedLastPercent
     if hasFormattedValue then
         -- formattedValue may be secret; concatenate only, never inspect it.
         pctStr = "|cff" .. pc .. formattedValue .. "|r"
-    elseif forceUnknownPercent then
+    elseif forceUnknownPercent and lastPercent == nil then
         pctStr = "|cff" .. pc .. "?%|r"
     else
-        local placeholder
-        pctStr, placeholder = FmtColorPct(pc, pct)
-        if (placeholder or type(pctStr) ~= "string") and lastPercent ~= nil then
-            pctStr = FmtColorPct(pc, lastPercent)
-        end
+        if forceUnknownPercent then pct = nil end
+        pctStr, usedLastPercent = FmtColorPct(pc, pct, lastPercent)
     end
     if IsDualColMode() then
-        return ratingStr .. " |cff808080|||r", pctStr or ""
+        return ratingStr .. " |cff808080|||r", pctStr or "", usedLastPercent
     elseif cached.showRating then
         return ratingStr, ""
     else
         -- percent-only: route into rating col (single-column layout)
-        return pctStr or ("|cff" .. pc .. "?|r"), ""
+        return pctStr or ("|cff" .. pc .. "?|r"), "", usedLastPercent
     end
 end
 
 -- Format a percentage-only stat (no rating dimension, e.g. defensive Dodge/Parry).
 -- Returns (ratingCol, valueCol) — same routing rule as FmtRatingPct.
-local function FmtPctOnly(pct, statColor)
+local function FmtPctOnly(pct, statColor, lastPercent)
     local cs = cached.colorStrings
     local pc = (cached.matchValueColorToStat and statColor) or cs.percentage
-    local pctStr = FmtColorPct(pc, pct) or ("|cff" .. pc .. "?|r")
+    local pctStr = FmtColorPct(pc, pct, lastPercent) or ("|cff" .. pc .. "?|r")
     if IsDualColMode() then return "", pctStr end
     return pctStr, ""
 end
@@ -12213,9 +12229,12 @@ local function PushPrimaryStatRow(labels, ratings, values, colorKey, statId, lab
     local cs = cached.colorStrings
     local statStr = cs[colorKey]
     local valueColor = (cached.matchValueColorToStat and statStr) or cs.rating
-    local val = SAFE_NUM.ResolveDisplayNumber(GetEffectiveStat(statId), false)
-    if not SAFE_NUM.IsRenderableNumberValue(val) then return end
-    local value = SAFE_NUM.FormatColorNumber(valueColor, val, "%d") or ("|cff" .. valueColor .. "?|r")
+    local val, current = SAFE_NUM.ResolveDisplayNumber(GetEffectiveStat(statId), false)
+    local key = not addon.critRuntime.HasUnsettledSpecIdentity() and statId or nil
+    local last = SAFE_NUM.LastRetailStatValue(key, current)
+    if not SAFE_NUM.IsRenderableNumberValue(val) and last == nil then return end
+    local value = SAFE_NUM.FormatColorNumberWithFallback(valueColor, val, "%d", nil, last)
+        or ("|cff" .. valueColor .. "?|r")
     local rCol, vCol = RouteValueOnly(value)
     PushRow(labels, ratings, values, FormatLabel(statStr, labelKey), rCol, vCol)
 end
@@ -12477,7 +12496,7 @@ function addon.critRuntime.InvalidateOffensiveFallbacks()
     runtime.selectedSpellSchool = nil
     runtime.InvalidateVersatilityPercentFallback()
     cached.versTotalRating = nil
-    cached.directOffensivePercent = {}
+    cached.retailStatValues = {}
     local visibility = cached.cleanRowVisibility
     visibility.showCrit = nil
     visibility.showCritRating = nil
@@ -12572,32 +12591,25 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
             else
                 val, currentPercent = SAFE_NUM.SafeDisplayPercent(def.api)
             end
-            local ratingDisplay, targetRating
+            local ratingDisplay, targetRating, lastRating
             local ratingRead = false
             local forceUnknownPercent = percentState == "restricted"
             local percentIsProxy = percentState == "liveProxy"
             local visibilityKey = not specUnsettled and def.showKey or nil
             local ratingVisibilityKey = visibilityKey and visibilityKey .. "Rating"
-            local lastPercent
-            if not def.composite and visibilityKey and addon.critRuntime.specID then
-                -- Only direct, clean percentages from the confirmed spec enter
-                -- this display cache. Keep the live inputs for Archon below.
-                if currentPercent ~= nil then
-                    cached.directOffensivePercent[def.statKey] = currentPercent
-                else
-                    lastPercent = cached.directOffensivePercent[def.statKey]
-                end
-            end
+            -- A single Crit source is a proxy and cannot replace the total.
+            local lastPercent = SAFE_NUM.LastRetailStatValue(visibilityKey, currentPercent)
             local percentVisible = shouldShowUnknown(
                     visibilityKey, forceUnknownPercent or percentIsProxy, cached.hideZeroOffensive)
-                or (not percentIsProxy and shouldShow(visibilityKey, val, cached.hideZeroOffensive))
-                or (lastPercent ~= nil and (not cached.hideZeroOffensive or lastPercent ~= 0))
+                or (not percentIsProxy and shouldShow(visibilityKey, val, cached.hideZeroOffensive,
+                    cached.showPercentage and lastPercent or nil))
             local visible = percentAffectsVisibility and percentVisible
             if cached.showRating then
                 ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(
                     GetCombatRating, def.ratingCR)
+                lastRating = SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, targetRating)
                 ratingRead = true
-                local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroOffensive)
+                local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroOffensive, lastRating)
                 visible = visible or ratingVisible
             end
             if visible then
@@ -12607,6 +12619,7 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
                     -- A hidden rating can refresh the next Hide Zero decision
                     -- without affecting this render's visible columns.
                     if ratingVisibilityKey and targetRating ~= nil then
+                        SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, targetRating)
                         cached.cleanRowVisibility[ratingVisibilityKey] = targetRating ~= 0
                     end
                 end
@@ -12614,11 +12627,11 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
                 if cached.showRating then rating = ratingDisplay end
                 local statColor = cs[def.colorKey]
                 local label = def.label
-                if sourceLabel and cached.showPercentage and cached.labelStyle == "full" then
+                local rStr, vStr, usedLastPercent = FmtRatingPct(rating, val, statColor, forceUnknownPercent,
+                    nil, nil, lastPercent, lastRating)
+                if sourceLabel and not usedLastPercent and cached.showPercentage and cached.labelStyle == "full" then
                     label = sourceLabel
                 end
-                local rStr, vStr = FmtRatingPct(rating, val, statColor, forceUnknownPercent,
-                    nil, nil, lastPercent)
                 if targetRows then
                     targetRows[#targetRows + 1] = needTargetRating and addon.archonTargets.BuildMeta(
                         def.statKey, targetRating, def.ratingCR, currentPercent,
@@ -12710,7 +12723,10 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
         end
         if versVisible then
             local versStr = cs.versatility
-            local vRatStr, vValStr = FmtRatingPct(rating, versDisplay, versStr, versDisplayUnknown)
+            local lastPercent = not specUnsettled and cached.versTotal or nil
+            local lastRating = not specUnsettled and cached.versTotalRating or nil
+            local vRatStr, vValStr = FmtRatingPct(rating, versDisplay, versStr, versDisplayUnknown,
+                nil, nil, lastPercent, lastRating)
             if targetRows then
                 targetRows[#targetRows + 1] = needTargetRating and addon.archonTargets.BuildMeta(
                     "versatility", targetVersRating, CR_VERSATILITY_DAMAGE_DONE,
@@ -12739,7 +12755,7 @@ local function BuildTertiaryLines(labels, ratings, values, tooltipRows)
     local percentAffectsVisibility = cached.showPercentage or not cached.hideZeroTertiary
     for _, def in ipairs(TERTIARY_STATS) do
         if cached[def.showKey] then
-            local val
+            local val, currentPercent
             local forceUnknownPercent = false
             local formattedValue
             local hasFormattedValue = false
@@ -12749,21 +12765,26 @@ local function BuildTertiaryLines(labels, ratings, values, tooltipRows)
                     local restricted
                     val, formattedValue, hasFormattedValue, restricted =
                         addon.movementRuntime.ResolvePercent(runSpeed)
+                    if SAFE_NUM.IsCleanFiniteNumber(val) then currentPercent = val end
                     forceUnknownPercent = restricted and not hasFormattedValue
                 end
             else
-                val = SAFE_NUM.SafeDisplayPercent(def.api)
+                val, currentPercent = SAFE_NUM.SafeDisplayPercent(def.api)
             end
-            local ratingDisplay
+            local ratingDisplay, lastRating
             local visibilityKey = not specUnsettled and def.showKey or nil
+            local lastPercent = SAFE_NUM.LastRetailStatValue(visibilityKey, currentPercent)
             local percentVisible = hasFormattedValue or shouldShowUnknown(
                     visibilityKey, forceUnknownPercent, cached.hideZeroTertiary)
-                or shouldShow(visibilityKey, val, cached.hideZeroTertiary)
+                or shouldShow(visibilityKey, val, cached.hideZeroTertiary,
+                    cached.showPercentage and lastPercent or nil)
             local visible = percentAffectsVisibility and percentVisible
             if needRating then
-                ratingDisplay = SAFE_NUM.ReadRatingValue(GetCombatRating, def.ratingCR)
+                local cleanRating
+                ratingDisplay, cleanRating = SAFE_NUM.ReadRatingValue(GetCombatRating, def.ratingCR)
                 local ratingVisibilityKey = visibilityKey and visibilityKey .. "Rating"
-                local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroTertiary)
+                lastRating = SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, cleanRating)
+                local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroTertiary, lastRating)
                 visible = visible or ratingVisible
             end
             if visible then
@@ -12772,7 +12793,7 @@ local function BuildTertiaryLines(labels, ratings, values, tooltipRows)
                 local statColor = cs[def.colorKey]
                 local rStr, vStr = FmtRatingPct(
                     rating, val, statColor, forceUnknownPercent,
-                    formattedValue, hasFormattedValue)
+                    formattedValue, hasFormattedValue, lastPercent, lastRating)
                 PushRow(labels, ratings, values,
                     FormatLabel(statColor, def.label),
                     rStr, vStr)
@@ -12794,11 +12815,12 @@ local function BuildDefensiveLines(labels, ratings, values, tooltipRows)
     -- Dodge / Parry / Block / Stagger (table-driven)
     for _, def in ipairs(DEFENSIVE_STATS) do
         if cached[def.showKey] and (not def.appliesFn or def.appliesFn()) then
-            local val = SAFE_NUM.SafeDisplayPercent(def.api)
+            local val, currentPercent = SAFE_NUM.SafeDisplayPercent(def.api)
             local visibilityKey = not specUnsettled and def.showKey or nil
-            if shouldShow(visibilityKey, val, cached.hideZeroDefensive) then
+            local lastPercent = SAFE_NUM.LastRetailStatValue(visibilityKey, currentPercent)
+            if shouldShow(visibilityKey, val, cached.hideZeroDefensive, lastPercent) then
                 local statColor = cs[def.colorKey]
-                local rStr, vStr = FmtPctOnly(val, statColor)
+                local rStr, vStr = FmtPctOnly(val, statColor, lastPercent)
                 PushRow(labels, ratings, values,
                     FormatLabel(statColor, def.label),
                     rStr, vStr)
@@ -13389,7 +13411,7 @@ local EVENT_HANDLERS = {
         addon.archonTargets.InvalidateComparisonCache()
         if not addon.forever.enabled then
             addon.critRuntime.InvalidateVersatilityPercentFallback()
-            cached.directOffensivePercent = {}
+            cached.retailStatValues = {}
             addon.critRuntime.InvalidateArmorFallback()
         end
     end,

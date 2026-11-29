@@ -907,5 +907,41 @@ do
         and main:GetScale() == 0.8 and near(physicalOffset(main), 24), true)
 end
 
+if not forever then
+    local edgeEnv, edgeAddon = fixtures.loadStatsPro("enUS")
+    edgeEnv.__fireEvent("PLAYER_ENTERING_WORLD")
+    local rootFrame, edgePanel = edgeEnv.UIParent, edgeEnv.StatsProFrame
+    rootFrame:SetSize(800, 600)
+    rootFrame.GetEffectiveScale = function() return 1 end
+    edgePanel.GetLeft = function() return 680 end
+    local rejectRightEdge = false
+    edgePanel.GetRight = function()
+        if rejectRightEdge then error("fixture native edge read failure") end
+        return 790
+    end
+    edgePanel.GetEffectiveScale = function() return 1 end
+    local edgeRow = edgeEnv.CreateFrame("Button", nil, edgePanel)
+    local meta = { statKey = "haste", target = 3820, current = 1550, delta = -2270 }
+    assert(edgeAddon.archonTargets.ShowTooltip(edgeRow, meta))
+    local tooltip = edgeAddon.archonTargets.GetTooltip()
+    local function checkAnchor(expectedPoint, expectedRelativePoint)
+        local point, relative, relativePoint = tooltip:GetPoint()
+        equal("Retail tooltip anchors on the side with room", point, expectedPoint)
+        equal("Retail tooltip remains aligned with the panel", relative, edgePanel)
+        equal("Retail tooltip uses the corresponding panel edge", relativePoint, expectedRelativePoint)
+        equal("Retail tooltip retains its hovered row owner", tooltip:GetOwner(), edgeRow)
+    end
+    checkAnchor("TOPRIGHT", "TOPLEFT")
+    rootFrame:SetSize(1600, 800)
+    edgeEnv.__fireEvent("DISPLAY_SIZE_CHANGED")
+    rejectRightEdge = true
+    local readOK, shown = pcall(edgeAddon.archonTargets.ShowTooltip, edgeRow, meta)
+    equal("failed geometry read leaves the tooltip visible", readOK and shown, true)
+    checkAnchor("TOPRIGHT", "TOPLEFT")
+    rejectRightEdge = false
+    assert(edgeAddon.archonTargets.ShowTooltip(edgeRow, meta))
+    checkAnchor("TOPLEFT", "TOPRIGHT")
+end
+
 if #errors > 0 then error(table.concat(errors, "\n"), 0) end
 print((forever and "Forever" or "Retail") .. " HUD clean/restricted geometry and visibility passed")

@@ -10808,7 +10808,7 @@ function addon.archonTargets.GetTooltip()
         if owner and not self.statDivider then relative = owner:GetParent() or owner end
         self:ClearAllPoints()
         self:SetPoint("TOPLEFT", relative or UIParent, "TOPRIGHT", self.statDivider and 10 or 8, 0)
-        if self.statDivider then self.statSide = "right" end
+        self.statSide = "right"
         self.owner = owner
     end
     function tooltip:AddLine(text, r, g, b)
@@ -10853,6 +10853,33 @@ end
 function addon.archonTargets.FitTooltipToViewport(tooltip)
     addon.settingsDesign.ApplyViewportScale(tooltip, addon.settingsDesign.ReadUIParentWidth(),
         addon.settingsDesign.ReadUIParentHeight(), 1)
+end
+
+function addon.archonTargets.PlaceTooltip(tooltip, anchor)
+    local panel = anchor:GetParent() or anchor
+    local screenWidth = addon.settingsDesign.ReadUIParentWidth()
+    local ok, right, left, panelScale, rootScale = pcall(function()
+        local left = type(panel.GetLeft) == "function" and panel:GetLeft()
+        return panel:GetRight(), left, panel:GetEffectiveScale(), UIParent:GetEffectiveScale()
+    end)
+    if not ok or not screenWidth or not SAFE_NUM.IsCleanFiniteNumber(right)
+        or not SAFE_NUM.IsCleanFiniteNumber(panelScale) or not SAFE_NUM.IsCleanFiniteNumber(rootScale)
+        or panelScale <= 0 or rootScale <= 0 then return end
+    local gap = tooltip.statDivider and 10 or 8
+    local rightSpace = screenWidth - right * panelScale / rootScale
+    local leftSpace = SAFE_NUM.IsCleanFiniteNumber(left) and left * panelScale / rootScale
+    local neededSpace = (tooltip:GetWidth() + gap) * tooltip:GetScale()
+    local side = "right"
+    if rightSpace < neededSpace and (not leftSpace or leftSpace >= rightSpace) then side = "left" end
+    if tooltip.statSide == side then return end
+    local relative = tooltip.statDivider and anchor or panel
+    tooltip:ClearAllPoints()
+    if side == "left" then
+        tooltip:SetPoint("TOPRIGHT", relative, "TOPLEFT", -gap, 0)
+    else
+        tooltip:SetPoint("TOPLEFT", relative, "TOPRIGHT", gap, 0)
+    end
+    tooltip.statSide = side
 end
 
 function addon.archonTargets.LayoutTooltip(tooltip)
@@ -11120,6 +11147,7 @@ function addon.archonTargets.ShowTooltip(anchor, meta)
         tooltip:Show()
     end
     addon.archonTargets.FitTooltipToViewport(tooltip)
+    addon.archonTargets.PlaceTooltip(tooltip, anchor)
     return true
 end
 
@@ -11212,32 +11240,7 @@ function addon.forever.ShowStatTooltip(anchor, meta)
         tooltip:Show()
     end
     addon.archonTargets.FitTooltipToViewport(tooltip)
-    if type(panel.GetRight) == "function" and type(panel.GetEffectiveScale) == "function"
-        and type(UIParent.GetEffectiveScale) == "function" then
-        local right, screenWidth = panel:GetRight(), UIParent:GetWidth()
-        local panelScale, rootScale = panel:GetEffectiveScale(), UIParent:GetEffectiveScale()
-        if SAFE_NUM.IsCleanFiniteNumber(right) and SAFE_NUM.IsCleanFiniteNumber(screenWidth)
-            and SAFE_NUM.IsCleanFiniteNumber(panelScale) and SAFE_NUM.IsCleanFiniteNumber(rootScale)
-            and rootScale > 0 then
-            local rightSpace = screenWidth - right * panelScale / rootScale
-            local neededSpace = (tooltip:GetWidth() + 10) * tooltip:GetScale()
-            local side = "right"
-            if rightSpace < neededSpace then
-                local left = type(panel.GetLeft) == "function" and panel:GetLeft()
-                local leftSpace = SAFE_NUM.IsCleanFiniteNumber(left) and left * panelScale / rootScale
-                if not leftSpace or leftSpace >= neededSpace or leftSpace >= rightSpace then side = "left" end
-            end
-            if tooltip.statSide ~= side then
-                tooltip:ClearAllPoints()
-                if side == "left" then
-                    tooltip:SetPoint("TOPRIGHT", anchor, "TOPLEFT", -10, 0)
-                else
-                    tooltip:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 10, 0)
-                end
-                tooltip.statSide = side
-            end
-        end
-    end
+    addon.archonTargets.PlaceTooltip(tooltip, anchor)
     return true
 end
 

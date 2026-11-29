@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.26.3 - 29-Nov-2026 — Keep stat readings visible and tooltips on screen
+
+- Keep the last readable values for Crit, Versatility, and other offensive, primary, defensive, and tertiary stats when live readings or formatting are temporarily unavailable. Resume live updates when the game can display them.
+- Keep hidden percentages from creating an empty Speed row in rating-only mode. Clear saved readings when specialization, equipment, or effective level changes.
+- Open stat tooltips on the side with available space near the edge of the screen.
+
 ## 1.26.2 - 29-Nov-2026 — Archon target refresh
 
 - Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.2 - 29-Nov-2026 — Keep stat tooltips on screen
+
+- Open stat tooltips on the side with available space near a screen edge. Keep their position stable if the game temporarily cannot read the HUD position.
+
 ## 1.26.1 - 28-Nov-2026 — Stable stats through shapeshifts and combat
 
 - Keep the last readable value for Crit, Hit, Attack Power and other stats when a form change, combat or a gear swap temporarily interrupts live readings. Refresh as soon as the current value is available.

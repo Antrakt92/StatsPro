@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.2 - 29-Nov-2026 — Archon target refresh
+
+- Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.
+
 ## 1.26.1 - 28-Nov-2026 — Keep Haste and Mastery visible in combat
 
 - Keep the last readable Haste and Mastery percentages when the game temporarily cannot supply or display a live value. This also keeps percentage-only rows visible through combat transitions.

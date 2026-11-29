@@ -91,14 +91,7 @@ function Get-CurseForgeDiagnosticEndpoints {
 }
 
 function Get-CurseForgeFileItems {
-    param([string]$JsonText)
-
-    try {
-        $parsed = ConvertFrom-JsonCompat $JsonText
-    }
-    catch {
-        throw "CurseForge response contained invalid JSON."
-    }
+    param($Parsed)
 
     if ($parsed -is [System.Array]) {
         return @($parsed)
@@ -276,8 +269,15 @@ function Invoke-CurseForgeDiagnostics {
     $headers = @{ "x-api-token" = $ApiKey }
     $successfulListings = 0
     $endpointFailures = @()
+    $endpoints = [System.Collections.Generic.List[string]]::new()
+    foreach ($uri in & $GetEndpoints $ProjectId) { $endpoints.Add($uri) }
+    $pageBase = "https://www.curseforge.com/api/v1/mods/$ProjectId/files"
+    $pagePattern = '\A' + [regex]::Escape($pageBase) + '\?pageIndex=([0-9]+)&pageSize=(20|50)\z'
+    $maxPages = 12
+    $historyIncomplete = $false
 
-    foreach ($endpoint in & $GetEndpoints $ProjectId) {
+    for ($requestIndex = 0; $requestIndex -lt $endpoints.Count; $requestIndex++) {
+        $endpoint = $endpoints[$requestIndex]
         Write-Host "== GET $endpoint =="
         try {
             $response = Invoke-CurseForgeEndpointRequest `
@@ -310,7 +310,36 @@ function Invoke-CurseForgeDiagnostics {
             continue
         }
 
-        $files = @(Get-CurseForgeFileItems -JsonText ([string]$response.Content))
+        try {
+            $listing = ConvertFrom-JsonCompat ([string]$response.Content)
+        }
+        catch {
+            throw "CurseForge response contained invalid JSON."
+        }
+        $files = @(Get-CurseForgeFileItems -Parsed $listing)
+        if ($endpoint -cmatch $pagePattern) {
+            $requestedPage = [int]$Matches[1]
+            $requestedSize = [int]$Matches[2]
+            $page = $listing.pagination
+            $total = 0L
+            $validPagination = $null -ne $page -and [string]$page.index -ceq [string]$requestedPage -and
+                [string]$page.pageSize -ceq [string]$requestedSize -and
+                [long]::TryParse([string]$page.totalCount, [ref]$total) -and $total -ge 0
+            if ($requestedPage -gt 0 -and -not $validPagination) {
+                throw "CurseForge returned inconsistent pagination for page $($requestedPage + 1)."
+            }
+            if ($requestedPage -eq 0 -and $validPagination) {
+                # The canonical paginated response supersedes the smaller and legacy
+                # first-page fallbacks. Page URLs are generated from the known endpoint.
+                $next = $requestIndex + 1
+                $endpoints.RemoveRange($next, $endpoints.Count - $next)
+                $pages = [math]::Ceiling($total / $requestedSize)
+                $historyIncomplete = $pages -gt $maxPages
+                for ($pageIndex = 1; $pageIndex -lt [math]::Min($pages, $maxPages); $pageIndex++) {
+                    $endpoints.Add("${pageBase}?pageIndex=$pageIndex&pageSize=$requestedSize")
+                }
+            }
+        }
         $successfulListings += 1
         Write-Host "Parsed $($files.Count) file listing item(s)."
         Write-CurseForgeFileSummary -Files $files
@@ -323,6 +352,12 @@ function Invoke-CurseForgeDiagnostics {
     }
 
     if ($successfulListings -gt 0) {
+        if ($historyIncomplete) {
+            throw "$Version ($Flavor) was not found in the first $maxPages CurseForge listing pages for project $ProjectId. The full history was not checked."
+        }
+        if ($endpointFailures.Count -gt 0) {
+            throw "$Version ($Flavor) was not found in the successful CurseForge listings for project $ProjectId. Some listings could not be read."
+        }
         throw "$Version ($Flavor) was not found in CurseForge project $ProjectId file listings."
     }
     $details = if ($endpointFailures.Count -gt 0) { " Details: $($endpointFailures -join ' | ')" } else { "" }
@@ -624,6 +659,41 @@ function Invoke-SelfTest {
         }
     if ($dataState.Attempts -ne 1) {
         throw "Data-array match should stop after the first successful endpoint."
+    }
+
+    $historicalState = @{ Pages = @() }
+    Invoke-CurseForgeDiagnostics -Version 'v1.2.3' -ProjectId '1525100' -ApiKey 'fixture' -Request {
+        param([string]$Uri)
+        if ($Uri -match '\?pageIndex=(\d+)&pageSize=50$') {
+            $page = [int]$Matches[1]
+            $historicalState.Pages += $page
+            $name = if ($page -eq 1) { 'v1.2.3' } else { 'v1.4.5' }
+            return [pscustomobject]@{
+                StatusCode = 200
+                Content = "{`"data`":[{`"displayName`":`"$name`"}],`"pagination`":{`"index`":$page,`"pageSize`":50,`"totalCount`":51}}"
+            }
+        }
+        return [pscustomobject]@{ StatusCode = 200; Content = '[]' }
+    }
+    if (($historicalState.Pages -join ',') -cne '0,1') {
+        throw 'Historical diagnostics must inspect the next page in order.'
+    }
+
+    $pageLimitState = @{ Pages = @() }
+    Assert-ThrowsMatch 'historical scan stops at the page limit' {
+        Invoke-CurseForgeDiagnostics -Version 'v9.9.9' -ProjectId '1525100' -ApiKey 'fixture' -Request {
+            param([string]$Uri)
+            if ($Uri -notmatch '\?pageIndex=(\d+)&pageSize=50$') { throw 'unexpected fallback request' }
+            $page = [int]$Matches[1]
+            $pageLimitState.Pages += $page
+            return [pscustomobject]@{
+                StatusCode = 200
+                Content = "{`"data`":[{`"displayName`":`"v1.2.3`"}],`"pagination`":{`"index`":$page,`"pageSize`":50,`"totalCount`":10000}}"
+            }
+        }
+    } 'full history was not checked'
+    if (($pageLimitState.Pages -join ',') -cne ((0..11) -join ',')) {
+        throw 'Historical diagnostics must stop after 12 pages.'
     }
 
     $filesState = @{ Attempts = 0 }

@@ -898,40 +898,21 @@ for locale, labels in pairs(utilityLabels) do
     F.labels[locale]["Character stats and gear HUD for WoW Forever. Open Settings to choose a layout and visible stats."] = labels[3]
 end
 local statusLabels = {
-    enUS = { "Forever Beta", "A ? means this stat is unavailable or cannot be calculated safely." },
-    ruRU = { "Forever — бета", "Знак ? означает, что характеристика недоступна или её нельзя безопасно вычислить." },
-    deDE = { "Forever-Beta", "Ein ? bedeutet, dass dieser Wert nicht verfügbar ist oder nicht sicher berechnet werden kann." },
-    esES = { "Forever beta", "Un ? indica que esta estadística no está disponible o no se puede calcular de forma segura." },
-    frFR = { "Forever bêta", "Un ? indique que cette caractéristique est indisponible ou ne peut pas être calculée de façon sûre." },
-    itIT = { "Forever beta", "Un ? indica che questa statistica non è disponibile o non può essere calcolata in modo sicuro." },
-    ptBR = { "Forever beta", "Um ? indica que este atributo está indisponível ou não pode ser calculado com segurança." },
-    koKR = { "Forever 베타", "?는 이 능력치를 확인할 수 없거나 안전하게 계산할 수 없다는 뜻입니다." },
-    zhCN = { "Forever 测试版", "? 表示此属性不可用或无法安全计算。" },
-    zhTW = { "Forever 測試版", "? 表示此屬性無法取得或無法安全計算。" },
+    enUS = "Forever Beta",
+    ruRU = "Forever — бета",
+    deDE = "Forever-Beta",
+    esES = "Forever beta",
+    frFR = "Forever bêta",
+    itIT = "Forever beta",
+    ptBR = "Forever beta",
+    koKR = "Forever 베타",
+    zhCN = "Forever 测试版",
+    zhTW = "Forever 測試版",
 }
 statusLabels.enGB = statusLabels.enUS
 statusLabels.esMX = statusLabels.esES
-for locale, labels in pairs(statusLabels) do
-    F.labels[locale]["Forever Beta"] = labels[1]
-    F.labels[locale]["A ? means this stat is unavailable or cannot be calculated safely."] = labels[2]
-end
-F.compoundStatTooltip = "When the game withholds a stat, the HUD keeps its last reliable value. A dash means no reliable reading is available."
-local compoundStatHelp = {
-    enUS = F.compoundStatTooltip,
-    ruRU = "Если игра не отдаёт данные, HUD сохраняет последнее достоверное значение. Тире означает, что достоверных данных пока нет.",
-    deDE = "Wenn das Spiel einen Wert nicht bereitstellt, zeigt das HUD den letzten verlässlichen Wert. Ein Strich bedeutet, dass kein verlässlicher Wert vorliegt.",
-    esES = "Si el juego no proporciona un valor, el HUD conserva el último valor fiable. Un guion indica que no hay ningún valor fiable disponible.",
-    frFR = "Si le jeu ne fournit pas une caractéristique, le HUD conserve sa dernière valeur fiable. Un tiret indique qu’aucune valeur fiable n’est disponible.",
-    itIT = "Se il gioco non fornisce un valore, l’HUD conserva l’ultimo valore attendibile. Un trattino indica che non è disponibile alcun valore attendibile.",
-    ptBR = "Se o jogo não fornecer um valor, o HUD mantém o último valor confiável. Um traço indica que não há um valor confiável disponível.",
-    koKR = "게임에서 수치를 제공하지 않으면 HUD에 마지막으로 확인된 값이 표시됩니다. 대시는 확인된 값이 없다는 뜻입니다.",
-    zhCN = "游戏未提供属性数据时，界面保留最近一次确认的数值。破折号表示没有可用的可靠数值。",
-    zhTW = "遊戲未提供屬性資料時，介面保留最近一次確認的數值。破折號表示沒有可用的可靠數值。",
-}
-compoundStatHelp.enGB = compoundStatHelp.enUS
-compoundStatHelp.esMX = compoundStatHelp.esES
-for locale, text in pairs(compoundStatHelp) do
-    F.labels[locale][F.compoundStatTooltip] = text
+for locale, title in pairs(statusLabels) do
+    F.labels[locale]["Forever Beta"] = title
 end
 
 local presetSummaries = {
@@ -1273,6 +1254,8 @@ for locale, labels in pairs(translatedProfilePrompts) do
     for index, key in ipairs(profilePromptKeys) do F.labels[locale][key] = labels[index] end
 end
 F.manaRegenTooltip = "Shows normal mana regeneration out of combat and the casting rate in combat. Enable both 5-second rows to see both rates at once."
+F.labels.enUS[F.manaRegenTooltip] = F.manaRegenTooltip
+F.labels.enGB[F.manaRegenTooltip] = F.manaRegenTooltip
 for locale, text in pairs({
     deDE = "Zeigt außerhalb des Kampfes die normale Manaregeneration und im Kampf die Rate beim Zaubern. Aktiviere beide 5-Sekunden-Zeilen, um beide Werte gleichzeitig zu sehen.",
     esES = "Muestra la regeneración de maná normal fuera de combate y la de lanzamiento en combate. Activa ambas filas de 5 segundos para ver los dos valores a la vez.",
@@ -1317,7 +1300,343 @@ do
         end
         F.labels.enGB[key] = key
         F.labels.esMX[key] = F.labels.esES[key]
+        return key
     end
+
+    F.settingsStatDescriptionKeys = {}
+    local function describe(rowKeys, phrases)
+        local key = translate(phrases)
+        for _, rowKey in ipairs(rowKeys) do
+            F.settingsStatDescriptionKeys[rowKey] = key
+        end
+    end
+
+    describe({ "Strength" }, {
+        "Contributes to melee attack power and shield block value.",
+        "Даёт силу атаки ближнего боя и величину блока щитом.",
+        "Trägt zur Nahkampfangriffskraft und zum Schildblockwert bei.",
+        "Contribue à la puissance d’attaque en mêlée et à la valeur de blocage du bouclier.",
+        "Contribuye al poder de ataque cuerpo a cuerpo y al valor de bloqueo con escudo.",
+        "Contribuisce alla potenza d’attacco in mischia e al valore di blocco con lo scudo.",
+        "Contribui para o poder de ataque corpo a corpo e o valor de bloqueio com escudo.",
+        "근접 전투력과 방패 피해 방어량에 영향을 줍니다.",
+        "影响近战攻击强度和盾牌格挡值。",
+        "影響近戰攻擊強度和盾牌格擋值。",
+    })
+
+    describe({ "Agility" }, {
+        "Contributes to physical critical strike chance, dodge, and armor.",
+        "Даёт шанс физического критического удара, уклонение и броню.",
+        "Trägt zur physischen kritischen Trefferchance, zum Ausweichen und zur Rüstung bei.",
+        "Contribue aux chances de coup critique physique et d’esquive ainsi qu’à l’armure.",
+        "Contribuye a la probabilidad de crítico físico y de esquivar, y a la armadura.",
+        "Contribuisce alla probabilità di critico fisico e di schivata e all’armatura.",
+        "Contribui para a chance de acerto crítico físico, a esquiva e a armadura.",
+        "물리 치명타 확률, 회피율, 방어도에 영향을 줍니다.",
+        "影响物理爆击几率、躲闪几率和护甲。",
+        "影響物理致命一擊機率、閃躲機率和護甲。",
+    })
+
+    describe({ "Stamina" }, {
+        "Increases maximum health.",
+        "Увеличивает максимальный запас здоровья.",
+        "Erhöht die maximale Gesundheit.",
+        "Augmente le maximum de points de vie.",
+        "Aumenta la salud máxima.",
+        "Aumenta la salute massima.",
+        "Aumenta a vida máxima.",
+        "최대 생명력이 증가합니다.",
+        "提高生命值上限。",
+        "提高生命值上限。",
+    })
+
+    describe({ "Intellect" }, {
+        "Contributes to maximum mana and spell critical strike chance.",
+        "Даёт максимальный запас маны и шанс критического эффекта заклинаний.",
+        "Trägt zum maximalen Mana und zur kritischen Zaubertrefferchance bei.",
+        "Contribue au maximum de mana et aux chances de coup critique des sorts.",
+        "Contribuye al maná máximo y a la probabilidad de crítico con hechizos.",
+        "Contribuisce al mana massimo e alla probabilità di critico degli incantesimi.",
+        "Contribui para o máximo de mana e a chance de acerto crítico de feitiços.",
+        "최대 마나와 주문 치명타 확률에 영향을 줍니다.",
+        "影响法力值上限和法术爆击几率。",
+        "影響法力值上限和法術致命一擊機率。",
+    })
+
+    describe({ "Spirit" }, {
+        "Contributes to health and mana regeneration.",
+        "Влияет на восстановление здоровья и маны.",
+        "Trägt zur Gesundheits- und Manaregeneration bei.",
+        "Contribue à la régénération des points de vie et du mana.",
+        "Contribuye a la regeneración de salud y de maná.",
+        "Contribuisce alla rigenerazione di salute e mana.",
+        "Contribui para a regeneração de vida e mana.",
+        "생명력과 마나 회복량에 영향을 줍니다.",
+        "影响生命值和法力值的回复。",
+        "影響生命值和法力值的恢復。",
+    })
+
+    describe({ "MeleeCrit", "RangedCrit", "SpellCrit" }, {
+        "Chance for these attacks or spells to score a critical hit.",
+        "Шанс критического эффекта этих атак или заклинаний.",
+        "Chance auf einen kritischen Treffer mit diesen Angriffen oder Zaubern.",
+        "Chances que ces attaques ou sorts infligent un coup critique.",
+        "Probabilidad de que estos ataques o hechizos logren un golpe crítico.",
+        "Probabilità che questi attacchi o incantesimi infliggano un colpo critico.",
+        "Chance de esses ataques ou feitiços causarem um acerto crítico.",
+        "해당 공격이나 주문이 치명타로 적중할 확률입니다.",
+        "这类攻击或法术造成爆击的几率。",
+        "這類攻擊或法術造成致命一擊的機率。",
+    })
+
+    describe({ "MeleeHit", "OffhandHit", "RangedHit", "SpellHit" }, {
+        "Reduces the chance for these attacks or spells to miss.",
+        "Снижает вероятность промаха этих атак или заклинаний.",
+        "Verringert die Chance, mit diesen Angriffen oder Zaubern zu verfehlen.",
+        "Réduit les chances que ces attaques ou sorts ratent leur cible.",
+        "Reduce la probabilidad de que estos ataques o hechizos fallen.",
+        "Riduce la probabilità che questi attacchi o incantesimi manchino il bersaglio.",
+        "Reduz a chance de esses ataques ou feitiços errarem o alvo.",
+        "해당 공격이나 주문이 빗나갈 확률이 감소합니다.",
+        "降低这类攻击或法术未命中的几率。",
+        "降低這類攻擊或法術未命中的機率。",
+    })
+
+    describe({ "MeleeHaste", "RangedHaste", "SpellHaste" }, {
+        "Increases the speed of these attacks or casts.",
+        "Увеличивает скорость этих атак или произнесения заклинаний.",
+        "Erhöht das Tempo dieser Angriffe oder Zauber.",
+        "Accélère ces attaques ou incantations.",
+        "Aumenta la velocidad de estos ataques o lanzamientos.",
+        "Aumenta la velocità di questi attacchi o lanci.",
+        "Aumenta a velocidade desses ataques ou lançamentos.",
+        "해당 공격이나 주문 시전이 빨라집니다.",
+        "提高这类攻击或施法的速度。",
+        "提高這類攻擊或施法的速度。",
+    })
+
+    describe({ "AttackPower", "RangedAttackPower" }, {
+        "Increases damage dealt by these weapon attacks.",
+        "Увеличивает урон этих атак оружием.",
+        "Erhöht den Schaden dieser Waffenangriffe.",
+        "Augmente les dégâts infligés par ces attaques avec une arme.",
+        "Aumenta el daño infligido por estos ataques con arma.",
+        "Aumenta i danni inflitti da questi attacchi con arma.",
+        "Aumenta o dano causado por esses ataques com arma.",
+        "해당 무기 공격으로 주는 피해가 증가합니다.",
+        "提高这类武器攻击造成的伤害。",
+        "提高這類武器攻擊造成的傷害。",
+    })
+
+    describe({ "SpellPowerHoly", "SpellPowerFire", "SpellPowerNature", "SpellPowerFrost", "SpellPowerShadow", "SpellPowerArcane" }, {
+        "Increases spell damage for this school.",
+        "Увеличивает урон заклинаний этой школы.",
+        "Erhöht den Zauberschaden dieser Schule.",
+        "Augmente les dégâts des sorts de cette école.",
+        "Aumenta el daño con hechizos de esta escuela.",
+        "Aumenta i danni magici di questa scuola.",
+        "Aumenta o dano de feitiços desta escola.",
+        "해당 계열 주문의 피해가 증가합니다.",
+        "提高这一系法术造成的伤害。",
+        "提高這一系法術造成的傷害。",
+    })
+
+    describe({ "HealingPower" }, {
+        "Increases healing done by your spells.",
+        "Увеличивает исцеление от ваших заклинаний.",
+        "Erhöht die Heilung durch deine Zauber.",
+        "Augmente les soins prodigués par vos sorts.",
+        "Aumenta la sanación de tus hechizos.",
+        "Aumenta le cure fornite dai tuoi incantesimi.",
+        "Aumenta a cura realizada por seus feitiços.",
+        "주문의 치유량이 증가합니다.",
+        "提高法术造成的治疗量。",
+        "提高法術造成的治療量。",
+    })
+
+    describe({ "SpellPenetration" }, {
+        "Reduces the target’s effective resistance to your spells.",
+        "Уменьшает сопротивление цели вашим заклинаниям.",
+        "Verringert den effektiven Widerstand des Ziels gegen deine Zauber.",
+        "Réduit la résistance effective de la cible à vos sorts.",
+        "Reduce la resistencia efectiva del objetivo a tus hechizos.",
+        "Riduce la resistenza effettiva del bersaglio ai tuoi incantesimi.",
+        "Reduz a resistência efetiva do alvo aos seus feitiços.",
+        "대상이 내 주문에 대해 적용받는 저항력이 감소합니다.",
+        "降低目标对你法术的有效抗性。",
+        "降低目標對你法術的有效抗性。",
+    })
+
+    describe({ "ArmorPenetration" }, {
+        "Reduces the armor applied against your physical attacks.",
+        "Уменьшает броню, которая защищает цель от ваших физических атак.",
+        "Verringert die gegen deine physischen Angriffe wirksame Rüstung.",
+        "Réduit l’armure qui protège la cible contre vos attaques physiques.",
+        "Reduce la armadura aplicada contra tus ataques físicos.",
+        "Riduce l’armatura applicata contro i tuoi attacchi fisici.",
+        "Reduz a armadura aplicada contra seus ataques físicos.",
+        "내 물리 공격에 적용되는 대상의 방어도가 감소합니다.",
+        "降低目标抵挡你物理攻击时生效的护甲。",
+        "降低目標抵擋你物理攻擊時生效的護甲。",
+    })
+
+    describe({ "MainhandExpertise", "OffhandExpertise", "RangedExpertise" }, {
+        "Reduces the target’s chance to avoid attacks with this weapon.",
+        "Снижает шанс цели избежать атак этим оружием.",
+        "Verringert die Chance des Ziels, Angriffen mit dieser Waffe zu entgehen.",
+        "Réduit les chances que la cible évite les attaques de cette arme.",
+        "Reduce la probabilidad de que el objetivo evite ataques con esta arma.",
+        "Riduce la probabilità che il bersaglio eviti gli attacchi con quest’arma.",
+        "Reduz a chance de o alvo evitar ataques com esta arma.",
+        "대상이 이 무기의 공격을 피할 확률이 감소합니다.",
+        "降低目标避开该武器攻击的几率。",
+        "降低目標避開這把武器攻擊的機率。",
+    })
+
+    describe({ "Armor" }, {
+        "Reduces physical damage taken.",
+        "Уменьшает получаемый физический урон.",
+        "Verringert erlittenen körperlichen Schaden.",
+        "Réduit les dégâts physiques subis.",
+        "Reduce el daño físico recibido.",
+        "Riduce i danni fisici subiti.",
+        "Reduz o dano físico recebido.",
+        "받는 물리 피해가 감소합니다.",
+        "降低受到的物理伤害。",
+        "降低受到的物理傷害。",
+    })
+
+    describe({ "Defense" }, {
+        "Improves your defenses against incoming weapon attacks.",
+        "Улучшает защиту от атак оружием.",
+        "Verbessert deine Verteidigung gegen Waffenangriffe.",
+        "Améliore votre défense contre les attaques avec une arme.",
+        "Mejora tu defensa contra los ataques con arma.",
+        "Migliora la tua difesa contro gli attacchi con arma.",
+        "Melhora sua defesa contra ataques com arma.",
+        "적의 무기 공격에 대한 방어 능력이 향상됩니다.",
+        "提高对敌方武器攻击的防御能力。",
+        "提高對敵方武器攻擊的防禦能力。",
+    })
+
+    describe({ "Dodge" }, {
+        "Chance to dodge an incoming attack.",
+        "Шанс уклониться от атаки.",
+        "Chance, einem Angriff auszuweichen.",
+        "Chances d’esquiver une attaque.",
+        "Probabilidad de esquivar un ataque.",
+        "Probabilità di schivare un attacco.",
+        "Chance de esquivar de um ataque.",
+        "공격을 회피할 확률입니다.",
+        "躲闪攻击的几率。",
+        "閃躲攻擊的機率。",
+    })
+
+    describe({ "Parry" }, {
+        "Chance to parry an incoming attack.",
+        "Шанс парировать атаку.",
+        "Chance, einen Angriff zu parieren.",
+        "Chances de parer une attaque.",
+        "Probabilidad de parar un ataque.",
+        "Probabilità di parare un attacco.",
+        "Chance de aparar um ataque.",
+        "공격을 무기로 막을 확률입니다.",
+        "招架攻击的几率。",
+        "招架攻擊的機率。",
+    })
+
+    describe({ "Block" }, {
+        "Chance to block part of the damage from an incoming attack.",
+        "Шанс заблокировать часть урона от атаки.",
+        "Chance, einen Teil des Schadens eines Angriffs zu blocken.",
+        "Chances de bloquer une partie des dégâts d’une attaque.",
+        "Probabilidad de bloquear parte del daño de un ataque.",
+        "Probabilità di bloccare parte dei danni di un attacco.",
+        "Chance de bloquear parte do dano de um ataque.",
+        "공격 피해의 일부를 방패로 막을 확률입니다.",
+        "格挡部分来袭伤害的几率。",
+        "格擋部分來襲傷害的機率。",
+    })
+
+    describe({ "BlockValue" }, {
+        "Amount of damage prevented by a successful shield block.",
+        "Количество урона, поглощаемого при успешном блокировании щитом.",
+        "Schadensmenge, die ein erfolgreicher Schildblock verhindert.",
+        "Quantité de dégâts absorbés lors d’un blocage réussi avec le bouclier.",
+        "Cantidad de daño evitada al bloquear con éxito con un escudo.",
+        "Quantità di danni evitati quando blocchi con successo con lo scudo.",
+        "Quantidade de dano evitada ao bloquear com sucesso usando o escudo.",
+        "방패로 공격을 막았을 때 줄어드는 피해량입니다.",
+        "盾牌成功格挡时抵消的伤害量。",
+        "盾牌成功格擋時抵銷的傷害量。",
+    })
+
+    describe({ "HolyResistance", "FireResistance", "NatureResistance", "FrostResistance", "ShadowResistance", "ArcaneResistance" }, {
+        "Helps resist magic from this school.",
+        "Помогает сопротивляться магии этой школы.",
+        "Hilft, Magie dieser Schule zu widerstehen.",
+        "Aide à résister à la magie de cette école.",
+        "Ayuda a resistir la magia de esta escuela.",
+        "Aiuta a resistere alla magia di questa scuola.",
+        "Ajuda a resistir à magia desta escola.",
+        "해당 계열의 마법에 저항하는 데 도움이 됩니다.",
+        "有助于抵抗这一系的魔法。",
+        "有助於抵抗這一系的魔法。",
+    })
+
+    describe({ "ManaRegen" }, {
+        "Shows how quickly mana returns, using the rate selected by this row.",
+        "Показывает, сколько маны восстанавливается за указанный промежуток времени.",
+        "Zeigt, wie viel Mana im angegebenen Zeitraum regeneriert wird.",
+        "Indique la quantité de mana régénérée pendant la durée indiquée.",
+        "Muestra cuánto maná se regenera en el intervalo indicado.",
+        "Mostra quanto mana si rigenera nell’intervallo indicato.",
+        "Mostra quanto de mana é recuperado no intervalo indicado.",
+        "표시된 시간 동안 회복되는 마나량입니다.",
+        "显示在指定时长内回复的法力值。",
+        "顯示在指定時長內恢復的法力值。",
+    })
+
+    describe({ "CastingManaRegen", "CastingManaRegenMP5" }, {
+        "Shows how quickly mana returns while casting.",
+        "Показывает скорость восстановления маны при произнесении заклинаний.",
+        "Zeigt die Manaregeneration während des Zauberwirkens an.",
+        "Indique la vitesse de régénération du mana pendant l’incantation.",
+        "Muestra la velocidad de regeneración de maná al lanzar hechizos.",
+        "Mostra la velocità di rigenerazione del mana durante il lancio di incantesimi.",
+        "Mostra a velocidade de regeneração de mana durante o lançamento de feitiços.",
+        "주문을 시전하는 동안의 마나 회복 속도입니다.",
+        "显示施法时的法力回复速度。",
+        "顯示施法時的法力恢復速度。",
+    })
+
+    describe({ "MovementSpeed" }, {
+        "Current movement rate as a percentage of normal ground running speed.",
+        "Текущая скорость передвижения в процентах от обычной скорости бега по земле.",
+        "Aktuelles Bewegungstempo in Prozent des normalen Lauftempos am Boden.",
+        "Vitesse de déplacement actuelle en pourcentage de la vitesse normale de course au sol.",
+        "Velocidad de movimiento actual como porcentaje de la velocidad normal de carrera en tierra.",
+        "Velocità di movimento attuale in percentuale della normale velocità di corsa a terra.",
+        "Velocidade de movimento atual como porcentagem da velocidade normal de corrida em terra.",
+        "일반 지상 달리기 속도를 기준으로 표시한 현재 이동 속도입니다.",
+        "当前移动速度占普通地面奔跑速度的百分比。",
+        "當前移動速度占普通地面奔跑速度的百分比。",
+    })
+
+    describe({ "HealthRegen" }, {
+        "Health recovered per second from normal regeneration.",
+        "Сколько здоровья восстанавливается за секунду за счёт обычной регенерации.",
+        "Gesundheit, die durch normale Regeneration pro Sekunde wiederhergestellt wird.",
+        "Points de vie récupérés par seconde grâce à la régénération normale.",
+        "Salud recuperada por segundo mediante la regeneración normal.",
+        "Salute recuperata al secondo tramite la rigenerazione normale.",
+        "Vida recuperada por segundo pela regeneração normal.",
+        "일반 회복으로 초당 회복하는 생명력입니다.",
+        "普通生命回复每秒恢复的生命值。",
+        "一般生命恢復每秒回復的生命值。",
+    })
+
+    F.settingsStatDescriptionKeys.ManaRegenMP5 = F.manaRegenTooltip
 
     translate({
         "Last reliable reading",

@@ -21634,13 +21634,9 @@ function addon.settingsUI.BuildStatsTab(self, context)
                     definition.label, definition.showKey, definition.colorKey,
                     cs.padX + column * CONFIG_COL_OFFSET, cs.y, nil, fullWidth and 360 or nil)
                 self.settingsDesign.AttachTooltip(control, function()
-                    local detail = L("A ? means this stat is unavailable or cannot be calculated safely.")
-                    if definition.key == "ManaRegenMP5" then
-                        detail = L(self.forever.manaRegenTooltip) .. "\n" .. detail
-                    elseif definition.showDashWhenUnavailable then
-                        detail = L(self.forever.compoundStatTooltip)
-                    end
-                    return self.settingsDesign.DisabledControlTooltip(control) or L(definition.label), detail
+                    local description = self.forever.settingsStatDescriptionKeys[definition.key]
+                    return self.settingsDesign.DisabledControlTooltip(control) or L(definition.label),
+                        description and L(description)
                 end)
                 subControls[#subControls + 1] = control
                 local colorRow = { text = text, swatch = swatch }

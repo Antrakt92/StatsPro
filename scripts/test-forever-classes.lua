@@ -212,13 +212,11 @@ for _, class in ipairs(classes) do
                             local title, tooltip = control.statsProTooltipProvider()
                             check(title == controlText:GetText(),
                                 class .. " tooltip follows Settings language: " .. locale .. " " .. row.key)
-                            if row.showDashWhenUnavailable then
-                                local key = addon.forever.compoundStatTooltip
-                                local fallbackNote = addon.forever.Translate(key, locale)
-                                check(fallbackNote and tooltip == fallbackNote
-                                    and (locale == "enUS" or locale == "enGB" or fallbackNote ~= key),
-                                    class .. " localized fallback tooltip: " .. locale .. " " .. row.key)
-                            end
+                            local key = addon.forever.settingsStatDescriptionKeys[row.key]
+                            local description = key and addon.forever.Translate(key, locale)
+                            check(description and tooltip == description
+                                and (locale == "enUS" or locale == "enGB" or description ~= key),
+                                class .. " localized stat description: " .. locale .. " " .. row.key)
                         end
                     end
                     check(block.ratings[rowIndex] ~= "" or block.values[rowIndex] ~= "",

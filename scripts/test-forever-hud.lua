@@ -1123,9 +1123,9 @@ end
 check(foundSpirit, "Forever Spirit checkbox exists")
 check(foundUtility, "utility section controls exist")
 check(not foundArchon, "Archon Settings control absent")
-local help = "When the game withholds a stat, the HUD keeps its last reliable value. A dash means no reliable reading is available."
 local _, compoundDetail = env.StatsProForeverMeleeHit.statsProTooltipProvider(env.StatsProForeverMeleeHit)
-check(compoundDetail == help, "compound tooltip explains the last reliable value and the dash")
+check(compoundDetail == "Reduces the chance for these attacks or spells to miss.",
+    "Melee Hit in Settings explains hit chance")
 for _, group in ipairs({ "offensive", "defensive", "utility" }) do
     local master = env["StatsProForever" .. group .. "Master"]
     local row = addon.forever.rows[group][1]
@@ -1141,8 +1141,8 @@ for _, group in ipairs({ "offensive", "defensive", "utility" }) do
             group .. " master toggle preserves individual row choices")
     end
     local _, detail = child.statsProTooltipProvider(child)
-    check(detail == "A ? means this stat is unavailable or cannot be calculated safely.",
-        group .. " tooltip explains unavailable stat values")
+    check(detail == addon.forever.settingsStatDescriptionKeys[row.key],
+        group .. " tooltip describes the stat")
     local masterKey = ({ offensive = "showOffensive", defensive = "showDefensive", utility = "showTertiary" })[group]
     test.profileState().settings[masterKey] = false
     test.cacheSettings()
@@ -1153,6 +1153,10 @@ for _, group in ipairs({ "offensive", "defensive", "utility" }) do
     master:SetChecked(true)
     master.scripts.OnClick(master)
 end
+local piercing = env.StatsProForeverSpellPenetration
+local _, piercingDetail = piercing.statsProTooltipProvider(piercing)
+check(piercingDetail == "Reduces the target’s effective resistance to your spells.",
+    "Piercing in Settings explains spell penetration")
 check(test.settingsShellState().shell.titleMetadata:GetText():find("Forever Beta", 1, true),
     "Settings header identifies Forever beta")
 check(test.launcherTitleText():find("Forever Beta", 1, true), "Settings launcher identifies Forever beta")

@@ -15069,6 +15069,12 @@ function addon.settingsDesign.ControlTextTooltip(control)
     return nil
 end
 
+function addon.settingsDesign.AttachStatDescription(control, labelKey, descriptionKey)
+    addon.settingsDesign.AttachTooltip(control, function()
+        return addon.settingsDesign.DisabledControlTooltip(control) or L(labelKey), L(descriptionKey)
+    end)
+end
+
 function addon.settingsDesign.RefreshControl(control)
     local kind = control.statsProControlKind
     local enabled = addon.settingsDesign.IsControlEnabled(control)
@@ -21424,6 +21430,190 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
     end
 end
 
+if not addon.forever.enabled then
+    local locales = { "enUS", "ruRU", "deDE", "frFR", "esES", "itIT", "ptBR", "koKR", "zhCN", "zhTW" }
+    local descriptions = {}
+    addon.settingsUI.retailStatDescriptions = descriptions
+
+    local function describe(setting, phrases)
+        local key = phrases[1]
+        descriptions[setting] = key
+        for index, locale in ipairs(locales) do
+            LABELS_BY_LOCALE[locale][key] = phrases[index]
+        end
+        LABELS_BY_LOCALE.esMX[key] = LABELS_BY_LOCALE.esES[key]
+    end
+
+    describe("showMainStat", {
+        "Shows the primary attribute for your specialization: Strength, Agility, or Intellect.",
+        "Показывает основную характеристику вашей специализации: силу, ловкость или интеллект.",
+        "Zeigt das Primärattribut deiner Spezialisierung: Stärke, Beweglichkeit oder Intelligenz.",
+        "Affiche la caractéristique principale de votre spécialisation : force, agilité ou intelligence.",
+        "Muestra el atributo principal de tu especialización: fuerza, agilidad o intelecto.",
+        "Mostra l’attributo principale della tua specializzazione: Forza, Agilità o Intelletto.",
+        "Mostra o atributo principal da sua especialização: Força, Agilidade ou Intelecto.",
+        "현재 전문화의 주요 능력치인 힘, 민첩성, 지능 중 하나를 표시합니다.",
+        "显示当前专精的主属性：力量、敏捷或智力。",
+        "顯示目前專精的主要屬性：力量、敏捷或智力。",
+    })
+    describe("showStamina", {
+        "Increases maximum health.",
+        "Увеличивает максимальный запас здоровья.",
+        "Erhöht die maximale Gesundheit.",
+        "Augmente le maximum de points de vie.",
+        "Aumenta la salud máxima.",
+        "Aumenta la salute massima.",
+        "Aumenta a vida máxima.",
+        "최대 생명력이 증가합니다.",
+        "提高生命值上限。",
+        "提高生命值上限。",
+    })
+    describe("showCrit", {
+        "Chance for attacks, spells, and heals to critically strike.",
+        "Шанс критического эффекта атак, заклинаний и исцеления.",
+        "Chance, mit Angriffen, Zaubern und Heilungen kritisch zu treffen.",
+        "Chances que les attaques, les sorts et les soins produisent un effet critique.",
+        "Probabilidad de que los ataques, hechizos y sanaciones tengan un efecto crítico.",
+        "Probabilità di ottenere un effetto critico con attacchi, incantesimi e cure.",
+        "Chance de ataques, feitiços e curas terem efeito crítico.",
+        "공격, 주문, 치유가 치명타로 적중할 확률입니다.",
+        "攻击、法术和治疗产生爆击的几率。",
+        "攻擊、法術和治療造成致命一擊的機率。",
+    })
+    describe("showHaste", {
+        "Speeds up attacks and casts, and shortens some cooldowns.",
+        "Ускоряет атаки и произнесение заклинаний и сокращает время восстановления некоторых способностей.",
+        "Beschleunigt Angriffe und Zauber und verkürzt einige Abklingzeiten.",
+        "Accélère les attaques et les incantations et réduit certains temps de recharge.",
+        "Acelera los ataques y los lanzamientos, y acorta algunas reutilizaciones.",
+        "Accelera gli attacchi e il lancio degli incantesimi e riduce alcuni tempi di recupero.",
+        "Acelera ataques e lançamentos e reduz algumas recargas.",
+        "공격과 주문 시전이 빨라지고 일부 재사용 대기시간이 감소합니다.",
+        "提高攻击和施法速度，并缩短部分技能的冷却时间。",
+        "提高攻擊和施法速度，並縮短部分技能的冷卻時間。",
+    })
+    describe("showMastery", {
+        "Increases the Mastery bonus specific to your current specialization.",
+        "Усиливает эффект искусности вашей текущей специализации.",
+        "Verstärkt den Meisterschaftsbonus deiner aktuellen Spezialisierung.",
+        "Renforce le bonus de maîtrise propre à votre spécialisation active.",
+        "Aumenta la bonificación de maestría de tu especialización actual.",
+        "Aumenta il bonus di Maestria della tua specializzazione attuale.",
+        "Aumenta o bônus de Maestria da sua especialização atual.",
+        "현재 전문화 고유의 특화 효과가 증가합니다.",
+        "提高当前专精特有的精通加成。",
+        "提高目前專精特有的精通加成。",
+    })
+    describe("showVersatility", {
+        "Increases damage and healing done and reduces damage taken.",
+        "Увеличивает наносимый урон и объём исцеления, а также снижает получаемый урон.",
+        "Erhöht verursachten Schaden und Heilung und verringert erlittenen Schaden.",
+        "Augmente les dégâts infligés et les soins prodigués et réduit les dégâts subis.",
+        "Aumenta el daño y la sanación que infliges y reduce el daño recibido.",
+        "Aumenta i danni e le cure effettuate e riduce i danni subiti.",
+        "Aumenta o dano e a cura realizados e reduz o dano recebido.",
+        "공격력과 치유량이 증가하고 받는 피해가 감소합니다.",
+        "提高造成的伤害和治疗量，并降低受到的伤害。",
+        "提高造成的傷害和治療量，並降低受到的傷害。",
+    })
+    describe("showLeech", {
+        "Restores health based on a portion of the damage and healing you deal.",
+        "Восстанавливает здоровье в размере части нанесённого урона и выполненного исцеления.",
+        "Stellt Gesundheit aus einem Teil deines verursachten Schadens und deiner Heilung wieder her.",
+        "Rend des points de vie à hauteur d’une partie des dégâts et soins que vous effectuez.",
+        "Restaura salud según una parte del daño y la sanación que realizas.",
+        "Ripristina salute in base a una parte dei danni e delle cure effettuate.",
+        "Restaura vida com base em parte do dano e da cura que você realiza.",
+        "자신이 준 피해와 치유량의 일부만큼 생명력이 회복됩니다.",
+        "根据你造成的部分伤害和治疗量恢复生命值。",
+        "根據你造成的部分傷害和治療量恢復生命值。",
+    })
+    describe("showAvoidance", {
+        "Reduces damage you take from area-of-effect attacks.",
+        "Снижает урон, получаемый от атак по области.",
+        "Verringert den durch Flächenangriffe erlittenen Schaden.",
+        "Réduit les dégâts subis lors des attaques de zone.",
+        "Reduce el daño recibido de los ataques de área.",
+        "Riduce i danni subiti dagli attacchi ad area.",
+        "Reduz o dano recebido de ataques em área.",
+        "광역 공격으로 받는 피해가 감소합니다.",
+        "降低受到的范围攻击伤害。",
+        "降低受到的範圍攻擊傷害。",
+    })
+    describe("showSpeed", {
+        "Shows your current ground running speed.",
+        "Показывает текущую скорость бега по земле.",
+        "Zeigt deine aktuelle Laufgeschwindigkeit am Boden.",
+        "Affiche votre vitesse de course actuelle au sol.",
+        "Muestra tu velocidad actual de carrera en tierra.",
+        "Mostra la tua velocità di corsa attuale a terra.",
+        "Mostra sua velocidade atual de corrida no solo.",
+        "현재 지상 달리기 속도를 표시합니다.",
+        "显示当前的地面奔跑速度。",
+        "顯示目前的地面奔跑速度。",
+    })
+    describe("showDodge", {
+        "Chance to dodge an incoming attack.",
+        "Шанс уклониться от входящей атаки.",
+        "Chance, einem eingehenden Angriff auszuweichen.",
+        "Chances d’esquiver une attaque.",
+        "Probabilidad de esquivar un ataque entrante.",
+        "Probabilità di schivare un attacco in arrivo.",
+        "Chance de esquivar de um ataque recebido.",
+        "들어오는 공격을 회피할 확률입니다.",
+        "躲闪来袭攻击的几率。",
+        "閃躲來襲攻擊的機率。",
+    })
+    describe("showParry", {
+        "Chance to parry an incoming attack.",
+        "Шанс парировать входящую атаку.",
+        "Chance, einen eingehenden Angriff zu parieren.",
+        "Chances de parer une attaque.",
+        "Probabilidad de parar un ataque entrante.",
+        "Probabilità di parare un attacco in arrivo.",
+        "Chance de aparar um ataque recebido.",
+        "들어오는 공격을 무기로 막을 확률입니다.",
+        "招架来袭攻击的几率。",
+        "招架來襲攻擊的機率。",
+    })
+    describe("showBlock", {
+        "Chance to block an incoming attack and reduce its damage.",
+        "Шанс заблокировать входящую атаку и снизить её урон.",
+        "Chance, einen eingehenden Angriff zu blocken und seinen Schaden zu verringern.",
+        "Chances de bloquer une attaque et de réduire ses dégâts.",
+        "Probabilidad de bloquear un ataque entrante y reducir su daño.",
+        "Probabilità di bloccare un attacco in arrivo e ridurne i danni.",
+        "Chance de bloquear um ataque recebido e reduzir seu dano.",
+        "들어오는 공격을 방패로 막아 피해를 줄일 확률입니다.",
+        "格挡来袭攻击并降低其伤害的几率。",
+        "格擋來襲攻擊並降低其傷害的機率。",
+    })
+    describe("showArmor", {
+        "Shows how much physical damage your armor reduces, as a percentage.",
+        "Показывает, на сколько процентов броня снижает получаемый физический урон.",
+        "Zeigt in Prozent, wie viel körperlichen Schaden deine Rüstung abhält.",
+        "Affiche le pourcentage de dégâts physiques réduit par votre armure.",
+        "Muestra en porcentaje cuánto daño físico reduce tu armadura.",
+        "Mostra la percentuale di danni fisici ridotti dalla tua armatura.",
+        "Mostra a porcentagem de dano físico reduzida pela sua armadura.",
+        "방어도로 감소하는 물리 피해를 백분율로 표시합니다.",
+        "以百分比显示护甲减少的物理伤害。",
+        "以百分比顯示護甲減少的物理傷害。",
+    })
+    describe("showStagger", {
+        "Shows the share of incoming damage a Brewmaster takes over time.",
+        "Показывает долю входящего урона, которую монах-хмелевар получает постепенно.",
+        "Zeigt den Anteil des eingehenden Schadens, den ein Braumeister erst im Laufe der Zeit erleidet.",
+        "Affiche la part des dégâts qu’un maître brasseur subit progressivement.",
+        "Muestra la parte del daño recibido que un maestro cervecero sufre de forma gradual.",
+        "Mostra la parte dei danni in arrivo che un Mastro Birraio subisce nel tempo.",
+        "Mostra a parcela do dano recebido que um Mestre Cervejeiro sofre ao longo do tempo.",
+        "양조 수도사가 일정 시간에 걸쳐 나누어 받는 피해의 비율을 표시합니다.",
+        "显示酒仙在一段时间内分摊承受的伤害比例。",
+        "顯示釀酒武僧在一段時間內分攤承受的傷害比例。",
+    })
+end
+
 addon.settingsUI.dependentStatGroups = {
     {
         section = "Offensive Stats",
@@ -21506,6 +21696,7 @@ function addon.settingsUI.BuildDependentStatGroup(self, parent, cursor, definiti
             entry.label, entry.key, entry.color,
             cursor.padX + (entry.column - 1) * CONFIG_COL_OFFSET,
             cursor.y - entry.row * rowPitch)
+        self.settingsDesign.AttachStatDescription(control, entry.label, self.settingsUI.retailStatDescriptions[entry.key])
         subControls[#subControls + 1] = control
         columns[entry.column][#columns[entry.column] + 1] = {
             text = text,
@@ -21568,12 +21759,14 @@ function addon.settingsUI.BuildStatsTab(self, context)
     do
         local rowY = cs.y
         local leftRows, rightRows = {}, {}
-        local _, sw, txt
-        _, sw, txt = CreateCheckboxColor(statsBody, "StatsProMainStatCheck",
+        local control, sw, txt
+        control, sw, txt = CreateCheckboxColor(statsBody, "StatsProMainStatCheck",
             "Show Main Stat", "showMainStat", "mainStat", cs.padX,                       rowY)
+        self.settingsDesign.AttachStatDescription(control, "Show Main Stat", self.settingsUI.retailStatDescriptions.showMainStat)
         leftRows[#leftRows + 1]   = { text = txt, swatch = sw }
-        _, sw, txt = CreateCheckboxColor(statsBody, "StatsProStaminaCheck",
+        control, sw, txt = CreateCheckboxColor(statsBody, "StatsProStaminaCheck",
             "Show Stamina",   "showStamina",  "stamina",  cs.padX + CONFIG_COL_OFFSET, rowY)
+        self.settingsDesign.AttachStatDescription(control, "Show Stamina", self.settingsUI.retailStatDescriptions.showStamina)
         rightRows[#rightRows + 1] = { text = txt, swatch = sw }
         AlignSwatchColumn(leftRows)
         AlignSwatchColumn(rightRows)
@@ -21633,11 +21826,8 @@ function addon.settingsUI.BuildStatsTab(self, context)
                 local control, swatch, text = CreateCheckboxColor(statsBody, "StatsProForever" .. definition.key,
                     definition.label, definition.showKey, definition.colorKey,
                     cs.padX + column * CONFIG_COL_OFFSET, cs.y, nil, fullWidth and 360 or nil)
-                self.settingsDesign.AttachTooltip(control, function()
-                    local description = self.forever.settingsStatDescriptionKeys[definition.key]
-                    return self.settingsDesign.DisabledControlTooltip(control) or L(definition.label),
-                        description and L(description)
-                end)
+                self.settingsDesign.AttachStatDescription(control, definition.label,
+                    self.forever.settingsStatDescriptionKeys[definition.key])
                 subControls[#subControls + 1] = control
                 local colorRow = { text = text, swatch = swatch }
                 if fullWidth then

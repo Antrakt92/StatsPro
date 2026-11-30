@@ -816,4 +816,44 @@ for _, forever in ipairs({ false, true }) do
         check(test.getStyledLabelText('Health Regen / sec', 'short') == 'Здор/с:', 'short HP regeneration stays explicit')
     end
 end
+do
+    local env, addon, test = fixtures.loadStatsPro("enUS")
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local names = {
+        "MainStat", "Stamina", "Crit", "Haste", "Mastery", "Vers",
+        "Leech", "Avoidance", "Speed", "Dodge", "Parry", "Block", "Armor", "Stagger",
+    }
+    local english = {}
+    for _, locale in ipairs({ "enUS", "enGB", "ruRU", "deDE", "frFR", "esES",
+        "esMX", "itIT", "ptBR", "koKR", "zhCN", "zhTW" }) do
+        env.StatsProDB.account.forceLocale = locale
+        test.cacheSettings()
+        addon.profileRuntime.RefreshConfigControls()
+        for _, name in ipairs(names) do
+            local control = env["StatsPro" .. name .. "Check"]
+            env.GameTooltip:Hide()
+            for _, handler in ipairs(control.hooks.OnEnter or {}) do handler(control) end
+            local detail = env.GameTooltip.lines[2]
+            check(env.GameTooltip:IsShown() and detail and detail.left ~= "",
+                locale .. " " .. name .. " shows a stat description on hover")
+            if locale == "enUS" then
+                english[name] = detail.left
+            elseif locale ~= "enGB" then
+                check(detail.left ~= english[name], locale .. " " .. name .. " description is localized")
+            end
+            for _, handler in ipairs(control.hooks.OnLeave or {}) do handler(control) end
+            check(not env.GameTooltip:IsShown(), name .. " hides its tooltip when the pointer leaves")
+        end
+    end
+    env.StatsProDB.account.forceLocale = "enUS"
+    test.cacheSettings()
+    local offensive = env.StatsProOffensiveCheck
+    offensive:SetChecked(false)
+    offensive.scripts.OnClick(offensive)
+    local title, detail = env.StatsProMasteryCheck.statsProTooltipProvider()
+    check(title == "Requires Show Offensive Stats." and detail == english.Mastery,
+        "a disabled Retail stat shows the reason and still explains the stat")
+end
+
 print('Settings menus: ' .. checks .. ' checks passed')

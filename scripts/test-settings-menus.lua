@@ -817,7 +817,15 @@ for _, forever in ipairs({ false, true }) do
     end
 end
 do
-    local env, addon, test = fixtures.loadStatsPro("enUS")
+    local rating, haste, versFlat = 490, 23.5, 0.75
+    local restricted = {}
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        issecretvalue = function(value) return rawequal(value, restricted) end,
+        getCombatRating = function() return rating end,
+        getHaste = function() return haste end,
+        getCombatRatingBonus = function() return 8.25 end,
+        getVersatilityBonus = function() return versFlat end,
+    })
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     addon:OpenConfigMenu()
     local names = {
@@ -867,6 +875,74 @@ do
     local title, detail = env.StatsProMasteryCheck.statsProTooltipProvider()
     check(title == "Requires Show Offensive Stats." and detail == english.Mastery,
         "a disabled Retail stat shows the reason and still explains the stat")
+
+    for _, handler in ipairs(env.StatsProHasteCheck.hooks.OnEnter) do handler(env.StatsProHasteCheck) end
+    check(env.GameTooltip.lines[3].right == "490 | 23.50%", "Retail Haste shows its current rating and percentage")
+    for _, handler in ipairs(env.StatsProVersCheck.hooks.OnEnter) do handler(env.StatsProVersCheck) end
+    check(env.GameTooltip.lines[3].right == "490 | 9.00%", "Retail Versatility includes both percentage components")
+    versFlat = restricted
+    for _, handler in ipairs(env.StatsProVersCheck.hooks.OnEnter) do handler(env.StatsProVersCheck) end
+    check(env.GameTooltip.lines[3].right == "490", "a partial Versatility percentage is never shown as the total")
+    rating, haste = restricted, restricted
+    for _, handler in ipairs(env.StatsProHasteCheck.hooks.OnEnter) do handler(env.StatsProHasteCheck) end
+    check(#env.GameTooltip.lines == 2, "restricted Retail readings leave the description available")
+end
+
+do
+    local agility = 149
+    local restricted = {}
+    local env, addon = fixtures.loadStatsPro("enUS", {
+        forever = true,
+        issecretvalue = function(value) return rawequal(value, restricted) end,
+        foreverAPIs = {
+            UnitStat = function(_, index) return 20, index == 2 and agility or 20 end,
+            GetAttackPowerForStat = function(_, value) return value end,
+            GetRangedAttackPowerForStat = function(_, value) return value * 2 end,
+            HasSPEffectsAttackPower = function() return false end,
+            GetOverrideAPBySpellPower = function() return 0 end,
+            UnitAttackPower = function() return 175, 0, 0 end,
+            UnitRangedAttackPower = function() return 350, 0, 0 end,
+            GetCritChanceFromStat = function() return 0.0441 end,
+            GetDodgeChanceFromAttribute = function() return 0.0882 end,
+            GetRangedHaste = function() return 11, 7 end,
+            GetAverageItemLevel = function() return 30, 27 end,
+        },
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local function hover(control)
+        for _, frame in ipairs(env.__frames) do
+            if frame.allPointsTarget == control.statsProText and frame.hooks.OnEnter then
+                for _, handler in ipairs(frame.hooks.OnEnter) do handler(frame) end
+                return env.GameTooltip.lines
+            end
+        end
+        error("No stat label hover target")
+    end
+    local lines = hover(env.StatsProForeverAgility)
+    check(lines[3].left == "Current:" and lines[3].right == "149", "Forever reads effective Agility")
+    check(lines[4].left == "Melee attack power" and lines[4].right == "149"
+        and lines[5].left == "   Per point" and lines[5].right == "1"
+        and lines[6].left == "Ranged attack power" and lines[6].right == "298"
+        and lines[7].left == "   Per point" and lines[7].right == "2",
+        "Forever Settings shows confirmed attack power and per-point contributions")
+    local values = {}
+    for _, line in ipairs(lines) do values[line.left] = line.right end
+    check(values["Physical Crit from Agility"] == "4.41%" and values["Dodge from Agility"] == "8.82%",
+        "Forever Settings shows confirmed crit and dodge contributions")
+    agility = 160
+    check(hover(env.StatsProForeverAgility)[3].right == "160", "reopening samples the changed stat")
+    agility = restricted
+    check(#hover(env.StatsProForeverAgility) == 2, "restricted Agility leaves only the explanation")
+
+    lines = hover(env.StatsProForeverRangedHaste)
+    check(lines[3].right == "18.00%" and lines[4].left == "Base Ranged Haste"
+        and lines[4].right == "11.00%" and lines[5].right == "7.00%",
+        "Forever uses the same ranged haste breakdown as the HUD")
+    lines = hover(env.StatsProItemLevelCheck)
+    check(lines[2].left == "Equipped Item Level" and lines[2].right == "27"
+        and lines[3].left == "Overall Item Level" and lines[3].right == "30",
+        "Forever lists equipped and overall item levels separately")
 end
 
 print('Settings menus: ' .. checks .. ' checks passed')

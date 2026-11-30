@@ -11208,6 +11208,14 @@ function addon.forever.ApplyTooltipFont(tooltip, locale)
     end
 end
 
+function addon.forever.AddStatTooltipDetails(meta, add)
+    if meta.state == "stale" then add("Last reliable reading") end
+    if meta.state == "clean" and addon.forever.BuildAttackPowerTooltip then
+        addon.forever.BuildAttackPowerTooltip(meta, add)
+    end
+    if addon.forever.BuildStatTooltip then addon.forever.BuildStatTooltip(meta, add) end
+end
+
 function addon.forever.ShowStatTooltip(anchor, meta)
     local panel = anchor:GetParent()
     if not panel or panel.wasDragging then return false end
@@ -11231,11 +11239,7 @@ function addon.forever.ShowStatTooltip(anchor, meta)
     else
         tooltip:AddLine(title, 0.68, 0.83, 1)
     end
-    if meta.state == "stale" then add("Last reliable reading") end
-    if meta.state == "clean" then
-        if addon.forever.BuildAttackPowerTooltip then addon.forever.BuildAttackPowerTooltip(meta, add) end
-    end
-    if addon.forever.BuildStatTooltip then addon.forever.BuildStatTooltip(meta, add) end
+    addon.forever.AddStatTooltipDetails(meta, add)
     if #tooltip.lines == 1 then
         tooltip.lines = previousLines
         if tooltip:GetOwner() == anchor then tooltip:Hide() end
@@ -15000,11 +15004,12 @@ end
 function addon.settingsDesign.ShowControlTooltip(control)
     local provider = control.statsProTooltipProvider
     if type(provider) ~= "function" then return end
-    local title, detail = provider(control)
+    local title, detail, addDetails = provider(control)
     if not title or title == "" then return end
     GameTooltip:SetOwner(control, "ANCHOR_RIGHT")
     GameTooltip:AddLine(title, 1, 1, 1)
     if detail and detail ~= "" then GameTooltip:AddLine(detail, 0.72, 0.77, 0.75, true) end
+    if addDetails then addDetails(addon.settingsDesign.AddStatTooltipRow) end
     GameTooltip:Show()
 end
 
@@ -15069,9 +15074,78 @@ function addon.settingsDesign.ControlTextTooltip(control)
     return nil
 end
 
-function addon.settingsDesign.AttachStatDescription(control, labelKey, descriptionKey)
+function addon.settingsDesign.AddStatTooltipRow(label, value, style)
+    if value == nil then
+        GameTooltip:AddLine(L(label), 0.72, 0.80, 0.90, true)
+    elseif style == "rate" then
+        GameTooltip:AddDoubleLine("   " .. L(label), value, 0.61, 0.74, 0.86, 0.71, 0.82, 0.93)
+    else
+        GameTooltip:AddDoubleLine(L(label), value, 0.83, 0.88, 0.94, 0.97, 0.98, 1)
+    end
+end
+
+function addon.settingsDesign.AddForeverStatDetails(definition, group, add)
+    if definition.kind == "movement" then return end
+    local value, state, _, detail = addon.forever.ReadHUDRow(definition)
+    if state ~= "clean" or not SAFE_NUM.IsCleanFiniteNumber(value) then return end
+    local format = definition.kind == "percent" and "%.2f%%"
+        or (group == "utility" and "%.2f" or "%d")
+    add("Current:", string.format(format, value))
+    addon.forever.AddStatTooltipDetails({
+        key = definition.key, state = state, value = value, detail = detail,
+    }, add)
+end
+
+function addon.settingsDesign.AddRetailStatDetails(key, add)
+    if key == "showMainStat" or key == "showStamina" then
+        local id = key == "showStamina" and STAMINA_UNIT_STAT_ID or GetCurrentMainStatId()
+        local value = id and GetEffectiveStat(id)
+        if SAFE_NUM.IsCleanFiniteNumber(value) then
+            add(PRIMARY_STATS_BY_ID[id] and PRIMARY_STATS_BY_ID[id].label or "Stamina",
+                string.format("%d", value))
+        end
+        return
+    end
+    if addon.critRuntime.HasUnsettledSpecIdentity() then return end
+    local percent, ratingCR
+    if key == "showArmor" then
+        percent = cached.armorDRCurrent
+    elseif key == "showVersatility" then
+        ratingCR = CR_VERSATILITY_DAMAGE_DONE
+        local bonus = safeCall(GetCombatRatingBonus, ratingCR)
+        local flat = safeCall(GetVersatilityBonus, ratingCR)
+        if SAFE_NUM.IsCleanFiniteNumber(bonus) and SAFE_NUM.IsCleanFiniteNumber(flat) then
+            percent = bonus + flat
+        end
+    else
+        for _, definitions in ipairs({ OFFENSIVE_STATS, TERTIARY_STATS, DEFENSIVE_STATS }) do
+            for _, definition in ipairs(definitions) do
+                if definition.showKey == key then
+                    if definition.valueKind == "movement"
+                        or (definition.appliesFn and not definition.appliesFn()) then return end
+                    local read = definition.composite and SAFE_NUM.SafeCompositePercent
+                        or SAFE_NUM.SafeDisplayPercent
+                    local _, clean = read(definition.api)
+                    percent, ratingCR = clean, definition.ratingCR
+                    break
+                end
+            end
+        end
+    end
+    local _, rating
+    if ratingCR then _, rating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR) end
+    local percentText = SAFE_NUM.IsCleanFiniteNumber(percent) and string.format("%.2f%%", percent)
+    if rating and percentText then
+        add("Current:", string.format("%d | %s", rating, percentText))
+    elseif rating or percentText then
+        add("Current:", percentText or string.format("%d", rating))
+    end
+end
+
+function addon.settingsDesign.AttachStatDescription(control, labelKey, descriptionKey, addDetails)
     local function describe()
-        return addon.settingsDesign.DisabledControlTooltip(control) or L(labelKey), L(descriptionKey)
+        local title = addon.settingsDesign.DisabledControlTooltip(control) or L(labelKey)
+        return title, descriptionKey and L(descriptionKey), addDetails
     end
     addon.settingsDesign.AttachTooltip(control, describe)
 
@@ -21708,7 +21782,10 @@ function addon.settingsUI.BuildDependentStatGroup(self, parent, cursor, definiti
             entry.label, entry.key, entry.color,
             cursor.padX + (entry.column - 1) * CONFIG_COL_OFFSET,
             cursor.y - entry.row * rowPitch)
-        self.settingsDesign.AttachStatDescription(control, entry.label, self.settingsUI.retailStatDescriptions[entry.key])
+        self.settingsDesign.AttachStatDescription(control, entry.label,
+            self.settingsUI.retailStatDescriptions[entry.key], function(add)
+                self.settingsDesign.AddRetailStatDetails(entry.key, add)
+            end)
         subControls[#subControls + 1] = control
         columns[entry.column][#columns[entry.column] + 1] = {
             text = text,
@@ -21774,11 +21851,13 @@ function addon.settingsUI.BuildStatsTab(self, context)
         local control, sw, txt
         control, sw, txt = CreateCheckboxColor(statsBody, "StatsProMainStatCheck",
             "Show Main Stat", "showMainStat", "mainStat", cs.padX,                       rowY)
-        self.settingsDesign.AttachStatDescription(control, "Show Main Stat", self.settingsUI.retailStatDescriptions.showMainStat)
+        self.settingsDesign.AttachStatDescription(control, "Show Main Stat", self.settingsUI.retailStatDescriptions.showMainStat,
+            function(add) self.settingsDesign.AddRetailStatDetails("showMainStat", add) end)
         leftRows[#leftRows + 1]   = { text = txt, swatch = sw }
         control, sw, txt = CreateCheckboxColor(statsBody, "StatsProStaminaCheck",
             "Show Stamina",   "showStamina",  "stamina",  cs.padX + CONFIG_COL_OFFSET, rowY)
-        self.settingsDesign.AttachStatDescription(control, "Show Stamina", self.settingsUI.retailStatDescriptions.showStamina)
+        self.settingsDesign.AttachStatDescription(control, "Show Stamina", self.settingsUI.retailStatDescriptions.showStamina,
+            function(add) self.settingsDesign.AddRetailStatDetails("showStamina", add) end)
         rightRows[#rightRows + 1] = { text = txt, swatch = sw }
         AlignSwatchColumn(leftRows)
         AlignSwatchColumn(rightRows)
@@ -21839,7 +21918,9 @@ function addon.settingsUI.BuildStatsTab(self, context)
                     definition.label, definition.showKey, definition.colorKey,
                     cs.padX + column * CONFIG_COL_OFFSET, cs.y, nil, fullWidth and 360 or nil)
                 self.settingsDesign.AttachStatDescription(control, definition.label,
-                    self.forever.settingsStatDescriptionKeys[definition.key])
+                    self.forever.settingsStatDescriptionKeys[definition.key], function(add)
+                        self.settingsDesign.AddForeverStatDetails(definition, group, add)
+                    end)
                 subControls[#subControls + 1] = control
                 local colorRow = { text = text, swatch = swatch }
                 if fullWidth then
@@ -21865,11 +21946,20 @@ function addon.settingsUI.BuildStatsTab(self, context)
     do
         local rowY = cs.y
         local leftRows, rightRows = {}, {}
-        local sw, txt
+        local itemLevel, sw, txt
         if not addon.forever.enabled or addon.forever.capabilities.itemLevel then
-        _, sw, txt = CreateCheckboxColor(statsBody, "StatsProItemLevelCheck",
+        itemLevel, sw, txt = CreateCheckboxColor(statsBody, "StatsProItemLevelCheck",
             "Show Item Level", "showItemLevel", "itemLevel", cs.padX, rowY,
             function(checked) if checked then addon.itemLevelRuntime.MarkDirty() end end)
+        if addon.forever.enabled then
+            self.settingsDesign.AttachStatDescription(itemLevel, "Show Item Level", nil, function(add)
+                local ok, overall, equipped = pcall(GetAverageItemLevel)
+                if not ok or not IsCleanNonNegativeNumber(overall) or not IsCleanNonNegativeNumber(equipped) then return end
+                self.forever.AddStatTooltipDetails({
+                    key = "ItemLevel", state = "clean", detail = { equipped = equipped, overall = overall },
+                }, add)
+            end)
+        end
         leftRows[#leftRows + 1] = { text = txt, swatch = sw }
         end
         -- Durability swatch is the override color used when Auto Color is OFF.

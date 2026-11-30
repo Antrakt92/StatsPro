@@ -394,6 +394,7 @@ local function makeFrame(name, setFontResult, parent)
     function frame:SetMovable(value) self.movable = value ~= false end
     function frame:IsMovable() return self.movable == true end
     function frame:EnableMouse(value) self.mouseEnabled = value ~= false end
+    function frame:EnableMouseMotion(value) self.mouseMotionEnabled = value == true end
     function frame:EnableKeyboard(value) self.keyboardEnabled = value == true end
     function frame:SetPropagateKeyboardInput(value) self.propagateKeyboardInput = value == true end
     function frame:IsMouseEnabled() return self.mouseEnabled == true end

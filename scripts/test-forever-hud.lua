@@ -1126,6 +1126,23 @@ check(not foundArchon, "Archon Settings control absent")
 local _, compoundDetail = env.StatsProForeverMeleeHit.statsProTooltipProvider(env.StatsProForeverMeleeHit)
 check(compoundDetail == "Reduces the chance for these attacks or spells to miss.",
     "Melee Hit in Settings explains hit chance")
+for _, key in ipairs({ "Strength", "RangedCrit", "SpellPenetration" }) do
+    local control = env["StatsProForever" .. key]
+    local labelHover
+    for _, frame in ipairs(env.__frames) do
+        if frame.allPointsTarget == control.statsProText and frame.hooks.OnEnter then
+            labelHover = frame
+            break
+        end
+    end
+    check(labelHover and labelHover.mouseMotionEnabled, key .. " label accepts hover")
+    for _, handler in ipairs(labelHover.hooks.OnEnter) do handler(labelHover) end
+    check(env.GameTooltip:GetOwner() == labelHover
+        and env.GameTooltip.lines[2].left == addon.forever.settingsStatDescriptionKeys[key],
+        key .. " label displays its stat description")
+    for _, handler in ipairs(labelHover.hooks.OnLeave) do handler(labelHover) end
+    check(not env.GameTooltip:IsShown(), key .. " tooltip closes when the pointer leaves its label")
+end
 for _, group in ipairs({ "offensive", "defensive", "utility" }) do
     local master = env["StatsProForever" .. group .. "Master"]
     local row = addon.forever.rows[group][1]

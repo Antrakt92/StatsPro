@@ -15070,9 +15070,21 @@ function addon.settingsDesign.ControlTextTooltip(control)
 end
 
 function addon.settingsDesign.AttachStatDescription(control, labelKey, descriptionKey)
-    addon.settingsDesign.AttachTooltip(control, function()
+    local function describe()
         return addon.settingsDesign.DisabledControlTooltip(control) or L(labelKey), L(descriptionKey)
-    end)
+    end
+    addon.settingsDesign.AttachTooltip(control, describe)
+
+    -- The checkbox only receives mouse events inside its square. Follow the
+    -- FontString's bounds so the separate label works after realignment, too.
+    local labelHover = CreateFrame("Frame", nil, control)
+    labelHover:SetAllPoints(control.statsProText)
+    if type(labelHover.EnableMouseMotion) == "function" then
+        labelHover:EnableMouseMotion(true)
+    else
+        labelHover:EnableMouse(true)
+    end
+    addon.settingsDesign.AttachTooltip(labelHover, describe)
 end
 
 function addon.settingsDesign.RefreshControl(control)

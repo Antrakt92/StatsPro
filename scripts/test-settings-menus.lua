@@ -824,6 +824,12 @@ do
         "MainStat", "Stamina", "Crit", "Haste", "Mastery", "Vers",
         "Leech", "Avoidance", "Speed", "Dodge", "Parry", "Block", "Armor", "Stagger",
     }
+    local labelTargets = {}
+    for _, frame in ipairs(env.__frames) do
+        if frame.allPointsTarget and frame.hooks.OnEnter then
+            labelTargets[frame.allPointsTarget] = frame
+        end
+    end
     local english = {}
     for _, locale in ipairs({ "enUS", "enGB", "ruRU", "deDE", "frFR", "esES",
         "esMX", "itIT", "ptBR", "koKR", "zhCN", "zhTW" }) do
@@ -837,12 +843,19 @@ do
             local detail = env.GameTooltip.lines[2]
             check(env.GameTooltip:IsShown() and detail and detail.left ~= "",
                 locale .. " " .. name .. " shows a stat description on hover")
+            local label = labelTargets[control.statsProText]
+            check(label and label.mouseMotionEnabled and not label.mouseEnabled,
+                name .. " has a hover-only target over its visible label")
+            for _, handler in ipairs(control.hooks.OnLeave or {}) do handler(control) end
+            for _, handler in ipairs(label.hooks.OnEnter) do handler(label) end
+            check(env.GameTooltip:GetOwner() == label and env.GameTooltip.lines[2].left == detail.left,
+                locale .. " " .. name .. " shows the same description over the label")
             if locale == "enUS" then
                 english[name] = detail.left
             elseif locale ~= "enGB" then
                 check(detail.left ~= english[name], locale .. " " .. name .. " description is localized")
             end
-            for _, handler in ipairs(control.hooks.OnLeave or {}) do handler(control) end
+            for _, handler in ipairs(label.hooks.OnLeave) do handler(label) end
             check(not env.GameTooltip:IsShown(), name .. " hides its tooltip when the pointer leaves")
         end
     end

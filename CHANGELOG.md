@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.27.0 - 30-Nov-2026 — Stat details in Settings
+
+- Hover a stat name or checkbox on the Stats tab to see what it does and the values available for your character.
+- Rated stats show their current rating and percentage when available. The explanation stays visible when the game restricts the readings.
+
 ## 1.26.3 - 29-Nov-2026 — Keep stat readings visible and tooltips on screen
 
 - Keep the last readable values for Crit, Versatility, and other offensive, primary, defensive, and tertiary stats when live readings or formatting are temporarily unavailable. Resume live updates when the game can display them.

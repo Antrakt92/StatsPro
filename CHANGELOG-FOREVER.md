@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.27.0 - 30-Nov-2026 — Stat breakdowns in Settings
+
+- Hover a stat name or checkbox on the Stats tab to see what it does, its current value, and the same confirmed breakdowns shown on the HUD.
+- See contributions such as attack power per point of Agility, critical strike and dodge from Agility, and haste from ammunition. The Item Level tooltip shows equipped and overall levels separately.
+
 ## 1.26.2 - 29-Nov-2026 — Keep stat tooltips on screen
 
 - Open stat tooltips on the side with available space near a screen edge. Keep their position stable if the game temporarily cannot read the HUD position.

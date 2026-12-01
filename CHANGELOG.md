@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.27.2 - 01-Dec-2026 — Archon target refresh
+
+- Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.
+
 ## 1.27.1 - 30-Nov-2026 — Archon target refresh
 
 - Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.

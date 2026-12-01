@@ -81,7 +81,7 @@ local env = setmetatable({
     end,
 }, { __index = _G })
 env._G = env
-local addon = {}
+local addon = { profileRuntime = { ReadCombatState = function() return false end } }
 setfenv(assert(loadfile(source)), env)("StatsPro", addon)
 local F = addon.forever
 assert(F.enabled)

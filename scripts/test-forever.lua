@@ -59,12 +59,18 @@ for _, rows in pairs(F.rows) do
 end
 local count = 0
 for _ in pairs(catalogue) do count = count + 1 end
-assert(count == 47, "catalogue completeness")
+assert(count == 48, "catalogue completeness including HP5")
 local function Expect(key, expected, expectedState)
     local value, state = catalogue[key].Read()
     assert(rawequal(value, expected), key .. " value")
     assert(state == expectedState, key .. " state")
 end
+GetHealthRegen = function() return 8.25, 2 end
+Expect("HealthRegen", 8.25, "clean")
+Expect("HealthRegenHP5", 41.25, "clean")
+GetHealthRegen = function() return 1e308, nil end
+Expect("HealthRegenHP5", nil, "unknown")
+GetHealthRegen = nil
 UnitStat = function(unit, index)
     assert(unit == "player")
     return index, index * 10, 0, 0

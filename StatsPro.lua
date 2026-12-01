@@ -5523,7 +5523,7 @@ do
         -- Separate envelopes prevent silently importing another client's stat choices.
         transfer.prefix = "SPF1:"
         -- Newest first: each older published schema omits a suffix of additions.
-        transfer.legacyStatsNewestFirst = { "showHealthRegen", "showOffhandHit" }
+        transfer.legacyStatsNewestFirst = { "showHealthRegenHP5", "showHealthRegen", "showOffhandHit" }
         local known = {}
         for _, field in ipairs(transfer.fields) do known[field.id] = true end
         for _, group in ipairs({ "character", "offensive", "defensive", "utility" }) do
@@ -9346,7 +9346,7 @@ local function CacheSettings()
             + (cached.showCastingManaRegen and 1 or 0)
             + (cached.showManaRegenMP5 and 1 or 0)
             + (cached.showCastingManaRegenMP5 and 1 or 0)
-        cached.shareManaRegenSample = manaRows > 1
+        cached.shareRegenSample = manaRows > 1 or (cached.showHealthRegen and cached.showHealthRegenHP5)
     end
     cached.updateInterval = GetNumberDB("updateInterval")
     cached.fontSize = GetNumberDB("fontSize")
@@ -12345,7 +12345,7 @@ function addon.forever.FormatHUDValue(definition, group, color, value, suffix)
 end
 
 function addon.forever.BuildLines(group, labels, ratings, values, hideZero, tooltipRows)
-    local shareSample = group == "offensive" or (group == "utility" and cached.shareManaRegenSample)
+    local shareSample = group == "offensive" or (group == "utility" and cached.shareRegenSample)
     local sample = shareSample and {} or nil
     for _, definition in ipairs(addon.forever.rows[group]) do
         if cached[definition.showKey] then
@@ -12364,7 +12364,7 @@ function addon.forever.BuildLines(group, labels, ratings, values, hideZero, tool
                 if not SAFE_NUM.IsCleanFiniteNumber(value) then state = "unknown" end
             end
             local pending = addon.forever.pendingHUDZeros
-            if (group ~= "utility" or definition.key == "HealthRegen") and state == "clean" and value == 0
+            if (group ~= "utility" or definition.confirmHUDZero) and state == "clean" and value == 0
                 and lastClean[rowKey] ~= nil and lastClean[rowKey] ~= 0 then
                 -- A single zero between readable samples can be transitional.
                 -- Only two consecutive ticker reads can confirm it.
@@ -12397,17 +12397,19 @@ function addon.forever.BuildLines(group, labels, ratings, values, hideZero, tool
                 local displayState = state
                 if state == "unknown" then
                     placeholder = true
-                elseif state == "secret" and definition.restrictedMP5FallbackLabel then
+                elseif state == "secret" and definition.rateSeconds == 5 then
                     local formatted = addon.forever.FormatRestrictedMP5(value)
                     if type(formatted) == "string" then
                         text = "|cff" .. valueColor .. formatted .. suffix .. "|r"
-                    else
+                    elseif definition.restrictedMP5FallbackLabel then
                         label = definition.restrictedMP5FallbackLabel
                         if visibilitySuffix == ":casting" then
                             label = "Casting Mana Regen / sec"
                         end
                         local rawSuffix = hideLabel and addon.forever.RateSuffix(cached.activeLabelsLocale, 1) or ""
                         text, placeholder = SAFE_NUM.FormatColorNumber(valueColor, value, "%.2f" .. rawSuffix, rawSuffix)
+                    else
+                        placeholder = true
                     end
                 else
                     text, placeholder = addon.forever.FormatHUDValue(definition, group, valueColor, value, suffix)
@@ -21909,7 +21911,7 @@ function addon.settingsUI.BuildStatsTab(self, context)
             local column = 0
             for index, definition in ipairs(rows) do
                 -- The full regeneration label can exceed a half-width row in Settings.
-                local fullWidth = definition.key == "HealthRegen"
+                local fullWidth = definition.fullWidthSetting
                 if fullWidth and column == 1 then
                     CursorAdvance(cs, 26)
                     column = 0

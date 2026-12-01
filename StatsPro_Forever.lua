@@ -423,6 +423,25 @@ local function ReadRegenCombatState()
     return inCombat
 end
 
+local function ReadHealthRegen(seconds, sample)
+    local rate = sample and sample.healthRegen
+    if not rate then
+        local inCombat = ReadRegenCombatState()
+        local value, state, suffix
+        if inCombat == nil then
+            state = "unknown"
+        else
+            value, state = Read("GetHealthRegen", inCombat and 2 or 1)
+            suffix = inCombat and ":combat" or ":resting"
+        end
+        rate = { value = value, state = state, suffix = suffix }
+        if sample then sample.healthRegen = rate end
+    end
+    local value, state = rate.value, rate.state
+    if state == "clean" and seconds == 5 then value, state = Classify(value * 5) end
+    return value, state, rate.suffix
+end
+
 local function ReadAdaptiveManaRegenMP5(showBaseAlongsideCasting, sample)
     -- Profiles that select both rows keep distinct fixed rates.
     local inCombat = false
@@ -530,11 +549,16 @@ RegenRow("CastingManaRegen", "Casting Mana Regen / sec", function(sample) return
 RegenRow("ManaRegenMP5", "Mana Regen / 5 sec", ReadAdaptiveManaRegenMP5, 5, "Mana Regen / sec")
 RegenRow("CastingManaRegenMP5", "Casting Mana Regen / 5 sec",
     function(sample) return ReadManaRegenMP5(2, sample) end, 5, "Casting Mana Regen / sec")
--- The character sheet uses the normal rate in its Spirit tooltip. The second
--- return is a separate combat-only rate and can legitimately be zero.
-local healthRegen = RegenRow("HealthRegen", "Health Regen / sec", Scalar("GetHealthRegen", 1), 1)
-healthRegen.colorKey = "foreverHealing"
-healthRegen.showDashWhenUnavailable = true
+for _, seconds in ipairs({ 1, 5 }) do
+    local hp5 = seconds == 5
+    local row = RegenRow(hp5 and "HealthRegenHP5" or "HealthRegen",
+        hp5 and "Health Regen / 5 sec" or "Health Regen / sec",
+        function(sample) return ReadHealthRegen(seconds, sample) end, seconds)
+    row.colorKey = "foreverHealing"
+    row.showDashWhenUnavailable = true
+    row.confirmHUDZero = true
+    row.fullWidthSetting = true
+end
 Row("utility", "MovementSpeed", "Movement Speed", MovementSpeed, "movement", "speed")
 
 F.defaults.showMainStat = false
@@ -846,6 +870,7 @@ for locale, components in pairs(localeComponents) do
         for _, row in ipairs(rows) do
             local key = row.key
             local short = key == "HealthRegen" and healthRegenLabels[locale][2]
+                or key == "HealthRegenHP5" and (healthRegenLabels[locale][2]:gsub("/", "/5"))
                 or components[key] and Abbreviate(components[key])
             local mode, stat = key:match("^(Melee)(.+)$")
             if not mode then mode, stat = key:match("^(Ranged)(.+)$") end
@@ -1624,16 +1649,28 @@ do
     })
 
     describe({ "HealthRegen" }, {
-        "Health recovered per second from normal regeneration.",
-        "Сколько здоровья восстанавливается за секунду за счёт обычной регенерации.",
-        "Gesundheit, die durch normale Regeneration pro Sekunde wiederhergestellt wird.",
-        "Points de vie récupérés par seconde grâce à la régénération normale.",
-        "Salud recuperada por segundo mediante la regeneración normal.",
-        "Salute recuperata al secondo tramite la rigenerazione normale.",
-        "Vida recuperada por segundo pela regeneração normal.",
-        "일반 회복으로 초당 회복하는 생명력입니다.",
-        "普通生命回复每秒恢复的生命值。",
-        "一般生命恢復每秒回復的生命值。",
+        "Health regenerated per second. Uses the current combat or out-of-combat rate.",
+        "Восстановление здоровья за секунду с учётом того, идёт ли бой.",
+        "Gesundheitsregeneration pro Sekunde, abhängig davon, ob du im Kampf bist.",
+        "Points de vie régénérés par seconde, selon que vous êtes en combat ou hors combat.",
+        "Salud regenerada por segundo, según si estás en combate o fuera de él.",
+        "Salute rigenerata al secondo, in base allo stato di combattimento.",
+        "Vida regenerada por segundo, conforme você esteja em combate ou fora dele.",
+        "전투 상태에 따른 초당 생명력 회복량입니다.",
+        "根据当前是否处于战斗中显示每秒生命回复量。",
+        "依目前是否處於戰鬥中顯示每秒生命恢復量。",
+    })
+    describe({ "HealthRegenHP5" }, {
+        "Health regenerated per 5 seconds. Uses the current combat or out-of-combat rate.",
+        "Восстановление здоровья за 5 секунд с учётом того, идёт ли бой.",
+        "Gesundheitsregeneration pro 5 Sekunden, abhängig davon, ob du im Kampf bist.",
+        "Points de vie régénérés toutes les 5 secondes, selon que vous êtes en combat ou hors combat.",
+        "Salud regenerada cada 5 segundos, según si estás en combate o fuera de él.",
+        "Salute rigenerata ogni 5 secondi, in base allo stato di combattimento.",
+        "Vida regenerada a cada 5 segundos, conforme você esteja em combate ou fora dele.",
+        "전투 상태에 따른 5초당 생명력 회복량입니다.",
+        "根据当前是否处于战斗中显示每5秒生命回复量。",
+        "依目前是否處於戰鬥中顯示每5秒生命恢復量。",
     })
 
     F.settingsStatDescriptionKeys.ManaRegenMP5 = F.manaRegenTooltip
@@ -2224,7 +2261,8 @@ do
         elseif key == "Spirit" then
             if readClean("UnitStat", 2, "player", 5) ~= value then return end
             addScaled(add, "Health Regen from Spirit / 5 sec (standing)", readClean("GetHealthRegenFromSpirit", 1), 3.75, "%.2f")
-            addScaled(add, "Health Regen / 5 sec", readClean("GetHealthRegen", 1), 5, "%.2f")
+            local health, healthState = ReadHealthRegen(5)
+            if healthState == "clean" then addNumber(add, "Health Regen / 5 sec", health, "%.2f") end
             if canUseMana() then
                 addScaled(add, "Mana Regen from Spirit / 5 sec", readClean("GetManaRegenFromSpirit", 1), 5, "%.2f")
                 addScaled(add, "Mana Regen / 5 sec", readClean("GetManaRegen", 1), 5, "%.2f")

@@ -805,6 +805,9 @@ for _, forever in ipairs({ false, true }) do
             local caption = env.StatsProForeverHealthRegenText
             check(caption:GetText() == addon.forever.Translate('Health Regen / sec', locale)
                 and caption:GetWidth() >= caption:GetUnboundedStringWidth(), locale .. ' HP regeneration fits in Settings')
+            local hp5 = env.StatsProForeverHealthRegenHP5Text
+            check(hp5:GetText() == addon.forever.Translate('Health Regen / 5 sec', locale)
+                and hp5:GetWidth() >= hp5:GetUnboundedStringWidth(), locale .. ' HP5 fits in Settings')
         end
     end
     if forever then
@@ -814,6 +817,7 @@ for _, forever in ipairs({ false, true }) do
         check(health.points[1][3] > env.StatsProForeverMovementSpeed.points[1][3],
             'HP regeneration has its own row above movement speed')
         check(test.getStyledLabelText('Health Regen / sec', 'short') == 'Здор/с:', 'short HP regeneration stays explicit')
+        check(test.getStyledLabelText('Health Regen / 5 sec', 'short') == 'Здор/5с:', 'short HP5 stays explicit')
     end
 end
 do

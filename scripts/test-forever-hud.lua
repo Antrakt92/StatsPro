@@ -235,10 +235,11 @@ do
     check(legacy.values.showMeleeHit == true and legacy.values.showSpellCrit == false,
         "legacy transfer retains explicit stat choices")
     check(legacy.values.showOffhandHit == nil, "legacy transfer has no Offhand Hit choice")
-    local destination = { showOffhandHit = true, showMeleeHit = false, showSpellCrit = true, showHealthRegen = true }
+    local destination = { showOffhandHit = true, showMeleeHit = false, showSpellCrit = true,
+        showHealthRegen = true, showHealthRegenHP5 = true }
     local imported = transfer.BuildImportedSettings(destination, legacy, { stats = true })
     check(imported and imported.showOffhandHit == true and imported.showMeleeHit == true
-        and imported.showSpellCrit == false and imported.showHealthRegen == true,
+        and imported.showSpellCrit == false and imported.showHealthRegen == true and imported.showHealthRegenHP5 == true,
         "legacy import preserves the destination's later stat choices")
     check(destination.showMeleeHit == false, "legacy import builds detached settings")
     destination.showOffhandHit = nil
@@ -251,7 +252,13 @@ do
     check(imported and imported.showOffhandHit == current.values.showOffhandHit,
         "current import still applies its explicit Offhand Hit choice")
     check(imported.showHealthRegen == false, "current import applies its explicit disabled HP regeneration")
+    check(imported.showHealthRegenHP5 == false, "current import applies its explicit disabled HP5")
     local previousPayload = assert(transfer.Base64Decode(export:match("^SPF1:%x+:([A-Za-z0-9+/=]+)")))
+    previousPayload = previousPayload:gsub("\nshowHealthRegenHP5=[^\n]+", "", 1)
+    local beforeHP5 = assert(transfer.Parse(test.profileTransfer.encodePayload(previousPayload)))
+    imported = transfer.BuildImportedSettings(destination, beforeHP5, { stats = true })
+    check(imported.showHealthRegen == false and imported.showHealthRegenHP5 == true,
+        "previous export applies HP/s and preserves the destination's HP5")
     previousPayload = previousPayload:gsub("\nshowHealthRegen=[^\n]+", "", 1)
     local previous = transfer.Parse(test.profileTransfer.encodePayload(previousPayload))
     check(previous and previous.values.showOffhandHit ~= nil and previous.values.showHealthRegen == nil,
@@ -577,52 +584,78 @@ local function hasStat(block, label, expected)
     return false
 end
 do
-    local inCombat, resting, fighting = false, 18.25, nil
+    local inCombat, resting, fighting = false, 18.25, 2.50
+    local reads = 0
+    local restricted, nextRestricted = {}, {}
+    local canFormatHP5 = true
     local healthEnv, healthAddon, healthTest = fixtures.loadStatsPro("enUS", {
         forever = true,
         unitGUID = function() return "Player-ForeverHealthRegen" end,
         inCombatLockdown = function() return inCombat end,
-        foreverAPIs = { GetHealthRegen = function() return resting, fighting end },
+        issecretvalue = function(value) return rawequal(value, restricted) or rawequal(value, nextRestricted) end,
+        roundToNearestString = function(value) return value == restricted and "4.00" or "4.50" end,
+        abbreviateNumbers = function(value)
+            if value == 2.05 then return "10.25" end
+            if canFormatHP5 then return value == restricted and "20.00" or "22.50" end
+        end,
+        foreverAPIs = { GetHealthRegen = function()
+            reads = reads + 1
+            return resting, fighting
+        end },
     })
     healthEnv.__fireEvent("PLAYER_ENTERING_WORLD")
     local settings = healthTest.profileState().settings
-    check(settings.showHealthRegen == false, "HP regeneration is opt-in on existing and fresh profiles")
+    check(settings.showHealthRegen == false and settings.showHealthRegenHP5 == false,
+        "HP regeneration rows are opt-in")
     settings.displayMode, settings.showTertiary, settings.hideZeroTertiary = "flat", true, false
     healthTest.cacheSettings()
     healthAddon:OpenConfigMenu()
-    local control = assert(healthEnv.StatsProForeverHealthRegen)
-    control:SetChecked(true)
-    control.scripts.OnClick(control)
-    check(healthTest.profileState().settings.showHealthRegen == true, "the Utility checkbox enables HP regeneration")
-    local function displays(value)
+    for _, control in ipairs({ healthEnv.StatsProForeverHealthRegen, healthEnv.StatsProForeverHealthRegenHP5 }) do
+        control:SetChecked(true)
+        control.scripts.OnClick(control)
+    end
+    check(settings.showHealthRegen and settings.showHealthRegenHP5, "the Utility checkboxes enable both rates")
+    local function displays(perSecond, perFive)
+        local before = reads
         for _, block in ipairs(healthTest.buildRenderBlocks()) do
-            if block.splitKey == "splitTertiary" then return hasStat(block, "Health Regen / sec", value) end
+            if block.splitKey == "splitTertiary" then
+                check(reads == before + 1, "both health rows share one API reading per HUD pass")
+                return hasStat(block, "Health Regen / sec", perSecond)
+                    and hasStat(block, "Health Regen / 5 sec", perFive)
+            end
         end
     end
-    check(displays("18.25"), "HUD displays the unscaled character-sheet rate")
+    check(displays("18.25", "91.25"), "both HUD rows use the normal rate when out of combat")
     healthEnv.__fireEvent("PLAYER_REGEN_DISABLED")
-    inCombat, fighting = true, 0
-    check(displays("18.25"), "zero combat-specific rate never replaces the character-sheet rate")
-    resting = 21.50
-    check(displays("21.50"), "a live change to the character-sheet rate is visible in combat")
-    resting, fighting = nil, 2.50
-    check(displays("21.50"), "unavailable character-sheet rate keeps its last reliable reading")
-    resting = 0
-    check(displays("21.50"), "a single zero preserves the last healthy sample")
+    check(displays("2.50", "12.50"), "combat-start event selects the combat rate before the combat API settles")
+    inCombat, resting, fighting = true, 21.50, 3.25
+    check(displays("3.25", "16.25"), "live combat regen changes update both rows")
+    fighting = nil
+    check(displays("3.25", "16.25"), "an unavailable combat rate retains only earlier combat readings")
+    fighting = restricted
+    check(displays("4.00", "20.00"), "protected HP5 is scaled by the native formatter")
+    fighting = nextRestricted
+    check(displays("4.50", "22.50"), "a second protected rate replaces the first live reading")
+    canFormatHP5 = false
+    check(displays("4.50", "16.25"), "when native scaling fails, HP5 keeps the last clean combat value")
+    fighting = 0
+    check(displays("3.25", "16.25"), "a single zero preserves the last healthy sample")
     tickHUD(healthEnv, 5)
     tickHUD(healthEnv, 5)
-    check(displays("0.00"), "a confirmed zero replaces last-known HP regeneration")
+    check(displays("0.00", "0.00"), "a confirmed combat zero replaces both last-known rates")
     settings.hideZeroTertiary = true
     healthTest.cacheSettings()
-    check(not displays("0.00"), "Hide Zero suppresses zero HP regeneration")
+    check(not displays("0.00", "0.00"), "Hide Zero suppresses zero HP regeneration")
     resting = 20.75
     healthEnv.__fireEvent("PLAYER_REGEN_ENABLED")
-    check(displays("20.75"), "combat-end event restores the out-of-combat rate before the combat API settles")
+    check(displays("20.75", "103.75"), "combat-end restores both normal rates before the combat API settles")
     local code = healthAddon.profileTransfer.Serialize("HP regen", settings, { stats = true })
     local parsed = assert(healthAddon.profileTransfer.Parse(code))
     local imported = healthAddon.profileTransfer.BuildImportedSettings({}, parsed, { stats = true })
-    check(imported.showHealthRegen == true, "HP regeneration survives stats export and import")
-    check(retailEnv.StatsProForeverHealthRegen == nil and not retailAddon.profileTransfer.fieldByID.showHealthRegen,
+    check(imported.showHealthRegen == true and imported.showHealthRegenHP5 == true,
+        "both health regeneration choices survive stats export and import")
+    check(retailEnv.StatsProForeverHealthRegen == nil and not retailAddon.profileTransfer.fieldByID.showHealthRegenHP5
+        and not retailAddon.profileTransfer.fieldByID.showHealthRegen,
         "Retail has no HP regeneration setting or transfer field")
 end
 do

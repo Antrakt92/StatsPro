@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.28.0 - 01-Dec-2026 — Health regeneration per five seconds
+
+- Enable **Health Regen / 5 sec** under **Stats → Utility** to show HP5 alongside or instead of health regeneration per second.
+- Both health regeneration rows switch to the combat rate in battle and return to the normal rate afterward. If the current reading is temporarily unavailable, each row can keep the last readable value for that mode.
+
 ## 1.27.0 - 30-Nov-2026 — Stat breakdowns in Settings
 
 - Hover a stat name or checkbox on the Stats tab to see what it does, its current value, and the same confirmed breakdowns shown on the HUD.

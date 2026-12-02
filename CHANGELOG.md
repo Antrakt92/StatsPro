@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.28.0 - 03-Dec-2026 — Visual HUD layout editor
+
+- Open **Layout** to edit a live preview of your HUD. Drag the grip on the left to reorder rows, or drag individual cells to snap them into place.
+- Click a label, rating, or percentage cell to select its column, then choose **Left**, **Center**, or **Right**. Dragging stays inside the existing grid and keeps the HUD width stable.
+- Adjust row and column spacing, check the result with **HUD Preview**, and save with **Apply**. Use **Undo** or **Reset Layout** to restore an earlier or default arrangement.
+- Use consistent stat labels across the HUD, the Stats tab, and the layout editor in each supported language.
+- Added support for WoW 12.1.7.
+- Improved recovery when the game restricts the Settings color picker.
+
 ## 1.27.2 - 01-Dec-2026 — Archon target refresh
 
 - Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.

@@ -457,14 +457,31 @@ for _, forever in ipairs({ false, true }) do
     check(picker:GetFrameStrata() == oldStrata and picker:GetFrameLevel() == oldLevel,
         'closing owned color picker restores its prior layers')
     local originalStrata = picker.GetFrameStrata
-    picker.GetFrameStrata = function() return restrictedStrata end
+    local rejectLayerRead = false
+    picker.GetFrameStrata = function()
+        if rejectLayerRead then error('layer read blocked') end
+        return restrictedStrata
+    end
     fire(swatch, 'OnClick')
     check(picker:IsShown() and picker:GetFrameLevel() == oldLevel,
         'the picker opens on its native layer when its strata is restricted')
     env.__cancelColorPicker()
-    picker.GetFrameStrata = originalStrata
-    check(not picker:IsShown() and picker:GetFrameStrata() == oldStrata and picker:GetFrameLevel() == oldLevel,
+    check(not picker:IsShown() and originalStrata(picker) == oldStrata and picker:GetFrameLevel() == oldLevel,
         'cancel never writes a restricted layer back to the shared picker')
+    rejectLayerRead = true
+    fire(swatch, 'OnClick')
+    check(picker:IsShown() and picker:GetFrameLevel() == oldLevel,
+        'a rejected layer read keeps the native color picker usable')
+    env.__cancelColorPicker()
+    picker.GetFrameStrata = originalStrata
+    fire(swatch, 'OnClick')
+    local originalSetStrata = picker.SetFrameStrata
+    picker.SetFrameStrata = function() error('layer restoration blocked') end
+    env.__cancelColorPicker()
+    picker.SetFrameStrata = originalSetStrata
+    check(not picker:IsShown() and not swatch.statsProActive and picker:GetFrameLevel() == oldLevel,
+        'a rejected strata restore still closes the preview and restores the frame level')
+    picker:SetFrameStrata(oldStrata)
     env.ColorPickerFrame = nil
     check(pcall(fire, swatch, 'OnClick'), 'a missing Blizzard picker does not interrupt Settings')
     env.ColorPickerFrame = picker

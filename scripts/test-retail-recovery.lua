@@ -2819,6 +2819,7 @@ end
 
 if not forever then
     local level, armor, combat, restricted = 80, 2500, false, false
+    local rating, ratingBonus = 490, 10
     local env, addon, test = loadStatsPro("enUS", {
         unitClassToken = "MAGE", specIndex = 1, specID = 64,
         statsProDB = {
@@ -2827,8 +2828,8 @@ if not forever then
             showDefensive = true, showArmor = true, showDodge = false, showParry = false, showBlock = false,
             showStagger = false, hideZeroDefensive = true,
         },
-        getCombatRating = function() if not restricted then return 490 end end,
-        getCombatRatingBonus = function() return restricted and -9 or (level == 80 and 10 or 20) end,
+        getCombatRating = function() if not restricted then return rating end end,
+        getCombatRatingBonus = function() return restricted and -9 or (level == 80 and ratingBonus or 20) end,
         getVersatilityBonus = function() return restricted and -9 or 2 end,
         unitArmor = function() return 0, armor end,
         unitEffectiveLevel = function() return level end,
@@ -2840,6 +2841,17 @@ if not forever then
     assert(addon:RunUpdateStatsSafe())
     local blocks = test.buildRenderBlocks()
     assert(plain(blocks[2].values[1]) == "12.0%" and plain(blocks[4].values[1]) == "25.0%")
+    -- A new stat modifier contributes through the native rating and percentage APIs.
+    -- Do not multiply the full rating or add the modifier a second time.
+    rating, ratingBonus = 510, 10.4
+    env.__fireEvent("COMBAT_RATING_UPDATE")
+    assert(addon:RunUpdateStatsSafe())
+    blocks = test.buildRenderBlocks()
+    assert(plain(blocks[2].ratings[1]) == "510 |" and plain(blocks[2].values[1]) == "12.4%",
+        "a secondary-rating modifier uses the new native rating and bonus")
+    rating, ratingBonus = 490, 10
+    env.__fireEvent("COMBAT_RATING_UPDATE")
+    assert(addon:RunUpdateStatsSafe())
     combat, restricted = true, true
     env.__fireEvent("PLAYER_REGEN_DISABLED")
     env.__fireEvent("PLAYER_LEVEL_CHANGED", 80, 80, false)

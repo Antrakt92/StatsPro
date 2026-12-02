@@ -14601,8 +14601,10 @@ function COLOR_PICKER_STATE.Clear(session)
     if session and session.layerSnapshot and ColorPickerFrame then
         _G.AntraktWindowLayers.Detach(addon.settingsUI.frame, ColorPickerFrame)
         if COLOR_PICKER_STATE.OwnsFrame(session) then
-            ColorPickerFrame:SetFrameStrata(session.layerSnapshot.strata)
-            ColorPickerFrame:SetFrameLevel(session.layerSnapshot.level)
+            -- A restricted native layer can reject writes after the picker opened.
+            -- Each property restores independently, and bookkeeping must still finish.
+            pcall(ColorPickerFrame.SetFrameStrata, ColorPickerFrame, session.layerSnapshot.strata)
+            pcall(ColorPickerFrame.SetFrameLevel, ColorPickerFrame, session.layerSnapshot.level)
         end
         session.layerSnapshot = nil
     end
@@ -14827,9 +14829,11 @@ local function OpenColorPicker(btn, statName)
         local writableDB = addon.dbRuntime.GetWritableSettings(false)
         if writableDB then addon.appearancePresets.MarkCustom(writableDB) end
     end
-    local strata, level = ColorPickerFrame:GetFrameStrata(), ColorPickerFrame:GetFrameLevel()
+    local layerOK, strata, level = pcall(function()
+        return ColorPickerFrame:GetFrameStrata(), ColorPickerFrame:GetFrameLevel()
+    end)
     -- The shared picker keeps its native layer when its original layer cannot be read safely.
-    if addon.dbRuntime.IsCleanType(strata, "string") and SAFE_NUM.IsCleanFiniteNumber(level) then
+    if layerOK and addon.dbRuntime.IsCleanType(strata, "string") and SAFE_NUM.IsCleanFiniteNumber(level) then
         session.layerSnapshot = { strata = strata, level = level }
     end
     ColorPickerFrame:SetupColorPickerAndShow({

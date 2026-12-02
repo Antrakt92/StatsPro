@@ -1058,7 +1058,7 @@ try {
         -Path $contract.TocPath `
         -Pattern "^##\s+Interface:\s*(.+?)\s*$" `
         -Description "TOC Interface"
-    $ExpectedInterfaceText = "120105"
+    $ExpectedInterfaceText = "120107"
     if ($InterfaceText -ne $ExpectedInterfaceText) {
         throw "TOC Interface is '$InterfaceText', expected '$ExpectedInterfaceText'."
     }

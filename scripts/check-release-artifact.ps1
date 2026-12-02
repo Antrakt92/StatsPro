@@ -587,7 +587,7 @@ function Assert-StatsProReleaseJson {
     param(
         [string]$JsonText,
         [string]$ExpectedTag,
-        [int[]]$ExpectedInterfaces = @(120105)
+        [Parameter(Mandatory)][int[]]$ExpectedInterfaces
     )
 
     Assert-StatsProReleaseTag -Value $ExpectedTag

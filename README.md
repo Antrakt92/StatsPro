@@ -389,7 +389,7 @@ settings are preserved.
 
 ## Compatibility
 
-- **Retail — Midnight:** 12.1.5.
+- **Retail — Midnight:** 12.1.7.
 - **WoW Forever beta:** the separate Forever build targets the current beta
   client. Its stat catalog and per-character profiles are designed for that client.
 - **Classic Era and other Classic branches:** not supported by either build.

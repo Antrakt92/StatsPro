@@ -397,7 +397,9 @@ end
 -- Distinct addon windows share strata; every control in the focused family
 -- must clear the other family's highest child, not just its root panel.
 for _, forever in ipairs({ false, true }) do
+    local restrictedStrata = {}
     local env, addon = fixtures.loadStatsPro('enUS', { forever = forever, bundledFonts = true,
+        issecretvalue = function(value) return rawequal(value, restrictedStrata) end,
         isKnownFontFile = function() return true end, statsProArchonTargets = archon.StatsProArchonTargets })
     env.__fireEvent('PLAYER_ENTERING_WORLD')
     addon:OpenConfigMenu()
@@ -454,6 +456,19 @@ for _, forever in ipairs({ false, true }) do
     check(not picker:IsShown(), 'other addon focus closes owned color preview')
     check(picker:GetFrameStrata() == oldStrata and picker:GetFrameLevel() == oldLevel,
         'closing owned color picker restores its prior layers')
+    local originalStrata = picker.GetFrameStrata
+    picker.GetFrameStrata = function() return restrictedStrata end
+    fire(swatch, 'OnClick')
+    check(picker:IsShown() and picker:GetFrameLevel() == oldLevel,
+        'the picker opens on its native layer when its strata is restricted')
+    env.__cancelColorPicker()
+    picker.GetFrameStrata = originalStrata
+    check(not picker:IsShown() and picker:GetFrameStrata() == oldStrata and picker:GetFrameLevel() == oldLevel,
+        'cancel never writes a restricted layer back to the shared picker')
+    env.ColorPickerFrame = nil
+    check(pcall(fire, swatch, 'OnClick'), 'a missing Blizzard picker does not interrupt Settings')
+    env.ColorPickerFrame = picker
+    env.AntraktWindowLayers.Focus(foreign)
     local focusedLevel = foreign:GetFrameLevel()
     picker:SetupColorPickerAndShow({ swatchFunc = function() end, cancelFunc = function() end })
     check(foreign:GetFrameLevel() == focusedLevel and root:GetFrameLevel() < foreign:GetFrameLevel(),

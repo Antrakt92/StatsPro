@@ -14739,6 +14739,7 @@ end
 addon.settingsUI.CloseColorPicker = COLOR_PICKER_STATE.Close
 
 local function OpenColorPicker(btn, statName)
+    if not ColorPickerFrame or type(ColorPickerFrame.SetupColorPickerAndShow) ~= "function" then return end
     if not addon.appearancePresets.BeforeManualEdit("colors") then return end
     local db = addon.dbRuntime.GetWritableSettings(true)
     if not db then return end
@@ -14825,7 +14826,11 @@ local function OpenColorPicker(btn, statName)
         local writableDB = addon.dbRuntime.GetWritableSettings(false)
         if writableDB then addon.appearancePresets.MarkCustom(writableDB) end
     end
-    session.layerSnapshot = { strata = ColorPickerFrame:GetFrameStrata(), level = ColorPickerFrame:GetFrameLevel() }
+    local strata, level = ColorPickerFrame:GetFrameStrata(), ColorPickerFrame:GetFrameLevel()
+    -- The shared picker keeps its native layer when its original layer cannot be read safely.
+    if addon.dbRuntime.IsCleanType(strata, "string") and SAFE_NUM.IsCleanFiniteNumber(level) then
+        session.layerSnapshot = { strata = strata, level = level }
+    end
     ColorPickerFrame:SetupColorPickerAndShow({
         r = snapshot.r, g = snapshot.g, b = snapshot.b,
         opacity = 1, hasOpacity = false,
@@ -14834,7 +14839,9 @@ local function OpenColorPicker(btn, statName)
         extraInfo = session,
     })
     COLOR_PICKER_STATE.active = session
-    addon.windowLayers.Attach(addon, ColorPickerFrame, 60)
+    if session.layerSnapshot then
+        addon.windowLayers.Attach(addon, ColorPickerFrame, 60)
+    end
     addon.windowLayers.Focus(addon)
     btn.statsProActive = true
     addon.settingsDesign.RefreshControl(btn)

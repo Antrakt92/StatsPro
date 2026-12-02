@@ -16176,7 +16176,7 @@ do
     eq("config.shell.window.toplevel", config.toplevel, nil)
     eq("config.shell.window.movable", config:IsMovable(), true)
     eq("config.shell.window.clamped", config:IsClampedToScreen(), true)
-    eq("config.shell.window.drag_button", config.dragButtons[1], "LeftButton")
+    eq("config.shell.window.drag_button", config.dragButtons and config.dragButtons[1], nil)
     eq("config.shell.window.width", config:GetWidth(), detached.geometry.windowWidth)
     eq("config.shell.window.height", config:GetHeight(), detached.geometry.maxHeight)
 
@@ -16467,10 +16467,13 @@ do
         linksDBBefore)
     config:Show()
 
-    callScript("config.shell.drag.start", config, "OnDragStart")
+    local titleDrag = exists("config.shell.drag.title", shellEnv.StatsProConfigTitleDrag)
+    eq("config.shell.drag.title_button", titleDrag.dragButtons[1], "LeftButton")
+    eq("config.shell.drag.content_has_no_handler", config:GetScript("OnDragStart"), nil)
+    callScript("config.shell.drag.start", titleDrag, "OnDragStart")
     eq("config.shell.drag.start_count", config.startMovingCalls, 1)
     eq("config.shell.drag.moving", config.moving, true)
-    callScript("config.shell.drag.stop", config, "OnDragStop")
+    callScript("config.shell.drag.stop", titleDrag, "OnDragStop")
     eq("config.shell.drag.stop_count", config.stopMovingCalls, 1)
     eq("config.shell.drag.stopped", config.moving, false)
 

@@ -20429,9 +20429,6 @@ function addon.settingsUI.BuildShell(self)
     self.settingsDesign.ApplySurface(configFrame, "window")
     configFrame:EnableMouse(true)
     configFrame:SetMovable(true)
-    configFrame:RegisterForDrag("LeftButton")
-    configFrame:SetScript("OnDragStart", configFrame.StartMoving)
-    configFrame:SetScript("OnDragStop", configFrame.StopMovingOrSizing)
     configFrame:SetClampedToScreen(true)
     configFrame:SetFrameStrata("DIALOG")
     self.windowLayers.Register(self)
@@ -20496,6 +20493,25 @@ function addon.settingsUI.BuildShell(self)
     headerLinkGroup:SetPoint("RIGHT", closeX, "LEFT", -self.settingsDesign.tokens.spacing.xxs, 0)
     headerLinkGroup:SetSize(shellGeometry.minHitTarget * 2
         + self.settingsDesign.tokens.spacing.xs, shellGeometry.minHitTarget)
+
+    local titleDrag = CreateFrame("Frame", "StatsProConfigTitleDrag", configFrame)
+    titleDrag:SetPoint("TOPLEFT", titleSurface, "TOPLEFT")
+    titleDrag:SetPoint("BOTTOMRIGHT", titleSurface, "BOTTOMRIGHT",
+        -(headerLinkGroup:GetWidth() + shellGeometry.minHitTarget + 12), 0)
+    titleDrag:EnableMouse(true)
+    titleDrag:RegisterForDrag("LeftButton")
+    local movingSettings = false
+    local function stopSettingsMove()
+        if not movingSettings then return end
+        movingSettings = false
+        configFrame:StopMovingOrSizing()
+    end
+    titleDrag:SetScript("OnDragStart", function()
+        configFrame:StartMoving()
+        movingSettings = true
+    end)
+    titleDrag:SetScript("OnDragStop", stopSettingsMove)
+    titleDrag:SetScript("OnHide", stopSettingsMove)
 
     local contactButton = self.settingsDesign.CreateDeveloperLinkButton(
         headerLinkGroup, "StatsProContactLinkButton", "contact",

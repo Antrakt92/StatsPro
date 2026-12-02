@@ -20803,7 +20803,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local undo = {}
     local gapGesture, previewOnly, hudPreview
     local fit = 1
-    local alignmentColumn, alignmentColumns = "l", { "l" }
+    local alignmentColumn = "l"
     local columnNames = { l = "Stats", r = "Rating", v = "Values" }
     local cellDrag, selectedCell, press
     local grid = CreateFrame("Frame", "StatsProLayoutEditorGrid", editor)
@@ -20833,6 +20833,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         text:SetJustifyH("LEFT")
         return text
     end
+    local alignmentLabel = caption("metadata", 0, -6, width - 266)
     local help = caption("metadata", 0, -59, width)
     help:SetMaxLines(2)
     local empty = caption("metadata", 12, -gridTop - 16, maxGridWidth - 24)
@@ -20946,12 +20947,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end
 
     local function refreshAlignment()
-        local activeColumn
-        for _, key in ipairs(alignmentColumns) do
-            if key == alignmentColumn then activeColumn = true; break end
-        end
-        if not activeColumn then alignmentColumn = "l" end
-        buttons.alignColumn:SetText(L(alignmentColumn == "r" and not cached.showRating and "Values" or columnNames[alignmentColumn]))
+        alignmentLabel:SetText(L(alignmentColumn == "r" and not cached.showRating and "Values" or columnNames[alignmentColumn]))
         local alignment = model.ColumnAlignment(draft, alignmentColumn)
         for key, direction in pairs({ alignLeft = "LEFT", alignCenter = "CENTER", alignRight = "RIGHT" }) do
             local button = buttons[key]
@@ -21377,12 +21373,9 @@ function addon.hudLayout.BuildEditor(context, cursor)
         for key, slider in pairs(sliders) do
             slider.sync(draft[key])
         end
-        alignmentColumns = { "l" }
-        if not addon.forever.enabled and (cached.showRating or not cached.showPercentage) then
-            alignmentColumns[#alignmentColumns + 1] = "r"
-        end
-        if addon.forever.enabled or cached.showPercentage then
-            alignmentColumns[#alignmentColumns + 1] = "v"
+        if (alignmentColumn == "r" and not hasRatingColumn)
+            or (alignmentColumn == "v" and not (addon.forever.enabled or cached.showPercentage)) then
+            alignmentColumn = "l"
         end
         refreshAlignment()
         buttons.panel:SetText(L(side and "Side Panel" or "Main Panel"))
@@ -21410,14 +21403,6 @@ function addon.hudLayout.BuildEditor(context, cursor)
         PushLocalizedLabel(function() button:SetText(L(label)) end)
         buttons[key] = button
     end
-    action("alignColumn", "Stats", 0, 0, 110, function()
-        for index, key in ipairs(alignmentColumns) do
-            if key == alignmentColumn then
-                alignmentColumn = alignmentColumns[index % #alignmentColumns + 1]
-                break
-            end
-        end
-    end, nil, true)
     action("alignLeft", "Left", 0, -29, 76, function() draft[model.alignmentField[alignmentColumn]] = "LEFT" end)
     action("alignCenter", "Center", 80, -29, 76, function() draft[model.alignmentField[alignmentColumn]] = "CENTER" end)
     action("alignRight", "Right", 160, -29, 76, function() draft[model.alignmentField[alignmentColumn]] = "RIGHT" end)

@@ -1097,6 +1097,7 @@ for _, forever in ipairs({ false, true }) do
         handle:GetScript("OnMouseUp")(handle, "LeftButton")
     end
     local center = env.StatsProLayoutEditoralignCenter
+    check(not env.StatsProLayoutEditoralignColumn, "the current column caption has no separate button")
     local startWidth = grid:GetWidth()
     local firstValueCell = env.StatsProLayoutEditorRow1V
     local left = firstValueCell.hitLeft

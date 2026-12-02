@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "totalAssertions": 47003,
+  "totalAssertions": 46943,
   "suites": [
     {
       "name": "core-panel-persistence",
@@ -24,8 +24,8 @@
     },
     {
       "name": "settings-compatibility",
-      "assertions": 25403,
-      "fingerprint": "090f482b"
+      "assertions": 25348,
+      "fingerprint": "0d017ade"
     },
     {
       "name": "profile-context",
@@ -44,8 +44,8 @@
     },
     {
       "name": "control-design",
-      "assertions": 885,
-      "fingerprint": "5ebf72b2"
+      "assertions": 880,
+      "fingerprint": "6814cc01"
     },
     {
       "name": "presets-onboarding",

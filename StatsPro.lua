@@ -4886,17 +4886,18 @@ do
         "Left", "Right", "Up", "Down", "Main Panel", "Side Panel",
         "Reset Layout", "Values", "Unsaved layout", "Undo", "Redo",
         "No layout changes to apply.", "Could not apply the HUD layout.",
+        "HUD Preview", "Edit Grid", "Drag to change the row gap.", "Drag to change the column gap.",
     }
     local strings = {
-        ruRU = "Редактор HUD|Перетащите строки для сортировки. Потяните к краю, чтобы выровнять подписи.|В этой панели нет видимых характеристик.|Между строками: %d|Между столбцами: %d|Влево|Вправо|Вверх|Вниз|Главная панель|Боковая панель|Сбросить|Значения|Макет не сохранён|Отменить|Повторить|Нет изменений для применения.|Не удалось применить макет HUD.",
-        deDE = "HUD-Layouteditor|Ziehe Zeilen zum Sortieren oder an den Rand zum Ausrichten der Beschriftung.|Keine sichtbaren Werte in diesem Bereich.|Zeilenabstand: %d|Spaltenabstand: %d|Links|Rechts|Hoch|Runter|Hauptbereich|Seitenbereich|Zurücksetzen|Werte|Ungespeichertes Layout|Rückgängig|Wiederholen|Keine Layoutänderungen.|Das HUD-Layout konnte nicht angewendet werden.",
-        frFR = "Éditeur du HUD|Faites glisser les lignes pour les réordonner ou vers un bord pour aligner les libellés.|Aucune caractéristique visible ici.|Lignes : %d|Colonnes : %d|Gauche|Droite|Haut|Bas|Principal|Latéral|Réinitialiser|Valeurs|Disposition non enregistrée|Annuler|Rétablir|Aucune modification à appliquer.|Impossible d’appliquer la disposition du HUD.",
-        esES = "Editor del HUD|Arrastra las filas para ordenarlas o llévalas al borde para alinear los nombres.|No hay estadísticas visibles en este panel.|Filas: %d|Columnas: %d|Izquierda|Derecha|Subir|Bajar|Panel principal|Panel lateral|Restablecer|Valores|Diseño sin guardar|Deshacer|Rehacer|No hay cambios que aplicar.|No se pudo aplicar el diseño del HUD.",
-        itIT = "Editor del HUD|Trascina le righe per riordinarle o spostale al bordo per allineare le etichette.|Nessuna statistica visibile in questo pannello.|Righe: %d|Colonne: %d|Sinistra|Destra|Su|Giù|Principale|Laterale|Ripristina|Valori|Layout non salvato|Annulla|Ripeti|Nessuna modifica da applicare.|Impossibile applicare la disposizione del HUD.",
-        ptBR = "Editor do HUD|Arraste as linhas para reordenar ou solte na borda para alinhar os nomes.|Não há atributos visíveis neste painel.|Linhas: %d|Colunas: %d|Esquerda|Direita|Subir|Descer|Painel principal|Painel lateral|Restaurar|Valores|Layout não salvo|Desfazer|Refazer|Sem alterações para aplicar.|Não foi possível aplicar o layout do HUD.",
-        koKR = "HUD 배치 편집기|행을 끌어 순서를 바꾸고, 가장자리에 놓아 이름을 정렬합니다.|이 패널에 표시되는 능력치가 없습니다.|행 간격: %d|열 간격: %d|왼쪽|오른쪽|위로|아래로|기본 패널|보조 패널|초기화|수치|저장되지 않은 배치|실행 취소|다시 실행|적용할 변경 사항이 없습니다.|HUD 배치를 적용할 수 없습니다.",
-        zhCN = "HUD 布局编辑器|拖动行可调整顺序，拖到边缘可对齐名称。|此面板没有可见属性。|行间距：%d|列间距：%d|左对齐|右对齐|上移|下移|主面板|侧面板|恢复默认|数值|布局未保存|撤销|重做|没有可应用的布局更改。|无法应用 HUD 布局。",
-        zhTW = "HUD 版面編輯器|拖曳列可調整順序，拖到邊緣可對齊名稱。|此面板沒有可見屬性。|列間距：%d|欄間距：%d|靠左|靠右|上移|下移|主面板|側面板|恢復預設|數值|版面尚未儲存|復原|重做|沒有可套用的版面變更。|無法套用 HUD 版面。",
+        ruRU = "Редактор HUD|Перетащите строки для сортировки. Потяните к краю, чтобы выровнять подписи.|В этой панели нет видимых характеристик.|Между строками: %d|Между столбцами: %d|Влево|Вправо|Вверх|Вниз|Главная панель|Боковая панель|Сбросить|Значения|Макет не сохранён|Отменить|Повторить|Нет изменений для применения.|Не удалось применить макет HUD.|Предпросмотр HUD|Редактор сетки|Потяните, чтобы изменить интервал между строками.|Потяните, чтобы изменить интервал между столбцами.",
+        deDE = "HUD-Layouteditor|Ziehe Zeilen zum Sortieren oder an den Rand zum Ausrichten der Beschriftung.|Keine sichtbaren Werte in diesem Bereich.|Zeilenabstand: %d|Spaltenabstand: %d|Links|Rechts|Hoch|Runter|Hauptbereich|Seitenbereich|Zurücksetzen|Werte|Ungespeichertes Layout|Rückgängig|Wiederholen|Keine Layoutänderungen.|Das HUD-Layout konnte nicht angewendet werden.|HUD-Vorschau|Raster bearbeiten|Ziehen, um den Zeilenabstand zu ändern.|Ziehen, um den Spaltenabstand zu ändern.",
+        frFR = "Éditeur du HUD|Faites glisser les lignes pour les réordonner ou vers un bord pour aligner les libellés.|Aucune caractéristique visible ici.|Lignes : %d|Colonnes : %d|Gauche|Droite|Haut|Bas|Principal|Latéral|Réinitialiser|Valeurs|Disposition non enregistrée|Annuler|Rétablir|Aucune modification à appliquer.|Impossible d’appliquer la disposition du HUD.|Aperçu du HUD|Modifier la grille|Faites glisser pour espacer les lignes.|Faites glisser pour espacer les colonnes.",
+        esES = "Editor del HUD|Arrastra las filas para ordenarlas o llévalas al borde para alinear los nombres.|No hay estadísticas visibles en este panel.|Filas: %d|Columnas: %d|Izquierda|Derecha|Subir|Bajar|Panel principal|Panel lateral|Restablecer|Valores|Diseño sin guardar|Deshacer|Rehacer|No hay cambios que aplicar.|No se pudo aplicar el diseño del HUD.|Vista del HUD|Editar cuadrícula|Arrastra para cambiar el espacio entre filas.|Arrastra para cambiar el espacio entre columnas.",
+        itIT = "Editor del HUD|Trascina le righe per riordinarle o spostale al bordo per allineare le etichette.|Nessuna statistica visibile in questo pannello.|Righe: %d|Colonne: %d|Sinistra|Destra|Su|Giù|Principale|Laterale|Ripristina|Valori|Layout non salvato|Annulla|Ripeti|Nessuna modifica da applicare.|Impossibile applicare la disposizione del HUD.|Anteprima HUD|Modifica griglia|Trascina per cambiare la distanza tra le righe.|Trascina per cambiare la distanza tra le colonne.",
+        ptBR = "Editor do HUD|Arraste as linhas para reordenar ou solte na borda para alinhar os nomes.|Não há atributos visíveis neste painel.|Linhas: %d|Colunas: %d|Esquerda|Direita|Subir|Descer|Painel principal|Painel lateral|Restaurar|Valores|Layout não salvo|Desfazer|Refazer|Sem alterações para aplicar.|Não foi possível aplicar o layout do HUD.|Prévia do HUD|Editar grade|Arraste para mudar o espaço entre linhas.|Arraste para mudar o espaço entre colunas.",
+        koKR = "HUD 배치 편집기|행을 끌어 순서를 바꾸고, 가장자리에 놓아 이름을 정렬합니다.|이 패널에 표시되는 능력치가 없습니다.|행 간격: %d|열 간격: %d|왼쪽|오른쪽|위로|아래로|기본 패널|보조 패널|초기화|수치|저장되지 않은 배치|실행 취소|다시 실행|적용할 변경 사항이 없습니다.|HUD 배치를 적용할 수 없습니다.|HUD 미리보기|격자 편집|끌어서 행 간격을 조정합니다.|끌어서 열 간격을 조정합니다.",
+        zhCN = "HUD 布局编辑器|拖动行可调整顺序，拖到边缘可对齐名称。|此面板没有可见属性。|行间距：%d|列间距：%d|左对齐|右对齐|上移|下移|主面板|侧面板|恢复默认|数值|布局未保存|撤销|重做|没有可应用的布局更改。|无法应用 HUD 布局。|HUD 预览|编辑网格|拖动可调整行间距。|拖动可调整列间距。",
+        zhTW = "HUD 版面編輯器|拖曳列可調整順序，拖到邊緣可對齊名稱。|此面板沒有可見屬性。|列間距：%d|欄間距：%d|靠左|靠右|上移|下移|主面板|側面板|恢復預設|數值|版面尚未儲存|復原|重做|沒有可套用的版面變更。|無法套用 HUD 版面。|HUD 預覽|編輯格線|拖曳可調整列間距。|拖曳可調整欄間距。",
     }
     strings.esMX = strings.esES
     for _, key in ipairs(keys) do LABELS_BY_LOCALE.enUS[key] = key end
@@ -11469,7 +11470,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     if not self:IsShown() then
         self.frame:Show()
     end
-    local layout = cached.hudLayout
+    local layout = self.previewLayout or cached.hudLayout
     local rowGap = layout and layout.rowGap or 0
     local align = layout and layout.align or "RIGHT"
     local lastAlign = self.lastLayoutAlign
@@ -20471,16 +20472,40 @@ function addon.hudLayout.GetDrop(rows, x, y, width, rowHeight, pitch)
     return rows[index].id, y - (index - 1) * pitch >= rowHeight / 2, align, index
 end
 
+function addon.hudLayout.NewHUDPreview(parent)
+    local frame = CreateFrame("Frame", "StatsProLayoutHUDPreview", parent)
+    frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, -8)
+    local panel = setmetatable({
+        frame = frame, lastLineCount = -1,
+        ApplyTooltipRows = function() end,
+        ApplyViewportFit = function() end,
+    }, Panel)
+    panel.backgroundTexture = frame:CreateTexture(nil, "BACKGROUND")
+    panel.backgroundTexture:SetPoint("TOPLEFT", frame, "TOPLEFT", -4, 4)
+    panel.backgroundTexture:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 4, -4)
+    for _, key in ipairs({ "labelText", "ratingText", "valueText", "repairLabelText", "repairText" }) do
+        local text = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        text:SetJustifyV("TOP")
+        text:SetJustifyH(key == "valueText" and "LEFT" or "RIGHT")
+        text:SetTextColor(1, 1, 1, 1)
+        panel[key] = text
+    end
+    panel.labelText:SetPoint("TOPLEFT", frame, "TOPLEFT")
+    panel.labelText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT")
+    frame:Hide()
+    return panel
+end
+
 function addon.hudLayout.BuildEditor(context, cursor)
     local model, style = addon.hudLayout, addon.settingsDesign
     local parent = context.layoutTab
     CursorSection(cursor, "HUD Layout Editor")
     local editor = CreateFrame("Frame", nil, parent)
     local width = context.scrollChildWidth - 2 * cursor.padX
-    local maxViewHeight, gridWidth = 200, width - 24
+    local maxViewHeight, gridWidth = 258, width - 24
     local viewHeight = maxViewHeight
     local labelWidth = math.floor(gridWidth * 0.56)
-    local gridTop, footerGap, footerHeight = 73, 8, 100
+    local gridTop, footerGap, footerHeight = 86, 8, 100
     editor:SetSize(width, gridTop + viewHeight + footerGap + footerHeight)
     editor:SetPoint("TOPLEFT", cursor.padX, cursor.y)
     local pool, buttons, owner, activation, baseline = {}, {}, nil, nil, nil
@@ -20489,11 +20514,26 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local positions, offsets, sliders = {}, {}, {}
     local pendingScroll, previewBlocks
     local undo, redo = {}, {}
-    local gapGesture
-    local viewport = CreateFrame("ScrollFrame", "StatsProLayoutEditorScroll", editor, "UIPanelScrollFrameTemplate")
+    local gapGesture, previewOnly, hudPreview
+    local viewport = CreateFrame("ScrollFrame", "StatsProLayoutEditorScroll", editor)
     viewport:SetSize(gridWidth, viewHeight)
     viewport:SetPoint("TOPLEFT", 0, -gridTop)
-    style.StyleScrollFrame(viewport)
+    local scrollBar = CreateFrame("Slider", "StatsProLayoutEditorScrollBar", editor)
+    scrollBar:SetOrientation("VERTICAL")
+    scrollBar:SetPoint("TOPLEFT", viewport, "TOPRIGHT", 5, 0)
+    scrollBar:SetPoint("BOTTOMLEFT", viewport, "BOTTOMRIGHT", 5, 0)
+    scrollBar:SetWidth(14)
+    scrollBar:EnableMouse(true)
+    local scrollTrack = scrollBar:CreateTexture(nil, "BACKGROUND")
+    scrollTrack:SetPoint("TOP", scrollBar, "TOP")
+    scrollTrack:SetPoint("BOTTOM", scrollBar, "BOTTOM")
+    scrollTrack:SetWidth(3)
+    scrollTrack:SetColorTexture(0.23, 0.35, 0.48, 0.9)
+    local scrollThumb = scrollBar:CreateTexture(nil, "ARTWORK")
+    scrollThumb:SetSize(12, 24)
+    scrollThumb:SetColorTexture(0.34, 0.57, 0.75, 1)
+    scrollBar:SetThumbTexture(scrollThumb)
+    scrollBar:Hide()
     local footer = CreateFrame("Frame", nil, editor)
     footer:SetSize(width, footerHeight)
     footer:SetPoint("TOPLEFT", viewport, "BOTTOMLEFT", 0, -footerGap)
@@ -20516,9 +20556,10 @@ function addon.hudLayout.BuildEditor(context, cursor)
         text:SetJustifyH("LEFT")
         return text
     end
-    local help = caption("metadata", 0, 0, width)
-    local heading = caption("controlMetadata", 14, -56, labelWidth - 18)
-    local valuesHeading = caption("controlMetadata", labelWidth + 6, -56, gridWidth - labelWidth - 10)
+    local help = caption("metadata", 0, 0, width - 146)
+    help:SetMaxLines(2)
+    local heading = caption("controlMetadata", 27, -65, labelWidth - 43)
+    local valuesHeading = caption("controlMetadata", labelWidth + 14, -65, gridWidth - labelWidth - 20)
     local pending = caption("controlMetadata", width - 226, -49, 226, footer)
     pending:SetJustifyH("RIGHT")
     pending:SetMaxLines(1)
@@ -20574,12 +20615,21 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end
 
     local refresh
+    local scrollMaximum, syncingScroll = 0, false
     local function scrollTo(offset)
         local maximum = math.max(0, grid:GetHeight() - viewHeight)
         local clamped = math.max(0, math.min(maximum, offset))
-        if clamped == (viewport:GetVerticalScroll() or 0) then return false end
-        viewport:SetVerticalScroll(clamped)
-        return true
+        local moved = clamped ~= (viewport:GetVerticalScroll() or 0)
+        syncingScroll = true
+        if scrollMaximum ~= maximum then
+            scrollMaximum = maximum
+            scrollBar:SetMinMaxValues(0, math.max(1, maximum))
+            if maximum > 0 then scrollBar:Show() else scrollBar:Hide() end
+        end
+        if moved then viewport:SetVerticalScroll(clamped) end
+        if scrollBar:GetValue() ~= maximum - clamped then scrollBar:SetValue(maximum - clamped) end
+        syncingScroll = false
+        return moved
     end
     local function scrollBy(delta)
         return scrollTo((viewport:GetVerticalScroll() or 0) + delta)
@@ -20590,13 +20640,28 @@ function addon.hudLayout.BuildEditor(context, cursor)
         if top < offset then scrollTo(top)
         elseif top + rowHeight > offset + viewHeight then scrollTo(top + rowHeight - viewHeight) end
     end
-    viewport:EnableMouseWheel(true)
-    viewport:SetScript("OnMouseWheel", function(_, delta)
+    scrollBar:SetScript("OnValueChanged", function(_, value)
+        if not syncingScroll and scrollMaximum > 0 then scrollTo(scrollMaximum - value) end
+    end)
+    local function onGridWheel(_, delta)
+        if gapGesture and gapGesture.handle then return end
         if scrollBy(-delta * pitch * 3) or drag then return end
         local outer = context.scrollFrame
         local onWheel = outer:GetScript("OnMouseWheel")
-        if onWheel then onWheel(outer, delta) end
-    end)
+        if onWheel then
+            onWheel(outer, delta)
+        else
+            local maximum = math.max(0, (parent.contentHeight or 0) - outer:GetHeight())
+            outer:SetVerticalScroll(math.max(0, math.min(maximum, outer:GetVerticalScroll() - delta * pitch * 3)))
+        end
+    end
+    local function routeWheel(frame)
+        frame:EnableMouseWheel(true)
+        frame:SetScript("OnMouseWheel", onGridWheel)
+    end
+    routeWheel(viewport)
+    routeWheel(grid)
+    routeWheel(scrollBar)
 
     local function point()
         local x, y = GetCursorPosition()
@@ -20606,6 +20671,65 @@ function addon.hudLayout.BuildEditor(context, cursor)
             or not SAFE_NUM.IsCleanFiniteNumber(left) or not SAFE_NUM.IsCleanFiniteNumber(top) then return end
         return x / scale - left, top - y / scale
     end
+
+    local function createSpacingGrip(key, name, x, max, horizontal)
+        local handle = CreateFrame("Button", "StatsProLayoutEditor" .. name, editor)
+        handle:SetPoint("TOPLEFT", x, -58)
+        handle:SetSize(24, 24)
+        handle:RegisterForDrag("LeftButton")
+        routeWheel(handle)
+        for i = -1, 1 do
+            local dot = handle:CreateTexture(nil, "ARTWORK")
+            dot:SetColorTexture(0.52, 0.75, 0.91, 1)
+            dot:SetSize(3, 3)
+            dot:SetPoint("CENTER", handle, "CENTER", horizontal and i * 5 or 0, horizontal and 0 or i * 5)
+        end
+        handle.statsProTooltipProvider = function()
+            return string.format(L(horizontal and "Column gap: %d" or "Row gap: %d"), draft[key]),
+                L(horizontal and "Drag to change the column gap." or "Drag to change the row gap.")
+        end
+        handle:SetScript("OnEnter", style.ShowControlTooltip)
+        handle:SetScript("OnLeave", style.HideControlTooltip)
+        local function update()
+            if not gapGesture or gapGesture.handle ~= handle then return end
+            if syncOwner() then refresh(); return end
+            if not writable() then
+                finishGapGesture()
+                resetDrag()
+                refresh()
+                return
+            end
+            local currentX, currentY = point()
+            if not currentX then return end
+            local delta = (horizontal and currentX or currentY) - gapGesture.start
+            local spacing = math.max(0, math.min(max, gapGesture.value + math.floor(delta + 0.5)))
+            if draft[key] ~= spacing then
+                draft[key] = spacing
+                refresh()
+            end
+        end
+        handle:SetScript("OnDragStart", function()
+            if not writable() or drag or previewOnly then return end
+            if syncOwner() then refresh(); return end
+            local x0, y0 = point()
+            if not x0 then return end
+            finishGapGesture()
+            gapGesture = { key = key, before = model.Encode(draft), handle = handle,
+                start = horizontal and x0 or y0, value = draft[key] }
+            style.HideControlTooltip(handle)
+            editor:SetScript("OnUpdate", update)
+        end)
+        handle:SetScript("OnDragStop", function()
+            if not gapGesture or gapGesture.handle ~= handle then return end
+            update()
+            finishGapGesture()
+            resetDrag()
+            refresh()
+        end)
+        return handle
+    end
+    local rowGrip = createSpacingGrip("rowGap", "rowGrip", 0, model.maxRowGap, false)
+    local columnGrip = createSpacingGrip("columnGap", "columnGrip", labelWidth - 12, model.maxColumnGap, true)
 
     local function dragTarget(elapsed)
         local x, y = point()
@@ -20638,6 +20762,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
 
     local function makeRow(index)
         local button = CreateFrame("Button", "StatsProLayoutEditorRow" .. index, grid)
+        routeWheel(button)
         button:RegisterForDrag("LeftButton")
         local fill = button:CreateTexture(nil, "BACKGROUND")
         fill:SetAllPoints(button)
@@ -20667,7 +20792,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
             refresh()
         end)
         button:SetScript("OnDragStart", function(self)
-            if not writable() or not self.rowID then return end
+            if not writable() or not self.rowID or (gapGesture and gapGesture.handle) then return end
             local source = self.rowID
             if syncOwner() then refresh(); return end
             finishGapGesture()
@@ -20737,6 +20862,37 @@ function addon.hudLayout.BuildEditor(context, cursor)
             editor:SetHeight(gridTop + viewHeight + footerGap + footerHeight)
         end
         local contentHeight = #cells > 0 and (#cells - 1) * pitch + rowHeight or 0
+        if previewOnly then
+            hudPreview = hudPreview or model.NewHUDPreview(grid)
+            local source = side and defensivePanel or mainPanel
+            if source.appliedFont and (hudPreview.appliedFont ~= source.appliedFont
+                or hudPreview.appliedSize ~= source.appliedSize or hudPreview.appliedFontFlags ~= source.appliedFontFlags) then
+                local applied = true
+                for _, region in ipairs(hudPreview:FontRegions()) do
+                    if not addon.fontRuntime.setRegionFont(region, source.appliedFont,
+                        source.appliedSize, source.appliedFontFlags) then applied = false end
+                end
+                if applied then
+                    hudPreview.appliedFont, hudPreview.appliedSize, hudPreview.appliedFontFlags =
+                        source.appliedFont, source.appliedSize, source.appliedFontFlags
+                    hudPreview.cachedLabelW, hudPreview.cachedRatingW, hudPreview.cachedValueW = nil, nil, nil
+                    hudPreview.cachedLabelH, hudPreview.cachedRatingH, hudPreview.cachedValueH = nil, nil, nil
+                end
+            end
+            hudPreview.previewLayout = draft
+            hudPreview:ApplyTextAlpha(cached.textAlpha or 1)
+            hudPreview.backgroundTexture:SetColorTexture(0, 0, 0, cached.panelBackgroundAlpha or 0)
+            local bucket = NewRenderBucket()
+            model.BuildBucket(rows, mode, labelStyle, bucket)
+            RenderBucket(hudPreview, bucket)
+            if hudPreview:IsShown() then
+                local scale = math.min(source.frame:GetScale(), (gridWidth - 20) / math.max(hudPreview.frame:GetWidth(), 1))
+                hudPreview.frame:SetScale(scale)
+                contentHeight = hudPreview.frame:GetHeight() * scale + 20
+            end
+        elseif hudPreview then
+            hudPreview:Hide()
+        end
         grid:SetHeight(math.max(viewHeight, contentHeight))
         scrollTo(pendingScroll or viewport:GetVerticalScroll() or 0)
         pendingScroll = nil
@@ -20812,16 +20968,18 @@ function addon.hudLayout.BuildEditor(context, cursor)
                 labelLeft and 14 or labelWidth - 8, 0)
             cell.label:SetWidth(labelSpan)
             cell.label:SetJustifyH(labelLeft and "LEFT" or "RIGHT")
-            cell.button:Show()
+            if previewOnly then cell.button:Hide() else cell.button:Show() end
         end
         for index = #cells + 1, #pool do
             pool[index].button.rowID = nil
             pool[index].button:Hide()
         end
-        help:SetText(L("Drag rows to reorder. Drop at a grid edge to align labels."))
+        help:SetText(previewOnly and "" or L("Drag rows to reorder. Drop at a grid edge to align labels."))
         empty:SetText(#rows == 0 and L("No visible stats in this panel.") or "")
-        heading:SetText(L("Stats"))
-        valuesHeading:SetText(L("Values"))
+        heading:SetText(previewOnly and "" or L("Stats"))
+        valuesHeading:SetText(previewOnly and "" or L("Values"))
+        if previewOnly then rowGrip:Hide(); columnGrip:Hide() else rowGrip:Show(); columnGrip:Show() end
+        buttons.preview:SetText(L(previewOnly and "Edit Grid" or "HUD Preview"))
         for key, slider in pairs(sliders) do
             slider.sync(draft[key])
         end
@@ -20845,7 +21003,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         button:SetSize(w, 25)
         button:SetPoint("TOPLEFT", x, y)
         button:SetScript("OnClick", function()
-            if not writable() or drag then return end
+            if not writable() or drag or (gapGesture and gapGesture.handle) then return end
             if syncOwner() then refresh(); return end
             finishGapGesture()
             local before = not skipHistory and model.Encode(draft)
@@ -20857,6 +21015,10 @@ function addon.hudLayout.BuildEditor(context, cursor)
         PushLocalizedLabel(function() button:SetText(L(label)) end)
         buttons[key] = button
     end
+    action("preview", "HUD Preview", width - 138, 0, 138, function()
+        previewOnly = not previewOnly
+        pendingScroll = 0
+    end, nil, true)
 
     ---@param key "rowGap"|"columnGap"
     local function stepGap(key, delta, max)

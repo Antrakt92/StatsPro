@@ -1027,9 +1027,23 @@ for _, forever in ipairs({ false, true }) do
     fire(env.StatsProLayoutEditorcancel, "OnClick")
     local outer = addon.settingsUI.context.scrollFrame
     local outerWheel, forwarded = outer:GetScript("OnMouseWheel"), 0
-    outer:SetScript("OnMouseWheel", function(_, delta) forwarded = delta end)
-    viewport:GetScript("OnMouseWheel")(viewport, -1)
-    check(forwarded == -1, "a short list lets the Layout tab scroll under the cursor")
+    outer:SetScript("OnMouseWheel", function(_, delta) forwarded = forwarded + delta end)
+    local wheel = assert(first:GetScript("OnMouseWheel"))
+    local scrollChild, scrollBar = viewport.scrollChild, env.StatsProLayoutEditorScrollBar
+    check(first.mouseWheelEnabled and not scrollBar:IsShown(), "a fitted grid has no active scrollbar")
+    wheel(first, -1)
+    check(forwarded == -1, "a short list forwards wheel input from the row to Settings")
+    scrollChild:SetHeight(viewport:GetHeight() + 180)
+    wheel(first, -1)
+    local offset = viewport:GetVerticalScroll()
+    check(offset > 0 and scrollBar:IsShown() and forwarded == -1, "wheel over an overflowing row scrolls the grid")
+    check(scrollBar:GetValue() == 180 - offset, "wheel and scrollbar thumb stay synchronized")
+    scrollBar:SetValue(0)
+    check(viewport:GetVerticalScroll() == 180, "moving the thumb to the bottom reaches the last rows")
+    wheel(first, -1)
+    check(forwarded == -2, "wheel at the grid boundary continues scrolling Settings")
+    addon.hudLayout.RefreshPreview()
+    check(viewport:GetVerticalScroll() == 0 and not scrollBar:IsShown(), "shrinking the grid clears obsolete range")
     outer:SetScript("OnMouseWheel", outerWheel)
     local before = test.panelVisualState()
     fire(second, "OnDragStart")
@@ -1047,6 +1061,28 @@ for _, forever in ipairs({ false, true }) do
     local rowGap, columnGap = env.StatsProLayoutEditorrowGap, env.StatsProLayoutEditorcolumnGap
     check(rowGap:GetValue() == 0 and columnGap:GetValue() == model.defaultColumnGap,
         "gap handles start at the stored spacing")
+    local editor = viewport:GetParent()
+    local rowGrip, columnGrip = env.StatsProLayoutEditorrowGrip, env.StatsProLayoutEditorcolumnGrip
+    fire(rowGrip, "OnDragStart")
+    y = y - 5
+    editor:GetScript("OnUpdate")(editor)
+    fire(rowGrip, "OnDragStop")
+    check(rowGap:GetValue() == 5, "dragging the row grip changes row spacing")
+    fire(env.StatsProLayoutEditorundo, "OnClick")
+    check(rowGap:GetValue() == 0, "Undo reverses the entire row grip drag")
+    fire(columnGrip, "OnDragStart")
+    x = x + 7
+    fire(columnGrip, "OnDragStop")
+    check(columnGap:GetValue() == model.defaultColumnGap + 7, "dragging the column grip changes column spacing")
+    fire(env.StatsProLayoutEditorundo, "OnClick")
+    check(columnGap:GetValue() == model.defaultColumnGap, "Undo reverses the entire column grip drag")
+    fire(env.StatsProLayoutEditorpreview, "OnClick")
+    check(env.StatsProLayoutHUDPreview:IsShown() and not first:IsShown() and not rowGrip:IsShown(),
+        "HUD Preview replaces grid chrome with the draft HUD")
+    check((db.hudLayout or "") == "" and test.panelVisualState().mainLabelText == before.mainLabelText,
+        "HUD Preview does not apply the draft")
+    fire(env.StatsProLayoutEditorpreview, "OnClick")
+    check(not env.StatsProLayoutHUDPreview:IsShown() and first:IsShown(), "Edit Grid restores editing")
     local restingHeight = viewport:GetHeight()
     fire(rowGap, "OnMouseDown")
     db.showRepairCost = true
@@ -1071,12 +1107,10 @@ for _, forever in ipairs({ false, true }) do
     rowGap:SetValue(4)
     check(rowGap:GetValue() == 1, "a combat interruption restores the current draft handle")
     combat = false
-    local scrollChild = viewport.scrollChild
     local priorHeight = scrollChild:GetHeight()
     x, y = 200, 200 - viewport:GetHeight() + 2
     fire(first, "OnDragStart")
     scrollChild:SetHeight(500)
-    local editor = viewport:GetParent()
     editor:GetScript("OnUpdate")(editor, 0.05)
     check(viewport:GetVerticalScroll() == 10, "holding at the bottom scrolls the grid during a drag")
     combat = true

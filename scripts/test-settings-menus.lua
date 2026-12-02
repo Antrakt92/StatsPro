@@ -1079,33 +1079,40 @@ for _, forever in ipairs({ false, true }) do
     outer:SetScript("OnMouseWheel", outerWheel)
     check(grid:GetHeight() == 2 * math.max(22, math.min(22, db.fontSize) + 6),
         "a short list only occupies the height of its rows")
-    local function dragCell(handle, dx, dy)
+    local function dragCell(handle, dx, dy, snappedX, snappedY)
         handle:GetScript("OnMouseDown")(handle, "LeftButton")
         fire(handle, "OnDragStart")
         local _, _, _, x0, y0 = handle.region:GetPoint()
         x, y = x + dx, y - dy
         editor:GetScript("OnUpdate")(editor)
         local _, _, _, x1, y1 = handle.region:GetPoint()
-        check(x1 == x0 + dx and y1 == y0 - dy, "the grabbed glyph follows the pointer before release")
+        check(x1 == x0 + snappedX and y1 == y0 - snappedY, string.format("%s.%s snapped by %g,%g, expected %g,%g",
+            handle.rowID, handle.key, x1 - x0, y0 - y1, snappedX, snappedY))
+        handle:GetScript("OnMouseUp")(handle, "LeftButton")
         fire(handle, "OnDragStop")
+        check(not editor:GetScript("OnUpdate"), "both release events leave the editor ready for the next drag")
     end
     local ratingCell = env.StatsProLayoutEditorRow2R
     local valueCell = env.StatsProLayoutEditorRow1V
     local labelCell = env.StatsProLayoutEditorRow1L
+    ratingCell.region.statsProWidthOverride = 24
+    valueCell.region.statsProWidthOverride = 20
+    env.StatsProLayoutEditorRow2V.region.statsProWidthOverride = 20
+    addon.hudLayout.RefreshPreview()
     check(ratingCell:IsShown() == not forever and valueCell:IsShown() and labelCell:IsShown(),
         "only populated cells can be grabbed")
     local function xOffset(region) return select(4, region:GetPoint()) end
     local labelBefore, ratingBefore, valueBefore = xOffset(firstLabel), xOffset(firstRating), xOffset(firstValue)
     if not forever then
-        dragCell(ratingCell, -20, -6)
+        dragCell(ratingCell, -20, -6, -16, 0)
         check(xOffset(firstRating) == ratingBefore and xOffset(firstValue) == valueBefore,
             "moving a single rating leaves other rows in place")
     end
-    dragCell(valueCell, -18, 10)
-    check(xOffset(firstValue) == valueBefore - 18 and xOffset(firstLabel) == labelBefore,
+    dragCell(valueCell, 18, 6, 16, 0)
+    check(xOffset(firstValue) == valueBefore + 16 and xOffset(firstLabel) == labelBefore,
         "moving a percentage or a Forever value leaves its label in place")
-    dragCell(labelCell, 12, 0)
-    check(xOffset(firstLabel) == labelBefore + 12 and xOffset(firstValue) == valueBefore - 18,
+    dragCell(labelCell, 12, 0, 16, 0)
+    check(xOffset(firstLabel) == labelBefore + 16 and xOffset(firstValue) == valueBefore + 16,
         "moving a label leaves its value at its independently saved position")
     check((db.hudLayout or "") == "", "cell movements edit a draft until Apply")
     x, y = 200, 190
@@ -1177,25 +1184,46 @@ for _, forever in ipairs({ false, true }) do
         movedRegions[#movedRegions + 1] = region
         return region
     end
+    fire(env.StatsProLayoutEditorpreview, "OnClick")
     fire(env.StatsProLayoutEditorapply, "OnClick")
     local stored = assert(model.Decode(db.hudLayout))
+    check(not env.StatsProLayoutHUDPreview:IsShown() and first:IsShown(),
+        "Apply from the preview returns to the editable grid")
     check(not undo:IsEnabled(), "Apply starts a fresh draft history")
     local changed = test.panelVisualState()
     check(stored.order[1] == "showItemLevel" and stored.align == "LEFT"
         and stored.rowGap == 1 and stored.columnGap == 7, "Apply saves row order, alignment and gaps")
-    check(stored.cells.showStamina.l.x == 12 and stored.cells.showStamina.v.x == -18
-        and stored.cells.showStamina.v.y == 10, "Apply persists independent cell positions")
-    check(forever or (stored.cells.showItemLevel.r.x == -20 and stored.cells.showItemLevel.r.y == -6),
+    check(stored.cells.showStamina.l.x == 16 and stored.cells.showStamina.v.x == 16
+        and stored.cells.showStamina.v.y == 0 and stored.cells.showStamina.v.grid,
+        "Apply persists aligned slots")
+    check(forever or (stored.cells.showItemLevel.r.x == -16 and stored.cells.showItemLevel.r.y == 0),
         "Retail keeps the independent rating position on the row that owns it")
     check(#movedRegions == (forever and 2 or 3) and movedRegions[1]:IsShown(),
         "only the moved cells are drawn in independent HUD regions")
     local _, _, _, _, labelY = movedRegions[#movedRegions - 1]:GetPoint()
     local _, _, _, _, valueY = movedRegions[#movedRegions]:GetPoint()
-    check(labelY - valueY == 10, "the real HUD preserves the vertical separation")
+    check(labelY == valueY, "the real HUD lines up cells on the same row")
+    local savedCell = env.StatsProLayoutEditorRow2V
+    check(savedCell:IsShown() and savedCell:GetParent() == grid,
+        "applied cells keep a grid-level hit target")
+    dragCell(savedCell, -16, 0, -16, 0)
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    stored = assert(model.Decode(db.hudLayout))
+    check(not stored.cells.showStamina.v, "the same cell can be moved back and saved a second time")
+    local rowPitch = savedCell.rowTop
+    dragCell(savedCell, 32, -rowPitch, 32, -rowPitch)
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    stored = assert(model.Decode(db.hudLayout))
+    check(stored.cells.showStamina.v.y == -1 and stored.cells.showStamina.v.grid,
+        "moving between rows stores a row step independently of font metrics")
+    dragCell(savedCell, -32, 0, 0, 0)
+    check(not env.StatsProLayoutEditorapply:IsEnabled(),
+        "the value returns to its saved slot when the target is occupied")
     check(not model.Decode("R:0:6:|showStamina.l.4.5,showStamina.l.2.3")
         and not model.Decode("R:0:6:|showStamina.v.0.161")
         and not model.Decode("R:0:6:|,showStamina.v.1.2")
-        and not model.Decode("R:0:6:|showBogus.v.4.0"), "invalid cell coordinates are rejected")
+        and not model.Decode("R:0:6:|showBogus.v.4.0")
+        and not model.Decode("R:0:6:|showStamina.v.15.0g"), "invalid cell coordinates are rejected")
     check(changed.mainLabelText ~= before.mainLabelText and changed.mainFrameHeight > before.mainFrameHeight,
         "Apply updates the real HUD order and vertical spacing")
     local code = assert(addon.profileTransfer.Serialize("Layout", db, { layout = true }))

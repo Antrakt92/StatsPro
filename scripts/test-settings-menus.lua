@@ -1042,10 +1042,10 @@ for _, forever in ipairs({ false, true }) do
     end
     addon:OpenConfigMenu()
     addon.settingsUI.context.switchToTab(2)
-    local viewport = env.StatsProLayoutEditorScroll
-    viewport.GetEffectiveScale = function() return 1 end
-    viewport.GetLeft = function() return 0 end
-    viewport.GetTop = function() return 200 end
+    local grid = env.StatsProLayoutEditorGrid
+    grid.GetEffectiveScale = function() return 1 end
+    grid.GetLeft = function() return 0 end
+    grid.GetTop = function() return 200 end
     addon.hudLayout.RefreshPreview()
     local model = addon.hudLayout
     local untouched = assert(model.Decode(""))
@@ -1062,31 +1062,35 @@ for _, forever in ipairs({ false, true }) do
         return point == "RIGHT" and x - firstLabel:GetWidth() or x
     end
     local rightX = labelLeft()
-    fire(env.StatsProLayoutEditorleft, "OnClick")
-    check(labelLeft() < rightX - 20, "Left physically moves the label toward the start of the row")
-    fire(env.StatsProLayoutEditorright, "OnClick")
-    check(labelLeft() == rightX, "Right physically returns the label to the column boundary")
-    fire(env.StatsProLayoutEditorcancel, "OnClick")
     local outer = addon.settingsUI.context.scrollFrame
+    outer.GetTop = function() return 200 end
     local outerWheel, forwarded = outer:GetScript("OnMouseWheel"), 0
-    outer:SetScript("OnMouseWheel", function(_, delta) forwarded = forwarded + delta end)
-    local wheel = assert(first:GetScript("OnMouseWheel"))
-    local scrollChild, scrollBar = viewport.scrollChild, env.StatsProLayoutEditorScrollBar
-    check(first.mouseWheelEnabled and not scrollBar:IsShown(), "a fitted grid has no active scrollbar")
-    wheel(first, -1)
-    check(forwarded == -1, "a short list forwards wheel input from the row to Settings")
-    scrollChild:SetHeight(viewport:GetHeight() + 180)
-    wheel(first, -1)
-    local offset = viewport:GetVerticalScroll()
-    check(offset > 0 and scrollBar:IsShown() and forwarded == -1, "wheel over an overflowing row scrolls the grid")
-    check(scrollBar:GetValue() == 180 - offset, "wheel and scrollbar thumb stay synchronized")
-    scrollBar:SetValue(0)
-    check(viewport:GetVerticalScroll() == 180, "moving the thumb to the bottom reaches the last rows")
-    wheel(first, -1)
-    check(forwarded == -2, "wheel at the grid boundary continues scrolling Settings")
-    addon.hudLayout.RefreshPreview()
-    check(viewport:GetVerticalScroll() == 0 and not scrollBar:IsShown(), "shrinking the grid clears obsolete range")
+    outer:SetScript("OnMouseWheel", function(frame, delta)
+        check(frame == outer, "wheel is dispatched to the Settings scroll frame")
+        forwarded = forwarded + delta
+        frame:SetVerticalScroll(frame:GetVerticalScroll() - delta * 20)
+    end)
+    local editor = env.StatsProLayoutEditor
+    check(not env.StatsProLayoutEditorScroll and not env.StatsProLayoutEditorScrollBar,
+        "the editor has no nested scroller")
+    local originalScroll = outer:GetVerticalScroll()
+    for _, control in ipairs({ grid, first, editor, env.StatsProLayoutEditorvalueColumn,
+        env.StatsProLayoutEditorrowGap, env.StatsProLayoutEditorpreview, env.StatsProLayoutEditorapply }) do
+        check(control.mouseWheelEnabled, "wheel is available over the grid and its controls")
+        control:GetScript("OnMouseWheel")(control, -1)
+    end
+    check(forwarded == -7 and outer:GetVerticalScroll() == originalScroll + 140,
+        "wheel always moves the whole tab")
+    outer:SetScript("OnMouseWheel", nil)
+    local outerRange = originalScroll + 170
+    outer.GetVerticalScrollRange = function() return outerRange end
+    first:GetScript("OnMouseWheel")(first, -1)
+    check(outer:GetVerticalScroll() == originalScroll + 170,
+        "without a template wheel handler, routing clamps to the outer scroll range")
+    outer:SetVerticalScroll(originalScroll)
     outer:SetScript("OnMouseWheel", outerWheel)
+    check(grid:GetHeight() == 2 * math.max(22, math.min(22, db.fontSize) + 6),
+        "a short list only occupies the height of its rows")
     local function xOffset(region) return select(4, region:GetPoint()) end
     local function dragColumn(header, dx)
         fire(header, "OnDragStart")
@@ -1106,10 +1110,6 @@ for _, forever in ipairs({ false, true }) do
     dragColumn(valueHeader, -18)
     check(xOffset(firstValue) == valueBefore - 18 and xOffset(firstLabel) == labelBefore,
         "dragging percentage or the Forever value moves that column")
-    fire(env.StatsProLayoutEditorright, "OnClick")
-    check(xOffset(firstValue) == valueBefore - 10, "Right nudges the selected number column")
-    fire(env.StatsProLayoutEditorundo, "OnClick")
-    check(xOffset(firstValue) == valueBefore - 18, "Undo restores the previous column position")
     dragColumn(labelHeader, 12)
     check(xOffset(firstLabel) == labelBefore + 12 and xOffset(firstValue) == valueBefore - 18,
         "dragging labels leaves the values at their independent positions")
@@ -1117,82 +1117,66 @@ for _, forever in ipairs({ false, true }) do
     local before = test.panelVisualState()
     fire(second, "OnDragStart")
     local marker = env.StatsProLayoutEditorDropMarker
-    check(marker:IsShown() and marker:GetWidth() == viewport:GetWidth(),
+    check(marker:IsShown() and marker:GetWidth() == grid:GetWidth(),
         "a valid drop shows a full-width insertion line above the row buttons")
     fire(second, "OnDragStop")
     check(not marker:IsShown(), "completing a drag clears the insertion line")
     check(first.rowID == "showItemLevel", "dragging the second row to the top changes the preview")
     x = 5
     fire(first, "OnDragStart")
-    check(marker:IsShown() and marker:GetHeight() == viewport:GetHeight(),
+    check(marker:IsShown() and marker:GetHeight() == grid:GetHeight(),
         "an edge drop indicates alignment across the whole panel")
     fire(first, "OnDragStop")
     local rowGap, columnGap = env.StatsProLayoutEditorrowGap, env.StatsProLayoutEditorcolumnGap
     check(rowGap:GetValue() == 0 and columnGap:GetValue() == model.defaultColumnGap,
         "gap handles start at the stored spacing")
-    local editor = viewport:GetParent()
-    local rowGrip, columnGrip = env.StatsProLayoutEditorrowGrip, env.StatsProLayoutEditorcolumnGrip
-    fire(rowGrip, "OnDragStart")
-    y = y - 5
-    editor:GetScript("OnUpdate")(editor)
-    fire(rowGrip, "OnDragStop")
-    check(rowGap:GetValue() == 5, "dragging the row grip changes row spacing")
-    fire(env.StatsProLayoutEditorundo, "OnClick")
-    check(rowGap:GetValue() == 0, "Undo reverses the entire row grip drag")
-    fire(columnGrip, "OnDragStart")
-    x = x + 7
-    fire(columnGrip, "OnDragStop")
-    check(columnGap:GetValue() == model.defaultColumnGap + 7, "dragging the column grip changes column spacing")
-    fire(env.StatsProLayoutEditorundo, "OnClick")
-    check(columnGap:GetValue() == model.defaultColumnGap, "Undo reverses the entire column grip drag")
+    check(labelLeft() < rightX - 20, "dropping at the left edge aligns the labels")
     fire(env.StatsProLayoutEditorpreview, "OnClick")
-    check(env.StatsProLayoutHUDPreview:IsShown() and not first:IsShown() and not rowGrip:IsShown(),
+    check(env.StatsProLayoutHUDPreview:IsShown() and not first:IsShown() and not labelHeader:IsShown(),
         "HUD Preview replaces grid chrome with the draft HUD")
     check((db.hudLayout or "") == "" and test.panelVisualState().mainLabelText == before.mainLabelText,
         "HUD Preview does not apply the draft")
     fire(env.StatsProLayoutEditorpreview, "OnClick")
     check(not env.StatsProLayoutHUDPreview:IsShown() and first:IsShown(), "Edit Grid restores editing")
-    local restingHeight = viewport:GetHeight()
+    local restingHeight = grid:GetHeight()
     fire(rowGap, "OnMouseDown")
     db.showRepairCost = true
     test.cacheSettings()
     check(addon:RunUpdateStatsSafe(), "a new row arrives while dragging a spacing handle")
-    check(viewport:GetHeight() == restingHeight, "the spacing handle must stay under the pointer during a live refresh")
+    check(grid:GetHeight() == restingHeight, "the spacing handle must stay under the pointer during a live refresh")
     rowGap:SetValue(2)
     rowGap:SetValue(4)
     rowGap:SetValue(1)
     fire(rowGap, "OnMouseUp")
-    check(viewport:GetHeight() > restingHeight, "the grid resizes for the new row after the spacing drag")
+    check(grid:GetHeight() > restingHeight, "the grid resizes for the new row after the spacing drag")
     db.showRepairCost = false
     test.cacheSettings()
     check(addon:RunUpdateStatsSafe(), "the original HUD is restored after the spacing gesture")
-    local undo, redo = env.StatsProLayoutEditorundo, env.StatsProLayoutEditorredo
+    local undo = env.StatsProLayoutEditorundo
     fire(undo, "OnClick")
-    check(rowGap:GetValue() == 0 and redo:IsEnabled(), "one Undo reverses a whole slider drag")
-    fire(redo, "OnClick")
-    check(rowGap:GetValue() == 1 and not redo:IsEnabled(), "Redo restores the last drag result")
+    check(rowGap:GetValue() == 0, "one Undo reverses a whole slider drag")
+    rowGap:SetValue(1)
     columnGap:SetValue(7)
     combat = true
     rowGap:SetValue(4)
     check(rowGap:GetValue() == 1, "a combat interruption restores the current draft handle")
     combat = false
-    local priorHeight = scrollChild:GetHeight()
-    x, y = 200, 200 - viewport:GetHeight() + 2
+    local height = outer:GetHeight()
+    outerRange = 500
+    x, y = 200, 200 - height + 2
     fire(first, "OnDragStart")
-    scrollChild:SetHeight(500)
     editor:GetScript("OnUpdate")(editor, 0.05)
-    check(viewport:GetVerticalScroll() == 10, "holding at the bottom scrolls the grid during a drag")
+    check(outer:GetVerticalScroll() == originalScroll + 10, "edge dragging scrolls the whole tab")
     combat = true
     editor:GetScript("OnUpdate")(editor, 0.05)
     check(not marker:IsShown() and editor:GetScript("OnUpdate") == nil, "combat clears the pending drag")
     combat = false
-    scrollChild:SetHeight(priorHeight)
-    viewport:SetVerticalScroll(0)
+    outer:SetVerticalScroll(originalScroll)
     check((db.hudLayout or "") == "" and test.panelVisualState().mainLabelText == before.mainLabelText,
         "preview changes remain detached from the HUD")
     fire(env.StatsProLayoutEditorapply, "OnClick")
     local stored = assert(model.Decode(db.hudLayout))
-    check(not undo:IsEnabled() and not redo:IsEnabled(), "Apply starts a fresh draft history")
+    check(not undo:IsEnabled(), "Apply starts a fresh draft history")
     local changed = test.panelVisualState()
     check(stored.order[1] == "showItemLevel" and stored.align == "LEFT"
         and stored.rowGap == 1 and stored.columnGap == 7, "Apply saves row order, alignment and gaps")
@@ -1213,24 +1197,13 @@ for _, forever in ipairs({ false, true }) do
     check(model.Encode(assert(model.Decode("R:0:6:showStamina"))) == "R:0:6:showStamina",
         "existing layouts preserve their old encoding")
 
-    fire(env.StatsProLayoutEditorright, "OnClick")
-    rowGap:SetValue(model.maxRowGap)
-    fire(undo, "OnClick")
-    columnGap:SetValue(8)
-    check(not redo:IsEnabled(), "a divergent edit discards redo history")
-    rowGap:SetValue(model.maxRowGap)
-    check(not env.StatsProLayoutEditorrowMore:IsEnabled(), "the row gap stepper stops at the maximum")
-    fire(env.StatsProLayoutEditorcancel, "OnClick")
-    check(rowGap:GetValue() == 1 and columnGap:GetValue() == 7, "Cancel restores both handles")
-    check(not env.StatsProLayoutEditorapply:IsEnabled() and model.Decode(db.hudLayout).align == "LEFT",
-        "Cancel restores the committed layout")
     fire(env.StatsProLayoutEditorreset, "OnClick")
     check(rowGap:GetValue() == 0 and columnGap:GetValue() == model.defaultColumnGap,
         "reset stages default spacing in the preview")
     fire(undo, "OnClick")
     check(rowGap:GetValue() == 1 and first.rowID == "showItemLevel", "Undo reverses a staged reset")
-    fire(redo, "OnClick")
-    check(rowGap:GetValue() == 0 and first.rowID == "showStamina", "Redo stages defaults again")
+    fire(env.StatsProLayoutEditorreset, "OnClick")
+    check(rowGap:GetValue() == 0 and first.rowID == "showStamina", "Reset can be staged again after Undo")
     combat = true
     fire(env.StatsProLayoutEditorapply, "OnClick")
     check(model.Decode(db.hudLayout).align == "LEFT", "Apply cannot write in combat")
@@ -1246,19 +1219,19 @@ for _, forever in ipairs({ false, true }) do
     fire(env.StatsProLayoutEditorpanel, "OnClick")
     check(first.rowID == "showItemLevel", "split preview can show the side panel")
 
-    fire(env.StatsProLayoutEditorleft, "OnClick")
+    rowGap:SetValue(2)
     addon.profileRuntime.activationCount = addon.profileRuntime.activationCount + 1
     fire(env.StatsProLayoutEditorapply, "OnClick")
     check((db.hudLayout or "") == "" and not env.StatsProLayoutEditorapply:IsEnabled(),
         "a new profile context invalidates an older draft even if both share a profile")
-    fire(env.StatsProLayoutEditorleft, "OnClick")
+    rowGap:SetValue(2)
     local run = addon.RunUpdateStatsSafe
     addon.RunUpdateStatsSafe = function() return false end
     fire(env.StatsProLayoutEditorapply, "OnClick")
     addon.RunUpdateStatsSafe = run
     check((db.hudLayout or "") == "" and env.StatsProLayoutEditorapply:IsEnabled(),
         "an unsuccessful render preserves the saved layout and the draft")
-    fire(env.StatsProLayoutEditorcancel, "OnClick")
+    fire(undo, "OnClick")
 
     db.displayMode, db.showRepairCost = "flat", true
     test.cacheSettings()

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "totalAssertions": 47521,
+  "totalAssertions": 46690,
   "suites": [
     {
       "name": "core-panel-persistence",
@@ -14,8 +14,8 @@
     },
     {
       "name": "fonts",
-      "assertions": 5962,
-      "fingerprint": "5dee7e7d"
+      "assertions": 5676,
+      "fingerprint": "55d72176"
     },
     {
       "name": "durability-repair",
@@ -24,8 +24,8 @@
     },
     {
       "name": "settings-compatibility",
-      "assertions": 25631,
-      "fingerprint": "41859b67"
+      "assertions": 25136,
+      "fingerprint": "689aa1cc"
     },
     {
       "name": "profile-context",
@@ -44,8 +44,8 @@
     },
     {
       "name": "control-design",
-      "assertions": 915,
-      "fingerprint": "459cc96f"
+      "assertions": 865,
+      "fingerprint": "730c5316"
     },
     {
       "name": "presets-onboarding",

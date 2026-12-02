@@ -20437,47 +20437,27 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local model, style = addon.hudLayout, addon.settingsDesign
     local parent = context.layoutTab
     CursorSection(cursor, "HUD Layout Editor")
-    local editor = CreateFrame("Frame", nil, parent)
+    local editor = CreateFrame("Frame", "StatsProLayoutEditor", parent)
     local width = context.scrollChildWidth - 2 * cursor.padX
-    local maxViewHeight, gridWidth = 258, width - 24
-    local viewHeight = maxViewHeight
+    local gridWidth = width
     local labelWidth = math.floor(gridWidth * 0.56)
-    local gridTop, footerGap, footerHeight = 86, 8, 100
-    editor:SetSize(width, gridTop + viewHeight + footerGap + footerHeight)
+    local gridTop, footerGap, footerHeight = 59, 8, 77
+    editor:SetSize(width, gridTop + 40 + footerGap + footerHeight)
     editor:SetPoint("TOPLEFT", cursor.padX, cursor.y)
     local pool, buttons, owner, activation, baseline = {}, {}, nil, nil, nil
     local draft = model.Default()
     local side, selected, drag, rows, cells, pitch, rowHeight = false, nil, nil, {}, {}, 24, 24
-    local positions, offsets, sliders = {}, {}, {}
-    local pendingScroll, previewBlocks
-    local undo, redo = {}, {}
+    local positions, sliders = {}, {}
+    local previewBlocks
+    local undo = {}
     local gapGesture, previewOnly, hudPreview
     local selectedColumn = "labelOffset"
-    local viewport = CreateFrame("ScrollFrame", "StatsProLayoutEditorScroll", editor)
-    viewport:SetSize(gridWidth, viewHeight)
-    viewport:SetPoint("TOPLEFT", 0, -gridTop)
-    local scrollBar = CreateFrame("Slider", "StatsProLayoutEditorScrollBar", editor)
-    scrollBar:SetOrientation("VERTICAL")
-    scrollBar:SetPoint("TOPLEFT", viewport, "TOPRIGHT", 5, 0)
-    scrollBar:SetPoint("BOTTOMLEFT", viewport, "BOTTOMRIGHT", 5, 0)
-    scrollBar:SetWidth(14)
-    scrollBar:EnableMouse(true)
-    local scrollTrack = scrollBar:CreateTexture(nil, "BACKGROUND")
-    scrollTrack:SetPoint("TOP", scrollBar, "TOP")
-    scrollTrack:SetPoint("BOTTOM", scrollBar, "BOTTOM")
-    scrollTrack:SetWidth(3)
-    scrollTrack:SetColorTexture(0.23, 0.35, 0.48, 0.9)
-    local scrollThumb = scrollBar:CreateTexture(nil, "ARTWORK")
-    scrollThumb:SetSize(12, 24)
-    scrollThumb:SetColorTexture(0.34, 0.57, 0.75, 1)
-    scrollBar:SetThumbTexture(scrollThumb)
-    scrollBar:Hide()
+    local grid = CreateFrame("Frame", "StatsProLayoutEditorGrid", editor)
+    grid:SetSize(gridWidth, 40)
+    grid:SetPoint("TOPLEFT", 0, -gridTop)
     local footer = CreateFrame("Frame", nil, editor)
     footer:SetSize(width, footerHeight)
-    footer:SetPoint("TOPLEFT", viewport, "BOTTOMLEFT", 0, -footerGap)
-    local grid = CreateFrame("Frame", nil, viewport)
-    grid:SetSize(gridWidth, viewHeight)
-    viewport:SetScrollChild(grid)
+    footer:SetPoint("TOPLEFT", grid, "BOTTOMLEFT", 0, -footerGap)
     local marker = CreateFrame("Frame", "StatsProLayoutEditorDropMarker", grid)
     marker:EnableMouse(false)
     local markerFill = marker:CreateTexture(nil, "OVERLAY")
@@ -20496,10 +20476,6 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end
     local help = caption("metadata", 0, 0, width - 146)
     help:SetMaxLines(2)
-    local pending = caption("controlMetadata", width - 226, -49, 226, footer)
-    pending:SetJustifyH("RIGHT")
-    pending:SetMaxLines(1)
-    pending:SetWordWrap(false)
     local empty = caption("metadata", 12, -gridTop - 16, gridWidth - 24)
     local divider = editor:CreateTexture(nil, "ARTWORK")
     divider:SetColorTexture(0.32, 0.44, 0.58, 0.75)
@@ -20514,7 +20490,6 @@ function addon.hudLayout.BuildEditor(context, cursor)
 
     local function clearHistory()
         wipe(undo)
-        wipe(redo)
         gapGesture = nil
     end
 
@@ -20522,7 +20497,6 @@ function addon.hudLayout.BuildEditor(context, cursor)
         if before == model.Encode(draft) then return end
         undo[#undo + 1] = before
         if #undo > 24 then table.remove(undo, 1) end
-        wipe(redo)
     end
 
     local function finishGapGesture()
@@ -20542,7 +20516,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local fingerprint = model.Encode(stored)
         if not rawequal(current, owner) or contextActivation ~= activation or fingerprint ~= baseline then
             owner, activation, baseline, draft = current, contextActivation, fingerprint, stored
-            selected, side, offsets, pendingScroll = nil, false, {}, 0
+            selected, side = nil, false
             clearHistory()
             resetDrag()
             return true
@@ -20551,64 +20525,33 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end
 
     local refresh
-    local scrollMaximum, syncingScroll = 0, false
-    local function scrollTo(offset)
-        local maximum = math.max(0, grid:GetHeight() - viewHeight)
-        local clamped = math.max(0, math.min(maximum, offset))
-        local moved = clamped ~= (viewport:GetVerticalScroll() or 0)
-        syncingScroll = true
-        if scrollMaximum ~= maximum then
-            scrollMaximum = maximum
-            scrollBar:SetMinMaxValues(0, math.max(1, maximum))
-            if maximum > 0 then scrollBar:Show() else scrollBar:Hide() end
-        end
-        if moved then viewport:SetVerticalScroll(clamped) end
-        if scrollBar:GetValue() ~= maximum - clamped then scrollBar:SetValue(maximum - clamped) end
-        syncingScroll = false
-        return moved
-    end
-    local function scrollBy(delta)
-        return scrollTo((viewport:GetVerticalScroll() or 0) + delta)
-    end
-    local function reveal(index)
-        local offset = viewport:GetVerticalScroll() or 0
-        local top = (index - 1) * pitch
-        if top < offset then scrollTo(top)
-        elseif top + rowHeight > offset + viewHeight then scrollTo(top + rowHeight - viewHeight) end
-    end
-    scrollBar:SetScript("OnValueChanged", function(_, value)
-        if not syncingScroll and scrollMaximum > 0 then scrollTo(scrollMaximum - value) end
-    end)
-    local function onGridWheel(_, delta)
-        if gapGesture and gapGesture.handle then return end
-        if scrollBy(-delta * pitch * 3) or drag then return end
-        local outer = context.scrollFrame
-        local onWheel = outer:GetScript("OnMouseWheel")
-        if onWheel then
-            onWheel(outer, delta)
-        else
-            local maximum = math.max(0, (parent.contentHeight or 0) - outer:GetHeight())
-            outer:SetVerticalScroll(math.max(0, math.min(maximum, outer:GetVerticalScroll() - delta * pitch * 3)))
-        end
-    end
+    local outer = context.scrollFrame
     local function routeWheel(frame)
         frame:EnableMouseWheel(true)
-        frame:SetScript("OnMouseWheel", onGridWheel)
+        frame:SetScript("OnMouseWheel", function(_, delta)
+            local onWheel = outer:GetScript("OnMouseWheel")
+            if onWheel then
+                onWheel(outer, delta)
+            else
+                local offset, maximum = outer:GetVerticalScroll(), outer:GetVerticalScrollRange()
+                outer:SetVerticalScroll(math.max(0, math.min(maximum, offset - delta * 40)))
+            end
+        end)
     end
-    routeWheel(viewport)
+    routeWheel(editor)
     routeWheel(grid)
-    routeWheel(scrollBar)
+    routeWheel(footer)
 
     local function point()
         local x, y = GetCursorPosition()
-        local scale, left, top = viewport:GetEffectiveScale(), viewport:GetLeft(), viewport:GetTop()
+        local scale, left, top = grid:GetEffectiveScale(), grid:GetLeft(), grid:GetTop()
         if not SAFE_NUM.IsCleanFiniteNumber(x) or not SAFE_NUM.IsCleanFiniteNumber(y)
             or not SAFE_NUM.IsCleanFiniteNumber(scale) or scale <= 0
             or not SAFE_NUM.IsCleanFiniteNumber(left) or not SAFE_NUM.IsCleanFiniteNumber(top) then return end
         return x / scale - left, top - y / scale
     end
 
-    local function bindLayoutDrag(handle, key, minimum, maximum, horizontal, column)
+    local function bindColumnDrag(handle, key)
         handle:RegisterForDrag("LeftButton")
         routeWheel(handle)
         handle:SetScript("OnEnter", style.ShowControlTooltip)
@@ -20622,10 +20565,11 @@ function addon.hudLayout.BuildEditor(context, cursor)
                 refresh()
                 return
             end
-            local currentX, currentY = point()
+            local currentX = point()
             if not currentX then return end
-            local delta = (horizontal and currentX or currentY) - gapGesture.start
-            local nextValue = math.max(minimum, math.min(maximum, gapGesture.value + math.floor(delta + 0.5)))
+            local delta = currentX - gapGesture.start
+            local limit = model.maxColumnOffset
+            local nextValue = math.max(-limit, math.min(limit, gapGesture.value + math.floor(delta + 0.5)))
             if draft[key] ~= nextValue then
                 draft[key] = nextValue
                 refresh()
@@ -20634,12 +20578,12 @@ function addon.hudLayout.BuildEditor(context, cursor)
         handle:SetScript("OnDragStart", function()
             if not writable() or drag or previewOnly or (gapGesture and gapGesture.handle) then return end
             if syncOwner() then refresh(); return end
-            local x0, y0 = point()
-            if not x0 then return end
+            local x = point()
+            if not x then return end
             finishGapGesture()
-            if column then selectedColumn = key end
+            selectedColumn = key
             gapGesture = { key = key, before = model.Encode(draft), handle = handle,
-                start = horizontal and x0 or y0, value = draft[key] }
+                start = x, value = draft[key] }
             style.HideControlTooltip(handle)
             editor:SetScript("OnUpdate", update)
         end)
@@ -20651,25 +20595,6 @@ function addon.hudLayout.BuildEditor(context, cursor)
             refresh()
         end)
     end
-    local function createSpacingGrip(key, name, x, max, horizontal)
-        local handle = CreateFrame("Button", "StatsProLayoutEditor" .. name, editor)
-        handle:SetPoint("TOPLEFT", x, -58)
-        handle:SetSize(24, 24)
-        for i = -1, 1 do
-            local dot = handle:CreateTexture(nil, "ARTWORK")
-            dot:SetColorTexture(0.52, 0.75, 0.91, 1)
-            dot:SetSize(3, 3)
-            dot:SetPoint("CENTER", handle, "CENTER", horizontal and i * 5 or 0, horizontal and 0 or i * 5)
-        end
-        handle.statsProTooltipProvider = function()
-            return string.format(L(horizontal and "Column gap: %d" or "Row gap: %d"), draft[key]),
-                L(horizontal and "Drag to change the column gap." or "Drag to change the row gap.")
-        end
-        bindLayoutDrag(handle, key, 0, max, horizontal, false)
-        return handle
-    end
-    local rowGrip = createSpacingGrip("rowGap", "rowGrip", 0, model.maxRowGap, false)
-    local columnGrip = createSpacingGrip("columnGap", "columnGrip", labelWidth - 12, model.maxColumnGap, true)
     local columns = {}
     local function addColumn(key, name)
         local handle = CreateFrame("Button", "StatsProLayoutEditor" .. name, editor)
@@ -20686,8 +20611,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
             selectedColumn = key
             refresh()
         end)
-        local limit = model.maxColumnOffset
-        bindLayoutDrag(handle, key, -limit, limit, true, true)
+        bindColumnDrag(handle, key)
         columns[key] = { handle = handle, fill = fill, title = title }
     end
     addColumn("labelOffset", "labelColumn")
@@ -20696,7 +20620,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
 
     local function setColumnHeader(key, name, left, span, visible)
         local column = columns[key]
-        column.handle:SetPoint("TOPLEFT", left, -59)
+        column.handle:SetPoint("TOPLEFT", left, -33)
         column.handle:SetSize(span, 22)
         column.title:SetWidth(span - 10)
         column.title:SetText(L(name))
@@ -20706,11 +20630,27 @@ function addon.hudLayout.BuildEditor(context, cursor)
 
     local function dragTarget(elapsed)
         local x, y = point()
-        if not x or x < 0 or x > gridWidth or y < 0 or y > viewHeight then return end
-        if elapsed and (y < 18 or y > viewHeight - 18) then
-            scrollBy((y < 18 and -1 or 1) * math.min(elapsed, 0.05) * 200)
+        if not x or x < 0 or x > gridWidth then return end
+        do
+            local gridTopEdge, outerTop, outerHeight = grid:GetTop(), outer:GetTop(), outer:GetHeight()
+            if SAFE_NUM.IsCleanFiniteNumber(gridTopEdge) and SAFE_NUM.IsCleanFiniteNumber(outerTop)
+                and SAFE_NUM.IsCleanFiniteNumber(outerHeight) and outerHeight > 0 then
+                local viewportY = y + outerTop - gridTopEdge
+                if viewportY >= 0 and viewportY <= outerHeight then
+                    local direction = viewportY < 18 and -1 or (viewportY > outerHeight - 18 and 1 or 0)
+                    if elapsed and direction ~= 0 then
+                        local offset = outer:GetVerticalScroll()
+                        local maximum = math.max(0, outer:GetVerticalScrollRange())
+                        outer:SetVerticalScroll(math.max(0, math.min(maximum, offset + direction * math.min(elapsed, 0.05) * 200)))
+                        x, y = point()
+                    end
+                else
+                    return
+                end
+            end
         end
-        return model.GetDrop(cells, x, y + (viewport:GetVerticalScroll() or 0), gridWidth, rowHeight, pitch)
+        if not x or y < 0 or y > grid:GetHeight() then return end
+        return model.GetDrop(cells, x, y, gridWidth, rowHeight, pitch)
     end
 
     local function showDrop(target, after, align, destination)
@@ -20718,9 +20658,9 @@ function addon.hudLayout.BuildEditor(context, cursor)
         if not target then return end
         marker:ClearAllPoints()
         if align then
-            marker:SetSize(4, viewHeight)
+            marker:SetSize(4, grid:GetHeight())
             local edge = align == "LEFT" and "TOPLEFT" or "TOPRIGHT"
-            marker:SetPoint(edge, grid, edge, 0, -(viewport:GetVerticalScroll() or 0))
+            marker:SetPoint(edge, grid, edge, 0, 0)
         else
             local source = positions[drag]
             local boundary = destination + (after and 1 or 0)
@@ -20790,7 +20730,6 @@ function addon.hudLayout.BuildEditor(context, cursor)
             else model.MoveRow(draft, rows, source, target, after) end
             remember(before)
             refresh()
-            if positions[source] then reveal(positions[source]) end
         end)
         return { button = button, fill = fill, seam = seam, grip = grip, label = label, rating = rating, value = value }
     end
@@ -20807,7 +20746,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         syncOwner()
         if drag then return end
         local mode = cached.displayMode or "flat"
-        if mode ~= "split" and side then side, pendingScroll = false, 0 end
+        if mode ~= "split" then side = false end
         previewBlocks = previewBlocks or BuildRenderBlocks()
         rows = model.CollectRows(previewBlocks, mode, cached, side, draft)
         local labelStyle = NormalizeLabelStyle(cached.labelStyle)
@@ -20827,13 +20766,6 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local sampleSize = math.min(22, fontSize)
         rowHeight = math.max(22, sampleSize + 6)
         pitch = rowHeight + draft.rowGap
-        local desiredHeight = math.min(maxViewHeight, math.max(76, #cells * (rowHeight + model.maxRowGap)))
-        -- Keep the sliders under the pointer if a live update adds or removes a row.
-        if not gapGesture and desiredHeight ~= viewHeight then
-            viewHeight = desiredHeight
-            viewport:SetHeight(viewHeight)
-            editor:SetHeight(gridTop + viewHeight + footerGap + footerHeight)
-        end
         local contentHeight = #cells > 0 and (#cells - 1) * pitch + rowHeight or 0
         if previewOnly then
             hudPreview = hudPreview or model.NewHUDPreview(grid)
@@ -20866,10 +20798,12 @@ function addon.hudLayout.BuildEditor(context, cursor)
         elseif hudPreview then
             hudPreview:Hide()
         end
-        grid:SetHeight(math.max(viewHeight, contentHeight))
-        scrollTo(pendingScroll or viewport:GetVerticalScroll() or 0)
-        pendingScroll = nil
-        local selectedIndex
+        local height = math.max(40, contentHeight)
+        -- Keep a spacing slider in place while its thumb is under the pointer.
+        if (not gapGesture or gapGesture.handle) and grid:GetHeight() ~= height then
+            grid:SetHeight(height)
+            editor:SetHeight(gridTop + height + footerGap + footerHeight)
+        end
         local dualNumbers = not addon.forever.enabled and IsDualColMode()
         local hasRatingColumn = not addon.forever.enabled and cached.showRating
         local hasValueColumn = addon.forever.enabled or cached.showPercentage or not hasRatingColumn
@@ -20888,10 +20822,6 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local farEdge = math.max(gridWidth, labelWidth - 8 + labelShift, numericEnd)
         local fit = gridWidth / (farEdge - origin)
         wipe(positions)
-        for index, row in ipairs(rows) do
-            if row.id == selected then selectedIndex = index; break end
-        end
-        if not selectedIndex then selected = nil end
         for index, row in ipairs(cells) do
             if row.id then positions[row.id] = index end
             local cell = pool[index] or makeRow(index)
@@ -20974,36 +20904,26 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local numberStart = labelWidth + 15
         local numberSpan = gridWidth - numberStart
         local halfSpan = math.floor(numberSpan / 2)
-        setColumnHeader("labelOffset", "Stats", 26, labelWidth - 42, not previewOnly)
+        setColumnHeader("labelOffset", "Stats", 0, labelWidth - 8, not previewOnly)
         setColumnHeader("ratingOffset", "Rating", numberStart, dualNumbers and halfSpan - 2 or numberSpan, not previewOnly and hasRatingColumn)
         setColumnHeader("valueOffset", dualNumbers and "%" or "Values",
             numberStart + (dualNumbers and halfSpan + 2 or 0), dualNumbers and halfSpan - 2 or numberSpan, not previewOnly and hasValueColumn)
-        if previewOnly then rowGrip:Hide(); columnGrip:Hide() else rowGrip:Show(); columnGrip:Show() end
         buttons.preview:SetText(L(previewOnly and "Edit Grid" or "HUD Preview"))
         for key, slider in pairs(sliders) do
             slider.sync(draft[key])
         end
-        local columnOffset = draft[selectedColumn] or 0
-        local editingLabels = selectedColumn == "labelOffset"
-        style.SetControlBlocked(buttons.left, "dependency",
-            editingLabels and draft.align == "LEFT" or (not editingLabels and columnOffset <= -model.maxColumnOffset))
-        style.SetControlBlocked(buttons.right, "dependency",
-            editingLabels and draft.align == "RIGHT" or (not editingLabels and columnOffset >= model.maxColumnOffset))
-        style.SetControlBlocked(buttons.up, "dependency", not selectedIndex or selectedIndex == 1)
-        style.SetControlBlocked(buttons.down, "dependency", not selectedIndex or selectedIndex == #rows)
+        help:SetWidth(width - (mode == "split" and 266 or 146))
         buttons.panel:SetText(L(side and "Side Panel" or "Main Panel"))
         if mode == "split" then buttons.panel:Show() else buttons.panel:Hide() end
         local dirty = model.Encode(draft) ~= baseline
-        pending:SetText(dirty and L("Unsaved layout") or "")
         style.SetControlBlocked(buttons.undo, "dependency", #undo == 0)
-        style.SetControlBlocked(buttons.redo, "dependency", #redo == 0)
         style.SetControlBlocked(buttons.apply, "dependency", not dirty, "message", "No layout changes to apply.")
-        style.SetControlBlocked(buttons.cancel, "dependency", not dirty)
     end
 
     local function action(key, label, x, y, w, callback, surface, skipHistory)
         local button = style.CreateShellButton(surface or editor, "StatsProLayoutEditor" .. key,
             key == "apply" and "primary" or "field")
+        routeWheel(button)
         button:SetSize(w, 25)
         button:SetPoint("TOPLEFT", x, y)
         button:SetScript("OnClick", function()
@@ -21011,58 +20931,28 @@ function addon.hudLayout.BuildEditor(context, cursor)
             if syncOwner() then refresh(); return end
             finishGapGesture()
             local before = not skipHistory and model.Encode(draft)
-            local revealSelection = callback()
+            callback()
             if before then remember(before) end
             refresh()
-            if revealSelection and selected and positions[selected] then reveal(positions[selected]) end
         end)
         PushLocalizedLabel(function() button:SetText(L(label)) end)
         buttons[key] = button
     end
     action("preview", "HUD Preview", width - 138, 0, 138, function()
         previewOnly = not previewOnly
-        pendingScroll = 0
     end, nil, true)
 
-    ---@param key "rowGap"|"columnGap"
-    local function stepGap(key, delta, max)
-        draft[key] = math.max(0, math.min(max, draft[key] + delta))
-    end
-    local function shiftColumn(delta, align)
-        if selectedColumn == "labelOffset" then draft.align = align; return end
-        local limit = model.maxColumnOffset
-        draft[selectedColumn] = math.max(-limit, math.min(limit, (draft[selectedColumn] or 0) + delta))
-    end
-    action("left", "Left", 0, -28, 78, function() shiftColumn(-8, "LEFT") end)
-    action("right", "Right", 82, -28, 78, function() shiftColumn(8, "RIGHT") end)
-    action("up", "Up", 164, -28, 66, function()
-        for index = 2, #rows do
-            if rows[index].id == selected then
-                model.MoveRow(draft, rows, selected, rows[index - 1].id, false)
-                return true
-            end
-        end
-    end)
-    action("down", "Down", 234, -28, 74, function()
-        for index = 1, #rows - 1 do
-            if rows[index].id == selected then
-                model.MoveRow(draft, rows, selected, rows[index + 1].id, true)
-                return true
-            end
-        end
-    end)
-    action("panel", "Main Panel", 312, -28, width - 312, function()
-        offsets[side and "side" or "main"] = viewport:GetVerticalScroll() or 0
+    action("panel", "Main Panel", width - 258, 0, 112, function()
         side, selected = not side, nil
-        pendingScroll = offsets[side and "side" or "main"] or 0
     end, nil, true)
     ---@param key "rowGap"|"columnGap"
-    local function spacingControl(key, prefix, title, x, max)
+    local function spacingControl(key, title, x, max)
         local span = math.floor((gridWidth - 20) / 2)
         local label = caption("body", x, 0, span, footer)
         local slider = CreateFrame("Slider", "StatsProLayoutEditor" .. key, footer)
-        slider:SetPoint("TOPLEFT", footer, "TOPLEFT", x + 37, -17)
-        slider:SetSize(span - 74, 25)
+        slider:SetPoint("TOPLEFT", footer, "TOPLEFT", x, -17)
+        slider:SetSize(span, 24)
+        routeWheel(slider)
         slider:SetOrientation("HORIZONTAL")
         slider:EnableMouse(true)
         slider:SetMinMaxValues(0, max)
@@ -21092,8 +20982,6 @@ function addon.hudLayout.BuildEditor(context, cursor)
             syncing = true
             if slider:GetValue() ~= value then slider:SetValue(value) end
             updateCaption()
-            style.SetControlBlocked(buttons[prefix .. "Less"], "dependency", value == 0)
-            style.SetControlBlocked(buttons[prefix .. "More"], "dependency", value == max)
             syncing = false
         end }
         slider:SetScript("OnMouseDown", function()
@@ -21120,32 +21008,21 @@ function addon.hudLayout.BuildEditor(context, cursor)
             end
             refresh()
         end)
-        action(prefix .. "Less", "-", x, -17, 30, function() stepGap(key, -1, max) end, footer)
-        action(prefix .. "More", "+", x + span - 30, -17, 30, function() stepGap(key, 1, max) end, footer)
     end
-    spacingControl("rowGap", "row", "Row gap: %d", 0, model.maxRowGap)
-    spacingControl("columnGap", "column", "Column gap: %d", math.floor((gridWidth + 20) / 2), model.maxColumnGap)
-    local function restoreDraft(from, to)
-        if #from == 0 then return end
-        local restored = model.Decode(from[#from])
-        if not restored then return end
-        to[#to + 1] = model.Encode(draft)
-        from[#from] = nil
-        draft = restored
-        return true
-    end
-    action("undo", "Undo", 0, -43, 102, function() return restoreDraft(undo, redo) end, footer, true)
-    action("redo", "Redo", 106, -43, 94, function() return restoreDraft(redo, undo) end, footer, true)
-    action("reset", "Reset Layout", 0, -72, 114, function()
+    spacingControl("rowGap", "Row gap: %d", 0, model.maxRowGap)
+    spacingControl("columnGap", "Column gap: %d", math.floor((gridWidth + 20) / 2), model.maxColumnGap)
+    action("undo", "Undo", 118, -45, 80, function()
+        local restored = undo[#undo] and model.Decode(undo[#undo])
+        if restored then
+            undo[#undo] = nil
+            draft = restored
+        end
+    end, footer, true)
+    action("reset", "Reset Layout", 0, -45, 114, function()
         draft = model.Default()
         selected = nil
     end, footer)
-    action("cancel", "Cancel", width - 218, -72, 104, function()
-        draft = model.Decode(baseline) or model.Default()
-        selected = nil
-        clearHistory()
-    end, footer, true)
-    action("apply", "Apply", width - 104, -72, 104, function()
+    action("apply", "Apply", width - 104, -45, 104, function()
         local db = addon.dbRuntime.GetWritableSettings(true, "hudLayout")
         if not rawequal(db, owner) or not db then return end
         local encoded = model.Encode(draft)

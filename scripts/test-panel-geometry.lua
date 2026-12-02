@@ -981,5 +981,44 @@ do
     equal("reset returns to the original number position", left(region, width), x)
 end
 
+-- Both clients must continue forwarding each new restricted value while an
+-- individual stat is moved, without masking its siblings or changing its bounds.
+do
+    local db = test.profileState().settings
+    db.showRating, db.showPercentage = true, true
+    db.hudLayout = "R:0:6:|showStamina.v.35.-10"
+    test.cacheSettings()
+    setMeasure("label", 32, 14)
+    setMeasure("rating", 30, 14)
+    setMeasure("value", 35, 14)
+    local lifted
+    local createRegion = frame.CreateFontString
+    frame.CreateFontString = function(owner, ...)
+        local region = createRegion(owner, ...)
+        lifted = region
+        return region
+    end
+    local bucket = { labels = { "Stamina:" }, ratings = { forever and "" or "30" },
+        layoutIDs = { "showStamina" } }
+    bucket.values = { secretA }
+    render("Stamina:", bucket.ratings[1], secretA, 1, nil, nil, nil, bucket)
+    equal("the first protected value reaches its moved region", lifted:GetText(), secretA)
+    equal("the original position is masked", value:GetText(), "\194\160")
+    local height, width = frame:GetHeight(), frame:GetWidth()
+    local x, y = select(4, lifted:GetPoint())
+    equal("the free position is included above the standard rows", y, 0)
+    equal("the free position is included right of the standard columns", width, x + 35)
+    bucket.values[1] = secretB
+    render("Stamina:", bucket.ratings[1], secretB, 1, nil, nil, nil, bucket)
+    equal("the next protected value also reaches the moved region", lifted:GetText(), secretB)
+    equal("protected refresh preserves the free position", select(4, lifted:GetPoint()), x)
+    equal("protected refresh preserves the free position height", frame:GetHeight(), height)
+    db.hudLayout = nil
+    test.cacheSettings()
+    render("Stamina:", bucket.ratings[1], "35", 1)
+    equal("reset hides the pooled moved region", lifted:IsShown(), false)
+    equal("reset returns text to the normal column", value:GetText(), "35")
+end
+
 if #errors > 0 then error(table.concat(errors, "\n"), 0) end
 print((forever and "Forever" or "Retail") .. " HUD clean/restricted geometry and visibility passed")

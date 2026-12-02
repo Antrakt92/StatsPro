@@ -1073,6 +1073,8 @@ for _, forever in ipairs({ false, true }) do
     local alignLeft, alignRight = env.StatsProLayoutEditoralignLeft, env.StatsProLayoutEditoralignRight
     check(alignRight.statsProButtonRole == "primary", "the current label alignment is highlighted")
     check(env.StatsProLayoutEditorRow1L.hitLeft <= 68, "a narrow HUD starts near the editor grip")
+    check(grid:GetWidth() < grid:GetParent():GetWidth() - 80 and grid:GetWidth() == first:GetWidth(),
+        "the grid and its rows end near the compact HUD content")
     fire(alignLeft, "OnClick")
     check(firstLabel.justifyH == "LEFT" and alignLeft.statsProButtonRole == "primary",
         "Left aligns the labels and highlights the active button")
@@ -1145,7 +1147,7 @@ for _, forever in ipairs({ false, true }) do
     check(xOffset(firstLabel) == labelBefore - 16 and xOffset(firstValue) == valueBefore + 16,
         "moving a label leaves its value at its independently saved position")
     check((db.hudLayout or "") == "", "cell movements edit a draft until Apply")
-    x, y = 200, 190
+    x, y = math.floor(grid:GetWidth() * 0.5), 190
     local before = test.panelVisualState()
     fire(second, "OnDragStart")
     local marker = env.StatsProLayoutEditorDropMarker
@@ -1196,7 +1198,7 @@ for _, forever in ipairs({ false, true }) do
     combat = false
     local height = outer:GetHeight()
     outerRange = 500
-    x, y = 200, 200 - height + 2
+    x, y = math.floor(grid:GetWidth() * 0.5), 200 - height + 2
     fire(first, "OnDragStart")
     editor:GetScript("OnUpdate")(editor, 0.05)
     check(outer:GetVerticalScroll() == originalScroll + 10, "edge dragging scrolls the whole tab")
@@ -1241,7 +1243,10 @@ for _, forever in ipairs({ false, true }) do
     stored = assert(model.Decode(db.hudLayout))
     check(not stored.cells.showStamina.v, "the same cell can be moved back and saved a second time")
     local rowPitch = savedCell.rowTop
+    local compactSpan = grid:GetWidth()
     dragCell(savedCell, 80, -rowPitch, 80, -rowPitch)
+    check(grid:GetWidth() >= compactSpan + 64 and first:GetWidth() == grid:GetWidth(),
+        "a far-right placement grows the grid and its row boundaries")
     fire(env.StatsProLayoutEditorapply, "OnClick")
     stored = assert(model.Decode(db.hudLayout))
     check(stored.cells.showStamina.v.y == -1 and stored.cells.showStamina.v.grid,
@@ -1283,6 +1288,7 @@ for _, forever in ipairs({ false, true }) do
     fire(env.StatsProLayoutEditorapply, "OnClick")
     check((db.hudLayout or "") == "" and test.panelVisualState().mainLabelText == before.mainLabelText,
         "Defaults restores the original HUD after Apply")
+    check(grid:GetWidth() < compactSpan + 32, "resetting the layout also compacts its grid")
 
     db.displayMode, db.splitItemLevel = "split", true
     test.cacheSettings()

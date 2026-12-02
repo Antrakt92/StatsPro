@@ -20666,8 +20666,9 @@ function addon.hudLayout.BuildEditor(context, cursor)
     CursorSection(cursor, "HUD Layout Editor")
     local editor = CreateFrame("Frame", "StatsProLayoutEditor", parent)
     local width = context.scrollChildWidth - 2 * cursor.padX
-    local gridWidth = width
-    local labelWidth = math.floor(gridWidth * 0.56)
+    local maxGridWidth = width
+    local gridPadding = 12
+    local labelWidth = math.floor(maxGridWidth * 0.56)
     local gridTop, footerGap, footerHeight = 62, 8, 77
     editor:SetSize(width, gridTop + 40 + footerGap + footerHeight)
     editor:SetPoint("TOPLEFT", cursor.padX, cursor.y)
@@ -20681,7 +20682,8 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local fit = 1
     local cellDrag, selectedCell, press
     local grid = CreateFrame("Frame", "StatsProLayoutEditorGrid", editor)
-    grid:SetSize(gridWidth, 40)
+    local restingGridWidth = maxGridWidth
+    grid:SetSize(restingGridWidth, 40)
     grid:SetPoint("TOPLEFT", 0, -gridTop)
     local footer = CreateFrame("Frame", nil, editor)
     footer:SetSize(width, footerHeight)
@@ -20691,7 +20693,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local markerFill = marker:CreateTexture(nil, "OVERLAY")
     markerFill:SetAllPoints(marker)
     markerFill:SetColorTexture(0.61, 0.84, 1, 1)
-    marker:SetSize(gridWidth, 2)
+    marker:SetSize(maxGridWidth, 2)
     marker:Hide()
     local guide = grid:CreateTexture(nil, "ARTWORK")
     guide:SetColorTexture(0.35, 0.66, 0.92, 0.8)
@@ -20708,16 +20710,31 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end
     local help = caption("metadata", 0, -31, width)
     help:SetMaxLines(2)
-    local empty = caption("metadata", 12, -gridTop - 16, gridWidth - 24)
-    local divider = editor:CreateTexture(nil, "ARTWORK")
-    divider:SetColorTexture(0.32, 0.44, 0.58, 0.75)
-    divider:SetSize(gridWidth, 1)
-    divider:SetPoint("TOPLEFT", editor, "TOPLEFT", 0, -gridTop + 1)
+    local empty = caption("metadata", 12, -gridTop - 16, maxGridWidth - 24)
+    local edges = {}
+    local function addGridEdge(start, finish, x, y, vertical)
+        local line = grid:CreateTexture(nil, "ARTWORK")
+        line:SetColorTexture(0.32, 0.44, 0.58, 0.75)
+        line:SetPoint(start, grid, start, x, y)
+        line:SetPoint(finish, grid, finish, x, y)
+        if vertical then line:SetWidth(1) else line:SetHeight(1) end
+        edges[#edges + 1] = line
+    end
+    addGridEdge("TOPLEFT", "TOPRIGHT", 0, 1)
+    addGridEdge("TOPLEFT", "BOTTOMLEFT", -1, 0, true)
+    addGridEdge("TOPRIGHT", "BOTTOMRIGHT", 1, 0, true)
+
+    local function setGridWidth(span)
+        if grid:GetWidth() == span then return end
+        grid:SetWidth(span)
+        for _, row in ipairs(pool) do row.button:SetWidth(span) end
+    end
 
     local function resetDrag()
         drag, cellDrag, press = nil, nil, nil
         marker:Hide()
         guide:Hide()
+        setGridWidth(restingGridWidth)
         editor:SetScript("OnUpdate", nil)
     end
 
@@ -20806,7 +20823,8 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local function snapCell(handle, dx, dy)
         local step = model.cellColumnStep * fit
         local first = math.ceil(math.max(-model.maxColumnOffset * fit, 12 - handle.hitLeft) / step)
-        local last = math.floor(math.min(model.maxColumnOffset * fit, gridWidth - handle.hitLeft - handle:GetWidth()) / step)
+        local rightEdge = handle.collisionLeft + handle.collisionWidth
+        local last = math.floor(math.min(model.maxColumnOffset * fit, maxGridWidth - gridPadding - rightEdge) / step)
         if first > last then return end
         local x = math.max(first, math.min(last, math.floor(dx / step + 0.5))) * step
         local source = math.floor(handle.rowTop / pitch + 0.5) + 1
@@ -20860,11 +20878,14 @@ function addon.hudLayout.BuildEditor(context, cursor)
             local dx, dy = snapCell(handle, cellDrag.offsetX + x - cellDrag.x, cellDrag.offsetY + y - cellDrag.y)
             if not dx then
                 guide:Hide()
+                setGridWidth(restingGridWidth)
                 placeCell(handle, handle.offsetX, handle.offsetY)
                 cellDrag.dx, cellDrag.dy = handle.offsetX, handle.offsetY
                 return
             end
             cellDrag.dx, cellDrag.dy = dx, dy
+            local rightEdge = handle.collisionLeft + handle.collisionWidth + dx
+            setGridWidth(math.max(restingGridWidth, math.min(maxGridWidth, math.ceil(rightEdge + gridPadding))))
             placeCell(handle, dx, dy)
             guide:ClearAllPoints()
             guide:SetPoint("TOPLEFT", grid, "TOPLEFT", handle.baseX + dx, 0)
@@ -20939,7 +20960,8 @@ function addon.hudLayout.BuildEditor(context, cursor)
 
     local function dragTarget(elapsed)
         local x, y = point()
-        if not x or x < 0 or x > gridWidth then return end
+        local span = grid:GetWidth()
+        if not x or x < 0 or x > span then return end
         do
             local gridTopEdge, outerTop, outerHeight = grid:GetTop(), outer:GetTop(), outer:GetHeight()
             if SAFE_NUM.IsCleanFiniteNumber(gridTopEdge) and SAFE_NUM.IsCleanFiniteNumber(outerTop)
@@ -20959,7 +20981,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
             end
         end
         if not x or y < 0 or y > grid:GetHeight() then return end
-        return model.GetDrop(cells, x, y, gridWidth, rowHeight, pitch)
+        return model.GetDrop(cells, x, y, span, rowHeight, pitch)
     end
 
     local function showDrop(target, after, align, destination)
@@ -20974,7 +20996,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
             local source = positions[drag]
             local boundary = destination + (after and 1 or 0)
             if source and (boundary == source or boundary == source + 1) then return end
-            marker:SetSize(gridWidth, 2)
+            marker:SetSize(grid:GetWidth(), 2)
             marker:SetPoint("TOPLEFT", grid, "TOPLEFT", 0,
                 -((destination - 1) * pitch + (after and rowHeight or 0)))
         end
@@ -21105,10 +21127,12 @@ function addon.hudLayout.BuildEditor(context, cursor)
         model.BuildBucket(rows, mode, labelStyle, bucket)
         RenderBucket(hudPreview, bucket)
         local geometry = hudPreview.editGeometry
-        local naturalWidth = geometry and geometry.width or 80
+        local measuredWidth = geometry and hudPreview.frame:GetWidth() or 80
         local gripInset = 28
-        fit = math.min(1, (gridWidth - gripInset - 12) / math.max(naturalWidth, hudPreview.frame:GetWidth(), 1))
-        local leftPad = math.max(gripInset, 12 + (hudPreview.editInsetX or 0) * fit)
+        local leftInset = hudPreview.editInsetX or 0
+        fit = math.min(1, (maxGridWidth - gripInset - gridPadding) / math.max(measuredWidth, 1))
+        local leftPad = math.max(gripInset, gridPadding + leftInset * fit)
+        local span = leftPad + math.max(0, measuredWidth - leftInset) * fit + gridPadding
         local labelSpec = geometry and geometry.columns[1]
         local seamX = labelSpec and labelSpec.width > 0
             and leftPad + (labelSpec.x + labelSpec.width + draft.columnGap * 0.5) * fit
@@ -21117,11 +21141,17 @@ function addon.hudLayout.BuildEditor(context, cursor)
         pitch = rowHeight + draft.rowGap
         local contentHeight = #cells > 0 and (#cells - 1) * pitch + rowHeight or 0
         if previewOnly and hudPreview:IsShown() then
-            local scale = math.min(source.frame:GetScale(), (gridWidth - 20) / math.max(hudPreview.frame:GetWidth(), 1))
+            local scale = math.min(source.frame:GetScale(), (maxGridWidth - 20) / math.max(measuredWidth, 1))
             hudPreview.frame:SetScale(scale)
+            span = measuredWidth * scale + 20
             contentHeight = hudPreview.frame:GetHeight() * scale + 20
         else
             hudPreview.frame:Hide()
+        end
+        restingGridWidth = math.min(maxGridWidth, math.ceil(span))
+        setGridWidth(restingGridWidth)
+        for _, line in ipairs(edges) do
+            if previewOnly or #cells == 0 then line:Hide() else line:Show() end
         end
         local height = math.max(40, contentHeight)
         -- Keep a spacing slider in place while its thumb is under the pointer.
@@ -21137,7 +21167,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
             local cell = pool[index] or makeRow(index)
             pool[index] = cell
             cell.button.rowID = row.id
-            cell.button:SetSize(gridWidth, rowHeight)
+            cell.button:SetSize(restingGridWidth, rowHeight)
             cell.button:ClearAllPoints()
             cell.button:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, -(index - 1) * pitch)
             local r, g, b = 0.085, 0.12, 0.17
@@ -21145,7 +21175,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
             elseif selected == row.id then r, g, b = 0.15, 0.28, 0.41 end
             cell.fill:SetColorTexture(r, g, b, 0.88)
             if row.id then cell.grip:Show() else cell.grip:Hide() end
-            if row.id and seamX and seamX > 0 and seamX < gridWidth then
+            if row.id and seamX and seamX > 0 and seamX < restingGridWidth then
                 cell.seam:ClearAllPoints()
                 cell.seam:SetPoint("TOPLEFT", cell.button, "TOPLEFT", seamX, 0)
                 cell.seam:SetPoint("BOTTOMLEFT", cell.button, "BOTTOMLEFT", seamX, 0)
@@ -21248,7 +21278,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end, nil, true)
     ---@param key "rowGap"|"columnGap"
     local function spacingControl(key, title, x, max)
-        local span = math.floor((gridWidth - 20) / 2)
+        local span = math.floor((maxGridWidth - 20) / 2)
         local label = caption("body", x, 0, span, footer)
         local slider = CreateFrame("Slider", "StatsProLayoutEditor" .. key, footer)
         slider:SetPoint("TOPLEFT", footer, "TOPLEFT", x, -17)
@@ -21311,7 +21341,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         end)
     end
     spacingControl("rowGap", "Row gap: %d", 0, model.maxRowGap)
-    spacingControl("columnGap", "Column gap: %d", math.floor((gridWidth + 20) / 2), model.maxColumnGap)
+    spacingControl("columnGap", "Column gap: %d", math.floor((maxGridWidth + 20) / 2), model.maxColumnGap)
     action("undo", "Undo", 118, -45, 80, function()
         local restored = undo[#undo] and model.Decode(undo[#undo])
         if restored then

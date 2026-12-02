@@ -20723,7 +20723,8 @@ function addon.hudLayout.BuildEditor(context, cursor)
         rowHeight = math.max(22, sampleSize + 6)
         pitch = rowHeight + draft.rowGap
         local desiredHeight = math.min(maxViewHeight, math.max(76, #cells * (rowHeight + model.maxRowGap)))
-        if desiredHeight ~= viewHeight then
+        -- Keep the sliders under the pointer if a live update adds or removes a row.
+        if not gapGesture and desiredHeight ~= viewHeight then
             viewHeight = desiredHeight
             viewport:SetHeight(viewHeight)
             editor:SetHeight(gridTop + viewHeight + footerGap + footerHeight)

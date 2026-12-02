@@ -1007,11 +1007,20 @@ for _, forever in ipairs({ false, true }) do
     local rowGap, columnGap = env.StatsProLayoutEditorrowGap, env.StatsProLayoutEditorcolumnGap
     check(rowGap:GetValue() == 0 and columnGap:GetValue() == model.defaultColumnGap,
         "gap handles start at the stored spacing")
+    local restingHeight = viewport:GetHeight()
     fire(rowGap, "OnMouseDown")
+    db.showRepairCost = true
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "a new row arrives while dragging a spacing handle")
+    check(viewport:GetHeight() == restingHeight, "the spacing handle must stay under the pointer during a live refresh")
     rowGap:SetValue(2)
     rowGap:SetValue(4)
     rowGap:SetValue(1)
     fire(rowGap, "OnMouseUp")
+    check(viewport:GetHeight() > restingHeight, "the grid resizes for the new row after the spacing drag")
+    db.showRepairCost = false
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "the original HUD is restored after the spacing gesture")
     local undo, redo = env.StatsProLayoutEditorundo, env.StatsProLayoutEditorredo
     fire(undo, "OnClick")
     check(rowGap:GetValue() == 0 and redo:IsEnabled(), "one Undo reverses a whole slider drag")

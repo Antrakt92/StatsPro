@@ -729,7 +729,7 @@ do
     gearEnv.__fireEvent("PLAYER_ENTERING_WORLD")
     equal("valid label width is cached", gearTest.panelVisualState().mainCachedLabelW, 500)
     equal("split repair starts with the original price", sideRepair:GetText(), "coin:12345:14")
-    local originalWidth, originalHeight = mainLabel.GetStringWidth, mainLabel.GetStringHeight
+    local originalWidth, originalHeight = mainLabel.GetUnboundedStringWidth, mainLabel.GetStringHeight
     for index, failure in ipairs({
         { "throwing", function() error("native measurement unavailable") end },
         { "NaN", function() return 0 / 0 end },
@@ -738,7 +738,7 @@ do
         { "negative", function() return -1 end },
     }) do
         local name, measure = unpack(failure)
-        mainLabel.GetStringWidth, mainLabel.GetStringHeight = measure, measure
+        mainLabel.GetUnboundedStringWidth, mainLabel.GetStringHeight = measure, measure
         price = 23456 + index
         gearEnv.__fireEvent("UPDATE_INVENTORY_DURABILITY")
         equal(name .. " measurement does not abort either panel", gearAddon:RunUpdateStatsSafe(), true)
@@ -748,14 +748,14 @@ do
         equal(name .. " measurement keeps the last clean height", state.mainCachedLabelH, 48)
         equal(name .. " measurement still renders current split repair", sideRepair:GetText(), "coin:" .. price .. ":14")
     end
-    mainLabel.GetStringWidth, mainLabel.GetStringHeight = originalWidth, originalHeight
+    mainLabel.GetUnboundedStringWidth, mainLabel.GetStringHeight = originalWidth, originalHeight
     gearTest.setPanelMeasurementOverride("main", "label", 240, 31)
     equal("valid measurement still succeeds after repeated failures", gearAddon:RunUpdateStatsSafe(), true)
     equal("a later clean width replaces the previous cache", gearTest.panelVisualState().mainCachedLabelW, 240)
 
     local coldEnv, coldAddon, coldTest = loadSplitRepair()
     local coldLabel = coldTest.setPanelMeasurementOverride("main", "label", nil, nil)
-    coldLabel.GetStringWidth = function() error("cold native width unavailable") end
+    coldLabel.GetUnboundedStringWidth = function() error("cold native width unavailable") end
     coldLabel.GetStringHeight = function() return math.huge end
     coldEnv.__fireEvent("PLAYER_ENTERING_WORLD")
     equal("cold measurement failure still renders", coldAddon:RunUpdateStatsSafe(), true)

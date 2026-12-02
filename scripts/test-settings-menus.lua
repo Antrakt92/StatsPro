@@ -1009,6 +1009,7 @@ for _, forever in ipairs({ false, true }) do
     local x, y, combat = 200, 190, false
     local env, addon, test = fixtures.loadStatsPro("enUS", {
         forever = forever,
+        statsProDB = { point = "TOPRIGHT", relativePoint = "TOPRIGHT", xOfs = -160, yOfs = -100 },
         inCombatLockdown = function() return combat end,
         getCursorPosition = function() return x, y end,
         getAverageItemLevel = function() return 30, 28 end,
@@ -1244,6 +1245,9 @@ for _, forever in ipairs({ false, true }) do
     check(not stored.cells.showStamina.v, "the same cell can be moved back and saved a second time")
     local rowPitch = savedCell.rowTop
     local compactSpan = grid:GetWidth()
+    local point, _, _, xBefore = panel:GetPoint()
+    local widthBefore = panel:GetWidth()
+    check(point == "TOPRIGHT", "the fixture uses a right-anchored HUD")
     dragCell(savedCell, 80, -rowPitch, 80, -rowPitch)
     check(grid:GetWidth() >= compactSpan + 64 and first:GetWidth() == grid:GetWidth(),
         "a far-right placement grows the grid and its row boundaries")
@@ -1251,6 +1255,13 @@ for _, forever in ipairs({ false, true }) do
     stored = assert(model.Decode(db.hudLayout))
     check(stored.cells.showStamina.v.y == -1 and stored.cells.showStamina.v.grid,
         "moving between rows stores a row step independently of font metrics")
+    local xAfter, widthAfter = select(4, panel:GetPoint()), panel:GetWidth()
+    check(widthAfter > widthBefore and xAfter - widthAfter == xBefore - widthBefore,
+        "Apply keeps the right-anchored HUD text origin still while the frame expands")
+    check(db.xOfs == xAfter, "the compensated anchor is saved for reload")
+    local hudLabel = test.panelFontState().mainFontRegions[1]
+    check(hudLabel.justifyH == "LEFT" and hudLabel:GetWidth() == 65,
+        "the live HUD uses the saved alignment inside a measured label column")
     dragCell(savedCell, -80, 0, 0, 0)
     check(not env.StatsProLayoutEditorapply:IsEnabled(),
         "the value returns to its saved slot when the target is occupied")

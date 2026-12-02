@@ -10637,6 +10637,44 @@ function Panel:LoadPosition()
     self.positionLoaded = true
 end
 
+-- Applying a layout can resize a right- or center-anchored HUD in the opposite
+-- direction from the cell being moved. Preserve the logical content origin for
+-- the explicit edit so the requested text displacement remains visible.
+function Panel:CaptureLayoutOrigin()
+    if not self.positionLoaded or self.dragActive or not self:IsShown()
+        or not SAFE_NUM.IsCleanFiniteNumber(self.lastFrameWidth)
+        or not SAFE_NUM.IsCleanFiniteNumber(self.lastFrameHeight) then return end
+    local scale = self.effectiveScale or 1
+    return { width = self.lastFrameWidth * scale, height = self.lastFrameHeight * scale,
+        insetX = (self.layoutInsetX or 0) * scale, insetY = (self.layoutInsetY or 0) * scale }
+end
+
+function Panel:PreserveLayoutOrigin(before, settings)
+    if not before then return end
+    local after = self:CaptureLayoutOrigin()
+    if not after then return end
+    local point, relativeTo, relativePoint, x, y = self.frame:GetPoint()
+    if not addon.dbRuntime.IsCleanType(point, "string") or not VALID_ANCHOR_POINTS[point]
+        or not addon.dbRuntime.IsCleanType(relativePoint, "string") or not VALID_ANCHOR_POINTS[relativePoint]
+        or not SAFE_NUM.IsCleanFiniteNumber(x) or not SAFE_NUM.IsCleanFiniteNumber(y) then return end
+    local horizontal = point:find("RIGHT", 1, true) and 1 or (point:find("LEFT", 1, true) and 0 or 0.5)
+    local vertical = point:find("BOTTOM", 1, true) and 1 or (point:find("TOP", 1, true) and 0 or 0.5)
+    local scale = self.effectiveScale or 1
+    local factor = self.viewportOffsetFactor or 1
+    local nextX = x + ((after.width - before.width) * horizontal + before.insetX - after.insetX) / scale
+    local nextY = y + ((before.height - after.height) * vertical + after.insetY - before.insetY) / scale
+    local changeX = not self.positionUsesViewportFallbackX and math.abs(nextX - x) > 0.01
+        and addon.positionRuntime.IsValidOffset(nextX / factor, "x")
+    local changeY = not self.positionUsesViewportFallbackY and math.abs(nextY - y) > 0.01
+        and addon.positionRuntime.IsValidOffset(nextY / factor, "y")
+    if not changeX and not changeY then return end
+    self.frame:ClearAllPoints()
+    self.frame:SetPoint(point, relativeTo, relativePoint, changeX and nextX or x, changeY and nextY or y)
+    self.frame:SetUserPlaced(true)
+    if changeX then settings[self:DBKey("xOfs")] = nextX / factor end
+    if changeY then settings[self:DBKey("yOfs")] = nextY / factor end
+end
+
 function Panel:NeedsViewportPositionRefresh(settings)
     if self.dragActive then return false end
     local x = settings[self:DBKey("xOfs")]
@@ -11644,8 +11682,9 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
                 and Panel.SECRET_SHORT_LABEL_WIDTH_UNITS
                 or Panel.SECRET_FULL_LABEL_WIDTH_UNITS
             labelW, self.cachedLabelW = MeasuredOrCached(
-                self.labelText, self.cachedLabelW, "GetStringWidth",
+                self.labelText, self.cachedLabelW, "GetUnboundedStringWidth",
                 effectiveFontSize * labelWidthUnits)
+            self:ApplyWidth(self.labelText, "lastLabelWidth", labelW)
             -- labelText height drives Repair-row Y positioning; cache same way as widths.
             labelH, self.cachedLabelH = MeasuredOrCached(
                 self.labelText, self.cachedLabelH, "GetStringHeight", minTextH)
@@ -11811,6 +11850,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         for _, region in ipairs(self.cellRegions) do region:Hide() end
     end
     self.lastCellBucket = cellBucket
+    self.layoutInsetX, self.layoutInsetY = insetX, insetY
     if self.lastLabelOffset ~= nil or labelShift ~= origin or insetX ~= 0 or insetY ~= 0 then
         self:ApplyColumnOffset(self.labelText, "lastLabelOffset", labelShift - origin + insetX, true, insetY)
     end
@@ -20945,7 +20985,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local baseLeft = leftPad + spec.x * fit
         local anchor = spec.align
         local baseX = baseLeft + (anchor == "RIGHT" and limit or 0)
-        region:SetWidth(limit)
+        region:SetWidth(cellWidth)
         region:SetJustifyH(anchor)
         handle:SetSize(cellWidth, rowHeight)
         handle.rowID, handle.key, handle.anchor = row.id, key, anchor
@@ -21359,10 +21399,23 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local encoded = model.Encode(draft)
         if encoded == baseline or not model.Decode(encoded) then return end
         local previous, oldBaseline = db.hudLayout, baseline
+        local positionsBefore = addon.profileOps.CapturePositionFields(db)
+        local mainOrigin = mainPanel:CaptureLayoutOrigin()
+        local sideOrigin = defensivePanel:CaptureLayoutOrigin()
         db.hudLayout = encoded ~= "" and encoded or nil
         baseline = encoded
-        if not pcall(CacheSettings) or not addon:RunUpdateStatsSafe() then
+        local applied, reanchored = pcall(function()
+            CacheSettings()
+            if not addon:RunUpdateStatsSafe() then return false end
+            mainPanel:PreserveLayoutOrigin(mainOrigin, db)
+            defensivePanel:PreserveLayoutOrigin(sideOrigin, db)
+            return true
+        end)
+        if not applied or not reanchored then
             db.hudLayout, baseline = previous, oldBaseline
+            addon.profileOps.RestorePositionFields(db, positionsBefore)
+            if mainOrigin then pcall(mainPanel.LoadPosition, mainPanel) end
+            if sideOrigin then pcall(defensivePanel.LoadPosition, defensivePanel) end
             if pcall(CacheSettings) then addon:RunUpdateStatsSafe() end
             PrintMsg(L("Could not apply the HUD layout."))
         else

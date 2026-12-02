@@ -204,9 +204,13 @@ off disables its individual controls while keeping your selections.
 - **Split:** two independently movable panels, with selected groups on each.
 
 Open **Layout → HUD Layout Editor** to preview your visible stats. Drag rows to
-reorder them and drop at the left or right edge to align the labels. Adjust the
-row and column gaps, then click **Apply**. **Reset Layout** restores the
-editor's defaults when applied, and **Cancel** discards your draft.
+reorder them. The line shows where a row will land. Hold a row near the top or
+bottom of the grid to scroll, or select a row and use **Up** and **Down**.
+Drop at the left or right edge to align the labels. Drag the gap sliders or
+use **-** and **+** for single steps. In **Split**, use the panel button to
+switch between your two lists. **Undo** and **Redo** step through your draft.
+Click **Apply** to update the HUD. **Reset Layout** restores the editor's defaults when applied, and **Cancel**
+discards your draft.
 
 Panels resize to fit their rows, with rating and percentage columns aligned.
 Fresh and reset panels have a transparent background; add a darker backing in

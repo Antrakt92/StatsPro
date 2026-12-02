@@ -556,6 +556,7 @@ local function makeFrame(name, setFontResult, parent)
     function frame:IsEnabled() return self.enabled end
     function frame:RegisterForDrag(...) self.dragButtons = { ... } end
     function frame:SetScript(event, fn) self.scripts[event] = fn end
+    function frame:GetScript(event) return self.scripts[event] end
     function frame:RegisterForClicks(...) self.registeredClicks = { ... } end
     function frame:HookScript(event, fn)
         self.hooks[event] = self.hooks[event] or {}
@@ -611,6 +612,8 @@ local function makeFrame(name, setFontResult, parent)
         self.stopMovingCalls = (self.stopMovingCalls or 0) + 1
         self.moving = false
     end
+    function frame:SetOrientation(orientation) self.orientation = orientation end
+    function frame:SetThumbTexture(texture) self.thumbTexture = texture end
     function frame:SetMinMaxValues(minValue, maxValue) self.minValue, self.maxValue = minValue, maxValue end
     function frame:SetValueStep(step) self.valueStep = step end
     function frame:SetObeyStepOnDrag() end
@@ -15241,10 +15244,16 @@ do
         end
         eq(prefix .. ".checkbox_count", counts.checkbox, 40)
         eq(prefix .. ".swatch_count", counts.swatch, 18)
-        eq(prefix .. ".slider_count", counts.slider, 5)
+        eq(prefix .. ".slider_count", counts.slider, 7)
         eq(prefix .. ".dropdown_count", counts.dropdown, 6)
-        eq(prefix .. ".button_count", counts.button, 35)
+        eq(prefix .. ".button_count", counts.button, 37)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
+        for _, name in ipairs({ "left", "right", "up", "down", "undo", "redo", "reset", "cancel", "apply" }) do
+            local control = localeEnv["StatsProLayoutEditor" .. name]
+            check(prefix .. ".layout_label_fit." .. name,
+                control.statsProText:GetStringWidth() <= control:GetWidth() - 12,
+                "localized layout control label overflows")
+        end
         local presetUI = localeAddon.appearancePresets.ui
         for _, presetID in ipairs({
             "default", "classic", "clean-dark", "midnight", "monochrome", "high-contrast",
@@ -15360,11 +15369,20 @@ do
             elseif kind == "slider" then
                 check(prefix .. ".slider_label_nonempty." .. index,
                     frame.statsProLabel:GetText() ~= "")
-                check(prefix .. ".slider_value_nonempty." .. index,
-                    frame.statsProValueText:GetText() ~= "")
-                check(prefix .. ".slider_bounds_nonempty." .. index,
-                    frame.statsProLowText:GetText() ~= ""
-                        and frame.statsProHighText:GetText() ~= "")
+                if frame == localeEnv.StatsProLayoutEditorrowGap
+                    or frame == localeEnv.StatsProLayoutEditorcolumnGap then
+                    check(prefix .. ".layout_slider_label_fit." .. index,
+                        frame.statsProLabel:GetStringWidth() <= frame.statsProLabel:GetWidth(),
+                        "localized layout slider caption overflows")
+                    eq(prefix .. ".layout_slider_min." .. index, frame.minValue, 0)
+                    check(prefix .. ".layout_slider_max." .. index, frame.maxValue > frame.minValue)
+                else
+                    check(prefix .. ".slider_value_nonempty." .. index,
+                        frame.statsProValueText:GetText() ~= "")
+                    check(prefix .. ".slider_bounds_nonempty." .. index,
+                        frame.statsProLowText:GetText() ~= ""
+                            and frame.statsProHighText:GetText() ~= "")
+                end
             elseif kind == "dropdown" then
                 check(prefix .. ".dropdown_caption_nonempty." .. index,
                     frame.statsProText:GetText() ~= "")
@@ -21387,6 +21405,8 @@ do
             "Manage label exceeds its inset text region")
         eq("profiles.ui.locales.header_link_width." .. locale,
             shellState.shell.headerLinkGroup:GetWidth(), 52)
+        eq("profiles.ui.locales.layout_section_count." .. locale,
+            #shellState.sections[2], 4)
         for tabIndex, sections in ipairs(shellState.sections) do
             for sectionIndex, section in ipairs(sections) do
                 eq("profiles.ui.locales.section_casing." .. locale .. "."
@@ -26111,7 +26131,7 @@ do
     end
     eq("config.control_design.checkbox_count", counts.checkbox, 40)
     eq("config.control_design.swatch_count", counts.swatch, 18)
-    eq("config.control_design.slider_count", counts.slider, 5)
+    eq("config.control_design.slider_count", counts.slider, 7)
     eq("config.control_design.dropdown_trigger_count", counts.dropdown, 6)
     check("config.control_design.button_count", (counts.button or 0) >= 15,
         "shared shell buttons are not registered")

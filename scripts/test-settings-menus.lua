@@ -985,19 +985,62 @@ for _, forever in ipairs({ false, true }) do
     local first, second = env.StatsProLayoutEditorRow1, env.StatsProLayoutEditorRow2
     check(first and second and first.rowID == "showStamina" and second.rowID == "showItemLevel",
         tostring(forever) .. ": grid order is " .. tostring(first and first.rowID) .. ", " .. tostring(second and second.rowID))
+    local outer = addon.settingsUI.context.scrollFrame
+    local outerWheel, forwarded = outer:GetScript("OnMouseWheel"), 0
+    outer:SetScript("OnMouseWheel", function(_, delta) forwarded = delta end)
+    viewport:GetScript("OnMouseWheel")(viewport, -1)
+    check(forwarded == -1, "a short list lets the Layout tab scroll under the cursor")
+    outer:SetScript("OnMouseWheel", outerWheel)
     local before = test.panelVisualState()
     fire(second, "OnDragStart")
+    local marker = env.StatsProLayoutEditorDropMarker
+    check(marker:IsShown() and marker:GetWidth() == viewport:GetWidth(),
+        "a valid drop shows a full-width insertion line above the row buttons")
     fire(second, "OnDragStop")
+    check(not marker:IsShown(), "completing a drag clears the insertion line")
     check(first.rowID == "showItemLevel", "dragging the second row to the top changes the preview")
     x = 5
     fire(first, "OnDragStart")
+    check(marker:IsShown() and marker:GetHeight() == viewport:GetHeight(),
+        "an edge drop indicates alignment across the whole panel")
     fire(first, "OnDragStop")
-    fire(env.StatsProLayoutEditorrowMore, "OnClick")
-    fire(env.StatsProLayoutEditorcolumnMore, "OnClick")
+    local rowGap, columnGap = env.StatsProLayoutEditorrowGap, env.StatsProLayoutEditorcolumnGap
+    check(rowGap:GetValue() == 0 and columnGap:GetValue() == model.defaultColumnGap,
+        "gap handles start at the stored spacing")
+    fire(rowGap, "OnMouseDown")
+    rowGap:SetValue(2)
+    rowGap:SetValue(4)
+    rowGap:SetValue(1)
+    fire(rowGap, "OnMouseUp")
+    local undo, redo = env.StatsProLayoutEditorundo, env.StatsProLayoutEditorredo
+    fire(undo, "OnClick")
+    check(rowGap:GetValue() == 0 and redo:IsEnabled(), "one Undo reverses a whole slider drag")
+    fire(redo, "OnClick")
+    check(rowGap:GetValue() == 1 and not redo:IsEnabled(), "Redo restores the last drag result")
+    columnGap:SetValue(7)
+    combat = true
+    rowGap:SetValue(4)
+    check(rowGap:GetValue() == 1, "a combat interruption restores the current draft handle")
+    combat = false
+    local scrollChild = viewport.scrollChild
+    local priorHeight = scrollChild:GetHeight()
+    x, y = 200, 200 - viewport:GetHeight() + 2
+    fire(first, "OnDragStart")
+    scrollChild:SetHeight(500)
+    local editor = viewport:GetParent()
+    editor:GetScript("OnUpdate")(editor, 0.05)
+    check(viewport:GetVerticalScroll() == 10, "holding at the bottom scrolls the grid during a drag")
+    combat = true
+    editor:GetScript("OnUpdate")(editor, 0.05)
+    check(not marker:IsShown() and editor:GetScript("OnUpdate") == nil, "combat clears the pending drag")
+    combat = false
+    scrollChild:SetHeight(priorHeight)
+    viewport:SetVerticalScroll(0)
     check((db.hudLayout or "") == "" and test.panelVisualState().mainLabelText == before.mainLabelText,
         "preview changes remain detached from the HUD")
     fire(env.StatsProLayoutEditorapply, "OnClick")
     local stored = assert(model.Decode(db.hudLayout))
+    check(not undo:IsEnabled() and not redo:IsEnabled(), "Apply starts a fresh draft history")
     local changed = test.panelVisualState()
     check(stored.order[1] == "showItemLevel" and stored.align == "LEFT"
         and stored.rowGap == 1 and stored.columnGap == 7, "Apply saves row order, alignment and gaps")
@@ -1013,10 +1056,23 @@ for _, forever in ipairs({ false, true }) do
         and not model.Decode("L:0:6:showBogus"), "bad or duplicate row IDs and out-of-range gaps are rejected")
 
     fire(env.StatsProLayoutEditorright, "OnClick")
+    rowGap:SetValue(model.maxRowGap)
+    fire(undo, "OnClick")
+    columnGap:SetValue(8)
+    check(not redo:IsEnabled(), "a divergent edit discards redo history")
+    rowGap:SetValue(model.maxRowGap)
+    check(not env.StatsProLayoutEditorrowMore:IsEnabled(), "the row gap stepper stops at the maximum")
     fire(env.StatsProLayoutEditorcancel, "OnClick")
+    check(rowGap:GetValue() == 1 and columnGap:GetValue() == 7, "Cancel restores both handles")
     check(not env.StatsProLayoutEditorapply:IsEnabled() and model.Decode(db.hudLayout).align == "LEFT",
         "Cancel restores the committed layout")
     fire(env.StatsProLayoutEditorreset, "OnClick")
+    check(rowGap:GetValue() == 0 and columnGap:GetValue() == model.defaultColumnGap,
+        "reset stages default spacing in the preview")
+    fire(undo, "OnClick")
+    check(rowGap:GetValue() == 1 and first.rowID == "showItemLevel", "Undo reverses a staged reset")
+    fire(redo, "OnClick")
+    check(rowGap:GetValue() == 0 and first.rowID == "showStamina", "Redo stages defaults again")
     combat = true
     fire(env.StatsProLayoutEditorapply, "OnClick")
     check(model.Decode(db.hudLayout).align == "LEFT", "Apply cannot write in combat")

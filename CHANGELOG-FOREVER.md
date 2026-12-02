@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.29.1 - 03-Dec-2026 — Forever release channel
+
+- The Forever build now uses the standard release channel on CurseForge and Wago.
+- Settings and the launcher identify the build as Forever.
+
 ## 1.29.0 - 02-Dec-2026 — Visual HUD layout editor
 
 - Open **Layout** to edit a live preview of your HUD. Drag the grip on the left to reorder rows, or drag individual cells to snap them into place.

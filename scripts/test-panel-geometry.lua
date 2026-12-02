@@ -943,5 +943,43 @@ if not forever then
     checkAnchor("TOPLEFT", "TOPRIGHT")
 end
 
+do
+    local moveEnv, _, moveTest = fixtures.loadStatsPro("enUS", {
+        forever = forever, statsProDB = { showRating = true, showPercentage = true },
+    })
+    moveEnv.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = moveTest.profileState().settings
+    local labelRegion = moveTest.setPanelMeasurementOverride("main", "label", 32, 14)
+    local ratingRegion = moveTest.setPanelMeasurementOverride("main", "rating", 30, 14)
+    local valueRegion = moveTest.setPanelMeasurementOverride("main", "value", 35, 14)
+    local function renderWithLayout(layout, ratingText, valueText)
+        db.hudLayout = layout
+        moveTest.cacheSettings()
+        moveTest.renderMainPanelForSmoke("Haste:", ratingText, valueText, 1)
+    end
+    local function left(region, width)
+        local anchor, _, _, offset = region:GetPoint()
+        if anchor == "TOPRIGHT" then return moveEnv.StatsProFrame:GetWidth() + offset - width end
+        return offset
+    end
+    if not forever then
+        renderWithLayout("", "971", "28.3%")
+        local ratingX, valueX = left(ratingRegion, 30), left(valueRegion, 35)
+        renderWithLayout("R:0:6::12,-20,35", "971", "28.3%")
+        equal("custom label x", left(labelRegion, 32), 12)
+        equal("custom rating x", left(ratingRegion, 30), ratingX - 20)
+        equal("custom percentage x", left(valueRegion, 35), valueX + 35)
+        equal("HUD bounds contain the shifted percentage", moveEnv.StatsProFrame:GetWidth(), valueX + 35 + 35)
+        db.showRating = false
+    end
+    renderWithLayout("", forever and "" or "28.3%", forever and "28.3%" or "")
+    local region, width = forever and valueRegion or ratingRegion, forever and 35 or 30
+    local x = left(region, width)
+    renderWithLayout("R:0:6::0,0,-18", forever and "" or "28.3%", forever and "28.3%" or "")
+    equal("the visible single number follows its own column", left(region, width), x - 18)
+    renderWithLayout("", forever and "" or "28.3%", forever and "28.3%" or "")
+    equal("reset returns to the original number position", left(region, width), x)
+end
+
 if #errors > 0 then error(table.concat(errors, "\n"), 0) end
 print((forever and "Forever" or "Retail") .. " HUD clean/restricted geometry and visibility passed")

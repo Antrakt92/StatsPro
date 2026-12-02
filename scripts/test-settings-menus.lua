@@ -1027,14 +1027,14 @@ for _, forever in ipairs({ false, true }) do
     addon.itemLevelRuntime.MarkDirty()
     check(addon:RunUpdateStatsSafe(), "HUD snapshot is available before opening Layout")
     local createFrame = env.CreateFrame
-    local firstLabel
+    local firstRegions = {}
     env.CreateFrame = function(frameType, name, ...)
         local frame = createFrame(frameType, name, ...)
         if name == "StatsProLayoutEditorRow1" then
             local createFontString = frame.CreateFontString
             frame.CreateFontString = function(self, ...)
                 local region = createFontString(self, ...)
-                firstLabel = firstLabel or region
+                firstRegions[#firstRegions + 1] = region
                 return region
             end
         end
@@ -1053,6 +1053,7 @@ for _, forever in ipairs({ false, true }) do
     check(not model.MoveRow(untouched, twoRows, "showStamina", "showItemLevel", false)
         and #untouched.order == 0, "dropping into the original position keeps the layout clean")
     local first, second = env.StatsProLayoutEditorRow1, env.StatsProLayoutEditorRow2
+    local firstLabel, firstRating, firstValue = unpack(firstRegions)
     check(first and second and first.rowID == "showStamina" and second.rowID == "showItemLevel",
         tostring(forever) .. ": grid order is " .. tostring(first and first.rowID) .. ", " .. tostring(second and second.rowID))
     local function labelLeft()
@@ -1086,6 +1087,33 @@ for _, forever in ipairs({ false, true }) do
     addon.hudLayout.RefreshPreview()
     check(viewport:GetVerticalScroll() == 0 and not scrollBar:IsShown(), "shrinking the grid clears obsolete range")
     outer:SetScript("OnMouseWheel", outerWheel)
+    local function xOffset(region) return select(4, region:GetPoint()) end
+    local function dragColumn(header, dx)
+        fire(header, "OnDragStart")
+        x = x + dx
+        fire(header, "OnDragStop")
+    end
+    local ratingHeader = env.StatsProLayoutEditorratingColumn
+    local valueHeader = env.StatsProLayoutEditorvalueColumn
+    local labelHeader = env.StatsProLayoutEditorlabelColumn
+    check(ratingHeader:IsShown() == not forever and valueHeader:IsShown(), "only available column handles are shown")
+    local labelBefore, ratingBefore, valueBefore = xOffset(firstLabel), xOffset(firstRating), xOffset(firstValue)
+    if not forever then
+        dragColumn(ratingHeader, -20)
+        check(xOffset(firstRating) == ratingBefore - 20 and xOffset(firstValue) == valueBefore
+            and xOffset(firstLabel) == labelBefore, "dragging rating moves only the rating")
+    end
+    dragColumn(valueHeader, -18)
+    check(xOffset(firstValue) == valueBefore - 18 and xOffset(firstLabel) == labelBefore,
+        "dragging percentage or the Forever value moves that column")
+    fire(env.StatsProLayoutEditorright, "OnClick")
+    check(xOffset(firstValue) == valueBefore - 10, "Right nudges the selected number column")
+    fire(env.StatsProLayoutEditorundo, "OnClick")
+    check(xOffset(firstValue) == valueBefore - 18, "Undo restores the previous column position")
+    dragColumn(labelHeader, 12)
+    check(xOffset(firstLabel) == labelBefore + 12 and xOffset(firstValue) == valueBefore - 18,
+        "dragging labels leaves the values at their independent positions")
+    check((db.hudLayout or "") == "", "column drags edit a draft until Apply")
     local before = test.panelVisualState()
     fire(second, "OnDragStart")
     local marker = env.StatsProLayoutEditorDropMarker
@@ -1168,6 +1196,8 @@ for _, forever in ipairs({ false, true }) do
     local changed = test.panelVisualState()
     check(stored.order[1] == "showItemLevel" and stored.align == "LEFT"
         and stored.rowGap == 1 and stored.columnGap == 7, "Apply saves row order, alignment and gaps")
+    check(stored.labelOffset == 12 and stored.ratingOffset == (forever and 0 or -20) and stored.valueOffset == -18,
+        "Apply persists independent column positions")
     check(changed.mainLabelText ~= before.mainLabelText and changed.mainFrameHeight > before.mainFrameHeight,
         "Apply updates the real HUD order and vertical spacing")
     local code = assert(addon.profileTransfer.Serialize("Layout", db, { layout = true }))
@@ -1178,6 +1208,10 @@ for _, forever in ipairs({ false, true }) do
     check(copied.hudLayout == db.hudLayout, "copying only layout also copies customization")
     check(not model.Decode("L:99:2:showStamina") and not model.Decode("R:1:6:showStamina,showStamina")
         and not model.Decode("L:0:6:showBogus"), "bad or duplicate row IDs and out-of-range gaps are rejected")
+    check(not model.Decode("R:0:6::0,161,0") and not model.Decode("R:0:6::1,2"),
+        "invalid column positions are rejected")
+    check(model.Encode(assert(model.Decode("R:0:6:showStamina"))) == "R:0:6:showStamina",
+        "existing layouts preserve their old encoding")
 
     fire(env.StatsProLayoutEditorright, "OnClick")
     rowGap:SetValue(model.maxRowGap)

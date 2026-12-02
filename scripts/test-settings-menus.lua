@@ -1073,6 +1073,9 @@ for _, forever in ipairs({ false, true }) do
     local rightX = labelLeft()
     local alignLeft, alignRight = env.StatsProLayoutEditoralignLeft, env.StatsProLayoutEditoralignRight
     check(alignRight.statsProButtonRole == "primary", "the current label alignment is highlighted")
+    fire(env.StatsProLayoutEditoralignCenter, "OnClick")
+    check(firstLabel.justifyH == "CENTER" and select(1, firstLabel:GetPoint()) == "CENTER",
+        "Center places labels in the middle of their own column")
     check(env.StatsProLayoutEditorRow1L.hitLeft <= 68, "a narrow HUD starts near the editor grip")
     check(grid:GetWidth() < grid:GetParent():GetWidth() - 80 and grid:GetWidth() == first:GetWidth(),
         "the grid and its rows end near the compact HUD content")
@@ -1082,6 +1085,18 @@ for _, forever in ipairs({ false, true }) do
     fire(alignRight, "OnClick")
     check(firstLabel.justifyH == "RIGHT" and alignRight.statsProButtonRole == "primary",
         "Right restores the other alignment")
+    fire(env.StatsProLayoutEditoralignColumn, "OnClick")
+    fire(env.StatsProLayoutEditoralignCenter, "OnClick")
+    local centered = forever and firstValue or env.StatsProLayoutEditorRow2R.region
+    check(centered.justifyH == "CENTER" and firstLabel.justifyH == "RIGHT",
+        "Center affects the selected numeric column independently of captions")
+    fire(env.StatsProLayoutEditoralignColumn, "OnClick")
+    if not forever then
+        fire(alignRight, "OnClick")
+        check(firstValue.justifyH == "RIGHT" and centered.justifyH == "CENTER",
+            "Retail rating and percentage can use separate alignments")
+        fire(env.StatsProLayoutEditoralignColumn, "OnClick")
+    end
     check((db.hudLayout or "") == "", "alignment edits stay in the draft until Apply")
     local outer = addon.settingsUI.context.scrollFrame
     outer.GetTop = function() return 200 end
@@ -1230,6 +1245,11 @@ for _, forever in ipairs({ false, true }) do
     check(stored.cells.showStamina.l.x == -16 and stored.cells.showStamina.v.x == 16
         and stored.cells.showStamina.v.y == 0 and stored.cells.showStamina.v.grid,
         "Apply persists aligned slots")
+    check(model.ColumnAlignment(stored, "v") == (forever and "CENTER" or "RIGHT")
+        and model.ColumnAlignment(stored, "r") == (forever and "RIGHT" or "CENTER"),
+        "Apply persists the independent numeric alignments")
+    check(model.Encode(assert(model.Decode("C:0:6:@CL"))) == "C:0:6:@CL"
+        and not model.Decode("C:0:6:@XX"), "center alignment round-trips and rejects invalid selectors")
     check(not stored.cells.showItemLevel, "the rejected rating move is not saved")
     check(#movedRegions == 2 and movedRegions[1]:IsShown(),
         "only the moved cells are drawn in independent HUD regions")
@@ -1259,7 +1279,10 @@ for _, forever in ipairs({ false, true }) do
     check(widthAfter > widthBefore and xAfter - widthAfter == xBefore - widthBefore,
         "Apply keeps the right-anchored HUD text origin still while the frame expands")
     check(db.xOfs == xAfter, "the compensated anchor is saved for reload")
-    local hudLabel = test.panelFontState().mainFontRegions[1]
+    local fontRegions = test.panelFontState().mainFontRegions
+    check(fontRegions[3].justifyH == (forever and "CENTER" or "RIGHT")
+        and (forever or fontRegions[2].justifyH == "CENTER"), "Apply sets alignment on the live numeric regions")
+    local hudLabel = fontRegions[1]
     check(hudLabel.justifyH == "LEFT" and hudLabel:GetWidth() == 65,
         "the live HUD uses the saved alignment inside a measured label column")
     dragCell(savedCell, -80, 0, 0, 0)

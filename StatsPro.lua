@@ -463,10 +463,15 @@ addon.hudLayout = {
     maxColumnOffset = 160,
     cellColumnStep = 16,
     cellKeys = { "l", "r", "v" },
+    alignment = { L = "LEFT", C = "CENTER", R = "RIGHT" },
+    alignmentField = { l = "align", r = "ratingAlign", v = "valueAlign" },
+    defaultAlignment = { l = "RIGHT", r = "RIGHT", v = "LEFT" },
 }
 
 ---@class StatsProHUDLayout
----@field align "LEFT"|"RIGHT"
+---@field align "LEFT"|"CENTER"|"RIGHT"
+---@field ratingAlign string?
+---@field valueAlign string?
 ---@field rowGap number
 ---@field columnGap number
 ---@field labelOffset number?
@@ -474,6 +479,17 @@ addon.hudLayout = {
 ---@field valueOffset number?
 ---@field order string[]
 ---@field cells table<string, table<string, { x: number, y: number, grid: boolean? }>>?
+
+function addon.hudLayout.ColumnAlignment(layout, key)
+    local model = addon.hudLayout
+    return (layout and layout[model.alignmentField[key]]) or model.defaultAlignment[key]
+end
+
+function addon.hudLayout.AlignOffset(align, width)
+    if align == "RIGHT" then return width end
+    if align == "CENTER" then return width * 0.5 end
+    return 0
+end
 
 ---@return StatsProHUDLayout
 function addon.hudLayout.Default()
@@ -493,9 +509,16 @@ function addon.hudLayout.Decode(value)
         value = value:sub(1, separator - 1)
         if suffix == "" then return nil end
     end
+    local ratingAlign, valueAlign
+    if value:find("@", 1, true) then
+        local base
+        base, ratingAlign, valueAlign = value:match("^(.-)@([LCR])([LCR])$")
+        if not base then return nil end
+        value = base
+    end
     local align, rowGap, columnGap, list, labelOffset, ratingOffset, valueOffset =
-        value:match("^([LR]):(%d%d?):(%d%d?):([%w,]*):(-?%d%d?%d?),(-?%d%d?%d?),(-?%d%d?%d?)$")
-    if not align then align, rowGap, columnGap, list = value:match("^([LR]):(%d%d?):(%d%d?):([%w,]*)$") end
+        value:match("^([LCR]):(%d%d?):(%d%d?):([%w,]*):(-?%d%d?%d?),(-?%d%d?%d?),(-?%d%d?%d?)$")
+    if not align then align, rowGap, columnGap, list = value:match("^([LCR]):(%d%d?):(%d%d?):([%w,]*)$") end
     rowGap, columnGap = tonumber(rowGap), tonumber(columnGap)
     if not align or rowGap > addon.hudLayout.maxRowGap or columnGap > addon.hudLayout.maxColumnGap then return nil end
     labelOffset, ratingOffset, valueOffset = tonumber(labelOffset) or 0, tonumber(ratingOffset) or 0, tonumber(valueOffset) or 0
@@ -531,19 +554,24 @@ function addon.hudLayout.Decode(value)
         end
         if length + count - 1 ~= #suffix then return nil end
     end
-    return { align = align == "L" and "LEFT" or "RIGHT", rowGap = rowGap, columnGap = columnGap,
+    return { align = model.alignment[align], ratingAlign = model.alignment[ratingAlign],
+        valueAlign = model.alignment[valueAlign], rowGap = rowGap, columnGap = columnGap,
         labelOffset = labelOffset, ratingOffset = ratingOffset, valueOffset = valueOffset, order = order, cells = cells }
 end
 
 function addon.hudLayout.Encode(layout)
     local labelOffset, ratingOffset, valueOffset = layout.labelOffset or 0, layout.ratingOffset or 0, layout.valueOffset or 0
     local moved = labelOffset ~= 0 or ratingOffset ~= 0 or valueOffset ~= 0
-    if layout.align == "RIGHT" and layout.rowGap == 0
+    local model = addon.hudLayout
+    local ratingAlign, valueAlign = model.ColumnAlignment(layout, "r"), model.ColumnAlignment(layout, "v")
+    local alignedNumbers = ratingAlign ~= "RIGHT" or valueAlign ~= "LEFT"
+    if layout.align == "RIGHT" and not alignedNumbers and layout.rowGap == 0
         and layout.columnGap == addon.hudLayout.defaultColumnGap and #layout.order == 0
         and not moved and not next(layout.cells or {}) then return "" end
-    local base = string.format("%s:%d:%d:%s", layout.align == "LEFT" and "L" or "R",
+    local base = string.format("%s:%d:%d:%s", layout.align:sub(1, 1),
         layout.rowGap, layout.columnGap, table.concat(layout.order, ","))
     if moved then base = base .. string.format(":%d,%d,%d", labelOffset, ratingOffset, valueOffset) end
+    if alignedNumbers then base = base .. "@" .. ratingAlign:sub(1, 1) .. valueAlign:sub(1, 1) end
     if layout.cells and next(layout.cells) then
         local tokens = {}
         for id, row in pairs(layout.cells) do
@@ -4851,6 +4879,12 @@ do
         zhTW = "HUD 版面編輯器|拖曳儲存格可移動，拖曳左側把手可調整列順序。|此面板沒有可見屬性。|列間距：%d|欄間距：%d|靠左|靠右|上移|下移|主面板|側面板|恢復預設|數值|版面尚未儲存|復原|重做|沒有可套用的版面變更。|無法套用 HUD 版面。|HUD 預覽|編輯格線|拖曳可調整列間距。|拖曳可調整欄間距。|等級|拖曳表頭可移動欄。",
     }
     strings.esMX = strings.esES
+    LABELS_BY_LOCALE.enUS.Center = "Center"
+    for locale, caption in pairs({ ruRU = "Центр", deDE = "Mitte", frFR = "Centre",
+        esES = "Centro", esMX = "Centro", itIT = "Centro", ptBR = "Centro",
+        koKR = "가운데", zhCN = "居中", zhTW = "置中" }) do
+        LABELS_BY_LOCALE[locale].Center = caption
+    end
     for _, key in ipairs(keys) do LABELS_BY_LOCALE.enUS[key] = key end
     for locale, phrases in pairs(strings) do
         local index = 0
@@ -11579,12 +11613,12 @@ function Panel:PlaceCells(bucket, layout, geometry)
         -- Use one natural-width anchor so a protected update can still render
         -- all its digits when its last clean measurement was narrower.
         local align = cell.spec.align
-        local x = cell.x - left + (align == "RIGHT" and cell.spec.width or 0)
+        local x = cell.x - left + addon.hudLayout.AlignOffset(align, cell.spec.width)
         local y = top - cell.y
         if region.statsProCellX ~= x or region.statsProCellY ~= y or region.statsProCellAlign ~= align then
             region.statsProCellX = nil
             region:ClearAllPoints()
-            region:SetPoint("TOP" .. align, self.frame, "TOPLEFT", x, y)
+            region:SetPoint(align == "CENTER" and "TOP" or ("TOP" .. align), self.frame, "TOPLEFT", x, y)
             region:SetJustifyH(align)
             region.statsProCellX, region.statsProCellY, region.statsProCellAlign = x, y, align
         end
@@ -11596,7 +11630,7 @@ function Panel:PlaceCells(bucket, layout, geometry)
         if type(cell.meta) == "table" then
             local width = MeasuredOrCached(region, nil, "GetUnboundedStringWidth", cell.spec.width)
             cell.hitWidth = math.max(1, math.min(cell.spec.width, width))
-            cell.hitX = cell.x - left + (cell.spec.align == "RIGHT" and cell.spec.width - cell.hitWidth or 0)
+            cell.hitX = cell.x - left + addon.hudLayout.AlignOffset(align, cell.spec.width - cell.hitWidth)
         end
     end
     for index = #placed + 1, #self.cellRegions do self.cellRegions[index]:Hide() end
@@ -11622,7 +11656,11 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     end
     local layout = self.previewLayout or cached.hudLayout
     local rowGap = layout and layout.rowGap or 0
-    local align = layout and layout.align or "RIGHT"
+    local model = addon.hudLayout
+    local align = model.ColumnAlignment(layout, "l")
+    local ratingKey = ((addon.forever.enabled and not (cached.showRating and cached.showPercentage))
+        or (cached.showRating == false and cached.showPercentage)) and "v" or "r"
+    local ratingAlign, valueAlign = model.ColumnAlignment(layout, ratingKey), model.ColumnAlignment(layout, "v")
     local lastAlign = self.lastLayoutAlign
     if lastAlign == nil then lastAlign = "RIGHT" end
     if align ~= lastAlign then
@@ -11630,6 +11668,14 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         self.labelText:SetJustifyH(align)
         self.repairLabelText:SetJustifyH(align)
         self.lastLayoutAlign = align
+    end
+    if (self.lastRatingAlign or "RIGHT") ~= ratingAlign then
+        self.ratingText:SetJustifyH(ratingAlign)
+        self.lastRatingAlign = ratingAlign
+    end
+    if (self.lastValueAlign or "LEFT") ~= valueAlign then
+        self.valueText:SetJustifyH(valueAlign)
+        self.lastValueAlign = valueAlign
     end
     local lastRowGap = self.lastLayoutRowGap
     if lastRowGap == nil then lastRowGap = 0 end
@@ -11665,14 +11711,14 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         hasValueText = not addon.forever.enabled or issecretvalue(valueStr) or (valueStr and valueStr ~= "")
         if hasRatingText then
             ratingW, self.cachedRatingW = MeasuredOrCached(
-                self.ratingText, self.cachedRatingW, "GetStringWidth",
+                self.ratingText, self.cachedRatingW, (ratingAlign ~= "RIGHT" or (self.lastRatingWidth or 0) > 0) and "GetUnboundedStringWidth" or "GetStringWidth",
                 effectiveFontSize * Panel.SECRET_NUMERIC_WIDTH_UNITS, addon.forever.enabled)
             ratingH, self.cachedRatingH = MeasuredOrCached(
                 self.ratingText, self.cachedRatingH, "GetStringHeight", minTextH)
         end
         if hasValueText then
             valueW, self.cachedValueW = MeasuredOrCached(
-                self.valueText, self.cachedValueW, "GetStringWidth",
+                self.valueText, self.cachedValueW, (valueAlign ~= "LEFT" or (self.lastValueWidth or 0) > 0) and "GetUnboundedStringWidth" or "GetStringWidth",
                 effectiveFontSize * Panel.SECRET_NUMERIC_WIDTH_UNITS, addon.forever.enabled)
             valueH, self.cachedValueH = MeasuredOrCached(
                 self.valueText, self.cachedValueH, "GetStringHeight", minTextH)
@@ -11700,6 +11746,16 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         valueW = 0
     end
 
+    -- Fix the slot width for alternate alignment when the text can be measured.
+    -- Protected numeric text retains its natural width so a live proc can grow.
+    if ratingAlign ~= "RIGHT" or self.lastRatingWidth then
+        local width = ratingAlign ~= "RIGHT" and not issecretvalue(ratingStr) and ratingW or 0
+        self:ApplyWidth(self.ratingText, "lastRatingWidth", width)
+    end
+    if valueAlign ~= "LEFT" or self.lastValueWidth then
+        local width = valueAlign ~= "LEFT" and not issecretvalue(valueStr) and valueW or 0
+        self:ApplyWidth(self.valueText, "lastValueWidth", width)
+    end
     local hasRating = ratingW > 0
     local hasValue  = valueW > 0
     local rGap = (hasRating and hasValue) and 2 or 0
@@ -11831,8 +11887,6 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     local lastRow = (lineCount or 0) + (hasRepair and not repairIndex and 1 or 0)
     local repairRow = repairIndex or lastRow
     if cellBucket then
-        local showOnlyRating = cached.showRating or not cached.showPercentage
-        local valueOnly = addon.forever.enabled or not showOnlyRating
         totalW, height, insetX, insetY, movedTargets, repairPositions = self:PlaceCells(cellBucket, layout, {
             width = totalW, height = height, pitch = lineH, repairY = -repairRowY,
             repairRow = repairRow, lastRow = lastRow,
@@ -11841,9 +11895,9 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
                 { region = self.labelText, lines = not labelsHidden and cellBucket.labels, width = labelW,
                     align = align, x = labelShift - origin },
                 { region = self.ratingText, lines = hasRatingText and cellBucket.ratings,
-                    width = ratingW, align = "RIGHT", x = ratingLeft - origin, key = valueOnly and "v" or "r" },
+                    width = ratingW, align = ratingAlign, x = ratingLeft - origin, key = ratingKey },
                 { region = self.valueText, lines = hasValue and cellBucket.values,
-                    width = valueW, align = "LEFT", x = valueLeft - origin },
+                    width = valueW, align = valueAlign, x = valueLeft - origin },
             },
         })
     elseif self.cellRegions then
@@ -20725,7 +20779,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local maxGridWidth = width
     local gridPadding = 12
     local labelWidth = math.floor(maxGridWidth * 0.56)
-    local gridTop, footerGap, footerHeight = 62, 8, 77
+    local gridTop, footerGap, footerHeight = 88, 8, 77
     editor:SetSize(width, gridTop + 40 + footerGap + footerHeight)
     editor:SetPoint("TOPLEFT", cursor.padX, cursor.y)
     local pool, buttons, owner, activation, baseline = {}, {}, nil, nil, nil
@@ -20736,6 +20790,8 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local undo = {}
     local gapGesture, previewOnly, hudPreview
     local fit = 1
+    local alignmentColumn, alignmentColumns = "l", { "l" }
+    local columnNames = { l = "Stats", r = "Rating", v = "Values" }
     local cellDrag, selectedCell, press
     local grid = CreateFrame("Frame", "StatsProLayoutEditorGrid", editor)
     local restingGridWidth = maxGridWidth
@@ -20764,7 +20820,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         text:SetJustifyH("LEFT")
         return text
     end
-    local help = caption("metadata", 0, -31, width)
+    local help = caption("metadata", 0, -59, width)
     help:SetMaxLines(2)
     local empty = caption("metadata", 12, -gridTop - 16, maxGridWidth - 24)
     local edges = {}
@@ -21000,13 +21056,13 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local cellWidth = math.max(1, math.min(limit, math.ceil(intrinsic) + 1))
         local baseLeft = leftPad + spec.x * fit
         local anchor = spec.align
-        local baseX = baseLeft + (anchor == "RIGHT" and limit or 0)
+        local baseX = baseLeft + model.AlignOffset(anchor, limit)
         region:SetWidth(cellWidth)
         region:SetJustifyH(anchor)
         handle:SetSize(cellWidth, rowHeight)
         handle.rowID, handle.key, handle.anchor = row.id, key, anchor
         handle.baseX = baseX
-        handle.hitLeft = anchor == "RIGHT" and baseX - cellWidth or baseX
+        handle.hitLeft = baseX - model.AlignOffset(anchor, cellWidth)
         handle.rowTop, handle.collisionLeft, handle.collisionWidth = rowTop, baseLeft, limit
         handle.offsetX = (box.dx or 0) * fit
         handle.offsetY = math.floor((box.dy or 0) / hudPreview.editGeometry.pitch + 0.5) * pitch
@@ -21294,10 +21350,25 @@ function addon.hudLayout.BuildEditor(context, cursor)
         for key, slider in pairs(sliders) do
             slider.sync(draft[key])
         end
-        buttons.alignLeft.statsProButtonRole = draft.align == "LEFT" and "primary" or "field"
-        buttons.alignRight.statsProButtonRole = draft.align == "RIGHT" and "primary" or "field"
-        style.RefreshShellButton(buttons.alignLeft)
-        style.RefreshShellButton(buttons.alignRight)
+        alignmentColumns = { "l" }
+        if not addon.forever.enabled and (cached.showRating or not cached.showPercentage) then
+            alignmentColumns[#alignmentColumns + 1] = "r"
+        end
+        if addon.forever.enabled or cached.showPercentage then
+            alignmentColumns[#alignmentColumns + 1] = "v"
+        end
+        local activeColumn
+        for _, key in ipairs(alignmentColumns) do
+            if key == alignmentColumn then activeColumn = true; break end
+        end
+        if not activeColumn then alignmentColumn = "l" end
+        buttons.alignColumn:SetText(L(alignmentColumn == "r" and not cached.showRating and "Values" or columnNames[alignmentColumn]))
+        local alignment = model.ColumnAlignment(draft, alignmentColumn)
+        for key, direction in pairs({ alignLeft = "LEFT", alignCenter = "CENTER", alignRight = "RIGHT" }) do
+            local button = buttons[key]
+            button.statsProButtonRole = alignment == direction and "primary" or "field"
+            style.RefreshShellButton(button)
+        end
         buttons.panel:SetText(L(side and "Side Panel" or "Main Panel"))
         if mode == "split" then buttons.panel:Show() else buttons.panel:Hide() end
         local dirty = model.Encode(draft) ~= baseline
@@ -21323,8 +21394,17 @@ function addon.hudLayout.BuildEditor(context, cursor)
         PushLocalizedLabel(function() button:SetText(L(label)) end)
         buttons[key] = button
     end
-    action("alignLeft", "Left", 0, 0, 76, function() draft.align = "LEFT" end)
-    action("alignRight", "Right", 80, 0, 76, function() draft.align = "RIGHT" end)
+    action("alignColumn", "Stats", 0, 0, 110, function()
+        for index, key in ipairs(alignmentColumns) do
+            if key == alignmentColumn then
+                alignmentColumn = alignmentColumns[index % #alignmentColumns + 1]
+                break
+            end
+        end
+    end, nil, true)
+    action("alignLeft", "Left", 0, -29, 76, function() draft[model.alignmentField[alignmentColumn]] = "LEFT" end)
+    action("alignCenter", "Center", 80, -29, 76, function() draft[model.alignmentField[alignmentColumn]] = "CENTER" end)
+    action("alignRight", "Right", 160, -29, 76, function() draft[model.alignmentField[alignmentColumn]] = "RIGHT" end)
     action("preview", "HUD Preview", width - 138, 0, 138, function()
         previewOnly = not previewOnly
     end, nil, true)

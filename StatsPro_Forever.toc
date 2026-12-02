@@ -1,18 +1,18 @@
 ## Interface: 16001
-## Title: |cff00ff7fStatsPro|r — Forever Beta
+## Title: |cff00ff7fStatsPro|r — Forever
 ## Category: Antrakt92
 ## Group: StatsPro
-## Notes: Character stats and gear HUD for WoW Forever (beta).
-## Notes-ruRU: Характеристики и экипировка персонажа в WoW Forever (бета).
-## Notes-deDE: Charakterwerte und Ausrüstung für WoW Forever (Beta).
-## Notes-esES: Estadísticas y equipo del personaje en WoW Forever (beta).
-## Notes-esMX: Estadísticas y equipo del personaje en WoW Forever (beta).
-## Notes-frFR: Caractéristiques et équipement du personnage dans WoW Forever (bêta).
-## Notes-itIT: Statistiche ed equipaggiamento del personaggio in WoW Forever (beta).
-## Notes-ptBR: Atributos e equipamentos do personagem no WoW Forever (beta).
-## Notes-koKR: WoW Forever의 캐릭터 능력치 및 장비 표시창 (베타).
-## Notes-zhCN: WoW Forever角色属性与装备面板（测试版）。
-## Notes-zhTW: WoW Forever角色屬性與裝備面板（測試版）。
+## Notes: Character stats and gear HUD for WoW Forever.
+## Notes-ruRU: Характеристики и экипировка персонажа в WoW Forever.
+## Notes-deDE: Charakterwerte und Ausrüstung für WoW Forever.
+## Notes-esES: Estadísticas y equipo del personaje en WoW Forever.
+## Notes-esMX: Estadísticas y equipo del personaje en WoW Forever.
+## Notes-frFR: Caractéristiques et équipement du personnage dans WoW Forever.
+## Notes-itIT: Statistiche ed equipaggiamento del personaggio in WoW Forever.
+## Notes-ptBR: Atributos e equipamentos do personagem no WoW Forever.
+## Notes-koKR: WoW Forever의 캐릭터 능력치 및 장비 표시창.
+## Notes-zhCN: WoW Forever角色属性与装备面板。
+## Notes-zhTW: WoW Forever角色屬性與裝備面板。
 ## Author: Antrakt
 ## Version: 1.29.0
 ## IconTexture: Interface\AddOns\StatsPro\textures\forever-logo.png
@@ -23,7 +23,7 @@
 ## X-Curse-Project-ID: 1525100
 ## X-Wago-ID: EGPemEN1
 ## X-StatsPro-Flavor: forever
-## X-StatsPro-Channel: beta
+## X-StatsPro-Channel: stable
 ## X-StatsPro-Release-Policy: independent
 ## X-Credits: Inspired by SwiftStats by TaylorSay (MIT)
 

@@ -59,7 +59,7 @@ $fixture = Join-Path ([IO.Path]::GetTempPath()) ("statspro-forever-manager-test-
 [IO.File]::WriteAllText($fixture, 'bounded archive fixture')
 try {
     $context = [pscustomobject]@{ Repository = 'Owner/StatsPro'; Tag = 'forever-v1.18.1'; Commit = ('a' * 40)
-        Version = '1.18.1'; RunId = '123'; RunAttempt = '1'; Notes = "# Forever changelog`n`n## 1.18.1`nCurrent notes`n`n## 1.18.0`nOriginal notes"
+        Version = '1.18.1'; IsPrerelease = $true; RunId = '123'; RunAttempt = '1'; Notes = "# Forever changelog`n`n## 1.18.1`nCurrent notes`n`n## 1.18.0`nOriginal notes"
         ArchivePath = $fixture; ArchiveName = 'StatsPro-v1.18.1-Forever-beta.zip'; ArchiveSize = (Get-Item $fixture).Length
         ArchiveSha256 = (Get-FileHash $fixture -Algorithm SHA256).Hash.ToLowerInvariant(); CandidateSha256 = ('b' * 64) }
     $script:remote = $null
@@ -104,17 +104,17 @@ try {
         switch ($Arguments[1]) {
             'create' {
                 $script:mutations.Add('create')
-                Assert-Test ($Arguments -contains '--draft' -and $Arguments -contains '--prerelease' -and $Arguments -contains '--latest=false' -and $Arguments -contains '--verify-tag') 'draft command preserves beta/latest/tag boundary'
+                Assert-Test ($Arguments -contains '--draft' -and ($Arguments -contains '--prerelease') -eq $context.IsPrerelease -and $Arguments -contains '--latest=false' -and $Arguments -contains '--verify-tag') 'draft command preserves beta/latest/tag boundary'
                 $body = [IO.File]::ReadAllText($Arguments[[Array]::IndexOf($Arguments, '--notes-file') + 1])
-                $script:remote = [pscustomobject]@{ id = 123; tag_name = $context.Tag; name = "StatsPro $($context.Version) — Forever Beta"
-                    prerelease = $true; draft = $true; body = $body; immutable = $false; assets = @() }
+                $script:remote = [pscustomobject]@{ id = 123; tag_name = $context.Tag; name = $Arguments[[Array]::IndexOf($Arguments, '--title') + 1]
+                    prerelease = ($Arguments -contains '--prerelease'); draft = $true; body = $body; immutable = $false; assets = @() }
             }
             'edit' {
                 $script:mutations.Add('edit')
                 if ($Arguments -contains '--notes-file') {
                     $script:remote.body = [IO.File]::ReadAllText($Arguments[[Array]::IndexOf($Arguments, '--notes-file') + 1])
                 } else {
-                    Assert-Test ($Arguments -contains '--draft=false' -and $Arguments -contains '--prerelease' -and $Arguments -contains '--latest=false') 'publication preserves prerelease and latest=false'
+                    Assert-Test ($Arguments -contains '--draft=false' -and $Arguments -contains $(if ($context.IsPrerelease) { '--prerelease' } else { '--prerelease=false' }) -and $Arguments -contains '--latest=false') 'publication preserves prerelease and latest=false'
                     $script:remote.draft = $false; $script:remote.immutable = $true
                 }
             }
@@ -222,5 +222,15 @@ try {
     Assert-Test (($context | ConvertTo-Json -Depth 5 -Compress) -ceq $contextBefore) 'complete release chain preserves the exact candidate context'
     $diagnostic = Get-ForeverStateDiagnostic $context $script:remote prepared $false 0
     Assert-Test (-not $diagnostic.Contains('Current notes') -and -not $diagnostic.Contains('statspro-forever-release:')) 'state diagnostics expose no notes or protocol payload'
+    $context.IsPrerelease = $false
+    $context.ArchiveName = 'StatsPro-v1.18.1-Forever.zip'
+    $script:remote = $null
+    Invoke-ForeverReleaseMode $context CreateDraft
+    Assert-Test (-not $script:remote.prerelease -and $script:remote.name -ceq 'StatsPro 1.18.1 — Forever') 'stable draft identifies the Forever release'
+    Invoke-ForeverReleaseMode $context MarkMarketplaceStarted
+    Invoke-ForeverReleaseMode $context AttachAssets
+    Invoke-ForeverReleaseMode $context Publish
+    Invoke-ForeverReleaseMode $context Verify
+    Assert-Test (-not $script:remote.prerelease -and $script:remote.immutable) 'Forever stable publication remains separate and immutable'
     Write-Host "Forever release manager self-test: PASS ($checks checks)."
 } finally { Remove-Item -LiteralPath $fixture -Force }

@@ -1207,9 +1207,9 @@ local piercing = env.StatsProForeverSpellPenetration
 local _, piercingDetail = piercing.statsProTooltipProvider(piercing)
 check(piercingDetail == "Reduces the target’s effective resistance to your spells.",
     "Piercing in Settings explains spell penetration")
-check(test.settingsShellState().shell.titleMetadata:GetText():find("Forever Beta", 1, true),
-    "Settings header identifies Forever beta")
-check(test.launcherTitleText():find("Forever Beta", 1, true), "Settings launcher identifies Forever beta")
+check(test.settingsShellState().shell.titleMetadata:GetText():find("Forever", 1, true),
+    "Settings header identifies Forever")
+check(test.launcherTitleText():find("Forever", 1, true), "Settings launcher identifies Forever")
 retailAddon:OpenConfigMenu()
 check(retailTest.settingsShellState().shell.titleMetadata:GetText():find("Settings  v", 1, true),
     "Retail Settings header stays unchanged")

@@ -1,4 +1,4 @@
-name: Forever beta release
+name: Forever release
 
 on:
   push:
@@ -37,7 +37,7 @@ jobs:
         run: |
           ./scripts/check-anonymous-checkout.ps1
           ./scripts/report-ci-action-refs.ps1 -EnforcePinnedWorkflowRefs
-      - name: Validate beta release contracts
+      - name: Validate Forever release contracts
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
@@ -124,7 +124,7 @@ jobs:
           [void](Read-StatsProForeverReleaseCandidate -Contract $contract -Repository $env:GITHUB_REPOSITORY -RunId $env:GITHUB_RUN_ID -RunAttempt $env:GITHUB_RUN_ATTEMPT -ArchivePath $archive -CandidatePath .release/forever-candidate/candidate.json -ExpectedCandidateSha256 $env:CANDIDATE_SHA256 -ExpectedArchiveSha256 $env:ARCHIVE_SHA256)
           ./scripts/manage-github-release.ps1 -ForeverBeta -Mode RefuseExisting -Repository $env:GITHUB_REPOSITORY -ExpectedTag $env:GITHUB_REF_NAME -ExpectedCommitSha $env:GITHUB_SHA
           ./scripts/publish-marketplaces.ps1 -Mode Prepare -Flavor Forever -ArchivePath $archive -ExpectedTag $contract.PackageTag -ExpectedSha256 $env:ARCHIVE_SHA256 -PlanPath .release/statspro-forever-marketplace-plan.json -OutputPath $env:GITHUB_OUTPUT
-      - name: Publish exact Forever beta once
+      - name: Publish exact Forever release once
         env:
           GH_TOKEN: ${{ github.token }}
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
@@ -166,7 +166,7 @@ jobs:
           artifact-ids: ${{ needs.package.outputs.artifact_id }}
           path: .release/forever-candidate
           digest-mismatch: error
-      - name: Verify immutable beta release and assets
+      - name: Verify immutable Forever release and assets
         env:
           GH_TOKEN: ${{ github.token }}
           ARCHIVE_SHA256: ${{ needs.package.outputs.archive_sha256 }}

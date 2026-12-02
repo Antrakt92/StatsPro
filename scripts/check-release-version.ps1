@@ -447,6 +447,10 @@ function Assert-PublishedChangelogReleaseParity {
             [string]::IsNullOrWhiteSpace($tagProperty.Value) -or $null -eq $publishedProperty) {
             throw "GitHub release inventory contains malformed published release metadata."
         }
+        if ($tagProperty.Value.StartsWith('forever-', [System.StringComparison]::Ordinal)) {
+            Assert-StatsProReleaseTag -Value $tagProperty.Value.Substring('forever-'.Length)
+            continue
+        }
         $tagName = ConvertTo-StatsProReleaseTagName -Value $tagProperty.Value
         if (-not [System.StringComparer]::Ordinal.Equals($tagName, $tagProperty.Value)) {
             throw "Published release tag '$($tagProperty.Value)' is not canonical."
@@ -703,7 +707,8 @@ function Invoke-SelfTest {
 
     $ignoredNonStableState = @($publishedReleases) + @(
         [pscustomobject]@{ tag_name = "v1.0.1"; draft = $true; prerelease = $false; published_at = $null },
-        [pscustomobject]@{ tag_name = "v1.1.0"; draft = $false; prerelease = $true; published_at = "2026-01-04T12:00:00Z" }
+        [pscustomobject]@{ tag_name = "v1.1.0"; draft = $false; prerelease = $true; published_at = "2026-01-04T12:00:00Z" },
+        [pscustomobject]@{ tag_name = "forever-v1.2.0"; draft = $false; prerelease = $false; published_at = "2026-01-04T12:00:00Z" }
     )
     Assert-PublishedChangelogReleaseParity `
         -ChangelogText $publishedChangelog `

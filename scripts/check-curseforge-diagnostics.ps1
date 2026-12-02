@@ -121,16 +121,18 @@ function Test-CurseForgeFileVersionMatch {
 
     Assert-StatsProReleaseTag -Value $Version
     if ($Flavor -ieq 'Forever') {
-        if ([string]$File.fileName -cne "StatsPro-$Version-Forever-beta.zip" -or
-            [string]$File.displayName -cne "$Version-Forever-beta" -or
+        $type = [string]$File.releaseType
+        if ($type -cnotin @('1', 'release', '2', 'beta')) { return $false }
+        $suffix = if ($type -cin @('2','beta')) { '-Forever-beta' } else { '-Forever' }
+        if ([string]$File.fileName -cne "StatsPro-$Version$suffix.zip" -or
+            [string]$File.displayName -cne "$Version$suffix" -or
             @($File.gameVersions) -cnotcontains '1.60.1' -or
             @($File.gameVersionTypeIds) -notcontains 88568 -or
-            @($File.gameVersionTypeIds) -contains 517 -or
-            ([string]$File.releaseType -cne '2' -and [string]$File.releaseType -cne 'beta')) {
+            @($File.gameVersionTypeIds) -contains 517) {
             return $false
         }
-    } elseif ([string]$File.fileName -match '-Forever-beta\.zip$' -or
-        [string]$File.displayName -match '-Forever-beta$' -or
+    } elseif ([string]$File.fileName -match '-Forever(?:-beta)?\.zip$' -or
+        [string]$File.displayName -match '-Forever(?:-beta)?$' -or
         @($File.gameVersionTypeIds) -contains 88568 -or
         @($File.gameVersions) -contains '1.60.1') {
         return $false

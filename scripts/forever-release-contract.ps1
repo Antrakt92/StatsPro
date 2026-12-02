@@ -38,7 +38,7 @@ function ConvertFrom-StatsProPublishedForeverInventory {
                 $release.tag_name -isnot [string] -or -not $release.Contains('published_at')) {
                 throw 'Forever published release inventory entry is malformed'
             }
-            if (-not $release.draft -and $release.prerelease -and $release.published_at -and
+            if (-not $release.draft -and $release.published_at -and
                 $release.tag_name.StartsWith('forever-', [System.StringComparison]::Ordinal)) {
                 [void][datetimeoffset]::Parse($release.published_at, [System.Globalization.CultureInfo]::InvariantCulture)
                 $release.tag_name
@@ -184,7 +184,7 @@ function Get-StatsProForeverReleaseContract {
             }
             $previousVersion = $Matches[1].Substring(1)
             Assert-StatsProReleaseVersion -Value $previousVersion
-            if ([version]$previousVersion -ge [version]$version) { throw 'Forever release must advance the previous beta version' }
+            if ([version]$previousVersion -ge [version]$version) { throw 'Forever release must advance the previous Forever version' }
             if (-not $previous -or [version]$previousVersion -gt [version]$previous.Version) {
                 $previous = [pscustomobject]@{ Tag = $previousTag; Version = $previousVersion }
             }
@@ -195,7 +195,7 @@ function Get-StatsProForeverReleaseContract {
             if (-not $previousStart.Success) { throw 'Previous Forever changelog is unavailable' }
             $history = $previousNotes.Substring($previousStart.Index).Replace("`r`n", "`n").Replace("`r", "`n").TrimEnd()
             if (-not $normalizedNotes.EndsWith($history, [System.StringComparison]::Ordinal)) {
-                throw 'Forever changelog must retain the previous beta cumulative release history'
+                throw 'Forever changelog must retain the previous Forever cumulative release history'
             }
         }
         $currentEntry = $normalizedNotes.Substring(0, $normalizedNotes.Length - $history.Length)
@@ -204,10 +204,13 @@ function Get-StatsProForeverReleaseContract {
             throw 'Forever changelog must add exactly one release heading before its verified history'
         }
     }
-    $name = "StatsPro-$packageTag-Forever-beta.zip"
+    $channel = Get-StatsProForeverChannel $toc
+    $suffix = Get-StatsProForeverPackageSuffix $channel
+    $name = "StatsPro-$packageTag$suffix.zip"
     [pscustomobject][ordered]@{
         Tag = $ExpectedTag; PackageTag = $packageTag; Version = $version
         RetailVersion = $retailVersion; SourceRoot = $root; ExpectedCommitSha = $ExpectedCommitSha
+        Channel = $channel; IsPrerelease = ($channel -ceq 'beta')
         ArchiveName = $name; AssetNames = @($name)
         ChangelogPath = $notesPath; ChangelogSha256 = Get-StatsProForeverTextHash $notes
     }
@@ -236,7 +239,7 @@ function Get-StatsProForeverCandidateObject {
         $RunId -cnotmatch '\A[1-9][0-9]*\z' -or $RunAttempt -cnotmatch '\A[1-9][0-9]*\z' -or
         $Contract.ExpectedCommitSha -cnotmatch '\A[0-9a-f]{40}\z') { throw 'Forever candidate requires exact repository, commit and run identity' }
     [ordered]@{
-        schemaVersion = 1; flavor = 'Forever'; channel = 'beta'
+        schemaVersion = 1; flavor = 'Forever'; channel = $Contract.Channel
         repository = $Repository; tag = $Contract.Tag; commitSha = $Contract.ExpectedCommitSha
         runId = $RunId; runAttempt = $RunAttempt; packageTag = $Contract.PackageTag
         archive = [ordered]@{ name = $Archive.Name; size = [long]$Archive.Size; sha256 = $Archive.Sha256 }

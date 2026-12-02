@@ -24,9 +24,9 @@ function Assert-ArchiveIdentity {
     Assert-StatsProReleaseTag -Value $Tag
     Assert-Sha256 -Value $Sha256 -Description 'Expected archive SHA-256'
     $resolved = Resolve-RequiredFile -Path $Path -Description "marketplace archive"
-    $expectedName = if ($Flavor -ieq 'Forever') { "StatsPro-$Tag-Forever-beta.zip" } else { "StatsPro-$Tag.zip" }
-    if (-not [System.StringComparer]::Ordinal.Equals([System.IO.Path]::GetFileName($resolved), $expectedName)) {
-        throw "Marketplace archive filename must be '$expectedName'."
+    $expectedNames = if ($Flavor -ieq 'Forever') { @("StatsPro-$Tag-Forever.zip", "StatsPro-$Tag-Forever-beta.zip") } else { @("StatsPro-$Tag.zip") }
+    if ($expectedNames -cnotcontains [System.IO.Path]::GetFileName($resolved)) {
+        throw "Marketplace archive filename does not match the requested tag and flavor."
     }
     $actualSha = Get-LowercaseFileSha256 -Path $resolved
     if (-not [System.StringComparer]::Ordinal.Equals($actualSha, $Sha256)) {
@@ -123,6 +123,7 @@ function Get-TocUploadContract {
         Version = $version
         ProjectIds = $ids
         Flavor = $Flavor
+        Channel = if ($Flavor -ceq 'Forever') { Get-StatsProForeverChannel $Text } else { 'stable' }
         GameVersions = @($versions | Sort-Object { [version]$_ } -Unique)
         RetailVersions = @($versions | Sort-Object { [version]$_ } -Unique)
     }
@@ -193,6 +194,13 @@ function Get-MarketplaceArchiveContext {
     $resolvedArchive = Assert-ArchiveIdentity -Path $Archive -Tag $Tag -Sha256 $Sha256 -Flavor $Flavor
     $archiveText = Get-ArchiveTextContracts -Path $resolvedArchive
     $contract = Get-TocUploadContract -Text $archiveText.Toc -Tag $Tag -Flavor $Flavor
+    $label = $Tag
+    if ($Flavor -ceq 'Forever') {
+        $label += Get-StatsProForeverPackageSuffix $contract.Channel
+        if ([IO.Path]::GetFileName($resolvedArchive) -cne "StatsPro-$label.zip") {
+            throw 'Forever archive filename does not match its packaged TOC channel.'
+        }
+    }
     $markdown = [string]$archiveText.Changelog
     if ([string]::IsNullOrWhiteSpace($markdown)) {
         throw "Packaged changelog must be non-empty."
@@ -200,6 +208,7 @@ function Get-MarketplaceArchiveContext {
     return [pscustomobject]@{
         Archive = $resolvedArchive
         Contract = $contract
+        Label = $label
         Credentials = Get-RequiredCredentials -Values $CredentialValues
         Markdown = $markdown
     }
@@ -408,9 +417,9 @@ function Publish-ExactMarketplacePlan {
     $cfVersionIds = @($Plan.curseForgeGameVersionIds | ForEach-Object { [int]$_ })
     $wagoVersions = @($Plan.wagoVersions | ForEach-Object { [string]$_ })
     $cfMetadata = [ordered]@{
-        displayName = if ($Flavor -ieq 'Forever') { "$Tag-Forever-beta" } else { $Tag }
+        displayName = $context.Label
         gameVersions = $cfVersionIds
-        releaseType = if ($Flavor -ieq 'Forever') { 'beta' } else { 'release' }
+        releaseType = if ($context.Contract.Channel -ceq 'beta') { 'beta' } else { 'release' }
         changelog = $context.Markdown
         changelogType = 'markdown'
         # Each new file requests the shared collection; runtime fallback remains optional.
@@ -419,8 +428,8 @@ function Publish-ExactMarketplacePlan {
         }
     } | ConvertTo-Json -Depth 4 -Compress
     $wagoValues = [ordered]@{
-        label = if ($Flavor -ieq 'Forever') { "$Tag-Forever-beta" } else { $Tag }
-        stability = if ($Flavor -ieq 'Forever') { 'beta' } else { 'stable' }
+        label = $context.Label
+        stability = $context.Contract.Channel
         changelog = $context.Markdown
     }
     $supportProperty = if ($Flavor -ieq 'Forever') { 'supported_forever_patches' } else { 'supported_retail_patches' }
@@ -757,7 +766,7 @@ function Invoke-SelfTest {
             $zip = [System.IO.Compression.ZipArchive]::new($stream, [System.IO.Compression.ZipArchiveMode]::Create, $false)
             try {
                 foreach ($data in @(
-                    @{ Name = 'StatsPro/StatsPro.toc'; Text = "## Interface: 16001`n## Version: 1.2.3`n## X-Curse-Project-ID: 1525100`n## X-Wago-ID: EGPemEN1`n" },
+                    @{ Name = 'StatsPro/StatsPro.toc'; Text = "## Interface: 16001`n## X-StatsPro-Channel: beta`n## Version: 1.2.3`n## X-Curse-Project-ID: 1525100`n## X-Wago-ID: EGPemEN1`n" },
                     @{ Name = 'StatsPro/CHANGELOG.md'; Text = $fullChangelog }
                 )) {
                     $writer = [System.IO.StreamWriter]::new($zip.CreateEntry($data.Name).Open(), [System.Text.UTF8Encoding]::new($false))
@@ -799,6 +808,36 @@ function Invoke-SelfTest {
             $foreverCalls[1].Metadata.displayName -cne "$tag-Forever-beta" -or
             $foreverCalls[1].Metadata.releaseType -cne 'beta' -or
             (@($foreverCalls[1].Metadata.gameVersions) -join ',') -cne '1600100') { throw 'Forever exact beta upload metadata is invalid.' }
+        $stableArchive = Join-Path $root "StatsPro-$tag-Forever.zip"
+        Copy-Item -LiteralPath $foreverArchive -Destination $stableArchive
+        $stableZip = [IO.Compression.ZipFile]::Open($stableArchive, [IO.Compression.ZipArchiveMode]::Update)
+        try {
+            $entry = $stableZip.GetEntry('StatsPro/StatsPro.toc')
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try { $stableToc = $reader.ReadToEnd().Replace('X-StatsPro-Channel: beta', 'X-StatsPro-Channel: stable') }
+            finally { $reader.Dispose() }
+            $entry.Delete()
+            $writer = [IO.StreamWriter]::new($stableZip.CreateEntry('StatsPro/StatsPro.toc').Open())
+            try { $writer.Write($stableToc) } finally { $writer.Dispose() }
+        } finally { $stableZip.Dispose() }
+        $stableSha = Get-LowercaseFileSha256 -Path $stableArchive
+        $stablePlan = New-MarketplacePlan -Archive $stableArchive -Tag $tag -Sha256 $stableSha -CredentialValues $credentials -ReadRequest $foreverRead -Flavor Forever
+        $stableCalls = [Collections.Generic.List[object]]::new()
+        Publish-ExactMarketplacePlan -Archive $stableArchive -Tag $tag -Sha256 $stableSha -CredentialValues $credentials -Plan $stablePlan -Flavor Forever -UploadRequest {
+            param($uri, $headers, $form)
+            $stableCalls.Add((ConvertFrom-JsonCompat $form.metadata))
+            [pscustomobject]@{ StatusCode = 200; Content = '{"id":20403}' }
+        }
+        if ($stableCalls.Count -ne 2 -or $stableCalls[0].label -cne "$tag-Forever" -or $stableCalls[0].stability -cne 'stable' -or
+            ($stableCalls[0].supported_forever_patches -join ',') -cne '1.60.1' -or $stableCalls[0].PSObject.Properties['supported_retail_patches'] -or
+            $stableCalls[1].displayName -cne "$tag-Forever" -or $stableCalls[1].releaseType -cne 'release' -or
+            ($stableCalls[1].gameVersions -join ',') -cne '1600100') { throw 'Forever stable upload metadata is invalid.' }
+        $mislabeledArchive = Join-Path $root "mislabeled/StatsPro-$tag-Forever.zip"
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $mislabeledArchive))
+        Copy-Item -LiteralPath $foreverArchive -Destination $mislabeledArchive
+        Assert-ThrowsMatch 'Forever TOC and archive channel must agree' {
+            [void](New-MarketplacePlan -Archive $mislabeledArchive -Tag $tag -Sha256 $foreverSha -CredentialValues $credentials -ReadRequest $foreverRead -Flavor Forever)
+        } 'packaged TOC channel'
         Assert-RequiredFontsMetadata $foreverCalls[1].Metadata
         $foreverStringProjectPayload = ConvertFrom-JsonCompat ($foreverCalls[1].Metadata | ConvertTo-Json -Depth 4)
         $foreverStringProjectPayload.relations.projects[0].projectID = '1783613'

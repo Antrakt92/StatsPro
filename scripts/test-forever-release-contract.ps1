@@ -56,7 +56,7 @@ try {
 [[{"tag_name":"forever-v1.18.1","draft":false,"prerelease":true,"published_at":"2026-10-15T12:00:00Z"},{"tag_name":"forever-v1.18.2","draft":true,"prerelease":true,"published_at":null}],[{"tag_name":"v1.18.2","draft":false,"prerelease":false,"published_at":"2026-10-15T12:00:00Z"},{"tag_name":"forever-v1.18.3","draft":false,"prerelease":false,"published_at":"2026-10-15T12:00:00Z"}]]
 '@
     $published = @(ConvertFrom-StatsProPublishedForeverInventory $inventoryFixture)
-    if ($published.Count -ne 1 -or $published[0] -cne 'forever-v1.18.1') { throw 'Published release inventory included draft or wrong-channel entries' }
+    if (($published -join ',') -cne 'forever-v1.18.1,forever-v1.18.3') { throw 'Published inventory must include both Forever channels and exclude drafts and Retail' }
     Assert-ForeverTestRejected { ConvertFrom-StatsProPublishedForeverInventory '{"message":"API failure"}' } 'paginated arrays'
     Assert-ForeverTestRejected { ConvertFrom-StatsProPublishedForeverInventory '[]' } 'paginated arrays'
     Assert-ForeverTestRejected { ConvertFrom-StatsProPublishedForeverInventory '[[{"tag_name":"forever-v1.18.1"}]]' } 'malformed'
@@ -83,7 +83,7 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $fixture 'StatsPro.lua'), 'local version = "@project-version@"')
     [System.IO.File]::WriteAllText((Join-Path $fixture 'StatsPro.toc'), "## Version: 1.18.2`n")
     $tocPath = Join-Path $fixture 'StatsPro_Forever.toc'
-    $toc = [System.IO.File]::ReadAllText($tocPath)
+    $toc = [System.IO.File]::ReadAllText($tocPath).Replace('Channel: stable', 'Channel: beta')
     $toc = [regex]::Replace($toc, '(?m)^## Version:[^\r\n]+', '## Version: 1.18.1')
     $toc = [regex]::Replace($toc, '(?m)^## IconTexture:[^\r\n]+', '## IconTexture: Interface\AddOns\StatsPro\textures\forever-logo.png')
     $tocWithoutMarketplaceIds = [regex]::Replace($toc, '(?m)^## X-(?:Curse-Project-ID|Wago-ID):[^\r\n]*(?:\r?\n|$)', '')
@@ -178,9 +178,9 @@ try {
     $script:publishedForeverTags = @()
     [void](Get-StatsProForeverReleaseContract $fixture 'forever-v1.18.3' $truncatedCommit)
     $script:publishedForeverTags = @('forever-v1.18.1')
-    Assert-ForeverTestRejected { Get-StatsProForeverReleaseContract $fixture 'forever-v1.18.3' $truncatedCommit } 'previous beta cumulative'
+    Assert-ForeverTestRejected { Get-StatsProForeverReleaseContract $fixture 'forever-v1.18.3' $truncatedCommit } 'previous Forever cumulative'
     $script:publishedForeverTags = @('forever-v1.18.1','forever-v1.18.2')
-    Assert-ForeverTestRejected { Get-StatsProForeverReleaseContract $fixture 'forever-v1.18.3' $truncatedCommit } 'previous beta cumulative'
+    Assert-ForeverTestRejected { Get-StatsProForeverReleaseContract $fixture 'forever-v1.18.3' $truncatedCommit } 'previous Forever cumulative'
 
     [System.IO.File]::WriteAllText($tocPath, $tocNext.Replace('1.18.2', '1.18.4'))
     $phantom = "## 1.18.3 - 17-Oct-2026 — Unpublished beta`n`n- Unpublished changes.`n`n"

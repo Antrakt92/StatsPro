@@ -75,10 +75,17 @@ function Get-ForeverReleaseBody {
     return $Context.Notes + "`n`n<!-- statspro-forever-release:$encoded -->"
 }
 
+function Get-ForeverReleaseTitle {
+    param([object]$Context)
+    $title = "StatsPro $($Context.Version) — Forever"
+    if ($Context.IsPrerelease) { $title += ' Beta' }
+    return $title
+}
+
 function Assert-ForeverRelease {
     param([object]$Context, [object]$Release, [string]$Phase, [bool]$Published = $false, [int]$AssetCount = 0)
-    if ($null -eq $Release -or $Release.tag_name -cne $Context.Tag -or $Release.name -cne "StatsPro $($Context.Version) — Forever Beta" -or
-        $Release.prerelease -ne $true -or $Release.draft -ne (-not $Published) -or
+    if ($null -eq $Release -or $Release.tag_name -cne $Context.Tag -or $Release.name -cne (Get-ForeverReleaseTitle $Context) -or
+        $Release.prerelease -ne $Context.IsPrerelease -or $Release.draft -ne (-not $Published) -or
         $Release.body -cne (Get-ForeverReleaseBody -Context $Context -Phase $Phase)) {
         throw 'Forever release identity, phase, notes, run ownership or prerelease state mismatch.'
     }
@@ -100,8 +107,9 @@ function Invoke-ForeverBodyMutation {
         [IO.File]::WriteAllText($bodyPath, (Get-ForeverReleaseBody -Context $Context -Phase $Phase), [Text.UTF8Encoding]::new($false))
         $argsList = if ($Create) {
             @('release', 'create', $Context.Tag, '--repo', $Context.Repository, '--verify-tag', '--target', $Context.Commit,
-                '--title', "StatsPro $($Context.Version) — Forever Beta", '--notes-file', $bodyPath, '--draft', '--prerelease', '--latest=false')
+                '--title', (Get-ForeverReleaseTitle $Context), '--notes-file', $bodyPath, '--draft', '--latest=false')
         } else { @('release', 'edit', $Context.Tag, '--repo', $Context.Repository, '--notes-file', $bodyPath) }
+        if ($Create -and $Context.IsPrerelease) { $argsList += '--prerelease' }
         [void](Invoke-ForeverGh -Arguments $argsList)
     } finally { if (Test-Path -LiteralPath $bodyPath) { Remove-Item -LiteralPath $bodyPath -Force } }
 }
@@ -147,7 +155,7 @@ function Get-ForeverStateDiagnostic {
     $expectedBody = Get-ForeverReleaseBody $Context $Phase
     $notesMatch = $Release.body -is [string] -and $Release.body.StartsWith(($Context.Notes + "`n`n"), [StringComparison]::Ordinal)
     $markerMatch = $Release.body -is [string] -and $Release.body.EndsWith($expectedBody.Substring($Context.Notes.Length + 2), [StringComparison]::Ordinal)
-    return "exists=$($null -ne $Release) tagMatch=$($Release.tag_name -ceq $Context.Tag) titleMatch=$($Release.name -ceq "StatsPro $($Context.Version) — Forever Beta") draftMatch=$($Release.draft -eq (-not $Published)) prereleaseMatch=$($Release.prerelease -eq $true) bodyMatch=$($Release.body -ceq $expectedBody) notesMatch=$notesMatch markerMatch=$markerMatch assetsMatch=$($observedCount -eq $AssetCount) immutable=$($Release.immutable -eq $true) expectedPhase=$Phase"
+    return "exists=$($null -ne $Release) tagMatch=$($Release.tag_name -ceq $Context.Tag) titleMatch=$($Release.name -ceq (Get-ForeverReleaseTitle $Context)) draftMatch=$($Release.draft -eq (-not $Published)) prereleaseMatch=$($Release.prerelease -eq $Context.IsPrerelease) bodyMatch=$($Release.body -ceq $expectedBody) notesMatch=$notesMatch markerMatch=$markerMatch assetsMatch=$($observedCount -eq $AssetCount) immutable=$($Release.immutable -eq $true) expectedPhase=$Phase"
 }
 
 function Wait-ForeverReleaseState {
@@ -242,7 +250,9 @@ function Invoke-ForeverReleaseMode {
             Assert-ForeverRemoteAsset -Context $Context -Release $release
             Assert-ForeverRemoteTag -Context $Context
             [void](Invoke-ForeverMutationAndAttest -Context $Context -Phase asset-upload-started -Published $true -AssetCount 1 -Mutation {
-                [void](Invoke-ForeverGh -Arguments @('release', 'edit', $Context.Tag, '--repo', $Context.Repository, '--draft=false', '--prerelease', '--latest=false'))
+                $publishArgs = @('release', 'edit', $Context.Tag, '--repo', $Context.Repository, '--draft=false', '--latest=false')
+                $publishArgs += if ($Context.IsPrerelease) { '--prerelease' } else { '--prerelease=false' }
+                [void](Invoke-ForeverGh -Arguments $publishArgs)
             } -AdditionalCheck { param($observed) Assert-ForeverPublishedEvidence -Context $Context -Release $observed })
         }
         default { throw "Unsupported Forever release mode '$SelectedMode'." }
@@ -256,7 +266,7 @@ if ($Repository -cnotmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' -or $ExpectedComm
 $sourceRoot = Split-Path -Parent $PSScriptRoot
 $contract = Get-StatsProForeverReleaseContract -SourceRoot $sourceRoot -ExpectedTag $ExpectedTag -ExpectedCommitSha $ExpectedCommitSha
 $context = [pscustomobject]@{ Repository = $Repository; Tag = $ExpectedTag; Commit = $ExpectedCommitSha
-    Version = $contract.Version; RunId = $ExpectedRunId; RunAttempt = $ExpectedRunAttempt }
+    Version = $contract.Version; IsPrerelease = $contract.IsPrerelease; RunId = $ExpectedRunId; RunAttempt = $ExpectedRunAttempt }
 if ($Mode -ne 'RefuseExisting') {
     [void](Read-StatsProForeverReleaseCandidate -Contract $contract -Repository $Repository -RunId $ExpectedRunId -RunAttempt $ExpectedRunAttempt -ArchivePath $ArchivePath -CandidatePath $ReleaseJsonPath -ExpectedCandidateSha256 $ExpectedCandidateSha256 -ExpectedArchiveSha256 $ExpectedArchiveSha256)
     if ([IO.Path]::GetFullPath($NotesPath) -cne [IO.Path]::GetFullPath($contract.ChangelogPath)) { throw 'NotesPath must be the validated cumulative Forever changelog.' }

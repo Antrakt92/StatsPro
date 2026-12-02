@@ -922,24 +922,6 @@ for locale, labels in pairs(utilityLabels) do
     F.labels[locale]["Show Utility Stats"] = labels[2]
     F.labels[locale]["Character stats and gear HUD for WoW Forever. Open Settings to choose a layout and visible stats."] = labels[3]
 end
-local statusLabels = {
-    enUS = "Forever Beta",
-    ruRU = "Forever — бета",
-    deDE = "Forever-Beta",
-    esES = "Forever beta",
-    frFR = "Forever bêta",
-    itIT = "Forever beta",
-    ptBR = "Forever beta",
-    koKR = "Forever 베타",
-    zhCN = "Forever 测试版",
-    zhTW = "Forever 測試版",
-}
-statusLabels.enGB = statusLabels.enUS
-statusLabels.esMX = statusLabels.esES
-for locale, title in pairs(statusLabels) do
-    F.labels[locale]["Forever Beta"] = title
-end
-
 local presetSummaries = {
     enUS = { "Class essentials; choose a role preset for a hybrid build.", "Attack power, crit, hit and haste; ranged stats for Hunters.", "Spell crit, hit, haste and your class's spell schools.", "Healing power, mana regeneration, spell crit and haste.", "Armor, defense and avoidance, plus melee hit and expertise." },
     ruRU = { "Основное для класса; для гибридного билда выбери пресет роли.", "Сила атаки, крит, меткость и скорость; у охотников — дальний бой.", "Крит, меткость, скорость и школы магии твоего класса.", "Сила исцеления, восстановление маны, крит и скорость заклинаний.", "Броня, защита и уклонение от атак, а также меткость и мастерство." },

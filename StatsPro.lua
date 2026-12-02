@@ -20547,7 +20547,7 @@ function addon.settingsUI.BuildShell(self)
     self.settingsDesign.ApplyTextRole(titleMetadata, "metadata")
     titleMetadata:SetPoint("LEFT", title, "RIGHT", 8, 0)
     PushLocalizedLabel(function()
-        titleMetadata:SetText(L(addon.forever.enabled and "Forever Beta" or "Settings") .. "  v" .. ADDON_VERSION)
+        titleMetadata:SetText((addon.forever.enabled and "Forever" or L("Settings")) .. "  v" .. ADDON_VERSION)
     end)
 
     local closeX = CreateFrame("Button", nil, configFrame, "UIPanelCloseButton")
@@ -24674,7 +24674,7 @@ launcher.name = "StatsPro"
 local launcherTitle = launcher:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
 launcherTitle:SetPoint("TOPLEFT", 16, -16)
 PushPersistentLocalizedLabel(function()
-    launcherTitle:SetText("StatsPro" .. (addon.forever.enabled and (" — " .. L("Forever Beta")) or "")
+    launcherTitle:SetText("StatsPro" .. (addon.forever.enabled and " — Forever" or "")
         .. " v" .. ADDON_VERSION)
 end)
 

@@ -2,6 +2,7 @@
 param([string]$ArchivePath, [string]$SourceRoot = (Join-Path $PSScriptRoot '..'), [switch]$LibraryOnly, [switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'saved-variables-contract.ps1')
+. (Join-Path $PSScriptRoot 'marketplace-version-contract.ps1')
 . (Join-Path $PSScriptRoot 'third-party-contract.ps1')
 function Get-ForeverPackageMap {
     $map = [ordered]@{
@@ -31,13 +32,11 @@ function Get-ForeverPackageMap {
 function Assert-ForeverToc {
     param([string]$Text, [string]$Version)
     Assert-StatsProSavedVariablesContract -TocText $Text -Description 'Forever TOC'
-    foreach ($directive in @(@{ Name = 'Flavor'; Value = 'forever' }, @{ Name = 'Channel'; Value = 'beta' })) {
-        $prefix = '^##[ \t]+X-StatsPro-' + $directive.Name + '[ \t]*:'
-        if ([regex]::Matches($Text, '(?m)' + $prefix).Count -ne 1 -or
-            [regex]::Matches($Text, '(?m)' + $prefix + '[ \t]*' + $directive.Value + '[ \t]*\r?$').Count -ne 1) {
-            throw "Forever TOC requires exactly one X-StatsPro-$($directive.Name): $($directive.Value) directive"
-        }
+    if ([regex]::Matches($Text, '(?m)^##[ \t]+X-StatsPro-Flavor[ \t]*:').Count -ne 1 -or
+        [regex]::Matches($Text, '(?m)^##[ \t]+X-StatsPro-Flavor[ \t]*:[ \t]*forever[ \t]*\r?$').Count -ne 1) {
+        throw 'Forever TOC requires exactly one X-StatsPro-Flavor: forever directive.'
     }
+    [void](Get-StatsProForeverChannel -TocText $Text)
     if ([regex]::Matches($Text, '(?m)^## Interface:\s*16001\s*$').Count -ne 1 -or
         [regex]::Matches($Text, '(?m)^## Interface:').Count -ne 1) { throw 'Forever Interface must be exactly 16001' }
     $versions = [regex]::Matches($Text, '(?m)^## Version:\s*([^\r\n]+)')
@@ -46,7 +45,7 @@ function Assert-ForeverToc {
     if ($icons.Count -ne 1 -or $icons[0].Groups[1].Value.Trim() -cne 'Interface\AddOns\StatsPro\textures\forever-logo.png') {
         throw 'Forever TOC must reference its single packaged Forever icon'
     }
-    if ($Text -match '(?i)Archon|X-WoWI-ID') { throw 'Forever beta TOC contains unsupported publication or Archon metadata' }
+    if ($Text -match '(?i)Archon|X-WoWI-ID') { throw 'Forever TOC contains unsupported publication or Archon metadata' }
     $marketplaceKeys = @('X-Curse-Project-ID', 'X-Wago-ID')
     $marketplaceIds = @('1525100', 'EGPemEN1')
     $hasMarketplaceMetadata = $Text -match '(?m)^##\s+X-(Curse-Project-ID|Wago-ID)\s*:'
@@ -147,6 +146,11 @@ if ($SelfTest) {
         & (Join-Path $PSScriptRoot 'build-forever-package.ps1') -SourceRoot $fixture -OutputRoot (Join-Path $fixture 'retail-only-update')
         $afterRetail = Join-Path $fixture 'retail-only-update/StatsPro-v1.17.21-Forever-beta.zip'
         if ((Get-FileHash -LiteralPath $first).Hash -cne (Get-FileHash -LiteralPath $afterRetail).Hash) { throw 'Retail-only version update changed Forever archive' }
+        [IO.File]::WriteAllText((Join-Path $fixture 'StatsPro_Forever.toc'), $toc.Replace('Channel: beta', 'Channel: stable'))
+        $stableOutput = Join-Path $fixture 'stable'
+        & (Join-Path $PSScriptRoot 'build-forever-package.ps1') -SourceRoot $fixture -OutputRoot $stableOutput
+        Assert-ForeverArchive (Join-Path $stableOutput 'StatsPro-v1.17.21-Forever.zip') $fixture
+        [IO.File]::WriteAllText((Join-Path $fixture 'StatsPro_Forever.toc'), $toc)
         foreach ($badVersion in @('01.17.21', '1.17.21-beta', ('1.17.21' + "`n## Version: 1.17.21"))) {
             [System.IO.File]::WriteAllText((Join-Path $fixture 'StatsPro_Forever.toc'), $toc.Replace('1.17.21', $badVersion))
             $rejected = $false
@@ -275,7 +279,7 @@ if ($SelfTest) {
     }
 }
 elseif (-not $LibraryOnly) {
-    if (-not $ArchivePath) { throw 'Pass -ArchivePath for the local Forever beta archive' }
+    if (-not $ArchivePath) { throw 'Pass -ArchivePath for the local Forever archive' }
     Assert-ForeverArchive $ArchivePath $SourceRoot
     Write-Host 'Forever package passed exact files, source parity, metadata and runtime-order checks.'
 }

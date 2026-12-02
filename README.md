@@ -5,12 +5,12 @@
 <h1 align="center">StatsPro</h1>
 
 <p align="center">
-  Character stats and gear information for Retail and Forever beta.
+  Character stats and gear information for Retail and Forever.
 </p>
 
 <p align="center">
   <a href="https://github.com/Antrakt92/StatsPro/releases/latest"><strong>Download for Retail</strong></a>
-  · <a href="https://www.curseforge.com/wow/addons/statspro/files/all?page=1&amp;pageSize=20&amp;gameVersionTypeId=88568&amp;showAlphaFiles=hide"><strong>Download for Forever beta</strong></a>
+  · <a href="https://www.curseforge.com/wow/addons/statspro/files/all?page=1&amp;pageSize=20&amp;gameVersionTypeId=88568&amp;showAlphaFiles=hide"><strong>Download for Forever</strong></a>
   · <a href="https://www.curseforge.com/wow/addons/statspro"><strong>CurseForge</strong></a>
   · <a href="https://addons.wago.io/addons/statspro"><strong>Wago</strong></a>
 </p>
@@ -18,11 +18,11 @@
 <p align="center">
   <a href="https://github.com/Antrakt92/StatsPro/releases"><img src="https://img.shields.io/github/v/release/Antrakt92/StatsPro?label=release&amp;color=22c55e" alt="Latest stable release"></a>
   <img src="https://img.shields.io/badge/WoW-Midnight-8b5cf6" alt="WoW: Midnight">
-  <img src="https://img.shields.io/badge/WoW-Forever%20beta-3b82f6" alt="WoW: Forever beta">
+  <img src="https://img.shields.io/badge/WoW-Forever-3b82f6" alt="WoW: Forever">
 </p>
 
 StatsPro is a customizable stats and gear HUD for **World of Warcraft Retail:
-Midnight** and the **WoW Forever beta**. Keep the stats you care about beside your
+Midnight** and the **WoW Forever**. Keep the stats you care about beside your
 action bars, with optional gear information and settings you can share across
 characters.
 
@@ -62,7 +62,7 @@ the packaged addon ZIP under **Assets**.
 | Client | Download | Release history |
 |---|---|---|
 | Retail: Midnight | [Latest Retail release](https://github.com/Antrakt92/StatsPro/releases/latest) | [Retail changelog](CHANGELOG.md) |
-| WoW Forever beta | [Forever beta files](https://www.curseforge.com/wow/addons/statspro/files/all?page=1&pageSize=20&gameVersionTypeId=88568&showAlphaFiles=hide) | [Forever changelog](CHANGELOG-FOREVER.md) |
+| WoW Forever | [Forever files](https://www.curseforge.com/wow/addons/statspro/files/all?page=1&pageSize=20&gameVersionTypeId=88568&showAlphaFiles=hide) | [Forever changelog](CHANGELOG-FOREVER.md) |
 
 Retail and Forever update independently. Classic Era and other Classic branches
 are unsupported.
@@ -122,7 +122,7 @@ restores the usual Settings typography.
 | **DPS** | Secondary and tertiary stats, item level, durability and repair cost |
 | **Tank** | The DPS setup with defensive stats added |
 
-**Forever beta**
+**Forever**
 
 | Setup | What it shows |
 |---|---|
@@ -173,7 +173,7 @@ copper icons.
 Movement shows your current ground run speed, including slows, boosts and ground
 mounts. Normal speed is about 100%; the value remains meaningful while stationary.
 
-### Forever beta
+### Forever
 
 Choose from **46 optional rows**:
 
@@ -193,7 +193,7 @@ combat types, spell schools and resistances distinct; hover a stat checkbox to
 read its full name. Some values may show `?` when unavailable or when a compound
 value cannot be read safely in combat.
 
-Forever Settings show **Forever Beta** beside the version. Hover a stat checkbox
+Forever Settings show **Forever** beside the version. Hover a stat checkbox
 for its full name and an explanation of unavailable values. Turning a section
 off disables its individual controls while keeping your selections.
 
@@ -367,7 +367,7 @@ account-wide setup.
 
 </details>
 
-Retail and WoW Forever beta use the same commands and aliases.
+Retail and WoW Forever use the same commands and aliases.
 All commands also work with `/statspro`. Use it if `/ss` conflicts with another
 command. To control visibility with a keybind, put `/ss toggle` in a macro and
 bind it to a key.
@@ -390,11 +390,10 @@ settings are preserved.
 ## Compatibility
 
 - **Retail — Midnight:** 12.1.7.
-- **WoW Forever beta:** the separate Forever build targets the current beta
-  client. Its stat catalog and per-character profiles are designed for that client.
+- **WoW Forever:** the separate build includes the Forever stat catalog and per-character profiles.
 - **Classic Era and other Classic branches:** not supported by either build.
 
-Forever beta updates may change available APIs. For combat-stat problems, run
+Forever updates may change available APIs. For combat-stat problems, run
 `/ss selftest` outside combat, fight a creature, then leave combat to collect the
 report. `/ss debug live` identifies restricted values without printing them.
 

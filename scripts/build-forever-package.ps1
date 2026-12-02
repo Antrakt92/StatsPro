@@ -11,11 +11,13 @@ $OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
 $version = Get-ForeverSourceVersion $SourceRoot
 Assert-StatsProThirdPartyMaterials -Root $SourceRoot
 $map = Get-ForeverPackageMap
-Assert-ForeverToc ([System.IO.File]::ReadAllText((Join-Path $SourceRoot 'StatsPro_Forever.toc'))) $version
+$foreverToc = [System.IO.File]::ReadAllText((Join-Path $SourceRoot 'StatsPro_Forever.toc'))
+Assert-ForeverToc $foreverToc $version
+$suffix = Get-StatsProForeverPackageSuffix (Get-StatsProForeverChannel $foreverToc)
 $snapshots = @{}
 foreach ($name in $map.Values) { $snapshots[$name] = [System.IO.File]::ReadAllBytes((Join-Path $SourceRoot $name)) }
 New-Item -ItemType Directory -Path $OutputRoot -Force | Out-Null
-$archivePath = Join-Path $OutputRoot "StatsPro-v$version-Forever-beta.zip"
+$archivePath = Join-Path $OutputRoot "StatsPro-v$version$suffix.zip"
 if (Test-Path -LiteralPath $archivePath) { throw "Refusing overwrite of existing build: $archivePath" }
 $stagedPath = Join-Path $OutputRoot ('.statspro-forever-' + [guid]::NewGuid().ToString('N') + '.tmp')
 $stagedFile = [System.IO.File]::Open($stagedPath, [System.IO.FileMode]::CreateNew)
@@ -49,6 +51,6 @@ finally {
     $stagedFile.Dispose()
     if ([System.IO.File]::Exists($stagedPath)) { [System.IO.File]::Delete($stagedPath) }
 }
-Write-Host "Local Forever beta archive: $archivePath"
+Write-Host "Local Forever archive: $archivePath"
 Write-Host "SHA256: $hash"
 Write-Host 'No release, marketplace upload or installation performed.'

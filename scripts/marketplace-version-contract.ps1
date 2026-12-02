@@ -6,6 +6,23 @@ function ConvertTo-StatsProMarketplaceFlavor {
     return 'Retail'
 }
 
+function Get-StatsProForeverChannel {
+    param([string]$TocText)
+
+    $lines = [regex]::Matches($TocText, '(?m)^##[ 	]+X-StatsPro-Channel[ 	]*:[ 	]*([^\r\n]*)')
+    if ($lines.Count -ne 1 -or $lines[0].Groups[1].Value.Trim() -cnotin @('beta', 'stable')) {
+        throw 'Forever TOC requires exactly one X-StatsPro-Channel: beta or stable directive.'
+    }
+    return $lines[0].Groups[1].Value.Trim()
+}
+
+function Get-StatsProForeverPackageSuffix {
+    param([ValidateSet('beta','stable')][string]$Channel)
+
+    if ($Channel -ceq 'beta') { return '-Forever-beta' }
+    return '-Forever'
+}
+
 function Assert-StatsProMarketplaceVersionFormat {
     param([AllowNull()][AllowEmptyString()][string]$Value)
 

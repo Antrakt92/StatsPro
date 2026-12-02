@@ -1026,6 +1026,26 @@ for _, forever in ipairs({ false, true }) do
     test.cacheSettings()
     addon.itemLevelRuntime.MarkDirty()
     check(addon:RunUpdateStatsSafe(), "HUD snapshot is available before opening Layout")
+    -- Real font strings measure the visible columns without counting color escapes.
+    -- Use the same representative widths for the HUD and its editor measurement panel.
+    local widths = { 65, 35, 40, 54, 100 }
+    for index, key in ipairs({ "label", "rating", "value", "repairLabel", "repair" }) do
+        test.setPanelMeasurementOverride("main", key, widths[index])
+    end
+    local createFrame = env.CreateFrame
+    env.CreateFrame = function(frameType, name, ...)
+        local frame = createFrame(frameType, name, ...)
+        if name == "StatsProLayoutHUDPreview" then
+            local measure, index = frame.CreateFontString, 0
+            frame.CreateFontString = function(owner, ...)
+                local region = measure(owner, ...)
+                index = index + 1
+                region.statsProWidthOverride = widths[index]
+                return region
+            end
+        end
+        return frame
+    end
     addon:OpenConfigMenu()
     addon.settingsUI.context.switchToTab(2)
     local grid = env.StatsProLayoutEditorGrid
@@ -1104,15 +1124,15 @@ for _, forever in ipairs({ false, true }) do
     local function xOffset(region) return select(4, region:GetPoint()) end
     local labelBefore, ratingBefore, valueBefore = xOffset(firstLabel), xOffset(firstRating), xOffset(firstValue)
     if not forever then
-        dragCell(ratingCell, -20, -6, -16, 0)
+        dragCell(ratingCell, -20, -6, 0, 0)
         check(xOffset(firstRating) == ratingBefore and xOffset(firstValue) == valueBefore,
-            "moving a single rating leaves other rows in place")
+            "the editor rejects a rating that would cover its HUD label")
     end
     dragCell(valueCell, 18, 6, 16, 0)
     check(xOffset(firstValue) == valueBefore + 16 and xOffset(firstLabel) == labelBefore,
         "moving a percentage or a Forever value leaves its label in place")
-    dragCell(labelCell, 12, 0, 16, 0)
-    check(xOffset(firstLabel) == labelBefore + 16 and xOffset(firstValue) == valueBefore + 16,
+    dragCell(labelCell, -12, 0, -16, 0)
+    check(xOffset(firstLabel) == labelBefore - 16 and xOffset(firstValue) == valueBefore + 16,
         "moving a label leaves its value at its independently saved position")
     check((db.hudLayout or "") == "", "cell movements edit a draft until Apply")
     x, y = 200, 190
@@ -1132,7 +1152,8 @@ for _, forever in ipairs({ false, true }) do
     local rowGap, columnGap = env.StatsProLayoutEditorrowGap, env.StatsProLayoutEditorcolumnGap
     check(rowGap:GetValue() == 0 and columnGap:GetValue() == model.defaultColumnGap,
         "gap handles start at the stored spacing")
-    check(labelLeft() < rightX - 20, "dropping at the left edge aligns the labels")
+    check(select(1, firstLabel:GetPoint()) == "LEFT" and labelLeft() <= rightX,
+        "dropping at the left edge aligns the labels")
     fire(env.StatsProLayoutEditorpreview, "OnClick")
     check(env.StatsProLayoutHUDPreview:IsShown() and not first:IsShown(),
         "HUD Preview replaces grid chrome with the draft HUD")
@@ -1193,12 +1214,11 @@ for _, forever in ipairs({ false, true }) do
     local changed = test.panelVisualState()
     check(stored.order[1] == "showItemLevel" and stored.align == "LEFT"
         and stored.rowGap == 1 and stored.columnGap == 7, "Apply saves row order, alignment and gaps")
-    check(stored.cells.showStamina.l.x == 16 and stored.cells.showStamina.v.x == 16
+    check(stored.cells.showStamina.l.x == -16 and stored.cells.showStamina.v.x == 16
         and stored.cells.showStamina.v.y == 0 and stored.cells.showStamina.v.grid,
         "Apply persists aligned slots")
-    check(forever or (stored.cells.showItemLevel.r.x == -16 and stored.cells.showItemLevel.r.y == 0),
-        "Retail keeps the independent rating position on the row that owns it")
-    check(#movedRegions == (forever and 2 or 3) and movedRegions[1]:IsShown(),
+    check(not stored.cells.showItemLevel, "the rejected rating move is not saved")
+    check(#movedRegions == 2 and movedRegions[1]:IsShown(),
         "only the moved cells are drawn in independent HUD regions")
     local _, _, _, _, labelY = movedRegions[#movedRegions - 1]:GetPoint()
     local _, _, _, _, valueY = movedRegions[#movedRegions]:GetPoint()
@@ -1211,12 +1231,12 @@ for _, forever in ipairs({ false, true }) do
     stored = assert(model.Decode(db.hudLayout))
     check(not stored.cells.showStamina.v, "the same cell can be moved back and saved a second time")
     local rowPitch = savedCell.rowTop
-    dragCell(savedCell, 32, -rowPitch, 32, -rowPitch)
+    dragCell(savedCell, 80, -rowPitch, 80, -rowPitch)
     fire(env.StatsProLayoutEditorapply, "OnClick")
     stored = assert(model.Decode(db.hudLayout))
     check(stored.cells.showStamina.v.y == -1 and stored.cells.showStamina.v.grid,
         "moving between rows stores a row step independently of font metrics")
-    dragCell(savedCell, -32, 0, 0, 0)
+    dragCell(savedCell, -80, 0, 0, 0)
     check(not env.StatsProLayoutEditorapply:IsEnabled(),
         "the value returns to its saved slot when the target is occupied")
     check(not model.Decode("R:0:6:|showStamina.l.4.5,showStamina.l.2.3")

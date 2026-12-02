@@ -1020,5 +1020,21 @@ do
     equal("reset returns text to the normal column", value:GetText(), "35")
 end
 
+-- A leftward shift accepted by an older wide editor must not cover the
+-- compact HUD label. Also reject an imported position across the value column.
+if not forever then
+    local db = test.profileState().settings
+    db.showRating, db.showPercentage = true, true
+    local bucket = { labels = { "Crit:" }, ratings = { "649 |" }, values = { "21.1%" },
+        layoutIDs = { "showCrit" } }
+    for _, offset in ipairs({ -48, 16 }) do
+        db.hudLayout = string.format("R:0:6:|showCrit.r.%d.0g", offset)
+        test.cacheSettings()
+        render(bucket.labels[1], bucket.ratings[1], bucket.values[1], 1, nil, nil, nil, bucket)
+        equal("unsafe saved rating remains in its normal column", rating:GetText(), "649 |")
+        equal("unsafe saved rating leaves the original label intact", label:GetText(), "Crit:")
+    end
+end
+
 if #errors > 0 then error(table.concat(errors, "\n"), 0) end
 print((forever and "Forever" or "Retail") .. " HUD clean/restricted geometry and visibility passed")

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.29.0 - 02-Dec-2026 — Visual HUD layout editor
+
+- Open **Layout** to edit a live preview of your HUD. Drag the grip on the left to reorder rows, or drag individual cells to snap them into place.
+- Click a cell to choose its column, then use **Left**, **Center**, or **Right** to align that column. Dragging stays inside the existing grid and keeps the HUD width stable.
+- Adjust row and column spacing, check the result with **HUD Preview**, and save with **Apply**. Use **Undo** or **Reset Layout** to restore an earlier or default arrangement.
+- Use consistent stat labels across the HUD, the Stats tab, and the layout editor in each supported language.
+- Improved recovery when the game restricts the Settings color picker.
+
 ## 1.28.0 - 01-Dec-2026 — Health regeneration per five seconds
 
 - Enable **Health Regen / 5 sec** under **Stats → Utility** to show HP5 alongside or instead of health regeneration per second.

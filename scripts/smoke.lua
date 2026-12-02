@@ -10751,44 +10751,26 @@ do
     runCache(runMigrate({ forceLocale = "ruRU" }))
     eq("labels.short_ruRU_first_utf8_char", test.getStyledLabelText("Crit", "short"), "К:")
 
-    local itemLevelCases = {
-        { "enUS", "iLvl" },
-        { "ruRU", "УрП" },
-        { "deDE", "GS" },
-        { "frFR", "NivObj" },
-        { "esES", "NvObj" },
-        { "esMX", "NvObj" },
-        { "itIT", "LivOg" },
-        { "ptBR", "NvItem" },
-        { "koKR", "템렙" },
-        { "zhCN", "装等" },
-        { "zhTW", "裝等" },
+    local cases = {
+        { "enUS", "Crit", "Haste", "Mastery", "Vers", "Avoidance", "Movement", "iLvl" },
+        { "ruRU", "Крит", "Скорость", "Искусность", "Универсальность", "Избегание", "Движение", "Уровень предметов" },
+        { "deDE", "Krit", "Tempo", "Meisterschaft", "Vielseitigkeit", "Vermeidung", "Bewegung", "Gegenstandsstufe" },
+        { "frFR", "Crit", "Hâte", "Maîtrise", "Polyvalence", "Évitement", "Déplacement", "Niveau d’objet" },
+        { "esES", "Crít", "Celeridad", "Maestría", "Versatilidad", "Elusión", "Movimiento", "Nivel de objeto" },
+        { "esMX", "Crít", "Celeridad", "Maestría", "Versatilidad", "Elusión", "Movimiento", "Nivel de objeto" },
+        { "itIT", "Crit", "Celerità", "Maestria", "Versatilità", "Elusione", "Movimento", "Livello oggetto" },
+        { "ptBR", "Crít", "Aceleração", "Maestria", "Versatilidade", "Evasão", "Movimento", "Nível de item" },
+        { "koKR", "치명타", "가속", "특화", "유연성", "광역회피", "이동 속도", "아이템 레벨" },
+        { "zhCN", "暴击", "急速", "精通", "全能", "闪避", "移动速度", "装等" },
+        { "zhTW", "致命一擊", "加速", "精通", "臨機應變", "迴避", "移動速度", "裝等" },
     }
-
-    for _, case in ipairs(itemLevelCases) do
-        local locale, expected = case[1], case[2]
+    local keys = { "Crit", "Haste", "Mastery", "Vers", "Avoidance", "Speed", "ItemLevel" }
+    for _, case in ipairs(cases) do
+        local locale = case[1]
         runCache(runMigrate({ forceLocale = locale }))
-        eq("labels.item_level_" .. locale .. "_full", test.getStyledLabelText("ItemLevel", "full"), expected .. ":")
-    end
-
-    local movementCases = {
-        { "enUS", "Movement" },
-        { "ruRU", "Движ" },
-        { "deDE", "Beweg" },
-        { "frFR", "Dépl" },
-        { "esES", "Mov" },
-        { "esMX", "Mov" },
-        { "itIT", "Mov" },
-        { "ptBR", "Mov" },
-        { "koKR", "이동" },
-        { "zhCN", "移动" },
-        { "zhTW", "移動" },
-    }
-
-    for _, case in ipairs(movementCases) do
-        local locale, expected = case[1], case[2]
-        runCache(runMigrate({ forceLocale = locale }))
-        eq("labels.movement_" .. locale .. "_full", test.getStyledLabelText("Speed", "full"), expected .. ":")
+        for index, key in ipairs(keys) do
+            eq("labels.full." .. locale .. "." .. key, test.getStyledLabelText(key, "full"), case[index + 1] .. ":")
+        end
     end
 end
 
@@ -15098,7 +15080,7 @@ do
         statsProDB = { forceLocale = "xxYY" },
     })
     fireEvent("config.invalid_force_locale_recovers.fire", badLocaleEnv, "PLAYER_ENTERING_WORLD")
-    eq("config.invalid_force_locale_recovers.label", badLocaleTest.getStyledLabelText("ItemLevel", "full"), "GS:")
+    eq("config.invalid_force_locale_recovers.label", badLocaleTest.getStyledLabelText("ItemLevel", "full"), "Gegenstandsstufe:")
     eq("config.invalid_force_locale_recovers.account_normalized", accountSettings(badLocaleEnv).forceLocale, "auto")
     eq("config.invalid_force_locale_recovers.shadow_unchanged", badLocaleEnv.StatsProDB.forceLocale, "xxYY")
 

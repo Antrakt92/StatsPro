@@ -1973,11 +1973,11 @@ local isLoaded = false
 -- for both makes the divider blend into the row beneath it.
 local LABELS_BY_LOCALE = {
     enUS = {
-        Crit = "Crit",          Haste = "Haste",        Mastery = "Mastery",    Vers = "Vers",
-        Dodge = "Dodge",        Parry = "Parry",        Block = "Block",        Armor = "Armor",        Stagger = "Stagger",
-        Strength = "Strength",  Agility = "Agility",    Intellect = "Intellect", Stamina = "Stamina",
+        Crit = "Crit", Haste = "Haste", Mastery = "Mastery", Vers = "Vers",
+        Dodge = "Dodge", Parry = "Parry", Block = "Block", Armor = "Armor", Stagger = "Stagger",
+        Strength = "Strength", Agility = "Agility", Intellect = "Intellect", Stamina = "Stamina",
         ItemLevel = "iLvl",
-        Leech = "Leech",        Avoidance = "Avoidance", Speed = "Movement",
+        Leech = "Leech", Avoidance = "Avoidance", Speed = "Movement",
         Durability = "Durability", Repair = "Repair",
         Defensive = "Defensive",
         -- Settings UI words (config menu only, never appear on the panel itself):
@@ -2109,17 +2109,12 @@ local LABELS_BY_LOCALE = {
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window.",
     },
 
-    -- ruRU: Russian. Haste/Movement disambig is structural — WoW client uses speed
-    -- words for both concepts, so Haste stays "Хаст" and Movement uses "Движ".
-    -- Leech uses "Вамп" (вампиризм) over the literal "Кров" because
-    -- "Кров…" risks being mis-read as "Кровотечение" (Bleed). All stat rows use 4-char
-    -- forms where the language allows; "Сила" / "Блок" / "Крит" are already 4 chars.
     ruRU = {
-        Crit = "Крит",          Haste = "Хаст",         Mastery = "Маст",       Vers = "Унив",
-        Dodge = "Укл",          Parry = "Пари",         Block = "Блок",         Armor = "Брон",         Stagger = "Пошат",
-        Strength = "Сила",      Agility = "Ловк",       Intellect = "Инт",      Stamina = "Выно",
-        ItemLevel = "УрП",
-        Leech = "Вамп",         Avoidance = "Избег",    Speed = "Движ",
+        Crit = "Крит", Haste = "Скорость", Mastery = "Искусность", Vers = "Универсальность",
+        Dodge = "Уклонение", Parry = "Парирование", Block = "Блок", Armor = "Броня", Stagger = "Пошатывание",
+        Strength = "Сила", Agility = "Ловкость", Intellect = "Интеллект", Stamina = "Выносливость",
+        ItemLevel = "Уровень предметов",
+        Leech = "Самоисцеление", Avoidance = "Избегание", Speed = "Движение",
         Durability = "Прочность", Repair = "Ремонт",
         Defensive = "Защита",
         -- ===== Settings UI =====
@@ -2250,16 +2245,12 @@ local LABELS_BY_LOCALE = {
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "HUD характеристик и экипировки: уровень предметов, прочность, стоимость ремонта и цели характеристик Archon. Нажмите ниже, чтобы открыть окно настроек.",
     },
 
-    -- deDE: German. Haste="Tempo" matches the WoW German client term; Movement="Beweg"
-    -- keeps the Haste/Movement split clear. Vers="Viels" evokes Vielseitigkeit
-    -- without colliding with the everyday word "viel" (many/much). Strength="Stär" preserves
-    -- the umlaut character of Stärke at 4 chars (single char "Stä" reads truncated).
     deDE = {
-        Crit = "Krit",          Haste = "Tempo",        Mastery = "Meist",      Vers = "Viels",
-        Dodge = "Ausw",         Parry = "Par",          Block = "Block",        Armor = "Rüst",         Stagger = "Staff",
-        Strength = "Stär",      Agility = "Bew",        Intellect = "Int",      Stamina = "Aus",
-        ItemLevel = "GS",
-        Leech = "Saug",         Avoidance = "Verm",     Speed = "Beweg",
+        Crit = "Krit", Haste = "Tempo", Mastery = "Meisterschaft", Vers = "Vielseitigkeit",
+        Dodge = "Ausweichen", Parry = "Parieren", Block = "Blocken", Armor = "Rüstung", Stagger = "Staffelung",
+        Strength = "Stärke", Agility = "Beweglichkeit", Intellect = "Intelligenz", Stamina = "Ausdauer",
+        ItemLevel = "Gegenstandsstufe",
+        Leech = "Lebensraub", Avoidance = "Vermeidung", Speed = "Bewegung",
         Durability = "Haltbarkeit", Repair = "Reparatur",
         Defensive = "Defensiv",
         -- ===== Settings UI (best-effort draft, native-speaker review welcome via Issues) =====
@@ -2382,15 +2373,12 @@ local LABELS_BY_LOCALE = {
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "HUD für Werte und Ausrüstung: Gegenstandsstufe, Haltbarkeit, Reparaturkosten und Archon-Stat-Ziele. Klicke unten, um die vollständigen Einstellungen zu öffnen.",
     },
 
-    -- frFR: French. Hâte (4 chars, accented form) is WoW's official Haste term; Dépl
-    -- (déplacement) distinguishes Movement. Strength="Forc" avoids "Fort". Esqu (Esquive) at 4
-    -- chars reads more clearly than the truncated 3-char "Esq".
     frFR = {
-        Crit = "Crit",          Haste = "Hâte",         Mastery = "Maît",       Vers = "Polyv",
-        Dodge = "Esqu",         Parry = "Par",          Block = "Bloc",         Armor = "Arm",          Stagger = "Report",
-        Strength = "Forc",      Agility = "Agil",       Intellect = "Int",      Stamina = "End",
-        ItemLevel = "NivObj",
-        Leech = "Vamp",         Avoidance = "Évit",     Speed = "Dépl",
+        Crit = "Crit", Haste = "Hâte", Mastery = "Maîtrise", Vers = "Polyvalence",
+        Dodge = "Esquive", Parry = "Parade", Block = "Blocage", Armor = "Armure", Stagger = "Report",
+        Strength = "Force", Agility = "Agilité", Intellect = "Intelligence", Stamina = "Endurance",
+        ItemLevel = "Niveau d’objet",
+        Leech = "Ponction", Avoidance = "Évitement", Speed = "Déplacement",
         Durability = "Durabilité", Repair = "Réparation",
         Defensive = "Défense",
         -- ===== Settings UI (best-effort draft, native-speaker review welcome via Issues) =====
@@ -2512,17 +2500,12 @@ local LABELS_BY_LOCALE = {
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "HUD de caractéristiques et d'équipement : niveau d'objet, durabilité, coût de réparation et objectifs de caractéristiques Archon. Cliquez ci-dessous pour ouvrir la fenêtre de paramètres complète.",
     },
 
-    -- esES: Spanish (Spain). Haste stays Celeridad; Movement uses Movimiento
-    -- to avoid the old Speed-rating wording. Leech="Robo" matches "Robo de vida" (life steal),
-    -- the WoW Spanish term — closer to client wording than the literal "Suc(ción)".
-    -- Most rows use 4-char forms (Esqu / Fuer / Agil) — 3-char abbreviations look
-    -- unfinished beside Spanish's typically-longer words.
     esES = {
-        Crit = "Crít",          Haste = "Cele",         Mastery = "Maest",      Vers = "Versat",
-        Dodge = "Esqu",         Parry = "Par",          Block = "Bloq",         Armor = "Arm",          Stagger = "Aplaz",
-        Strength = "Fuer",      Agility = "Agil",       Intellect = "Int",      Stamina = "Aguante",
-        ItemLevel = "NvObj",
-        Leech = "Robo",         Avoidance = "Evit",     Speed = "Mov",
+        Crit = "Crít", Haste = "Celeridad", Mastery = "Maestría", Vers = "Versatilidad",
+        Dodge = "Esquiva", Parry = "Parada", Block = "Bloqueo", Armor = "Armadura", Stagger = "Aplazar",
+        Strength = "Fuerza", Agility = "Agilidad", Intellect = "Intelecto", Stamina = "Aguante",
+        ItemLevel = "Nivel de objeto",
+        Leech = "Restitución", Avoidance = "Elusión", Speed = "Movimiento",
         Durability = "Durabilidad", Repair = "Reparación",
         Defensive = "Defensa",
         -- ===== Settings UI (best-effort draft, native-speaker review welcome via Issues) =====
@@ -2644,14 +2627,12 @@ local LABELS_BY_LOCALE = {
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "HUD de estadísticas y equipo: nivel de objeto, durabilidad, coste de reparación y objetivos de estadísticas de Archon. Haz clic abajo para abrir la ventana de ajustes.",
     },
 
-    -- esMX: Latin American Spanish — stat-term short forms are effectively shared
-    -- with esES (no regional split for combat stats). Mirrored 1:1 from esES table.
     esMX = {
-        Crit = "Crít",          Haste = "Cele",         Mastery = "Maest",      Vers = "Versat",
-        Dodge = "Esqu",         Parry = "Par",          Block = "Bloq",         Armor = "Arm",          Stagger = "Aplaz",
-        Strength = "Fuer",      Agility = "Agil",       Intellect = "Int",      Stamina = "Aguante",
-        ItemLevel = "NvObj",
-        Leech = "Robo",         Avoidance = "Evit",     Speed = "Mov",
+        Crit = "Crít", Haste = "Celeridad", Mastery = "Maestría", Vers = "Versatilidad",
+        Dodge = "Esquiva", Parry = "Parada", Block = "Bloqueo", Armor = "Armadura", Stagger = "Aplazar",
+        Strength = "Fuerza", Agility = "Agilidad", Intellect = "Intelecto", Stamina = "Aguante",
+        ItemLevel = "Nivel de objeto",
+        Leech = "Restitución", Avoidance = "Elusión", Speed = "Movimiento",
         Durability = "Durabilidad", Repair = "Reparación",
         Defensive = "Defensa",
         -- ===== Settings UI (best-effort draft — mirrors esES with regional swaps:
@@ -2774,16 +2755,12 @@ local LABELS_BY_LOCALE = {
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "HUD de estadísticas y equipo: nivel de objeto, durabilidad, costo de reparación y objetivos de estadísticas de Archon. Da clic abajo para abrir la ventana de configuración.",
     },
 
-    -- itIT: Italian. Cele (Celerità) / Mov (Movimento) Haste/Movement split. Para
-    -- (Parata) at 4 chars reads more naturally than "Par"; Armat (Armatura) gives
-    -- enough char-count to feel like a word; Forz / Agil keep 4-char rhythm. Ag
-    -- (2 chars) was clearly too short — Italian readers wouldn't recognize it.
     itIT = {
-        Crit = "Crit",          Haste = "Cele",         Mastery = "Maest",      Vers = "Vers",
-        Dodge = "Schiv",        Parry = "Para",         Block = "Bloc",         Armor = "Armat",        Stagger = "Barc",
-        Strength = "Forz",      Agility = "Agil",       Intellect = "Int",      Stamina = "Cost",
-        ItemLevel = "LivOg",
-        Leech = "Vamp",         Avoidance = "Evit",     Speed = "Mov",
+        Crit = "Crit", Haste = "Celerità", Mastery = "Maestria", Vers = "Versatilità",
+        Dodge = "Schivata", Parry = "Parata", Block = "Blocco", Armor = "Armatura", Stagger = "Barcollamento",
+        Strength = "Forza", Agility = "Agilità", Intellect = "Intelletto", Stamina = "Tempra",
+        ItemLevel = "Livello oggetto",
+        Leech = "Ritorno Vitale", Avoidance = "Elusione", Speed = "Movimento",
         Durability = "Durata", Repair = "Riparazione",
         Defensive = "Difesa",
         -- ===== Settings UI (best-effort draft, native-speaker review welcome via Issues) =====
@@ -2905,15 +2882,12 @@ local LABELS_BY_LOCALE = {
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "HUD di statistiche ed equipaggiamento: livello oggetto, durabilità, costo di riparazione e obiettivi statistiche Archon. Clicca sotto per aprire le impostazioni complete.",
     },
 
-    -- ptBR: Brazilian Portuguese. Cele (Celeridade) / Mov (Movimento). Forç (with
-    -- cedilla, Força) and Agil at 4 chars match Portuguese's prosody better than the
-    -- 3-char truncations. Esqu (Esquiva) likewise.
     ptBR = {
-        Crit = "Crít",          Haste = "Cele",         Mastery = "Maest",      Vers = "Vers",
-        Dodge = "Esqu",         Parry = "Par",          Block = "Bloq",         Armor = "Arm",          Stagger = "Camb",
-        Strength = "Forç",      Agility = "Agil",       Intellect = "Int",      Stamina = "Vig",
-        ItemLevel = "NvItem",
-        Leech = "Vamp",         Avoidance = "Evit",     Speed = "Mov",
+        Crit = "Crít", Haste = "Aceleração", Mastery = "Maestria", Vers = "Versatilidade",
+        Dodge = "Esquiva", Parry = "Aparo", Block = "Bloqueio", Armor = "Armadura", Stagger = "Cambalear",
+        Strength = "Força", Agility = "Agilidade", Intellect = "Intelecto", Stamina = "Vigor",
+        ItemLevel = "Nível de item",
+        Leech = "Sorver", Avoidance = "Evasão", Speed = "Movimento",
         Durability = "Durabilidade", Repair = "Reparo",
         Defensive = "Defesa",
         -- ===== Settings UI (best-effort draft, native-speaker review welcome via Issues) =====
@@ -3035,22 +3009,13 @@ local LABELS_BY_LOCALE = {
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "HUD de atributos e equipamento: nível de item, durabilidade, custo de reparo e metas de atributos do Archon. Clique abaixo para abrir a janela de configurações.",
     },
 
-    -- koKR: Korean. Parry/Block previously collided — both used 막기-family terms
-    -- and Armor/Defensive both rendered as 방어 (a real bug — sectioned-mode header
-    -- merged visually with the Armor row beneath it). New split:
-    --   Parry = 쳐막 (쳐서 막다, "strike-block" — community shorthand for parry)
-    --   Block = 막기 (standard WoW Korean client term for blocking)
-    --   Armor = 방어 (matches WoW Korean stat terminology — 방어도)
-    --   Defensive = 수비 (defense as category — distinct from 방어 above)
-    -- Avoidance = 광피 (community shorthand for 광역 피해 회피, "AoE-damage avoidance")
-    -- — uncommon outside dedicated theorycraft contexts but visually distinct from
-    -- 회피 (Dodge). Native-speaker review still welcome via GitHub Issues.
+    -- Distinguish the defensive section, armor, dodge and AoE avoidance.
     koKR = {
-        Crit = "치명",          Haste = "가속",         Mastery = "특화",       Vers = "유연",
-        Dodge = "회피",         Parry = "쳐막",         Block = "막기",         Armor = "방어",         Stagger = "시간차",
-        Strength = "힘",        Agility = "민첩",       Intellect = "지능",      Stamina = "체력",
-        ItemLevel = "템렙",
-        Leech = "흡혈",         Avoidance = "광피",     Speed = "이동",
+        Crit = "치명타", Haste = "가속", Mastery = "특화", Vers = "유연성",
+        Dodge = "회피", Parry = "무기 막기", Block = "방패 막기", Armor = "방어도", Stagger = "시간차",
+        Strength = "힘", Agility = "민첩성", Intellect = "지능", Stamina = "체력",
+        ItemLevel = "아이템 레벨",
+        Leech = "생기흡수", Avoidance = "광역회피", Speed = "이동 속도",
         Durability = "내구도", Repair = "수리",
         Defensive = "수비",
         -- ===== Settings UI (best-effort draft — native review welcomed via Issues) =====
@@ -3172,15 +3137,12 @@ local LABELS_BY_LOCALE = {
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "능력치·장비 HUD: 아이템 레벨, 내구도, 수리 비용, Archon 능력치 목표. 아래를 눌러 전체 설정 창을 엽니다.",
     },
 
-    -- zhCN: Simplified Chinese. All terms match the official WoW Chinese client
-    -- terminology — 2-char widely used in CN WoW community for stat displays.
-    -- 躲闪 (Dodge) vs 闪避 (Avoidance) is the standard zhCN split. High confidence.
     zhCN = {
-        Crit = "暴击",          Haste = "急速",         Mastery = "精通",       Vers = "全能",
-        Dodge = "躲闪",         Parry = "招架",         Block = "格挡",         Armor = "护甲",         Stagger = "醉拳",
-        Strength = "力量",      Agility = "敏捷",       Intellect = "智力",      Stamina = "耐力",
+        Crit = "暴击", Haste = "急速", Mastery = "精通", Vers = "全能",
+        Dodge = "躲闪", Parry = "招架", Block = "格挡", Armor = "护甲", Stagger = "醉拳",
+        Strength = "力量", Agility = "敏捷", Intellect = "智力", Stamina = "耐力",
         ItemLevel = "装等",
-        Leech = "吸血",         Avoidance = "闪避",     Speed = "移动",
+        Leech = "吸血", Avoidance = "闪避", Speed = "移动速度",
         Durability = "耐久",    Repair = "修理",
         Defensive = "防御",
         -- ===== Settings UI (best-effort draft, native-speaker review welcome via Issues) =====
@@ -3302,15 +3264,12 @@ local LABELS_BY_LOCALE = {
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "属性与装备 HUD：装等、耐久度、修理费用及 Archon 属性目标。点击下方打开完整设置窗口。",
     },
 
-    -- zhTW: Traditional Chinese (Taiwan). Same 2-char convention as zhCN but
-    -- Traditional script forms (護甲 vs 护甲, 格擋 vs 格挡, 迴避 vs 闪避).
-    -- Matches WoW Taiwan client terminology. High confidence.
     zhTW = {
-        Crit = "致命",          Haste = "加速",         Mastery = "精通",       Vers = "全能",
-        Dodge = "躲避",         Parry = "招架",         Block = "格擋",         Armor = "護甲",         Stagger = "醉拳",
-        Strength = "力量",      Agility = "敏捷",       Intellect = "智力",      Stamina = "耐力",
+        Crit = "致命一擊", Haste = "加速", Mastery = "精通", Vers = "臨機應變",
+        Dodge = "躲閃", Parry = "招架", Block = "格擋", Armor = "護甲", Stagger = "醉拳",
+        Strength = "力量", Agility = "敏捷", Intellect = "智力", Stamina = "耐力",
         ItemLevel = "裝等",
-        Leech = "汲取",         Avoidance = "迴避",     Speed = "移動",
+        Leech = "汲取", Avoidance = "迴避", Speed = "移動速度",
         Durability = "耐久",    Repair = "修理",
         Defensive = "防禦",
         -- ===== Settings UI (best-effort draft, Traditional script) =====
@@ -4926,7 +4885,7 @@ local GetStyledLabelText
 
 -- Single point where coloring + localization compose. New stat needs one row in
 -- LABELS_BY_LOCALE.enUS + one FormatLabel call site, plus a translation row in
--- each shipped non-English locale (4-7 char short form).
+-- each shipped locale. Compact forms are selected by the label style.
 local function FormatLabel(colorHex, englishKey)
     local text = GetStyledLabelText(englishKey, cached.labelStyle)
     if text == "" then return "" end
@@ -13104,7 +13063,7 @@ local RENDER_BLOCK_DEFS = {
 }
 
 do
-    local ids = { showItemLevel = "Item Level", showDurability = "Durability", showRepairCost = "Repair" }
+    local ids = { showItemLevel = "iLvl", showDurability = "Durability", showRepairCost = "Repair" }
     if addon.forever.enabled then
         for _, group in pairs(addon.forever.rows) do
             for _, row in ipairs(group) do ids[row.showKey] = row.label end

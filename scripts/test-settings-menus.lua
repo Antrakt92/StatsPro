@@ -817,6 +817,7 @@ local gearLabels = {
     zhCN = { '耐久', '修理', '耐久', '修理' },
     zhTW = { '耐久', '修理', '耐久', '修理' },
 }
+local sharedStatLabels = {}
 for _, forever in ipairs({ false, true }) do
     local env, addon, test = fixtures.loadStatsPro('ruRU', {
         forever = forever, unitGUID = function() return 'Player-RussianGearLabels' end,
@@ -832,6 +833,17 @@ for _, forever in ipairs({ false, true }) do
             and test.getStyledLabelText('Repair', 'full') == labels[2] .. ':', locale .. ' full gear labels')
         check(test.getStyledLabelText('Durability', 'short') == labels[3] .. ':'
             and test.getStyledLabelText('Repair', 'short') == labels[4] .. ':', locale .. ' short gear labels')
+        for _, key in ipairs({ 'Strength', 'Agility', 'Stamina', 'Intellect', 'Armor', 'Dodge', 'Parry', 'Block', 'ItemLevel', 'Speed' }) do
+            local id = locale .. ':' .. key
+            local input = forever and key == 'Speed' and 'Movement Speed' or key
+            local full = test.getStyledLabelText(input, 'full')
+            if forever then
+                local expected = key == 'Speed' and locale == 'enUS' and 'Movement Speed:' or sharedStatLabels[id]
+                check(full == expected, id .. ' uses the same localized label on both clients')
+            else
+                sharedStatLabels[id] = full
+            end
+        end
         if forever then
             addon.profileRuntime.RefreshConfigControls()
             local caption = env.StatsProForeverHealthRegenText

@@ -1305,6 +1305,10 @@ local nativeLabelGlobals = {
     ["Armor Penetration"] = "STAT_ARMOR_PENETRATION",
 }
 function F.Translate(label, locale)
+    if F.TranslateSharedStat then
+        local shared = F.TranslateSharedStat(label, locale)
+        if shared then return shared end
+    end
     local key = nativeLabelGlobals[label]
     local text = key and _G[key]
     if type(text) == "string" and text ~= "" and type(GetLocale) == "function" and locale == GetLocale() then

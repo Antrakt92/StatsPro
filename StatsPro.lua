@@ -4869,6 +4869,20 @@ do
     end
 end
 
+if addon.forever.enabled then
+    local sharedStats = {
+        Strength = true, Agility = true, Stamina = true, Intellect = true,
+        Armor = true, Dodge = true, Parry = true, Block = true,
+    }
+    function addon.forever.TranslateSharedStat(key, locale)
+        local labels = LABELS_BY_LOCALE[locale] or LABELS_BY_LOCALE.enUS
+        if sharedStats[key] then return labels[key] end
+        -- English HUD captions already differ by design. Other locales use
+        -- the same movement caption for both clients.
+        if key == "Movement Speed" and labels ~= LABELS_BY_LOCALE.enUS then return labels.Speed end
+    end
+end
+
 local function L(englishKey)
     if addon.forever.enabled then
         local overrides = addon.forever.textOverrides

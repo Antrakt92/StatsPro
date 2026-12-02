@@ -833,6 +833,8 @@ for _, forever in ipairs({ false, true }) do
             and test.getStyledLabelText('Repair', 'full') == labels[2] .. ':', locale .. ' full gear labels')
         check(test.getStyledLabelText('Durability', 'short') == labels[3] .. ':'
             and test.getStyledLabelText('Repair', 'short') == labels[4] .. ':', locale .. ' short gear labels')
+        check(test.getStyledLabelText(addon.hudLayout.ids.showItemLevel, 'full')
+            == test.getStyledLabelText('ItemLevel', 'full'), locale .. ' hidden-label grid can localize Item Level')
         for _, key in ipairs({ 'Strength', 'Agility', 'Stamina', 'Intellect', 'Armor', 'Dodge', 'Parry', 'Block', 'ItemLevel', 'Speed' }) do
             local id = locale .. ':' .. key
             local input = forever and key == 'Speed' and 'Movement Speed' or key
@@ -899,6 +901,16 @@ do
             local detail = env.GameTooltip.lines[2]
             check(env.GameTooltip:IsShown() and detail and detail.left ~= "",
                 locale .. " " .. name .. " shows a stat description on hover")
+            if name ~= "MainStat" then
+                local key = name == "Vers" and "showVersatility" or "show" .. name
+                local stat = test.getStyledLabelText(addon.hudLayout.ids[key], "full"):sub(1, -2)
+                check(control.statsProText:GetText() == stat,
+                    locale .. " " .. name .. " uses the HUD name in Settings")
+                if control:IsEnabled() then
+                    check(env.GameTooltip.lines[1].left == stat,
+                        locale .. " " .. name .. " uses the HUD name in its settings tooltip")
+                end
+            end
             local label = labelTargets[control.statsProText]
             check(label and label.mouseMotionEnabled and not label.mouseEnabled,
                 name .. " has a hover-only target over its visible label")

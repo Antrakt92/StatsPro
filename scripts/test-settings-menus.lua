@@ -1070,6 +1070,16 @@ for _, forever in ipairs({ false, true }) do
         return point == "RIGHT" and x - firstLabel:GetWidth() or x
     end
     local rightX = labelLeft()
+    local alignLeft, alignRight = env.StatsProLayoutEditoralignLeft, env.StatsProLayoutEditoralignRight
+    check(alignRight.statsProButtonRole == "primary", "the current label alignment is highlighted")
+    check(env.StatsProLayoutEditorRow1L.hitLeft <= 68, "a narrow HUD starts near the editor grip")
+    fire(alignLeft, "OnClick")
+    check(firstLabel.justifyH == "LEFT" and alignLeft.statsProButtonRole == "primary",
+        "Left aligns the labels and highlights the active button")
+    fire(alignRight, "OnClick")
+    check(firstLabel.justifyH == "RIGHT" and alignRight.statsProButtonRole == "primary",
+        "Right restores the other alignment")
+    check((db.hudLayout or "") == "", "alignment edits stay in the draft until Apply")
     local outer = addon.settingsUI.context.scrollFrame
     outer.GetTop = function() return 200 end
     local outerWheel, forwarded = outer:GetScript("OnMouseWheel"), 0

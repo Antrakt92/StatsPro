@@ -11520,6 +11520,7 @@ function Panel:PlaceCells(bucket, layout, geometry)
     if self.previewLayout then
         self.editGeometry = geometry
         self.editPositions = positions
+        self.editInsetX = -left
     end
     self.cellRegions = self.cellRegions or {}
     for index, cell in ipairs(placed) do
@@ -20667,7 +20668,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local width = context.scrollChildWidth - 2 * cursor.padX
     local gridWidth = width
     local labelWidth = math.floor(gridWidth * 0.56)
-    local gridTop, footerGap, footerHeight = 34, 8, 77
+    local gridTop, footerGap, footerHeight = 62, 8, 77
     editor:SetSize(width, gridTop + 40 + footerGap + footerHeight)
     editor:SetPoint("TOPLEFT", cursor.padX, cursor.y)
     local pool, buttons, owner, activation, baseline = {}, {}, nil, nil, nil
@@ -20705,7 +20706,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         text:SetJustifyH("LEFT")
         return text
     end
-    local help = caption("metadata", 0, 0, width - 146)
+    local help = caption("metadata", 0, -31, width)
     help:SetMaxLines(2)
     local empty = caption("metadata", 12, -gridTop - 16, gridWidth - 24)
     local divider = editor:CreateTexture(nil, "ARTWORK")
@@ -21094,7 +21095,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
             end
         end
         hudPreview.previewLayout = draft
-        hudPreview.editGeometry, hudPreview.editPositions = nil, nil
+        hudPreview.editGeometry, hudPreview.editPositions, hudPreview.editInsetX = nil, nil, nil
         hudPreview.frame:SetScale(1)
         hudPreview.frame:SetAlpha(previewOnly and 1 or 0)
         hudPreview:ApplyTextAlpha(cached.textAlpha or 1)
@@ -21105,8 +21106,12 @@ function addon.hudLayout.BuildEditor(context, cursor)
         RenderBucket(hudPreview, bucket)
         local geometry = hudPreview.editGeometry
         local naturalWidth = geometry and geometry.width or 80
-        fit = math.min(1, (gridWidth - 32) / math.max(naturalWidth, hudPreview.frame:GetWidth(), 1))
-        local leftPad = math.max(16, (gridWidth - naturalWidth * fit) * 0.5)
+        local gripInset = 28
+        fit = math.min(1, (gridWidth - gripInset - 12) / math.max(naturalWidth, hudPreview.frame:GetWidth(), 1))
+        local leftPad = math.max(gripInset, 12 + (hudPreview.editInsetX or 0) * fit)
+        local labelSpec = geometry and geometry.columns[1]
+        local seamX = labelSpec and labelSpec.width > 0
+            and leftPad + (labelSpec.x + labelSpec.width + draft.columnGap * 0.5) * fit
         local sampleSize = math.max(1, math.floor((source.appliedSize or cached.fontSize or defaults.fontSize) * fit + 0.5))
         rowHeight = math.max(22, sampleSize + 6)
         pitch = rowHeight + draft.rowGap
@@ -21139,13 +21144,13 @@ function addon.hudLayout.BuildEditor(context, cursor)
             if row.header then r, g, b = 0.12, 0.19, 0.27
             elseif selected == row.id then r, g, b = 0.15, 0.28, 0.41 end
             cell.fill:SetColorTexture(r, g, b, 0.88)
-            cell.seam:SetPoint("TOPLEFT", cell.button, "TOPLEFT", labelWidth, 0)
-            cell.seam:SetPoint("BOTTOMLEFT", cell.button, "BOTTOMLEFT", labelWidth, 0)
-            if row.id then
-                cell.grip:Show()
+            if row.id then cell.grip:Show() else cell.grip:Hide() end
+            if row.id and seamX and seamX > 0 and seamX < gridWidth then
+                cell.seam:ClearAllPoints()
+                cell.seam:SetPoint("TOPLEFT", cell.button, "TOPLEFT", seamX, 0)
+                cell.seam:SetPoint("BOTTOMLEFT", cell.button, "BOTTOMLEFT", seamX, 0)
                 cell.seam:Show()
             else
-                cell.grip:Hide()
                 cell.seam:Hide()
             end
             local splitNumbers = row.index and dualNumbers
@@ -21203,7 +21208,10 @@ function addon.hudLayout.BuildEditor(context, cursor)
         for key, slider in pairs(sliders) do
             slider.sync(draft[key])
         end
-        help:SetWidth(width - (mode == "split" and 266 or 146))
+        buttons.alignLeft.statsProButtonRole = draft.align == "LEFT" and "primary" or "field"
+        buttons.alignRight.statsProButtonRole = draft.align == "RIGHT" and "primary" or "field"
+        style.RefreshShellButton(buttons.alignLeft)
+        style.RefreshShellButton(buttons.alignRight)
         buttons.panel:SetText(L(side and "Side Panel" or "Main Panel"))
         if mode == "split" then buttons.panel:Show() else buttons.panel:Hide() end
         local dirty = model.Encode(draft) ~= baseline
@@ -21229,6 +21237,8 @@ function addon.hudLayout.BuildEditor(context, cursor)
         PushLocalizedLabel(function() button:SetText(L(label)) end)
         buttons[key] = button
     end
+    action("alignLeft", "Left", 0, 0, 76, function() draft.align = "LEFT" end)
+    action("alignRight", "Right", 80, 0, 76, function() draft.align = "RIGHT" end)
     action("preview", "HUD Preview", width - 138, 0, 138, function()
         previewOnly = not previewOnly
     end, nil, true)

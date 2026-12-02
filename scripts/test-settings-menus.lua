@@ -985,6 +985,20 @@ for _, forever in ipairs({ false, true }) do
     test.cacheSettings()
     addon.itemLevelRuntime.MarkDirty()
     check(addon:RunUpdateStatsSafe(), "HUD snapshot is available before opening Layout")
+    local createFrame = env.CreateFrame
+    local firstLabel
+    env.CreateFrame = function(frameType, name, ...)
+        local frame = createFrame(frameType, name, ...)
+        if name == "StatsProLayoutEditorRow1" then
+            local createFontString = frame.CreateFontString
+            frame.CreateFontString = function(self, ...)
+                local region = createFontString(self, ...)
+                firstLabel = firstLabel or region
+                return region
+            end
+        end
+        return frame
+    end
     addon:OpenConfigMenu()
     addon.settingsUI.context.switchToTab(2)
     local viewport = env.StatsProLayoutEditorScroll
@@ -1000,6 +1014,17 @@ for _, forever in ipairs({ false, true }) do
     local first, second = env.StatsProLayoutEditorRow1, env.StatsProLayoutEditorRow2
     check(first and second and first.rowID == "showStamina" and second.rowID == "showItemLevel",
         tostring(forever) .. ": grid order is " .. tostring(first and first.rowID) .. ", " .. tostring(second and second.rowID))
+    local function labelLeft()
+        local point, parent, relativePoint, x = firstLabel:GetPoint()
+        check(parent == first and relativePoint == "LEFT", "label uses the row as its position reference")
+        return point == "RIGHT" and x - firstLabel:GetWidth() or x
+    end
+    local rightX = labelLeft()
+    fire(env.StatsProLayoutEditorleft, "OnClick")
+    check(labelLeft() < rightX - 20, "Left physically moves the label toward the start of the row")
+    fire(env.StatsProLayoutEditorright, "OnClick")
+    check(labelLeft() == rightX, "Right physically returns the label to the column boundary")
+    fire(env.StatsProLayoutEditorcancel, "OnClick")
     local outer = addon.settingsUI.context.scrollFrame
     local outerWheel, forwarded = outer:GetScript("OnMouseWheel"), 0
     outer:SetScript("OnMouseWheel", function(_, delta) forwarded = delta end)

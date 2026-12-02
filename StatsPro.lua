@@ -20767,9 +20767,6 @@ function addon.hudLayout.BuildEditor(context, cursor)
                 cell.grip:Hide()
                 cell.seam:Hide()
             end
-            cell.label:SetPoint("LEFT", cell.button, "LEFT", 14, 0)
-            cell.label:SetWidth((row.header and gridWidth or labelWidth) - 22)
-            cell.label:SetJustifyH(row.header and "LEFT" or draft.align)
             local numbersLeft = labelWidth + draft.columnGap
             local numberWidth = gridWidth - numbersLeft - 4
             local splitNumbers = row.index and not addon.forever.enabled and IsDualColMode()
@@ -20801,6 +20798,20 @@ function addon.hudLayout.BuildEditor(context, cursor)
                 cell.rating:SetText(splitNumbers and rating or "")
                 cell.value:SetText(splitNumbers and value or (rating .. value))
             end
+            -- Move the single-line label itself so both edges work even when
+            -- the client keeps the previous text alignment in a fixed region.
+            local labelLeft = row.header or draft.align == "LEFT"
+            local labelLimit = (row.header and gridWidth or labelWidth) - 22
+            local labelSpan = labelLimit
+            if not row.header then
+                local intrinsic = MeasuredOrCached(cell.label, nil, "GetUnboundedStringWidth", labelLimit)
+                labelSpan = math.max(1, math.min(labelLimit, math.ceil(intrinsic) + 1))
+            end
+            cell.label:ClearAllPoints()
+            cell.label:SetPoint(labelLeft and "LEFT" or "RIGHT", cell.button, "LEFT",
+                labelLeft and 14 or labelWidth - 8, 0)
+            cell.label:SetWidth(labelSpan)
+            cell.label:SetJustifyH(labelLeft and "LEFT" or "RIGHT")
             cell.button:Show()
         end
         for index = #cells + 1, #pool do

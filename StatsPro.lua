@@ -11515,12 +11515,15 @@ end
 
 -- Resolve collisions before lifting any text out of its normal column. Column
 -- measurements already account for restricted values without inspecting them.
-function addon.hudLayout.ResolveCells(bucket, layout, geometry)
+function addon.hudLayout.ResolveCells(bucket, layout, geometry, measure)
+    local model = addon.hudLayout
     local columns, positions, occupied = geometry.columns, {}, {}
     local function add(id, key, spec, text, row, y, meta, column)
         if not (issecretvalue(text) or (type(text) == "string" and text ~= "")) then return end
         local box = { id = id, key = key, spec = spec, row = row, x = spec.x, y = y,
             text = text, meta = meta, column = column }
+        box.hitWidth = measure and measure(spec, text) or spec.width
+        box.hitOffset = model.AlignOffset(spec.align, spec.width - box.hitWidth)
         occupied[#occupied + 1] = box
         if id then
             positions[id] = positions[id] or {}
@@ -11550,10 +11553,15 @@ function addon.hudLayout.ResolveCells(bucket, layout, geometry)
         if offset then
             local dx, dy = offset.x, addon.hudLayout.CellY(offset, pitch, box.row, geometry.lastRow)
             local x, y = box.x + dx, box.y + dy
-            local clear = true
+            local left = x + box.hitOffset
+            local right = left + box.hitWidth
+            local clear = left >= 0 and right <= geometry.width
+                and y >= 0 and y <= math.max(geometry.repairY, (geometry.lastRow - 1) * pitch)
             for _, other in ipairs(occupied) do
+                if not clear then break end
+                local otherLeft = other.x + other.hitOffset
                 if other ~= box and y < other.y + pitch and other.y < y + pitch
-                    and x < other.x + other.spec.width and other.x < x + box.spec.width then
+                    and left < otherLeft + other.hitWidth and otherLeft < right then
                     clear = false
                     break
                 end
@@ -11570,13 +11578,26 @@ end
 -- moved cells into single-line regions and reserve their original line with a blank.
 function Panel:PlaceCells(bucket, layout, geometry)
     local columns, mask, placed = geometry.columns, {}, {}
-    local left, top, right, bottom = 0, 0, geometry.width, geometry.height
-    local positions, occupied = addon.hudLayout.ResolveCells(bucket, layout, geometry)
+    local probe = self.cellWidthProbe
+    if not probe then
+        probe = self.frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        probe:Hide()
+        self.cellWidthProbe = probe
+    end
+    local font, size, flags = self.appliedFont, self.appliedSize, self.appliedFontFlags
+    if font and size and flags and (probe.statsProCellFont ~= font or probe.statsProCellSize ~= size
+        or probe.statsProCellFlags ~= flags) and addon.fontRuntime.setRegionFont(probe, font, size, flags) then
+        probe.statsProCellFont, probe.statsProCellSize, probe.statsProCellFlags = font, size, flags
+    end
+    local positions, occupied = addon.hudLayout.ResolveCells(bucket, layout, geometry, function(spec, value)
+        if issecretvalue(value) or (font and (probe.statsProCellFont ~= font
+            or probe.statsProCellSize ~= size or probe.statsProCellFlags ~= flags)) then return spec.width end
+        probe:SetText(value)
+        local width = MeasuredOrCached(probe, nil, "GetUnboundedStringWidth", spec.width)
+        return width > 0 and math.min(spec.width, width) or spec.width
+    end)
     for _, box in ipairs(occupied) do
         if box.dx then
-            left, top = math.min(left, box.x), math.min(top, box.y)
-            right = math.max(right, box.x + box.spec.width)
-            bottom = math.max(bottom, box.y + geometry.pitch)
             if box.column then
                 placed[#placed + 1] = box
                 mask[box.column] = mask[box.column] or {}
@@ -11592,7 +11613,6 @@ function Panel:PlaceCells(bucket, layout, geometry)
     if self.previewLayout then
         self.editGeometry = geometry
         self.editPositions = positions
-        self.editInsetX = -left
     end
     self.cellRegions = self.cellRegions or {}
     for index, cell in ipairs(placed) do
@@ -11605,7 +11625,6 @@ function Panel:PlaceCells(bucket, layout, geometry)
             region:Hide()
             self.cellRegions[index] = region
         end
-        local font, size, flags = self.appliedFont, self.appliedSize, self.appliedFontFlags
         if font and size and flags and (font ~= region.statsProCellFont or size ~= region.statsProCellSize
             or flags ~= region.statsProCellFlags) and addon.fontRuntime.setRegionFont(region, font, size, flags) then
             region.statsProCellFont, region.statsProCellSize, region.statsProCellFlags = font, size, flags
@@ -11613,8 +11632,8 @@ function Panel:PlaceCells(bucket, layout, geometry)
         -- Use one natural-width anchor so a protected update can still render
         -- all its digits when its last clean measurement was narrower.
         local align = cell.spec.align
-        local x = cell.x - left + addon.hudLayout.AlignOffset(align, cell.spec.width)
-        local y = top - cell.y
+        local x = cell.x + addon.hudLayout.AlignOffset(align, cell.spec.width)
+        local y = -cell.y
         if region.statsProCellX ~= x or region.statsProCellY ~= y or region.statsProCellAlign ~= align then
             region.statsProCellX = nil
             region:ClearAllPoints()
@@ -11627,14 +11646,10 @@ function Panel:PlaceCells(bucket, layout, geometry)
             region:SetAlpha(cached.textAlpha or 1)
             region:Show()
         end
-        if type(cell.meta) == "table" then
-            local width = MeasuredOrCached(region, nil, "GetUnboundedStringWidth", cell.spec.width)
-            cell.hitWidth = math.max(1, math.min(cell.spec.width, width))
-            cell.hitX = cell.x - left + addon.hudLayout.AlignOffset(align, cell.spec.width - cell.hitWidth)
-        end
+        if type(cell.meta) == "table" then cell.hitX = cell.x + cell.hitOffset end
     end
     for index = #placed + 1, #self.cellRegions do self.cellRegions[index]:Hide() end
-    return right - left, bottom - top, -left, -top, placed, positions.showRepairCost
+    return placed, positions.showRepairCost
 end
 
 -- Hide frame if no lines; otherwise apply text+height.
@@ -11694,9 +11709,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     self.lastRatingText = ratingStr or ""
     self.lastValueText = hasRows and (valueStr or "") or ""
 
-    -- Measure stat columns. Labels are RIGHT-justified, rating is RIGHT-justified,
-    -- value LEFT-justified — at each column boundary one side is justified outward, so
-    -- visible gap equals exactly this constant with no per-row variance.
+    -- Measure column widths independently of their current text alignment.
     -- Cold secret reads use font-scaled geometry for this render only. Empty columns still
     -- return a clean zero, so rating-only / percentage-only routing gets no phantom value
     -- column. Height fallbacks are aggregate (lineCount * size), matching cached semantics.
@@ -11887,8 +11900,8 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     local lastRow = (lineCount or 0) + (hasRepair and not repairIndex and 1 or 0)
     local repairRow = repairIndex or lastRow
     if cellBucket then
-        totalW, height, insetX, insetY, movedTargets, repairPositions = self:PlaceCells(cellBucket, layout, {
-            width = totalW, height = height, pitch = lineH, repairY = -repairRowY,
+        movedTargets, repairPositions = self:PlaceCells(cellBucket, layout, {
+            width = totalW, pitch = lineH, repairY = -repairRowY,
             repairRow = repairRow, lastRow = lastRow,
             repairLabel = repairLabelW > 0 and repairLabelW or nil, repairWidth = repairWidth,
             columns = {
@@ -20846,7 +20859,6 @@ function addon.hudLayout.BuildEditor(context, cursor)
         drag, cellDrag, press = nil, nil, nil
         marker:Hide()
         guide:Hide()
-        setGridWidth(restingGridWidth)
         editor:SetScript("OnUpdate", nil)
     end
 
@@ -20879,6 +20891,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         if not rawequal(current, owner) or contextActivation ~= activation or fingerprint ~= baseline then
             owner, activation, baseline, draft = current, contextActivation, fingerprint, stored
             selected, selectedCell, side = nil, nil, false
+            alignmentColumn = "l"
             clearHistory()
             resetDrag()
             return true
@@ -20932,11 +20945,26 @@ function addon.hudLayout.BuildEditor(context, cursor)
         end
     end
 
+    local function refreshAlignment()
+        local activeColumn
+        for _, key in ipairs(alignmentColumns) do
+            if key == alignmentColumn then activeColumn = true; break end
+        end
+        if not activeColumn then alignmentColumn = "l" end
+        buttons.alignColumn:SetText(L(alignmentColumn == "r" and not cached.showRating and "Values" or columnNames[alignmentColumn]))
+        local alignment = model.ColumnAlignment(draft, alignmentColumn)
+        for key, direction in pairs({ alignLeft = "LEFT", alignCenter = "CENTER", alignRight = "RIGHT" }) do
+            local button = buttons[key]
+            button.statsProButtonRole = alignment == direction and "primary" or "field"
+            style.RefreshShellButton(button)
+        end
+    end
+
     local function snapCell(handle, dx, dy)
         local step = model.cellColumnStep * fit
-        local first = math.ceil(math.max(-model.maxColumnOffset * fit, 12 - handle.hitLeft) / step)
-        local rightEdge = handle.collisionLeft + handle.collisionWidth
-        local last = math.floor(math.min(model.maxColumnOffset * fit, maxGridWidth - gridPadding - rightEdge) / step)
+        local first = math.ceil(math.max(-model.maxColumnOffset * fit, handle.contentLeft - handle.hitLeft) / step)
+        local rightEdge = handle.hitLeft + handle.collisionWidth
+        local last = math.floor(math.min(model.maxColumnOffset * fit, handle.contentRight - rightEdge) / step)
         if first > last then return end
         local x = math.max(first, math.min(last, math.floor(dx / step + 0.5))) * step
         local source = math.floor(handle.rowTop / pitch + 0.5) + 1
@@ -20975,7 +21003,9 @@ function addon.hudLayout.BuildEditor(context, cursor)
             local x, y = point()
             if not x then return end
             selected, selectedCell = nil, { id = handle.rowID, key = handle.key }
+            if handle.rowID ~= "showRepairCost" or handle.key == "l" then alignmentColumn = handle.key end
             highlightCells()
+            refreshAlignment()
             press = { handle = handle, x = x, y = y }
         end
         handle:SetScript("OnMouseDown", function(_, mouseButton)
@@ -20990,14 +21020,11 @@ function addon.hudLayout.BuildEditor(context, cursor)
             local dx, dy = snapCell(handle, cellDrag.offsetX + x - cellDrag.x, cellDrag.offsetY + y - cellDrag.y)
             if not dx then
                 guide:Hide()
-                setGridWidth(restingGridWidth)
                 placeCell(handle, handle.offsetX, handle.offsetY)
                 cellDrag.dx, cellDrag.dy = handle.offsetX, handle.offsetY
                 return
             end
             cellDrag.dx, cellDrag.dy = dx, dy
-            local rightEdge = handle.collisionLeft + handle.collisionWidth + dx
-            setGridWidth(math.max(restingGridWidth, math.min(maxGridWidth, math.ceil(rightEdge + gridPadding))))
             placeCell(handle, dx, dy)
             guide:ClearAllPoints()
             guide:SetPoint("TOPLEFT", grid, "TOPLEFT", handle.baseX + dx, 0)
@@ -21052,18 +21079,19 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local region = handle.region
         local spec = box.spec
         local limit = math.max(1, spec.width * fit)
-        local intrinsic = MeasuredOrCached(region, nil, "GetUnboundedStringWidth", limit)
-        local cellWidth = math.max(1, math.min(limit, math.ceil(intrinsic) + 1))
+        local cellWidth = math.max(1, box.hitWidth * fit)
         local baseLeft = leftPad + spec.x * fit
         local anchor = spec.align
         local baseX = baseLeft + model.AlignOffset(anchor, limit)
-        region:SetWidth(cellWidth)
+        region:SetWidth(math.ceil(cellWidth) + 1)
         region:SetJustifyH(anchor)
         handle:SetSize(cellWidth, rowHeight)
         handle.rowID, handle.key, handle.anchor = row.id, key, anchor
         handle.baseX = baseX
         handle.hitLeft = baseX - model.AlignOffset(anchor, cellWidth)
-        handle.rowTop, handle.collisionLeft, handle.collisionWidth = rowTop, baseLeft, limit
+        handle.rowTop, handle.collisionLeft, handle.collisionWidth = rowTop, handle.hitLeft, cellWidth
+        handle.contentLeft = leftPad
+        handle.contentRight = leftPad + hudPreview.editGeometry.width * fit
         handle.offsetX = (box.dx or 0) * fit
         handle.offsetY = math.floor((box.dy or 0) / hudPreview.editGeometry.pitch + 0.5) * pitch
         placeCell(handle, handle.offsetX, handle.offsetY)
@@ -21229,7 +21257,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
             end
         end
         hudPreview.previewLayout = draft
-        hudPreview.editGeometry, hudPreview.editPositions, hudPreview.editInsetX = nil, nil, nil
+        hudPreview.editGeometry, hudPreview.editPositions = nil, nil
         hudPreview.frame:SetScale(1)
         hudPreview.frame:SetAlpha(previewOnly and 1 or 0)
         hudPreview:ApplyTextAlpha(cached.textAlpha or 1)
@@ -21241,10 +21269,9 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local geometry = hudPreview.editGeometry
         local measuredWidth = geometry and hudPreview.frame:GetWidth() or 80
         local gripInset = 28
-        local leftInset = hudPreview.editInsetX or 0
         fit = math.min(1, (maxGridWidth - gripInset - gridPadding) / math.max(measuredWidth, 1))
-        local leftPad = math.max(gripInset, gridPadding + leftInset * fit)
-        local span = leftPad + math.max(0, measuredWidth - leftInset) * fit + gridPadding
+        local leftPad = gripInset
+        local span = leftPad + measuredWidth * fit + gridPadding
         local labelSpec = geometry and geometry.columns[1]
         local seamX = labelSpec and labelSpec.width > 0
             and leftPad + (labelSpec.x + labelSpec.width + draft.columnGap * 0.5) * fit
@@ -21357,18 +21384,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         if addon.forever.enabled or cached.showPercentage then
             alignmentColumns[#alignmentColumns + 1] = "v"
         end
-        local activeColumn
-        for _, key in ipairs(alignmentColumns) do
-            if key == alignmentColumn then activeColumn = true; break end
-        end
-        if not activeColumn then alignmentColumn = "l" end
-        buttons.alignColumn:SetText(L(alignmentColumn == "r" and not cached.showRating and "Values" or columnNames[alignmentColumn]))
-        local alignment = model.ColumnAlignment(draft, alignmentColumn)
-        for key, direction in pairs({ alignLeft = "LEFT", alignCenter = "CENTER", alignRight = "RIGHT" }) do
-            local button = buttons[key]
-            button.statsProButtonRole = alignment == direction and "primary" or "field"
-            style.RefreshShellButton(button)
-        end
+        refreshAlignment()
         buttons.panel:SetText(L(side and "Side Panel" or "Main Panel"))
         if mode == "split" then buttons.panel:Show() else buttons.panel:Hide() end
         local dirty = model.Encode(draft) ~= baseline

@@ -1029,9 +1029,15 @@ for _, forever in ipairs({ false, true }) do
     check(addon:RunUpdateStatsSafe(), "HUD snapshot is available before opening Layout")
     -- Real font strings measure the visible columns without counting color escapes.
     -- Use the same representative widths for the HUD and its editor measurement panel.
-    local widths = { 65, 35, 40, 54, 100 }
+    local widths = { 100, 65, 120, 54, 100 }
     for index, key in ipairs({ "label", "rating", "value", "repairLabel", "repair" }) do
         test.setPanelMeasurementOverride("main", key, widths[index])
+    end
+    local function mockCellWidth(region)
+        region.GetUnboundedStringWidth = function(self)
+            local plain = (self:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+            return #plain * 7
+        end
     end
     local createFrame = env.CreateFrame
     env.CreateFrame = function(frameType, name, ...)
@@ -1042,6 +1048,7 @@ for _, forever in ipairs({ false, true }) do
                 local region = measure(owner, ...)
                 index = index + 1
                 region.statsProWidthOverride = widths[index]
+                if index == 6 then mockCellWidth(region) end
                 return region
             end
         end
@@ -1085,18 +1092,33 @@ for _, forever in ipairs({ false, true }) do
     fire(alignRight, "OnClick")
     check(firstLabel.justifyH == "RIGHT" and alignRight.statsProButtonRole == "primary",
         "Right restores the other alignment")
-    fire(env.StatsProLayoutEditoralignColumn, "OnClick")
-    fire(env.StatsProLayoutEditoralignCenter, "OnClick")
-    local centered = forever and firstValue or env.StatsProLayoutEditorRow2R.region
-    check(centered.justifyH == "CENTER" and firstLabel.justifyH == "RIGHT",
-        "Center affects the selected numeric column independently of captions")
-    fire(env.StatsProLayoutEditoralignColumn, "OnClick")
-    if not forever then
-        fire(alignRight, "OnClick")
-        check(firstValue.justifyH == "RIGHT" and centered.justifyH == "CENTER",
-            "Retail rating and percentage can use separate alignments")
-        fire(env.StatsProLayoutEditoralignColumn, "OnClick")
+    local function clickCell(handle)
+        handle:GetScript("OnMouseDown")(handle, "LeftButton")
+        handle:GetScript("OnMouseUp")(handle, "LeftButton")
     end
+    local center = env.StatsProLayoutEditoralignCenter
+    local startWidth = grid:GetWidth()
+    local firstValueCell = env.StatsProLayoutEditorRow1V
+    local left = firstValueCell.hitLeft
+    clickCell(firstValueCell)
+    fire(center, "OnClick")
+    local middle = firstValueCell.hitLeft
+    check(firstValue.justifyH == "CENTER" and middle > left and firstLabel.justifyH == "RIGHT",
+        "clicking a value makes Center move its text independently of captions")
+    fire(alignRight, "OnClick")
+    check(firstValueCell.hitLeft > middle and grid:GetWidth() == startWidth,
+        "Right moves the number inside the same grid width")
+    fire(alignLeft, "OnClick")
+    check(firstValueCell.hitLeft == left and grid:GetWidth() == startWidth,
+        "Left restores the original numeric position inside the same frame")
+    if not forever then
+        clickCell(env.StatsProLayoutEditorRow2R)
+        fire(center, "OnClick")
+        check(env.StatsProLayoutEditorRow2R.region.justifyH == "CENTER" and firstValue.justifyH == "LEFT",
+            "Retail rating and percentage can use separate alignments")
+    end
+    clickCell(firstValueCell)
+    fire(center, "OnClick")
     check((db.hudLayout or "") == "", "alignment edits stay in the draft until Apply")
     local outer = addon.settingsUI.context.scrollFrame
     outer.GetTop = function() return 200 end
@@ -1131,36 +1153,41 @@ for _, forever in ipairs({ false, true }) do
         handle:GetScript("OnMouseDown")(handle, "LeftButton")
         fire(handle, "OnDragStart")
         local _, _, _, x0, y0 = handle.region:GetPoint()
+        local width = grid:GetWidth()
         x, y = x + dx, y - dy
         editor:GetScript("OnUpdate")(editor)
         local _, _, _, x1, y1 = handle.region:GetPoint()
-        check(x1 == x0 + snappedX and y1 == y0 - snappedY, string.format("%s.%s snapped by %g,%g, expected %g,%g",
-            handle.rowID, handle.key, x1 - x0, y0 - y1, snappedX, snappedY))
+        check(grid:GetWidth() == width, "the grid does not resize while dragging")
+        if snappedX then
+            check(x1 == x0 + snappedX and y1 == y0 - snappedY, string.format("%s.%s snapped by %g,%g, expected %g,%g",
+                handle.rowID, handle.key, x1 - x0, y0 - y1, snappedX, snappedY))
+        end
         handle:GetScript("OnMouseUp")(handle, "LeftButton")
         fire(handle, "OnDragStop")
         check(not editor:GetScript("OnUpdate"), "both release events leave the editor ready for the next drag")
+        return x1 - x0
     end
     local ratingCell = env.StatsProLayoutEditorRow2R
     local valueCell = env.StatsProLayoutEditorRow1V
     local labelCell = env.StatsProLayoutEditorRow1L
-    ratingCell.region.statsProWidthOverride = 24
-    valueCell.region.statsProWidthOverride = 20
-    env.StatsProLayoutEditorRow2V.region.statsProWidthOverride = 20
     addon.hudLayout.RefreshPreview()
     check(ratingCell:IsShown() == not forever and valueCell:IsShown() and labelCell:IsShown(),
         "only populated cells can be grabbed")
     local function xOffset(region) return select(4, region:GetPoint()) end
+    clickCell(labelCell)
+    fire(center, "OnClick")
     local labelBefore, ratingBefore, valueBefore = xOffset(firstLabel), xOffset(firstRating), xOffset(firstValue)
     if not forever then
-        dragCell(ratingCell, -20, -6, 0, 0)
+        dragCell(ratingCell, -72, -6, 0, 0)
         check(xOffset(firstRating) == ratingBefore and xOffset(firstValue) == valueBefore,
             "the editor rejects a rating that would cover its HUD label")
     end
     dragCell(valueCell, 18, 6, 16, 0)
     check(xOffset(firstValue) == valueBefore + 16 and xOffset(firstLabel) == labelBefore,
         "moving a percentage or a Forever value leaves its label in place")
-    dragCell(labelCell, -12, 0, -16, 0)
-    check(xOffset(firstLabel) == labelBefore - 16 and xOffset(firstValue) == valueBefore + 16,
+    -- Use the room inside the label column for a second independent move.
+    dragCell(labelCell, 12, 0, 16, 0)
+    check(xOffset(firstLabel) == labelBefore + 16 and xOffset(firstValue) == valueBefore + 16,
         "moving a label leaves its value at its independently saved position")
     check((db.hudLayout or "") == "", "cell movements edit a draft until Apply")
     x, y = math.floor(grid:GetWidth() * 0.5), 190
@@ -1228,9 +1255,15 @@ for _, forever in ipairs({ false, true }) do
     local movedRegions = {}
     local panel = env.StatsProFrame
     local createRegion = panel.CreateFontString
+    local probeCreated = false
     panel.CreateFontString = function(frame, ...)
         local region = createRegion(frame, ...)
-        movedRegions[#movedRegions + 1] = region
+        if probeCreated then
+            movedRegions[#movedRegions + 1] = region
+        else
+            mockCellWidth(region)
+            probeCreated = true
+        end
         return region
     end
     fire(env.StatsProLayoutEditorpreview, "OnClick")
@@ -1242,10 +1275,10 @@ for _, forever in ipairs({ false, true }) do
     local changed = test.panelVisualState()
     check(stored.order[1] == "showItemLevel" and stored.align == "LEFT"
         and stored.rowGap == 1 and stored.columnGap == 7, "Apply saves row order, alignment and gaps")
-    check(stored.cells.showStamina.l.x == -16 and stored.cells.showStamina.v.x == 16
+    check(stored.cells.showStamina.l.x == 16 and stored.cells.showStamina.v.x == 16
         and stored.cells.showStamina.v.y == 0 and stored.cells.showStamina.v.grid,
         "Apply persists aligned slots")
-    check(model.ColumnAlignment(stored, "v") == (forever and "CENTER" or "RIGHT")
+    check(model.ColumnAlignment(stored, "v") == "CENTER"
         and model.ColumnAlignment(stored, "r") == (forever and "RIGHT" or "CENTER"),
         "Apply persists the independent numeric alignments")
     check(model.Encode(assert(model.Decode("C:0:6:@CL"))) == "C:0:6:@CL"
@@ -1263,31 +1296,31 @@ for _, forever in ipairs({ false, true }) do
     fire(env.StatsProLayoutEditorapply, "OnClick")
     stored = assert(model.Decode(db.hudLayout))
     check(not stored.cells.showStamina.v, "the same cell can be moved back and saved a second time")
-    local rowPitch = savedCell.rowTop
     local compactSpan = grid:GetWidth()
     local point, _, _, xBefore = panel:GetPoint()
     local widthBefore = panel:GetWidth()
     check(point == "TOPRIGHT", "the fixture uses a right-anchored HUD")
-    dragCell(savedCell, 80, -rowPitch, 80, -rowPitch)
-    check(grid:GetWidth() >= compactSpan + 64 and first:GetWidth() == grid:GetWidth(),
-        "a far-right placement grows the grid and its row boundaries")
+    local maxShift = math.floor((savedCell.contentRight - savedCell.hitLeft - savedCell.collisionWidth)
+        / model.cellColumnStep) * model.cellColumnStep
+    check(maxShift > 0, "the short value has space to move within its existing column")
+    dragCell(savedCell, 1000, 0, maxShift, 0)
+    check(grid:GetWidth() == compactSpan and first:GetWidth() == compactSpan,
+        "dragging past the right edge cannot grow the grid")
+    local leftShift = dragCell(savedCell, -1000, 0)
+    check(grid:GetWidth() == compactSpan and savedCell.hitLeft + savedCell.offsetX >= savedCell.contentLeft,
+        "dragging past the left edge cannot expand or cross the grid")
+    if leftShift ~= 0 then fire(undo, "OnClick") end
     fire(env.StatsProLayoutEditorapply, "OnClick")
-    stored = assert(model.Decode(db.hudLayout))
-    check(stored.cells.showStamina.v.y == -1 and stored.cells.showStamina.v.grid,
-        "moving between rows stores a row step independently of font metrics")
-    local xAfter, widthAfter = select(4, panel:GetPoint()), panel:GetWidth()
-    check(widthAfter > widthBefore and xAfter - widthAfter == xBefore - widthBefore,
-        "Apply keeps the right-anchored HUD text origin still while the frame expands")
-    check(db.xOfs == xAfter, "the compensated anchor is saved for reload")
+    check(model.Decode(db.hudLayout).cells.showStamina.v.x == maxShift,
+        "Apply persists the snapped position at the right boundary")
+    check(panel:GetWidth() == widthBefore and select(4, panel:GetPoint()) == xBefore,
+        "Apply preserves the HUD width and screen anchor")
     local fontRegions = test.panelFontState().mainFontRegions
-    check(fontRegions[3].justifyH == (forever and "CENTER" or "RIGHT")
+    check(fontRegions[3].justifyH == "CENTER"
         and (forever or fontRegions[2].justifyH == "CENTER"), "Apply sets alignment on the live numeric regions")
     local hudLabel = fontRegions[1]
-    check(hudLabel.justifyH == "LEFT" and hudLabel:GetWidth() == 65,
+    check(hudLabel.justifyH == "LEFT" and hudLabel:GetWidth() == 100,
         "the live HUD uses the saved alignment inside a measured label column")
-    dragCell(savedCell, -80, 0, 0, 0)
-    check(not env.StatsProLayoutEditorapply:IsEnabled(),
-        "the value returns to its saved slot when the target is occupied")
     check(not model.Decode("R:0:6:|showStamina.l.4.5,showStamina.l.2.3")
         and not model.Decode("R:0:6:|showStamina.v.0.161")
         and not model.Decode("R:0:6:|,showStamina.v.1.2")

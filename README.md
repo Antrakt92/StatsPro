@@ -203,6 +203,11 @@ off disables its individual controls while keeping your selections.
 - **Sectioned:** rows grouped under category headings.
 - **Split:** two independently movable panels, with selected groups on each.
 
+Open **Layout → HUD Layout Editor** to preview your visible stats. Drag rows to
+reorder them and drop at the left or right edge to align the labels. Adjust the
+row and column gaps, then click **Apply**. **Reset Layout** restores the
+editor's defaults when applied, and **Cancel** discards your draft.
+
 Panels resize to fit their rows, with rating and percentage columns aligned.
 Fresh and reset panels have a transparent background; add a darker backing in
 **Appearance** for more contrast. When unlocked, temporary outlines and drag

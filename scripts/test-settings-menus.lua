@@ -949,4 +949,125 @@ do
         "Forever lists equipped and overall item levels separately")
 end
 
+for _, forever in ipairs({ false, true }) do
+    local x, y, combat = 200, 190, false
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever,
+        inCombatLockdown = function() return combat end,
+        getCursorPosition = function() return x, y end,
+        getAverageItemLevel = function() return 30, 28 end,
+        foreverAPIs = { UnitStat = function(_, id) return 20, 20 + id end },
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    db.isVisible, db.showStamina, db.showItemLevel = true, true, true
+    db.showOffensive, db.showDefensive, db.showTertiary = false, false, false
+    db.showMainStat, db.showRepairCost, db.showDurability = false, false, false
+    db.displayMode, db.labelStyle = "flat", "full"
+    if forever then
+        db.showStrength, db.showAgility, db.showIntellect, db.showSpirit = false, false, false, false
+    end
+    test.cacheSettings()
+    addon.itemLevelRuntime.MarkDirty()
+    check(addon:RunUpdateStatsSafe(), "HUD snapshot is available before opening Layout")
+    addon:OpenConfigMenu()
+    addon.settingsUI.context.switchToTab(2)
+    local viewport = env.StatsProLayoutEditorScroll
+    viewport.GetEffectiveScale = function() return 1 end
+    viewport.GetLeft = function() return 0 end
+    viewport.GetTop = function() return 200 end
+    addon.hudLayout.RefreshPreview()
+    local model = addon.hudLayout
+    local untouched = assert(model.Decode(""))
+    local twoRows = { { id = "showStamina" }, { id = "showItemLevel" } }
+    check(not model.MoveRow(untouched, twoRows, "showStamina", "showItemLevel", false)
+        and #untouched.order == 0, "dropping into the original position keeps the layout clean")
+    local first, second = env.StatsProLayoutEditorRow1, env.StatsProLayoutEditorRow2
+    check(first and second and first.rowID == "showStamina" and second.rowID == "showItemLevel",
+        tostring(forever) .. ": grid order is " .. tostring(first and first.rowID) .. ", " .. tostring(second and second.rowID))
+    local before = test.panelVisualState()
+    fire(second, "OnDragStart")
+    fire(second, "OnDragStop")
+    check(first.rowID == "showItemLevel", "dragging the second row to the top changes the preview")
+    x = 5
+    fire(first, "OnDragStart")
+    fire(first, "OnDragStop")
+    fire(env.StatsProLayoutEditorrowMore, "OnClick")
+    fire(env.StatsProLayoutEditorcolumnMore, "OnClick")
+    check((db.hudLayout or "") == "" and test.panelVisualState().mainLabelText == before.mainLabelText,
+        "preview changes remain detached from the HUD")
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    local stored = assert(model.Decode(db.hudLayout))
+    local changed = test.panelVisualState()
+    check(stored.order[1] == "showItemLevel" and stored.align == "LEFT"
+        and stored.rowGap == 1 and stored.columnGap == 7, "Apply saves row order, alignment and gaps")
+    check(changed.mainLabelText ~= before.mainLabelText and changed.mainFrameHeight > before.mainFrameHeight,
+        "Apply updates the real HUD order and vertical spacing")
+    local code = assert(addon.profileTransfer.Serialize("Layout", db, { layout = true }))
+    local parsed = assert(addon.profileTransfer.Parse(code))
+    local afterImport = assert(addon.profileTransfer.BuildImportedSettings({}, parsed, { layout = true }))
+    check(afterImport.hudLayout == db.hudLayout, "custom settings survive layout transfer")
+    local copied = assert(addon.profileOps.BuildCopiedSettings({ settings = db }, { settings = {} }, "layout"))
+    check(copied.hudLayout == db.hudLayout, "copying only layout also copies customization")
+    check(not model.Decode("L:99:2:showStamina") and not model.Decode("R:1:6:showStamina,showStamina")
+        and not model.Decode("L:0:6:showBogus"), "bad or duplicate row IDs and out-of-range gaps are rejected")
+
+    fire(env.StatsProLayoutEditorright, "OnClick")
+    fire(env.StatsProLayoutEditorcancel, "OnClick")
+    check(not env.StatsProLayoutEditorapply:IsEnabled() and model.Decode(db.hudLayout).align == "LEFT",
+        "Cancel restores the committed layout")
+    fire(env.StatsProLayoutEditorreset, "OnClick")
+    combat = true
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    check(model.Decode(db.hudLayout).align == "LEFT", "Apply cannot write in combat")
+    combat = false
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    check((db.hudLayout or "") == "" and test.panelVisualState().mainLabelText == before.mainLabelText,
+        "Defaults restores the original HUD after Apply")
+
+    db.displayMode, db.splitItemLevel = "split", true
+    test.cacheSettings()
+    addon.hudLayout.RefreshPreview()
+    check(first.rowID == "showStamina", "split preview starts with the main panel")
+    fire(env.StatsProLayoutEditorpanel, "OnClick")
+    check(first.rowID == "showItemLevel", "split preview can show the side panel")
+
+    fire(env.StatsProLayoutEditorleft, "OnClick")
+    addon.profileRuntime.activationCount = addon.profileRuntime.activationCount + 1
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    check((db.hudLayout or "") == "" and not env.StatsProLayoutEditorapply:IsEnabled(),
+        "a new profile context invalidates an older draft even if both share a profile")
+    fire(env.StatsProLayoutEditorleft, "OnClick")
+    local run = addon.RunUpdateStatsSafe
+    addon.RunUpdateStatsSafe = function() return false end
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    addon.RunUpdateStatsSafe = run
+    check((db.hudLayout or "") == "" and env.StatsProLayoutEditorapply:IsEnabled(),
+        "an unsuccessful render preserves the saved layout and the draft")
+    fire(env.StatsProLayoutEditorcancel, "OnClick")
+
+    db.displayMode, db.showRepairCost = "flat", true
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "repair can be displayed")
+    local blocks = test.buildRenderBlocks()
+    local repair = blocks[#blocks]
+    check(repair.repairStr ~= "", "repair has a dedicated payload")
+    local custom = assert(model.Decode("R:2:6:showStamina,showRepairCost,showItemLevel"))
+    local bucket = test.routeRenderBlocks(blocks, "flat", {}, "full", custom)
+    check(#bucket.labels == 3 and bucket.repairIndex == 2 and bucket.targetRows[2] == false,
+        "inline repair occupies a reserved line with no stat tooltip")
+    check(bucket.repairStr == repair.repairStr and bucket.repairLabelStr == repair.repairLabelStr,
+        "moving repair preserves its separate coin and label payloads")
+    db.hudLayout = model.Encode(custom)
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "custom repair layout renders through the HUD")
+    local repairVisual = test.panelVisualState()
+    check(repairVisual.mainRepairShown and repairVisual.mainRepairPoints[1][5] == -repairVisual.mainLastLineH,
+        "repair anchors to its moved row at the selected row spacing")
+    local previousCode = assert(addon.profileTransfer.Serialize("Previous layout", {}, { layout = true }))
+    local previousLayout = assert(addon.profileTransfer.Parse(previousCode))
+    local keptLayout = assert(addon.profileTransfer.BuildImportedSettings(db, previousLayout, { layout = true }))
+    check(keptLayout.hudLayout == db.hudLayout, "a layout code with no custom field preserves the destination layout")
+end
+
 print('Settings menus: ' .. checks .. ' checks passed')

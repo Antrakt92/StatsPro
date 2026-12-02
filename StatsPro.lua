@@ -455,6 +455,51 @@ local ADDON_VERSION = addon.ResolveAddonVersion("@project-version@",
 --[[ ============================================================
     3. DEFAULTS
 ============================================================ ]]
+addon.hudLayout = {
+    maxRows = 64,
+    maxRowGap = 16,
+    maxColumnGap = 32,
+    defaultColumnGap = 6,
+}
+
+---@class StatsProHUDLayout
+---@field align "LEFT"|"RIGHT"
+---@field rowGap number
+---@field columnGap number
+---@field order string[]
+
+---@return StatsProHUDLayout
+function addon.hudLayout.Default()
+    return { align = "RIGHT", rowGap = 0, columnGap = addon.hudLayout.defaultColumnGap, order = {} }
+end
+
+---@return StatsProHUDLayout?
+function addon.hudLayout.Decode(value)
+    if issecretvalue(value) or type(value) ~= "string" or #value > 2048 then return nil end
+    if value == "" then return addon.hudLayout.Default() end
+    local align, rowGap, columnGap, list = value:match("^([LR]):(%d%d?):(%d%d?):([%w,]*)$")
+    rowGap, columnGap = tonumber(rowGap), tonumber(columnGap)
+    if not align or rowGap > addon.hudLayout.maxRowGap or columnGap > addon.hudLayout.maxColumnGap then return nil end
+    local order, seen = {}, {}
+    for id in list:gmatch("[^,]+") do
+        if #id > 32 or not id:match("^show[%a][%w]*$") or seen[id] or #order == addon.hudLayout.maxRows
+            or (addon.hudLayout.ids and not addon.hudLayout.ids[id]) then
+            return nil
+        end
+        seen[id] = true
+        order[#order + 1] = id
+    end
+    if table.concat(order, ",") ~= list then return nil end
+    return { align = align == "L" and "LEFT" or "RIGHT", rowGap = rowGap, columnGap = columnGap, order = order }
+end
+
+function addon.hudLayout.Encode(layout)
+    if layout.align == "RIGHT" and layout.rowGap == 0
+        and layout.columnGap == addon.hudLayout.defaultColumnGap and #layout.order == 0 then return "" end
+    return string.format("%s:%d:%d:%s", layout.align == "LEFT" and "L" or "R",
+        layout.rowGap, layout.columnGap, table.concat(layout.order, ","))
+end
+
 local defaults = {
     -- Position / appearance
     point = "CENTER",
@@ -493,6 +538,7 @@ local defaults = {
     -- Display mode: "flat" | "sectioned" | "split"
     displayMode = "flat",
     labelStyle = "full",
+    hudLayout = "",
 
     -- Split routing: when displayMode="split", checked blocks move to the side panel.
     -- Defaults preserve the original split behavior (main = character/offense/tertiary,
@@ -4833,6 +4879,36 @@ end
 -- WHY this stays a single lookup: enUS is the canonical source table, with a
 -- few intentional display aliases. Before CacheSettings the empty table falls
 -- through to the English key; both paths remain O(1).
+do
+    local keys = {
+        "HUD Layout Editor", "Drag rows to reorder. Drop at a grid edge to align labels.",
+        "No visible stats in this panel.", "Row gap: %d    Column gap: %d",
+        "Left", "Right", "Up", "Down", "Main Panel", "Side Panel",
+        "Row -", "Row +", "Column -", "Column +", "Reset Layout",
+        "No layout changes to apply.", "Could not apply the HUD layout.",
+    }
+    local strings = {
+        ruRU = "Редактор HUD|Перетащите строки для сортировки. Потяните к краю, чтобы выровнять подписи.|В этой панели нет видимых характеристик.|Между строками: %d    Между столбцами: %d|Влево|Вправо|Вверх|Вниз|Главная панель|Боковая панель|Строки -|Строки +|Столбцы -|Столбцы +|Сбросить|Нет изменений для применения.|Не удалось применить макет HUD.",
+        deDE = "HUD-Layouteditor|Ziehe Zeilen zum Sortieren oder an den Rand zum Ausrichten der Beschriftung.|Keine sichtbaren Werte in diesem Bereich.|Zeilenabstand: %d    Spaltenabstand: %d|Links|Rechts|Hoch|Runter|Hauptbereich|Seitenbereich|Zeilen -|Zeilen +|Spalten -|Spalten +|Zurücksetzen|Keine Layoutänderungen.|Das HUD-Layout konnte nicht angewendet werden.",
+        frFR = "Éditeur du HUD|Faites glisser les lignes pour les réordonner ou vers un bord pour aligner les libellés.|Aucune caractéristique visible ici.|Lignes : %d    Colonnes : %d|Gauche|Droite|Haut|Bas|Principal|Latéral|Lignes -|Lignes +|Colonnes -|Colonnes +|Réinitialiser|Aucune modification à appliquer.|Impossible d’appliquer la disposition du HUD.",
+        esES = "Editor del HUD|Arrastra las filas para ordenarlas o llévalas al borde para alinear los nombres.|No hay estadísticas visibles en este panel.|Filas: %d    Columnas: %d|Izquierda|Derecha|Subir|Bajar|Panel principal|Panel lateral|Filas -|Filas +|Columnas -|Columnas +|Restablecer|No hay cambios que aplicar.|No se pudo aplicar el diseño del HUD.",
+        itIT = "Editor del HUD|Trascina le righe per riordinarle o spostale al bordo per allineare le etichette.|Nessuna statistica visibile in questo pannello.|Righe: %d    Colonne: %d|Sinistra|Destra|Su|Giù|Principale|Laterale|Righe -|Righe +|Colonne -|Colonne +|Ripristina|Nessuna modifica da applicare.|Impossibile applicare la disposizione del HUD.",
+        ptBR = "Editor do HUD|Arraste as linhas para reordenar ou solte na borda para alinhar os nomes.|Não há atributos visíveis neste painel.|Linhas: %d    Colunas: %d|Esquerda|Direita|Subir|Descer|Painel principal|Painel lateral|Linhas -|Linhas +|Colunas -|Colunas +|Restaurar|Sem alterações para aplicar.|Não foi possível aplicar o layout do HUD.",
+        koKR = "HUD 배치 편집기|행을 끌어 순서를 바꾸고, 가장자리에 놓아 이름을 정렬합니다.|이 패널에 표시되는 능력치가 없습니다.|행 간격: %d    열 간격: %d|왼쪽|오른쪽|위로|아래로|기본 패널|보조 패널|행 -|행 +|열 -|열 +|초기화|적용할 변경 사항이 없습니다.|HUD 배치를 적용할 수 없습니다.",
+        zhCN = "HUD 布局编辑器|拖动行可调整顺序，拖到边缘可对齐名称。|此面板没有可见属性。|行间距：%d    列间距：%d|左对齐|右对齐|上移|下移|主面板|侧面板|行 -|行 +|列 -|列 +|恢复默认|没有可应用的布局更改。|无法应用 HUD 布局。",
+        zhTW = "HUD 版面編輯器|拖曳列可調整順序，拖到邊緣可對齊名稱。|此面板沒有可見屬性。|列間距：%d    欄間距：%d|靠左|靠右|上移|下移|主面板|側面板|列 -|列 +|欄 -|欄 +|恢復預設|沒有可套用的版面變更。|無法套用 HUD 版面。",
+    }
+    strings.esMX = strings.esES
+    for _, key in ipairs(keys) do LABELS_BY_LOCALE.enUS[key] = key end
+    for locale, phrases in pairs(strings) do
+        local index = 0
+        for phrase in phrases:gmatch("[^|]+") do
+            index = index + 1
+            LABELS_BY_LOCALE[locale][keys[index]] = phrase
+        end
+    end
+end
+
 local function L(englishKey)
     if addon.forever.enabled then
         local overrides = addon.forever.textOverrides
@@ -5415,7 +5491,7 @@ addon.profileOps = {
             defensive_point = true, defensive_relativePoint = true,
             defensive_xOfs = true, defensive_yOfs = true,
             scale = true, isVisible = true, isLocked = true,
-            displayMode = true, labelStyle = true,
+            displayMode = true, labelStyle = true, hudLayout = true,
             splitCharacter = true, splitItemLevel = true, splitOffensive = true,
             splitTertiary = true, splitDefensive = true,
             splitDurability = true, splitRepairCost = true,
@@ -5497,6 +5573,7 @@ addon.profileTransfer = {
         { id="isVisible", section="layout", kind="boolean" },
         { id="isLocked", section="layout", kind="boolean" },
         { id="displayMode", section="layout", kind="enum" },
+        { id="hudLayout", section="layout", kind="hud-layout" },
         { id="labelStyle", section="layout", kind="enum" },
         { id="splitCharacter", section="layout", kind="boolean" },
         { id="splitItemLevel", section="layout", kind="boolean" },
@@ -5695,6 +5772,9 @@ function addon.profileTransfer.ReadField(settings, field)
         end
     elseif field.kind == "preset" then
         value = addon.appearancePresets.CurrentID(settings)
+    elseif field.kind == "hud-layout" then
+        local layout = addon.hudLayout.Decode(value)
+        value = layout and addon.hudLayout.Encode(layout) or ""
     elseif field.kind == "font" then
         value = addon.fontRuntime.savedPreference(settings)
         if not addon.dbRuntime.IsCleanType(value, "string") or #value > addon.profileTransfer.maxFontBytes
@@ -5715,6 +5795,10 @@ function addon.profileTransfer.EncodeFieldValue(field, value)
 end
 
 function addon.profileTransfer.DecodeFieldValue(field, encoded)
+    if field.kind == "hud-layout" then
+        local layout = addon.hudLayout.Decode(encoded)
+        return layout and addon.hudLayout.Encode(layout), layout ~= nil
+    end
     if field.kind == "boolean" then
         if encoded == "1" then return true, true end
         if encoded == "0" then return false, true end
@@ -5800,7 +5884,9 @@ function addon.profileTransfer.Serialize(profileName, settings, sections)
             local value = addon.profileTransfer.ReadField(settings, field)
             local encoded = addon.profileTransfer.EncodeFieldValue(field, value)
             if type(encoded) ~= "string" or encoded:find("[\r\n]") then return nil, "invalid" end
-            lines[#lines + 1] = field.id .. "=" .. encoded
+            if field.kind ~= "hud-layout" or encoded ~= "" then
+                lines[#lines + 1] = field.id .. "=" .. encoded
+            end
         end
     end
     local payload = table.concat(lines, "\n")
@@ -5894,21 +5980,25 @@ function addon.profileTransfer.Parse(value)
         end
     end
     local legacyStats = addon.profileTransfer.legacyStatsNewestFirst
-    local omittedLegacyStats = {}
+    local omittedFields = {}
+    if sections.layout and not seen.hudLayout then
+        omittedFields.hudLayout = true
+        expectedCount = expectedCount - 1
+    end
     if sections.stats and legacyStats then
         for _, fieldID in ipairs(legacyStats) do
             if seen[fieldID] then break end
-            omittedLegacyStats[fieldID] = true
+            omittedFields[fieldID] = true
             expectedCount = expectedCount - 1
         end
     end
     if fieldCount ~= expectedCount then return nil, "invalid", "field-count" end
     for _, field in ipairs(addon.profileTransfer.fields) do
-        if sections[field.section] and not seen[field.id] and not omittedLegacyStats[field.id] then
+        if sections[field.section] and not seen[field.id] and not omittedFields[field.id] then
             return nil, "invalid", "missing:" .. field.id
         end
     end
-    if next(omittedLegacyStats) then package.omittedLegacyStats = omittedLegacyStats end
+    if next(omittedFields) then package.omittedFields = omittedFields end
     return package
 end
 
@@ -5926,7 +6016,7 @@ function addon.profileTransfer.BuildImportedSettings(targetSettings, package, se
         targetSettings, nil, cloneBudget)
     if not copied or not addon.dbRuntime.IsCleanTable(settings) then return nil, "clone-failed" end
     for _, field in ipairs(addon.profileTransfer.fields) do
-        if selected[field.section] and not (package.omittedLegacyStats and package.omittedLegacyStats[field.id]) then
+        if selected[field.section] and not (package.omittedFields and package.omittedFields[field.id]) then
             local fieldID = field.id
             if type(fieldID) ~= "string" then return nil, "invalid" end
             local value = rawget(package.values, fieldID)
@@ -9351,6 +9441,7 @@ local function CacheSettings()
     cached.updateInterval = GetNumberDB("updateInterval")
     cached.fontSize = GetNumberDB("fontSize")
     cached.displayMode = addon.NormalizeDisplayMode(GetDB("displayMode"))
+    cached.hudLayout = addon.hudLayout.Decode(GetDB("hudLayout")) or addon.hudLayout.Default()
     cached.labelStyle = NormalizeLabelStyle(GetDB("labelStyle"))
     cached.targetSnapshot = addon.archonTargets.ResolveAvailableSnapshotKey(GetDB("targetSnapshot"))
     -- WHY runtime clamp: corrupt SavedVariables should not make text invisible,
@@ -11366,7 +11457,7 @@ end
 -- API returns). String comparisons (==, ~=) on secrets error. Use lineCount (always a
 -- real number) for empty-check, and SetText every call instead of deduping by text.
 -- FontString:SetText accepts secrets — that's how Blizzard's own UI renders them.
-function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, repairLabelStr, targetRows)
+function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, repairLabelStr, targetRows, repairIndex)
     local hasRows = lineCount and lineCount > 0
     local hasRepair = repairStr and repairStr ~= ""
     local labelStyle = NormalizeLabelStyle(cached.labelStyle)
@@ -11377,6 +11468,27 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     end
     if not self:IsShown() then
         self.frame:Show()
+    end
+    local layout = cached.hudLayout
+    local rowGap = layout and layout.rowGap or 0
+    local align = layout and layout.align or "RIGHT"
+    local lastAlign = self.lastLayoutAlign
+    if lastAlign == nil then lastAlign = "RIGHT" end
+    if align ~= lastAlign then
+        self.lastLayoutAlign = false
+        self.labelText:SetJustifyH(align)
+        self.repairLabelText:SetJustifyH(align)
+        self.lastLayoutAlign = align
+    end
+    local lastRowGap = self.lastLayoutRowGap
+    if lastRowGap == nil then lastRowGap = 0 end
+    if rowGap ~= lastRowGap then
+        self.lastLayoutRowGap = false
+        self.cachedLabelH, self.cachedRatingH, self.cachedValueH = nil, nil, nil
+        self.labelText:SetSpacing(rowGap)
+        self.ratingText:SetSpacing(rowGap)
+        self.valueText:SetSpacing(rowGap)
+        self.lastLayoutRowGap = rowGap
     end
     self.labelText:SetText(hasRows and labelStr or "")
     self.ratingText:SetText(hasRows and (ratingStr or "") or "")
@@ -11396,7 +11508,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     local labelH, ratingH, valueH
     local hasRatingText, hasValueText
     if hasRows then
-        local minTextH = lineCount * effectiveFontSize
+        local minTextH = lineCount * effectiveFontSize + (lineCount - 1) * rowGap
         -- An empty Forever column can report protected geometry after a combat update.
         hasRatingText = not addon.forever.enabled or issecretvalue(ratingStr) or (ratingStr and ratingStr ~= "")
         hasValueText = not addon.forever.enabled or issecretvalue(valueStr) or (valueStr and valueStr ~= "")
@@ -11440,7 +11552,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     local hasValue  = valueW > 0
     local rGap = (hasRating and hasValue) and 2 or 0
     -- Leave room for outlines on both glyphs at the label-to-number boundary.
-    local lGap = (labelW > 0 and (hasRating or hasValue)) and 6 or 0
+    local lGap = (labelW > 0 and (hasRating or hasValue)) and (layout and layout.columnGap or 6) or 0
 
     -- Repair row: rendered on a DEDICATED row below the stat rows (NOT as part of the
     -- multi-line labelText). Two FontStrings: repairLabelText for "Repair:" at frame.left
@@ -11454,9 +11566,9 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
             local renderedH = 0
             if hasRating and ratingH then renderedH = math.max(renderedH, ratingH) end
             if hasValue and valueH then renderedH = math.max(renderedH, valueH) end
-            if renderedH > 0 then lineH = renderedH / lineCount end
+            if renderedH > 0 then lineH = (renderedH + rowGap) / lineCount end
         elseif labelH then
-            lineH = labelH / lineCount
+            lineH = (labelH + rowGap) / lineCount
         end
     end
     self.lastLineH = lineH
@@ -11467,7 +11579,8 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     local repairH = 0
     if hasRepair then
         local repairLabelVisible = repairLabelStr and repairLabelStr ~= ""
-        local repairRowY = hasRows and -(lineCount * lineH + 1) or 0  -- 1px gap only when below stat rows
+        local repairRowY = repairIndex and -((repairIndex - 1) * lineH)
+            or (hasRows and -(lineCount * lineH + 1) or 0)
 
         if self.lastRepairRowY ~= repairRowY then
             self.lastRepairRowY = nil
@@ -11517,7 +11630,9 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         else
             self.cachedRepairLabelH = nil
         end
-        repairH = math.max(lineH, coinH, captionH or 0) + (hasRows and 1 or 0)
+        local intrinsicRepairH = math.max(lineH - (hasRows and rowGap or 0), coinH, captionH or 0)
+        repairH = repairIndex and math.max(0, intrinsicRepairH - (lineH - rowGap))
+            or intrinsicRepairH + (hasRows and rowGap + 1 or 0)
     else
         if self.repairLabelText:IsShown() then self.repairLabelText:Hide() end
         if self.repairText:IsShown() then self.repairText:Hide() end
@@ -11529,6 +11644,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         self.cachedRepairLabelH = nil
     end
     self.lastRepairText = repairStr or ""
+    self.lastRepairIndex = repairIndex
     -- WHY: completes the five-FontString font-change resilience surface (label / rating /
     -- value / repair-coin / repair-label). Without this cache, after a font change the
     -- repairLabelText "Repair:" / "Рем:" / "修理:" stays blank for one frame until next
@@ -11566,7 +11682,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     -- Frame height: text content bounds only. The optional background texture adds
     -- symmetric visual padding around this frame, so the text itself stays anchored
     -- exactly where older transparent-panel users placed it.
-    local height = lineCount * lineH + repairH
+    local height = lineCount * lineH - (hasRows and rowGap or 0) + repairH
     if lineCount ~= self.lastLineCount or hasRepair ~= self.lastHasRepair
         or self.heightDirty or height ~= self.lastFrameHeight then
         self.lastFrameHeight = nil
@@ -11714,7 +11830,8 @@ function Panel:Reflow()
         self.lastLineCount,
         repairText,
         self.lastRepairLabelText or "",
-        self.lastTargetRows
+        self.lastTargetRows,
+        self.lastRepairIndex
     )
 end
 
@@ -12220,10 +12337,11 @@ end
 -- For rows without a rating dimension (Character stats, Defensives, Durability,
 -- headers), the rating column is "" and that line of the rating FontString is empty.
 
-local function PushRow(labels, ratings, values, label, rating, value)
+local function PushRow(labels, ratings, values, label, rating, value, id)
     labels[#labels + 1] = label
     ratings[#ratings + 1] = rating
     values[#values + 1] = value
+    if labels.layoutIDs then labels.layoutIDs[#labels] = id end
 end
 
 -- Compose+push one Primary-section flat-value row. Shared by Main Stat and Stamina
@@ -12240,7 +12358,8 @@ local function PushPrimaryStatRow(labels, ratings, values, colorKey, statId, lab
     local value = SAFE_NUM.FormatColorNumberWithFallback(valueColor, val, "%d", nil, last)
         or ("|cff" .. valueColor .. "?|r")
     local rCol, vCol = RouteValueOnly(value)
-    PushRow(labels, ratings, values, FormatLabel(statStr, labelKey), rCol, vCol)
+    PushRow(labels, ratings, values, FormatLabel(statStr, labelKey), rCol, vCol,
+        colorKey == "stamina" and "showStamina" or "showMainStat")
 end
 
 -- WHY split equipped+overall across rating/value columns: mirrors FmtRatingPct's
@@ -12292,7 +12411,7 @@ local function PushItemLevelRow(labels, ratings, values)
         -- that column and omit whitespace so the numbers cannot wrap apart.
         rStr, vStr = RouteValueOnly(equippedText .. "|cff808080|||r" .. overallText)
     end
-    PushRow(labels, ratings, values, label, rStr, vStr)
+    PushRow(labels, ratings, values, label, rStr, vStr, "showItemLevel")
 end
 
 function addon.forever.ReadHUDRow(definition, sample)
@@ -12429,7 +12548,7 @@ function addon.forever.BuildLines(group, labels, ratings, values, hideZero, tool
                     local rendered = text
                     if not formatted then rendered = "|cff" .. valueColor .. unavailable .. "|r" end
                     local rCol, vCol = RouteValueOnly(rendered)
-                    PushRow(labels, ratings, values, FormatLabel(color, label), rCol, vCol)
+                    PushRow(labels, ratings, values, FormatLabel(color, label), rCol, vCol, definition.showKey)
                     if tooltipRows and definition.key == "MovementSpeed" then
                         tooltipRows[#labels] = false
                     elseif tooltipRows then
@@ -12645,7 +12764,7 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
                 end
                 PushRow(labels, ratings, values,
                     FormatLabel(statColor, label),
-                    rStr, vStr)
+                    rStr, vStr, def.showKey)
             end
         end
     end
@@ -12741,7 +12860,7 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
             end
             PushRow(labels, ratings, values,
                 FormatLabel(versStr, "Vers"),
-                vRatStr, vValStr)
+                vRatStr, vValStr, "showVersatility")
         end
     end
     return labels, ratings, values
@@ -12802,7 +12921,7 @@ local function BuildTertiaryLines(labels, ratings, values, tooltipRows)
                     formattedValue, hasFormattedValue, lastPercent, lastRating)
                 PushRow(labels, ratings, values,
                     FormatLabel(statColor, def.label),
-                    rStr, vStr)
+                    rStr, vStr, def.showKey)
             end
         end
     end
@@ -12829,7 +12948,7 @@ local function BuildDefensiveLines(labels, ratings, values, tooltipRows)
                 local rStr, vStr = FmtPctOnly(val, statColor, lastPercent)
                 PushRow(labels, ratings, values,
                     FormatLabel(statColor, def.label),
-                    rStr, vStr)
+                    rStr, vStr, def.showKey)
             end
         end
     end
@@ -12848,7 +12967,7 @@ local function BuildDefensiveLines(labels, ratings, values, tooltipRows)
             local rCol, vCol = RouteValueOnly(FmtColorPct(valueColor, armor))
             PushRow(labels, ratings, values,
                 FormatLabel(armorStr, "Armor"),
-                rCol, vCol)
+                rCol, vCol, "showArmor")
         end
     end
 
@@ -12869,7 +12988,7 @@ local function BuildDurabilityLines(labels, ratings, values, tooltipRows)
     if not SAFE_NUM.IsCleanFiniteNumber(pct) then
         local rCol, vCol = RouteValueOnly("—")
         PushRow(labels, ratings, values,
-            FormatLabel(durStr, "Durability"), rCol, vCol)
+            FormatLabel(durStr, "Durability"), rCol, vCol, "showDurability")
         if tooltipRows then
             tooltipRows[#labels] = { key = "Durability", statKey = "forever:Durability",
                 label = "Durability", state = "unknown", display = "—" }
@@ -12884,7 +13003,7 @@ local function BuildDurabilityLines(labels, ratings, values, tooltipRows)
     end
     local display = FmtColorPct(valueColor, pct)
     local rCol, vCol = RouteValueOnly(display)
-    PushRow(labels, ratings, values, FormatLabel(durStr, "Durability"), rCol, vCol)
+    PushRow(labels, ratings, values, FormatLabel(durStr, "Durability"), rCol, vCol, "showDurability")
     if tooltipRows then
         tooltipRows[#labels] = {
             key = "Durability", statKey = "forever:Durability", label = "Durability",
@@ -12939,7 +13058,7 @@ end
 -- Build*Lines share one contract: mutate the supplied row arrays and return them.
 -- The return fallback preserves rows if a future builder accidentally stays mutate-only.
 local function BuildRowBlock(def)
-    local labels, ratings, values = {}, {}, {}
+    local labels, ratings, values = { layoutIDs = {} }, {}, {}
     local targetRows = (addon.forever.enabled or def.splitKey == "splitOffensive") and {} or nil
     local outLabels, outRatings, outValues = def.buildFn(labels, ratings, values, targetRows)
     if outLabels then
@@ -12954,6 +13073,7 @@ local function BuildRowBlock(def)
         ratings = ratings or {},
         values = values or {},
         targetRows = targetRows,
+        layoutIDs = labels.layoutIDs,
         repairStr = "",
         repairLabelStr = nil,
     }
@@ -12981,6 +13101,52 @@ local RENDER_BLOCK_DEFS = {
     { splitKey = "splitDurability", sectionKey = "Gear",       buildFn = BuildDurabilityLines },
     { splitKey = "splitRepairCost", sectionKey = "Gear",       buildRepair = true },
 }
+
+do
+    local ids = { showItemLevel = "Item Level", showDurability = "Durability", showRepairCost = "Repair" }
+    if addon.forever.enabled then
+        for _, group in pairs(addon.forever.rows) do
+            for _, row in ipairs(group) do ids[row.showKey] = row.label end
+        end
+    else
+        ids.showMainStat, ids.showStamina, ids.showVersatility, ids.showArmor = "Show Main Stat", "Stamina", "Vers", "Armor"
+        for _, group in ipairs({ OFFENSIVE_STATS, TERTIARY_STATS, DEFENSIVE_STATS }) do
+            for _, row in ipairs(group) do ids[row.showKey] = row.label end
+        end
+    end
+    addon.hudLayout.ids = ids
+end
+
+function addon.hudLayout.MoveRow(layout, visible, source, target, after)
+    if source == target or not addon.hudLayout.ids[source] or not addon.hudLayout.ids[target] then return false end
+    local sourceIndex, targetIndex
+    for index, row in ipairs(visible) do
+        if row.id == source then sourceIndex = index end
+        if row.id == target then targetIndex = index end
+    end
+    if not sourceIndex or not targetIndex then return false end
+    local destination = targetIndex + (after and 1 or 0) - (sourceIndex < targetIndex and 1 or 0)
+    if destination == sourceIndex then return false end
+    local present, order = {}, {}
+    for _, id in ipairs(layout.order) do
+        if id ~= source then
+            order[#order + 1], present[id] = id, true
+        end
+    end
+    for _, row in ipairs(visible) do
+        if row.id ~= source and not present[row.id] then
+            order[#order + 1], present[row.id] = row.id, true
+        end
+    end
+    for index, id in ipairs(order) do
+        if id == target then
+            table.insert(order, index + (after and 1 or 0), source)
+            layout.order = order
+            return true
+        end
+    end
+    return false
+end
 
 local function NewRenderBucket()
     return { labels = {}, ratings = {}, values = {}, targetRows = {},
@@ -13031,7 +13197,8 @@ local function RenderBucket(panel, bucket)
             #bucket.labels,
             bucket.repairStr,
             bucket.repairLabelStr,
-            bucket.targetRows)
+            bucket.targetRows,
+            bucket.repairIndex)
     else
         panel:Hide()
     end
@@ -13045,10 +13212,71 @@ local function BuildRenderBlocks()
     return blocks
 end
 
-local function RouteRenderBlocks(blocks, mode, splitSelection, labelStyle)
+function addon.hudLayout.CollectRows(blocks, mode, splitSelection, wantSide, layout)
+    local rows, ranks = {}, {}
+    for index, id in ipairs(layout.order) do ranks[id] = index end
+    for _, block in ipairs(blocks) do
+        local side = mode == "split" and splitSelection[block.splitKey] == true
+        if side == wantSide then
+            for index, id in ipairs(block.layoutIDs or {}) do
+                rows[#rows + 1] = {
+                    id = id, block = block, index = index,
+                    rank = ranks[id] or (#layout.order + #rows + 1),
+                }
+            end
+            if block.repairStr and block.repairStr ~= "" then
+                rows[#rows + 1] = { id = "showRepairCost", block = block,
+                    rank = ranks.showRepairCost or (#layout.order + #rows + 1) }
+            end
+        end
+    end
+    if #layout.order > 0 then
+        table.sort(rows, function(a, b) return a.rank < b.rank end)
+    end
+    return rows
+end
+
+function addon.hudLayout.BuildBucket(rows, mode, style, bucket)
+    local lastSection
+    for position, row in ipairs(rows) do
+        local block, index = row.block, row.index
+        if mode == "sectioned" and style ~= "hidden" and block.sectionKey ~= lastSection then
+            lastSection = block.sectionKey
+            PushHeader(bucket.labels, bucket.ratings, bucket.values, SectionHeader(lastSection))
+            bucket.targetRows[#bucket.labels] = false
+        end
+        if index then
+            PushRow(bucket.labels, bucket.ratings, bucket.values, block.labels[index],
+                block.ratings[index], block.values[index])
+            bucket.targetRows[#bucket.labels] = block.targetRows and block.targetRows[index] or false
+        else
+            bucket.repairStr, bucket.repairLabelStr = block.repairStr, block.repairLabelStr
+            if position < #rows then
+                -- A nonbreaking space reserves one real line without inserting the coin
+                -- string into the stat columns or giving it a stat tooltip.
+                local blank = "\194\160"
+                PushRow(bucket.labels, bucket.ratings, bucket.values, blank, "", blank)
+                bucket.repairIndex = #bucket.labels
+                bucket.targetRows[bucket.repairIndex] = false
+            end
+        end
+    end
+end
+
+local function RouteRenderBlocks(blocks, mode, splitSelection, labelStyle, layout)
     local mainBucket = NewRenderBucket()
     local sideBucket = NewRenderBucket()
     local style = NormalizeLabelStyle(labelStyle or cached.labelStyle)
+    if layout and #layout.order > 0 then
+        local selection = splitSelection or cached
+        addon.hudLayout.BuildBucket(addon.hudLayout.CollectRows(blocks, mode, selection, false, layout),
+            mode, style, mainBucket)
+        if mode == "split" then
+            addon.hudLayout.BuildBucket(addon.hudLayout.CollectRows(blocks, mode, selection, true, layout),
+                mode, style, sideBucket)
+        end
+        return mainBucket, sideBucket
+    end
     if mode == "split" then
         local selection = splitSelection or cached
         for _, block in ipairs(blocks) do
@@ -13109,13 +13337,14 @@ local function UpdateStats()
 
     local blocks = BuildRenderBlocks()
     local mode = cached.displayMode or "flat"
-    local mainBucket, sideBucket = RouteRenderBlocks(blocks, mode, cached, cached.labelStyle)
+    local mainBucket, sideBucket = RouteRenderBlocks(blocks, mode, cached, cached.labelStyle, cached.hudLayout)
     RenderBucket(mainPanel, mainBucket)
     if mode == "split" then
         RenderBucket(defensivePanel, sideBucket)
     else
         defensivePanel:Hide()
     end
+    if addon.hudLayout.RefreshPreview then addon.hudLayout.RefreshPreview(blocks) end
 end
 
 function addon:RunUpdateStatsSafe()
@@ -20220,11 +20449,341 @@ function addon.settingsUI.BuildShell(self)
     return context
 end
 
+function addon.hudLayout.GetDrop(rows, x, y, width, rowHeight, pitch)
+    if x < 0 or x > width or y < 0 or #rows == 0 then return end
+    local index = math.min(#rows, math.floor(y / pitch) + 1)
+    local align = x < 30 and "LEFT" or (x > width - 30 and "RIGHT" or nil)
+    if not rows[index].id then
+        index = index + 1
+        if not rows[index] then return end
+        return rows[index].id, false, align, index
+    end
+    return rows[index].id, y - (index - 1) * pitch >= rowHeight / 2, align, index
+end
+
+function addon.hudLayout.BuildEditor(context, cursor)
+    local model, style = addon.hudLayout, addon.settingsDesign
+    local parent = context.layoutTab
+    CursorSection(cursor, "HUD Layout Editor")
+    local editor = CreateFrame("Frame", nil, parent)
+    local width = context.scrollChildWidth - 2 * cursor.padX
+    editor:SetSize(width, 303)
+    editor:SetPoint("TOPLEFT", cursor.padX, cursor.y)
+    local viewHeight, gridWidth = 162, width - 24
+    local pool, buttons, owner, activation, baseline = {}, {}, nil, nil, nil
+    local draft = model.Default()
+    local side, selected, drag, rows, cells, pitch, rowHeight = false, nil, nil, {}, {}, 24, 24
+    local viewport = CreateFrame("ScrollFrame", "StatsProLayoutEditorScroll", editor, "UIPanelScrollFrameTemplate")
+    viewport:SetSize(gridWidth, viewHeight)
+    viewport:SetPoint("TOPLEFT", 0, -57)
+    style.StyleScrollFrame(viewport)
+    local grid = CreateFrame("Frame", nil, viewport)
+    grid:SetSize(gridWidth, viewHeight)
+    viewport:SetScrollChild(grid)
+    local marker = grid:CreateTexture(nil, "OVERLAY")
+    marker:SetColorTexture(0.35, 0.73, 1, 0.9)
+    marker:SetSize(gridWidth, 2)
+    marker:Hide()
+
+    local function caption(role, x, y, span)
+        local text = editor:CreateFontString(nil, "OVERLAY")
+        style.ApplyTextRole(text, role)
+        text:SetPoint("TOPLEFT", x, y)
+        text:SetWidth(span)
+        text:SetJustifyH("LEFT")
+        return text
+    end
+    local help = caption("metadata", 0, 0, width)
+    local spacing = caption("body", 0, -225, width - 58)
+    local empty = caption("metadata", 12, -74, gridWidth - 24)
+
+    local function resetDrag()
+        drag = nil
+        marker:Hide()
+        editor:SetScript("OnUpdate", nil)
+    end
+
+    local function writable()
+        return editor:IsVisible() and addon.profileRuntime.ReadCombatState() == false
+    end
+
+    local function syncOwner()
+        local current = addon.dbRuntime.GetActiveSettings()
+        local contextActivation = addon.profileRuntime.activationCount
+        local stored = model.Decode(GetDB("hudLayout")) or model.Default()
+        local fingerprint = model.Encode(stored)
+        if not rawequal(current, owner) or contextActivation ~= activation or fingerprint ~= baseline then
+            owner, activation, baseline, draft = current, contextActivation, fingerprint, stored
+            selected = nil
+            resetDrag()
+        end
+    end
+
+    local refresh
+    local function scrollBy(delta)
+        local maximum = math.max(0, grid:GetHeight() - viewHeight)
+        local previous = viewport:GetVerticalScroll() or 0
+        viewport:SetVerticalScroll(math.max(0, math.min(maximum, previous + delta)))
+    end
+    viewport:EnableMouseWheel(true)
+    viewport:SetScript("OnMouseWheel", function(_, delta) scrollBy(-delta * pitch * 3) end)
+
+    local function point()
+        local x, y = GetCursorPosition()
+        local scale, left, top = viewport:GetEffectiveScale(), viewport:GetLeft(), viewport:GetTop()
+        if not SAFE_NUM.IsCleanFiniteNumber(x) or not SAFE_NUM.IsCleanFiniteNumber(y)
+            or not SAFE_NUM.IsCleanFiniteNumber(scale) or scale <= 0
+            or not SAFE_NUM.IsCleanFiniteNumber(left) or not SAFE_NUM.IsCleanFiniteNumber(top) then return end
+        return x / scale - left, top - y / scale
+    end
+
+    local function dragTarget(elapsed)
+        local x, y = point()
+        if not x or x < 0 or x > gridWidth or y < 0 or y > viewHeight then return end
+        if elapsed and (y < 18 or y > viewHeight - 18) then
+            scrollBy((y < 18 and -1 or 1) * math.min(elapsed, 0.05) * 200)
+        end
+        return model.GetDrop(cells, x, y + (viewport:GetVerticalScroll() or 0), gridWidth, rowHeight, pitch)
+    end
+
+    local function makeRow(index)
+        local button = CreateFrame("Button", "StatsProLayoutEditorRow" .. index, grid)
+        button:RegisterForDrag("LeftButton")
+        local fill = button:CreateTexture(nil, "BACKGROUND")
+        fill:SetAllPoints(button)
+        local seam = button:CreateTexture(nil, "ARTWORK")
+        seam:SetWidth(1)
+        seam:SetColorTexture(0.42, 0.55, 0.69, 0.48)
+        local border = button:CreateTexture(nil, "BORDER")
+        border:SetPoint("BOTTOMLEFT")
+        border:SetPoint("BOTTOMRIGHT")
+        border:SetHeight(1)
+        border:SetColorTexture(0.32, 0.44, 0.58, 0.55)
+        local label = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local rating = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        local value = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        rating:SetJustifyH("RIGHT")
+        value:SetJustifyH("LEFT")
+        for _, text in ipairs({ label, rating, value }) do
+            text:SetMaxLines(1)
+            text:SetWordWrap(false)
+        end
+        button:SetScript("OnClick", function(self)
+            selected = self.rowID
+            refresh()
+        end)
+        button:SetScript("OnDragStart", function(self)
+            if not writable() or not self.rowID then return end
+            selected = self.rowID
+            drag = self.rowID
+            editor:SetScript("OnUpdate", function(_, elapsed)
+                if not writable() then resetDrag(); return end
+                local target, after, align, destination = dragTarget(elapsed)
+                marker:Hide()
+                if target and (target ~= drag or align) then
+                    marker:ClearAllPoints()
+                    if align then
+                        marker:SetSize(3, rowHeight)
+                        marker:SetPoint(align == "LEFT" and "TOPLEFT" or "TOPRIGHT", grid,
+                            align == "LEFT" and "TOPLEFT" or "TOPRIGHT", 0, -(destination - 1) * pitch)
+                    else
+                        marker:SetSize(gridWidth, 2)
+                        marker:SetPoint("TOPLEFT", grid, "TOPLEFT", 0,
+                            -((destination - 1) * pitch + (after and rowHeight or 0)))
+                    end
+                    marker:Show()
+                end
+            end)
+        end)
+        button:SetScript("OnDragStop", function()
+            local source = drag
+            local target, after, align = dragTarget()
+            resetDrag()
+            if not source or not target or not writable() then return end
+            syncOwner()
+            if selected ~= source then refresh(); return end
+            if align then draft.align = align
+            else model.MoveRow(draft, rows, source, target, after) end
+            refresh()
+        end)
+        return { button = button, fill = fill, seam = seam, label = label, rating = rating, value = value }
+    end
+
+    local function displayText(text)
+        -- Like the HUD, the preview only passes these strings to SetText.
+        -- Geometry and drag targets are determined by the unprotected grid.
+        return type(text) == "string" and text or ""
+    end
+
+    refresh = function(blocks)
+        if not editor:IsVisible() then return end
+        syncOwner()
+        if drag then return end
+        local mode = cached.displayMode or "flat"
+        if mode ~= "split" then side = false end
+        rows = model.CollectRows(blocks or BuildRenderBlocks(), mode, cached, side, draft)
+        local labelStyle = NormalizeLabelStyle(cached.labelStyle)
+        cells = rows
+        if mode == "sectioned" and labelStyle ~= "hidden" then
+            cells = {}
+            local section
+            for _, row in ipairs(rows) do
+                if row.block.sectionKey ~= section then
+                    section = row.block.sectionKey
+                    cells[#cells + 1] = { header = section }
+                end
+                cells[#cells + 1] = row
+            end
+        end
+        local fontSize = cached.fontSize or defaults.fontSize
+        local sampleSize = math.min(22, fontSize)
+        rowHeight = math.max(22, sampleSize + 6)
+        pitch = rowHeight + draft.rowGap
+        grid:SetHeight(math.max(viewHeight, #cells * pitch))
+        scrollBy(0)
+        local labelWidth = math.floor(gridWidth * 0.56)
+        for index, row in ipairs(cells) do
+            local cell = pool[index] or makeRow(index)
+            pool[index] = cell
+            cell.button.rowID = row.id
+            cell.button:SetSize(gridWidth, rowHeight)
+            cell.button:ClearAllPoints()
+            cell.button:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, -(index - 1) * pitch)
+            local r, g, b = 0.085, 0.12, 0.17
+            if row.header then r, g, b = 0.12, 0.19, 0.27
+            elseif selected == row.id then r, g, b = 0.15, 0.28, 0.41 end
+            cell.fill:SetColorTexture(r, g, b, 0.88)
+            cell.seam:SetPoint("TOPLEFT", cell.button, "TOPLEFT", labelWidth, 0)
+            cell.seam:SetPoint("BOTTOMLEFT", cell.button, "BOTTOMLEFT", labelWidth, 0)
+            cell.label:SetPoint("LEFT", cell.button, "LEFT", 8, 0)
+            cell.label:SetWidth(labelWidth - 16)
+            cell.label:SetJustifyH(draft.align)
+            local numbersLeft = labelWidth + draft.columnGap
+            local numberWidth = gridWidth - numbersLeft - 4
+            local splitNumbers = row.index and not addon.forever.enabled and IsDualColMode()
+            local ratingWidth = splitNumbers and math.floor(numberWidth * 0.50) or 0
+            cell.rating:SetPoint("LEFT", cell.button, "LEFT", numbersLeft, 0)
+            cell.rating:SetWidth(math.max(1, ratingWidth))
+            cell.value:SetPoint("LEFT", cell.button, "LEFT", numbersLeft + ratingWidth, 0)
+            cell.value:SetWidth(numberWidth - ratingWidth)
+            local font = mainPanel.appliedFont
+            local flags = addon.readabilityConfig.textOutlineStyleToFontFlags(cached.textOutlineStyle)
+            if type(font) == "string" and (cell.font ~= font or cell.fontSize ~= sampleSize or cell.flags ~= flags) then
+                if addon.fontRuntime.setRegionFont(cell.label, font, sampleSize, flags)
+                    and addon.fontRuntime.setRegionFont(cell.rating, font, sampleSize, flags)
+                    and addon.fontRuntime.setRegionFont(cell.value, font, sampleSize, flags) then
+                    cell.font, cell.fontSize, cell.flags = font, sampleSize, flags
+                end
+            end
+            if row.header then
+                cell.label:SetText(SectionHeader(row.header))
+                cell.rating:SetText("")
+                cell.value:SetText("")
+            else
+                local block, sourceIndex = row.block, row.index
+                local label = sourceIndex and block.labels[sourceIndex] or block.repairLabelStr
+                local rating = sourceIndex and displayText(block.ratings[sourceIndex]) or ""
+                local value = sourceIndex and displayText(block.values[sourceIndex]) or displayText(block.repairStr)
+                cell.label:SetText(labelStyle == "hidden" and ("|cff8398ad" .. L(model.ids[row.id]) .. "|r")
+                    or displayText(label))
+                cell.rating:SetText(splitNumbers and rating or "")
+                cell.value:SetText(splitNumbers and value or (rating .. value))
+            end
+            cell.button:Show()
+        end
+        for index = #cells + 1, #pool do
+            pool[index].button.rowID = nil
+            pool[index].button:Hide()
+        end
+        help:SetText(L("Drag rows to reorder. Drop at a grid edge to align labels."))
+        empty:SetText(#rows == 0 and L("No visible stats in this panel.") or "")
+        spacing:SetText(string.format(L("Row gap: %d    Column gap: %d"), draft.rowGap, draft.columnGap))
+        buttons.panel:SetText(L(side and "Side Panel" or "Main Panel"))
+        if mode == "split" then buttons.panel:Show() else buttons.panel:Hide() end
+        local dirty = model.Encode(draft) ~= baseline
+        style.SetControlBlocked(buttons.apply, "dependency", not dirty, "message", "No layout changes to apply.")
+        style.SetControlBlocked(buttons.cancel, "dependency", not dirty)
+    end
+
+    local function action(key, label, x, y, w, callback)
+        local button = style.CreateShellButton(editor, "StatsProLayoutEditor" .. key,
+            key == "apply" and "primary" or "field")
+        button:SetSize(w, 25)
+        button:SetPoint("TOPLEFT", x, y)
+        button:SetScript("OnClick", function()
+            if not writable() then return end
+            syncOwner()
+            callback()
+            refresh()
+        end)
+        PushLocalizedLabel(function() button:SetText(L(label)) end)
+        buttons[key] = button
+    end
+
+    ---@param key "rowGap"|"columnGap"
+    local function stepGap(key, delta, max)
+        draft[key] = math.max(0, math.min(max, draft[key] + delta))
+    end
+    action("left", "Left", 0, -28, 78, function() draft.align = "LEFT" end)
+    action("right", "Right", 82, -28, 78, function() draft.align = "RIGHT" end)
+    action("up", "Up", 164, -28, 66, function()
+        for index = 2, #rows do
+            if rows[index].id == selected then model.MoveRow(draft, rows, selected, rows[index - 1].id, false); break end
+        end
+    end)
+    action("down", "Down", 234, -28, 74, function()
+        for index = 1, #rows - 1 do
+            if rows[index].id == selected then model.MoveRow(draft, rows, selected, rows[index + 1].id, true); break end
+        end
+    end)
+    action("panel", "Main Panel", 312, -28, width - 312, function()
+        side, selected = not side, nil
+        viewport:SetVerticalScroll(0)
+    end)
+    action("rowLess", "Row -", 0, -246, 78, function() stepGap("rowGap", -1, model.maxRowGap) end)
+    action("rowMore", "Row +", 84, -246, 78, function() stepGap("rowGap", 1, model.maxRowGap) end)
+    action("columnLess", "Column -", 170, -246, 96, function() stepGap("columnGap", -1, model.maxColumnGap) end)
+    action("columnMore", "Column +", 272, -246, 96, function() stepGap("columnGap", 1, model.maxColumnGap) end)
+    action("reset", "Reset Layout", 0, -276, 114, function()
+        draft = model.Default()
+        selected = nil
+    end)
+    action("cancel", "Cancel", width - 218, -276, 104, function()
+        draft = model.Decode(baseline) or model.Default()
+        selected = nil
+    end)
+    action("apply", "Apply", width - 104, -276, 104, function()
+        local db = addon.dbRuntime.GetWritableSettings(true, "hudLayout")
+        if not rawequal(db, owner) or not db then return end
+        local encoded = model.Encode(draft)
+        if encoded == baseline or not model.Decode(encoded) then return end
+        local previous, oldBaseline = db.hudLayout, baseline
+        db.hudLayout = encoded ~= "" and encoded or nil
+        baseline = encoded
+        if not pcall(CacheSettings) or not addon:RunUpdateStatsSafe() then
+            db.hudLayout, baseline = previous, oldBaseline
+            if pcall(CacheSettings) then addon:RunUpdateStatsSafe() end
+            PrintMsg(L("Could not apply the HUD layout."))
+        end
+    end)
+    style.RegisterMutationControl(buttons.apply)
+    editor:SetScript("OnShow", function() refresh() end)
+    editor:SetScript("OnHide", resetDrag)
+    context.frame:HookScript("OnHide", function()
+        owner, activation, baseline, selected = nil, nil, nil, nil
+        draft = model.Default()
+    end)
+    model.RefreshPreview = refresh
+    PushRefresher(function() refresh() end)
+    CursorAdvance(cursor, 307)
+end
+
 function addon.settingsUI.BuildLayoutTab(self, context)
     --[[ ===== LAYOUT TAB ===== ]]
     local layoutTab = context.layoutTab
     local layoutDropdownRows = context.layoutDropdownRows
     local cd = NewCursor(layoutTab, 12, -8)
+    addon.hudLayout.BuildEditor(context, cd)
     local splitBlockChecks = {}
     local function ApplySplitBlockChecksEnabled()
         local enabled = GetDB("displayMode") == "split"

@@ -395,6 +395,7 @@ local function makeFrame(name, setFontResult, parent)
     function frame:IsMovable() return self.movable == true end
     function frame:EnableMouse(value) self.mouseEnabled = value ~= false end
     function frame:EnableMouseMotion(value) self.mouseMotionEnabled = value == true end
+    function frame:EnableMouseWheel(value) self.mouseWheelEnabled = value == true end
     function frame:EnableKeyboard(value) self.keyboardEnabled = value == true end
     function frame:SetPropagateKeyboardInput(value) self.propagateKeyboardInput = value == true end
     function frame:IsMouseEnabled() return self.mouseEnabled == true end
@@ -456,6 +457,7 @@ local function makeFrame(name, setFontResult, parent)
         return self.font, self.fontSize, self.fontFlags
     end
     function frame:SetJustifyH(value) self.justifyH = value end
+    function frame:SetSpacing(value) self.spacing = value end
     function frame:SetJustifyV(value) self.justifyV = value end
     function frame:SetTextColor(r, g, b, a) self.textColor = { r = r, g = g, b = b, a = a } end
     function frame:SetFontString(fontString) self.fontString = fontString end
@@ -649,6 +651,7 @@ local function makeFrame(name, setFontResult, parent)
         local _, lines = text:gsub("\n", "\n")
         local _, size = self:GetFont()
         return (lines + 1) * (size or 12) * (self.statsProStringHeightMultiplier or 1)
+            + lines * (self.spacing or 0)
     end
     function frame:CreateFontString(_, _, template)
         local region = makeFrame(nil, self.setFontResult, self)
@@ -985,6 +988,7 @@ local function makeEnv(locale, opts)
     env.GetLocale = function() return currentLocale end
     env.GetAddOnMetadata = env.C_AddOns.GetAddOnMetadata
     env.InCombatLockdown = opts.inCombatLockdown or function() return false end
+    env.GetCursorPosition = opts.getCursorPosition or function() return 0, 0 end
     env.__nativeDropdownOpens = 0
     env.CloseDropDownMenus = function()
         env.__closedDropdowns = env.__closedDropdowns + 1
@@ -15239,7 +15243,7 @@ do
         eq(prefix .. ".swatch_count", counts.swatch, 18)
         eq(prefix .. ".slider_count", counts.slider, 5)
         eq(prefix .. ".dropdown_count", counts.dropdown, 6)
-        eq(prefix .. ".button_count", counts.button, 23)
+        eq(prefix .. ".button_count", counts.button, 35)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
         local presetUI = localeAddon.appearancePresets.ui
         for _, presetID in ipairs({

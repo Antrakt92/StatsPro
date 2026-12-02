@@ -1,5 +1,9 @@
 ---@meta
 
+---@return number x
+---@return number y
+function GetCursorPosition() end
+
 -- Minimal definitions for WoW globals that StatsPro intentionally reads through
 -- _G before the client or a named frame guarantees their runtime presence.
 

@@ -137,11 +137,18 @@ if ($SelfTest) {
             try { Assert-ForeverToc $badMarketplaceToc '1.17.21' } catch { $rejected = $true }
             if (-not $rejected) { throw 'Wrong, partial or duplicate Forever marketplace IDs accepted' }
         }
-        & (Join-Path $PSScriptRoot 'build-forever-package.ps1') -SourceRoot $fixture -OutputRoot (Join-Path $fixture 'first')
-        & (Join-Path $PSScriptRoot 'build-forever-package.ps1') -SourceRoot $fixture -OutputRoot (Join-Path $fixture 'second')
+        $thread = [System.Threading.Thread]::CurrentThread
+        $originalCulture = $thread.CurrentCulture
+        try {
+            $thread.CurrentCulture = [cultureinfo]'en-US'
+            & (Join-Path $PSScriptRoot 'build-forever-package.ps1') -SourceRoot $fixture -OutputRoot (Join-Path $fixture 'first')
+            $thread.CurrentCulture = [cultureinfo]'tr-TR'
+            & (Join-Path $PSScriptRoot 'build-forever-package.ps1') -SourceRoot $fixture -OutputRoot (Join-Path $fixture 'second')
+        }
+        finally { $thread.CurrentCulture = $originalCulture }
         $first = Join-Path $fixture 'first/StatsPro-v1.17.21-Forever-beta.zip'
         $second = Join-Path $fixture 'second/StatsPro-v1.17.21-Forever-beta.zip'
-        if ((Get-FileHash -LiteralPath $first).Hash -cne (Get-FileHash -LiteralPath $second).Hash) { throw 'Builds are not deterministic' }
+        if ((Get-FileHash -LiteralPath $first).Hash -cne (Get-FileHash -LiteralPath $second).Hash) { throw 'Forever archive ordering depends on the current culture' }
         [System.IO.File]::WriteAllText((Join-Path $fixture 'StatsPro.toc'), "## Version: 1.17.22`n")
         & (Join-Path $PSScriptRoot 'build-forever-package.ps1') -SourceRoot $fixture -OutputRoot (Join-Path $fixture 'retail-only-update')
         $afterRetail = Join-Path $fixture 'retail-only-update/StatsPro-v1.17.21-Forever-beta.zip'

@@ -24,7 +24,9 @@ $stagedFile = [System.IO.File]::Open($stagedPath, [System.IO.FileMode]::CreateNe
 try {
     $zip = [System.IO.Compression.ZipArchive]::new($stagedFile, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
-        foreach ($name in @($map.Keys | Sort-Object)) {
+        $entryNames = [string[]]@($map.Keys)
+        [Array]::Sort($entryNames, [StringComparer]::Ordinal)
+        foreach ($name in $entryNames) {
             $bytes = $snapshots[$map[$name]]
             if ($name -ceq 'StatsPro.lua') {
                 $text = [System.Text.Encoding]::UTF8.GetString($bytes)

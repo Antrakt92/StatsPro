@@ -279,7 +279,7 @@ end
 
 local function validate_order(order, context)
     expect_type(order, "table", context)
-    expect_equal(#order, #REQUIRED_STATS, context .. " length")
+    expect_equal(count_keys(order), #REQUIRED_STATS, context .. " entry count")
     local seen = {}
     for _, key in ipairs(order) do
         if type(key) ~= "string" then
@@ -1256,6 +1256,12 @@ local function run_self_test(parsedOptions)
     assert_throws("unexpected spec key", function()
         validate_snapshot(extraSpecKey, nil, options)
     end, "unexpected key specID")
+
+    local extraOrderKey = make_valid_fixture("2026-05-16")
+    extraOrderKey.snapshots.mythicPlusCurrent.specs.MAGE.frost.order.annotation = "unexpected"
+    assert_throws("stat order rejects named entries", function()
+        validate_snapshot(extraOrderKey, nil, options)
+    end, "frost.order entry count")
 
     local gatedProfiles = make_valid_fixture("2026-05-16", {
         mythicPlusCurrent = true,

@@ -66,10 +66,6 @@ end
 function shared.HideNotice()
     if shared.notice then shared.notice:Hide() end
 end
-function shared.FitNotice(frame)
-    local design = addon.settingsDesign
-    design.ApplyViewportScale(frame, design.ReadUIParentWidth(), design.ReadUIParentHeight(), 1)
-end
 function shared.UpdateNoticeAction()
     local frame = shared.notice
     if not frame or not frame.sharedFontsReady then return end
@@ -181,7 +177,7 @@ function shared.ShowNotice(confirm, suspend)
     frame.confirm, frame.suspend = confirm, suspend
     shared.UpdateNoticeAction()
     frame:SetPropagateKeyboardInput(true)
-    shared.FitNotice(frame)
+    addon.settingsDesign.FitRootFrame(frame)
     _G.AntraktWindowLayers.Register(frame)
     frame:Show()
     _G.AntraktWindowLayers.Focus(frame)

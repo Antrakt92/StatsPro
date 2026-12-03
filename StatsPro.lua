@@ -10898,11 +10898,6 @@ function addon.archonTargets.InvalidateTooltipLayout()
     if tooltip then tooltip.layoutReusable = false end
 end
 
-function addon.archonTargets.FitTooltipToViewport(tooltip)
-    addon.settingsDesign.ApplyViewportScale(tooltip, addon.settingsDesign.ReadUIParentWidth(),
-        addon.settingsDesign.ReadUIParentHeight(), 1)
-end
-
 function addon.archonTargets.PlaceTooltip(tooltip, anchor)
     local panel = anchor:GetParent() or anchor
     local screenWidth = addon.settingsDesign.ReadUIParentWidth()
@@ -11194,7 +11189,7 @@ function addon.archonTargets.ShowTooltip(anchor, meta)
         tooltip:Layout()
         tooltip:Show()
     end
-    addon.archonTargets.FitTooltipToViewport(tooltip)
+    addon.settingsDesign.FitRootFrame(tooltip)
     addon.archonTargets.PlaceTooltip(tooltip, anchor)
     return true
 end
@@ -11291,7 +11286,7 @@ function addon.forever.ShowStatTooltip(anchor, meta)
         tooltip:Layout()
         tooltip:Show()
     end
-    addon.archonTargets.FitTooltipToViewport(tooltip)
+    addon.settingsDesign.FitRootFrame(tooltip)
     addon.archonTargets.PlaceTooltip(tooltip, anchor)
     return true
 end
@@ -15923,6 +15918,17 @@ function addon.settingsDesign.StyleSlider(slider, label, valueText, lowText, hig
     addon.settingsDesign.RefreshControl(slider)
 end
 
+function addon.settingsDesign.HideNativeButtonTextures(button)
+    for _, texture in pairs({
+        type(button.GetNormalTexture) == "function" and button:GetNormalTexture(),
+        type(button.GetHighlightTexture) == "function" and button:GetHighlightTexture(),
+        type(button.GetPushedTexture) == "function" and button:GetPushedTexture(),
+        type(button.GetDisabledTexture) == "function" and button:GetDisabledTexture(),
+    }) do
+        if texture then texture:SetAlpha(0) end
+    end
+end
+
 ---@param nameText? boolean
 function addon.settingsDesign.StyleDropdown(dropdown, label, nameText)
     local geometry = addon.settingsDesign.tokens.geometry
@@ -15956,14 +15962,7 @@ function addon.settingsDesign.StyleDropdown(dropdown, label, nameText)
         local texture = name and _G[name .. suffix]
         if texture then texture:SetAlpha(0) end
     end
-    for _, texture in pairs({
-        type(button.GetNormalTexture) == "function" and button:GetNormalTexture(),
-        type(button.GetHighlightTexture) == "function" and button:GetHighlightTexture(),
-        type(button.GetPushedTexture) == "function" and button:GetPushedTexture(),
-        type(button.GetDisabledTexture) == "function" and button:GetDisabledTexture(),
-    }) do
-        if texture then texture:SetAlpha(0) end
-    end
+    addon.settingsDesign.HideNativeButtonTextures(button)
     button.statsProDropdown = dropdown
     button.statsProSurface = surface
     button.statsProText = text
@@ -16066,14 +16065,7 @@ function addon.settingsDesign.ApplySeparator(texture)
 end
 
 function addon.settingsDesign.StyleCloseButton(button)
-    for _, texture in pairs({
-        type(button.GetNormalTexture) == "function" and button:GetNormalTexture(),
-        type(button.GetHighlightTexture) == "function" and button:GetHighlightTexture(),
-        type(button.GetPushedTexture) == "function" and button:GetPushedTexture(),
-        type(button.GetDisabledTexture) == "function" and button:GetDisabledTexture(),
-    }) do
-        if texture then texture:SetAlpha(0) end
-    end
+    addon.settingsDesign.HideNativeButtonTextures(button)
     button:SetSize(addon.settingsDesign.tokens.geometry.minHitTarget,
         addon.settingsDesign.tokens.geometry.minHitTarget)
     local hover = button:CreateTexture(nil, "BACKGROUND")
@@ -16577,9 +16569,9 @@ function addon.settingsDesign.RequestResponsiveFrameResize()
         if type(applyManager) == "function" and (attempt == 1 or (attempt == 2 and profilesShown)) then
             pcall(applyManager)
         end
-        if welcomeShown then pcall(addon.hudPresets.ApplyWelcomeScale, welcome) end
-        if noticeShown then pcall(addon.sharedFonts.FitNotice, notice) end
-        if pickerShown then pcall(picker.FitViewport, picker.frame) end
+        if welcomeShown then pcall(addon.settingsDesign.FitRootFrame, welcome) end
+        if noticeShown then pcall(addon.settingsDesign.FitRootFrame, notice) end
+        if pickerShown then pcall(addon.settingsDesign.FitRootFrame, picker.frame) end
         if isLoaded then
             addon.panelEditRuntime.RefreshViewport()
             pcall(mainPanel.ApplyViewportFit, mainPanel)
@@ -16616,6 +16608,11 @@ function addon.settingsDesign.ApplyViewportScale(frame, width, height, parentSca
     local scale = math.min(1, (width - 32) / (frame:GetWidth() * parentScale),
         (height - 32) / (frame:GetHeight() * parentScale))
     if frame:GetScale() ~= scale then frame:SetScale(scale) end
+end
+
+function addon.settingsDesign.FitRootFrame(frame)
+    local design = addon.settingsDesign
+    design.ApplyViewportScale(frame, design.ReadUIParentWidth(), design.ReadUIParentHeight(), 1)
 end
 
 -- CreateConfigSlider: standard label-on-top + horizontal slider pattern used across
@@ -17365,11 +17362,6 @@ function addon.hudPresets.SuspendWelcomeForCombat()
     return true
 end
 
-function addon.hudPresets.ApplyWelcomeScale(frame)
-    addon.settingsDesign.ApplyViewportScale(frame, addon.settingsDesign.ReadUIParentWidth(),
-        addon.settingsDesign.ReadUIParentHeight(), 1)
-end
-
 function addon.hudPresets.BuildWelcome()
     if addon.hudPresets.welcome then return addon.hudPresets.welcome end
     local frame = CreateFrame("Frame", "StatsProQuickSetupWelcome", UIParent,
@@ -17439,7 +17431,7 @@ function addon.hudPresets.BuildWelcome()
         -- Card count drives the content footprint. Keep both actions and their
         -- bottom padding inside the window, including the sharing warning.
         frame:SetHeight(math.max(438, math.abs(actionY) + apply:GetHeight() + 22))
-        addon.hudPresets.ApplyWelcomeScale(frame)
+        addon.settingsDesign.FitRootFrame(frame)
         cancel:ClearAllPoints()
         cancel:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -220, actionY)
         apply:ClearAllPoints()
@@ -22268,11 +22260,6 @@ function addon.settingsUI.fontPicker.SchedulePendingRetry(self, generation, atte
     end)
 end
 
-function addon.settingsUI.fontPicker.FitViewport(frame)
-    local design = addon.settingsDesign
-    design.ApplyViewportScale(frame, design.ReadUIParentWidth(), design.ReadUIParentHeight(), 1)
-end
-
 function addon.settingsUI.fontPicker.Show(self)
     self.settingsUI.dropdownMenu.Hide(self)
     local picker = self.settingsUI.fontPicker
@@ -22290,7 +22277,7 @@ function addon.settingsUI.fontPicker.Show(self)
     self.windowLayers.Focus(self)
     local dropdown = picker.dropdown
     local button = _G["StatsProFontDropdownButton"] or dropdown.Button
-    picker.FitViewport(picker.frame)
+    self.settingsDesign.FitRootFrame(picker.frame)
     picker.frame:ClearAllPoints()
     if button then
         picker.frame:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)

@@ -1057,8 +1057,8 @@ function Invoke-SelfTest {
             $tocPath = Join-Path $Fixture 'StatsPro_Forever.toc'
             $toc = [System.IO.File]::ReadAllText($tocPath)
             $toc = [regex]::Replace($toc, '(?m)^## Version:[^\r\n]+', "## Version: $($Tag.Substring(1))")
-            # This fixture exercises legacy joint uploads regardless of the
-            # checkout's current independent beta publication policy.
+            # Keep the legacy joint-release fixture on the beta channel.
+            $toc = [regex]::Replace($toc, '(?m)^## X-StatsPro-Channel:[^\r\n]+', '## X-StatsPro-Channel: beta')
             $toc = [regex]::Replace($toc, '(?m)^## X-StatsPro-Release-Policy:[^\r\n]+', '## X-StatsPro-Release-Policy: joint')
             [System.IO.File]::WriteAllText($tocPath, $toc)
             & (Join-Path $PSScriptRoot 'build-forever-package.ps1') -SourceRoot $Fixture -OutputRoot $Output

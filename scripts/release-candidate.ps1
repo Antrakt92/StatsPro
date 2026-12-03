@@ -319,6 +319,19 @@ function Export-ArchiveContractFiles {
     }
 }
 
+function ConvertTo-StatsProArchonUtcDate {
+    param([string]$Value)
+
+    $capturedAt = [datetime]::MinValue
+    $styles = [System.Globalization.DateTimeStyles]::AssumeUniversal -bor
+        [System.Globalization.DateTimeStyles]::AdjustToUniversal
+    if (-not [datetime]::TryParseExact(
+        $Value, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$capturedAt)) {
+        throw "Packaged Archon capturedAt '$Value' is not a valid YYYY-MM-DD date."
+    }
+    return $capturedAt
+}
+
 function Assert-ArchiveArchonFreshness {
     param(
         [string]$Archive,
@@ -376,15 +389,7 @@ function Assert-ArchiveArchonFreshness {
 
     $today = $TodayUtc.Date
     foreach ($match in $dateMatches) {
-        $capturedAt = [datetime]::MinValue
-        if (-not [datetime]::TryParseExact(
-            $match.Groups[1].Value,
-            'yyyy-MM-dd',
-            [System.Globalization.CultureInfo]::InvariantCulture,
-            [System.Globalization.DateTimeStyles]::AssumeUniversal,
-            [ref]$capturedAt)) {
-            throw "Packaged Archon capturedAt '$($match.Groups[1].Value)' is not a valid YYYY-MM-DD date."
-        }
+        $capturedAt = ConvertTo-StatsProArchonUtcDate -Value $match.Groups[1].Value
         $ageDays = [int]($today - $capturedAt.Date).TotalDays
         if ($ageDays -lt -1) {
             throw "Packaged Archon capturedAt '$($match.Groups[1].Value)' is in the future."
@@ -639,6 +644,10 @@ function Invoke-SelfTest {
                 -ArchonMaximumAgeDays -2)
         } "must be -1.*non-negative"
 
+        $captureDate = ConvertTo-StatsProArchonUtcDate -Value '2026-07-22'
+        if ($captureDate.Kind -ne [DateTimeKind]::Utc -or $captureDate -ne [datetime]::new(2026, 7, 22)) {
+            throw 'Date-only Archon capture did not retain UTC midnight.'
+        }
         New-TestZip -Path $archive -Tag $tag -CapturedAt @('2026-07-20')
         Assert-ThrowsMatch "stale Archon handoff rejected" {
             Assert-ArchiveArchonFreshness -Archive $archive -MaxAgeDays 3 -TodayUtc ([datetime]'2026-07-25')

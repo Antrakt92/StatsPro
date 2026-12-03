@@ -696,8 +696,17 @@ local function validate_snapshot(root, text, options, utc_date)
             end
         end
     end
-    local emittedSpecCount, unavailableSpecCount = 0, 0
+    local expectedSpecs = {}
+    for _, spec in ipairs(SPECS) do
+        local classSpecs = expectedSpecs[spec.classToken]
+        if not classSpecs then
+            classSpecs = {}
+            expectedSpecs[spec.classToken] = classSpecs
+        end
+        classSpecs[spec.specKey] = true
+    end
 
+    local emittedSpecCount, unavailableSpecCount = 0, 0
     for _, profileKey in ipairs(profileOrder) do
         local profile = root.snapshots[profileKey]
         if (root.schemaVersion == 3 or root.schemaVersion == 4 or root.schemaVersion == 5 or root.schemaVersion == 6) and profile == nil then
@@ -734,31 +743,28 @@ local function validate_snapshot(root, text, options, utc_date)
         validate_date(profile.capturedAt, profileContext .. ".capturedAt", options, today)
         expect_type(profile.specs, "table", profileContext .. ".specs")
 
-        local expectedClasses = {}
-        for _, spec in ipairs(SPECS) do
-            expectedClasses[spec.classToken] = true
-        end
-        if (root.schemaVersion ~= 5 and root.schemaVersion ~= 6) or profileKey ~= "raidMythic" then
-            expect_equal(count_keys(profile.specs), count_keys(expectedClasses), profileContext .. ".specs class count")
+        local allowsHeroicFallback = (root.schemaVersion == 5 or root.schemaVersion == 6) and profileKey == "raidMythic"
+        if not allowsHeroicFallback then
+            expect_equal(count_keys(profile.specs), count_keys(expectedSpecs), profileContext .. ".specs class count")
         end
         for classToken in pairs(profile.specs) do
-            if not expectedClasses[classToken] then
+            if not expectedSpecs[classToken] then
                 fail(profileContext .. ".specs has unexpected class " .. tostring(classToken))
             end
         end
 
-        local expectedSpecCounts = {}
-        for _, spec in ipairs(SPECS) do
-            expectedSpecCounts[spec.classToken] = (expectedSpecCounts[spec.classToken] or 0) + 1
-        end
-        for classToken, count in pairs(expectedSpecCounts) do
-            if (root.schemaVersion ~= 5 and root.schemaVersion ~= 6) or profileKey ~= "raidMythic" then
-                expect_type(profile.specs[classToken], "table", profileContext .. ".specs." .. classToken)
-                expect_equal(count_keys(profile.specs[classToken]), count, profileContext .. ".specs." .. classToken .. " spec count")
-            elseif profile.specs[classToken] ~= nil then
-                expect_type(profile.specs[classToken], "table", profileContext .. ".specs." .. classToken)
-                if count_keys(profile.specs[classToken]) > count then
-                    fail(profileContext .. ".specs." .. classToken .. " has too many specs")
+        for classToken, allowedSpecs in pairs(expectedSpecs) do
+            local classSpecs = profile.specs[classToken]
+            local classContext = profileContext .. ".specs." .. classToken
+            if not allowsHeroicFallback then
+                expect_type(classSpecs, "table", classContext)
+                expect_equal(count_keys(classSpecs), count_keys(allowedSpecs), classContext .. " spec count")
+            elseif classSpecs ~= nil then
+                expect_type(classSpecs, "table", classContext)
+                for specKey in pairs(classSpecs) do
+                    if not allowedSpecs[specKey] then
+                        fail(classContext .. " has unexpected spec " .. tostring(specKey))
+                    end
                 end
             end
         end
@@ -767,7 +773,7 @@ local function validate_snapshot(root, text, options, utc_date)
         for _, spec in ipairs(SPECS) do
             local specContext = profileContext .. ".specs." .. spec.classToken .. "." .. spec.specKey
             local specData = profile.specs[spec.classToken] and profile.specs[spec.classToken][spec.specKey]
-            if specData == nil and (root.schemaVersion == 5 or root.schemaVersion == 6) and profileKey == "raidMythic" then
+            if specData == nil and allowsHeroicFallback then
                 local heroic = root.snapshots.raidHeroic
                 local fallback = heroic and heroic.specs and heroic.specs[spec.classToken]
                     and heroic.specs[spec.classToken][spec.specKey]
@@ -1049,6 +1055,15 @@ local function run_self_test(parsedOptions)
     partialMythic.snapshots.raidMythic.specs.MAGE.frost = nil
     validate_snapshot(partialMythic, nil, options)
 
+    for _, schemaVersion in ipairs({ 5, 6 }) do
+        local unknownMythicSpec = clone(partialMythic)
+        unknownMythicSpec.schemaVersion = schemaVersion
+        unknownMythicSpec.snapshots.raidMythic.specs.MAGE.unknownSpec = {}
+        assert_throws("partial Mythic rejects unknown specialization in schema " .. schemaVersion, function()
+            validate_snapshot(unknownMythicSpec, nil, options)
+        end, "unexpected spec unknownSpec")
+    end
+
     local partialWithoutFallback = clone(partialMythic)
     partialWithoutFallback.snapshots.raidHeroic.specs.MAGE.frost = nil
     assert_throws("partial Mythic requires complete Heroic fallback coverage", function()
@@ -1192,6 +1207,10 @@ local function run_self_test(parsedOptions)
 
     assert_throws("negative max age rejected", function()
         parse_args({ "--max-age-days", "-1" })
+    end, "non-negative integer")
+
+    assert_throws("non-finite max age rejected", function()
+        parse_args({ "--max-age-days", "1e309" })
     end, "non-negative integer")
 
     assert_throws("fractional max age rejected", function()
@@ -1352,7 +1371,7 @@ function parse_args(argv)
             if not options.maxAgeDays then
                 fail("--max-age-days requires a number")
             end
-            if options.maxAgeDays < 0 or math.floor(options.maxAgeDays) ~= options.maxAgeDays then
+            if options.maxAgeDays ~= 0 and not is_finite_positive_integer(options.maxAgeDays) then
                 fail("--max-age-days must be a non-negative integer")
             end
         elseif arg == "--today" then

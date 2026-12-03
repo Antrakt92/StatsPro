@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.29.3 - 03-Dec-2026 — Layout, durability, and font fixes
+
+- Fixed overlapping labels and values in the Layout editor when HUD labels are hidden. The editor keeps its labels so you can identify each row.
+- The Layout editor cancels the drag if a live update replaces or hides the stat you grabbed.
+- Keep the last complete durability reading when equipped gear temporarily returns an empty result. Repair cost waits for a complete reading.
+- Keep the font picker and Shared Fonts notice within smaller game windows. The open notice follows language changes.
+- Prevent selecting or favoriting the wrong font when the font list refreshes during a click.
+- Health regeneration per second, HP5, and adaptive MP5 switch rates reliably when the game delays reporting that combat has started or ended.
+- Forever archives are built consistently across system languages.
+- Consolidated shared Settings code and Spanish translation tables.
+
 ## 1.29.2 - 03-Dec-2026 — HUD layout and live stat fixes
 
 - Fixed row dragging near the edges of the Layout grid so it preserves column alignment.

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.28.3 - 03-Dec-2026 — Layout, durability, and font fixes
+
+- Fixed overlapping labels and values in the Layout editor when HUD labels are hidden. The editor keeps its labels so you can identify each row.
+- The Layout editor cancels the drag if a live update replaces or hides the stat you grabbed.
+- Keep the last complete durability reading when equipped gear temporarily returns an empty result. Repair cost waits for a complete reading.
+- Keep the font picker and Shared Fonts notice within smaller game windows. The open notice follows language changes.
+- Prevent selecting or favoriting the wrong font when the font list refreshes during a click.
+- The Armor tooltip in Settings reads current damage reduction even when Armor is disabled on the HUD.
+- Improved validation of Archon snapshots and CurseForge game versions during packaging.
+- Consolidated shared Settings code and Spanish translation tables.
+
 ## 1.28.2 - 03-Dec-2026 — HUD layout and live stat fixes
 
 - Fixed row dragging near the edges of the Layout grid so it preserves column alignment.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.29.2 - 03-Dec-2026 — HUD layout and live stat fixes
+
+- Fixed row dragging near the edges of the Layout grid so it preserves column alignment.
+- Fixed HUD cell placement when custom positions collide, including layouts with a Repair row.
+- The Layout editor continues to show current values when the HUD is hidden.
+- The Spirit tooltip distinguishes casting mana regeneration from normal mana regeneration.
+
 ## 1.29.1 - 03-Dec-2026 — Forever release channel
 
 - The Forever build now uses the standard release channel on CurseForge and Wago.

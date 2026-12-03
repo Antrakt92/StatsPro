@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.28.2 - 03-Dec-2026 — HUD layout and live stat fixes
+
+- Fixed row dragging near the edges of the Layout grid so it preserves column alignment.
+- Fixed HUD cell placement when custom positions collide, including layouts with a Repair row.
+- The Layout editor continues to show current values when the HUD is hidden.
+- Movement Speed now keeps its last known visibility when the game restricts the current value and Hide Zero Values is enabled.
+
 ## 1.28.1 - 03-Dec-2026 — Archon target refresh
 
 - Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.

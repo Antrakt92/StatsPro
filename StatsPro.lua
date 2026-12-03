@@ -20942,6 +20942,24 @@ function addon.hudLayout.BuildEditor(context, cursor)
 
     local refresh
     local outer = context.scrollFrame
+    local function rememberPress(handle, x, y)
+        press = { handle = handle, rowID = handle.rowID, key = handle.key, x = x, y = y }
+    end
+
+    local function takePress(handle)
+        if not press or press.handle ~= handle then return end
+        local gesture = press
+        press = nil
+        -- A live refresh may reuse this frame for another row or column while held.
+        if handle:IsVisible() and gesture.rowID == handle.rowID and gesture.key == handle.key then
+            return gesture
+        end
+    end
+
+    local function releasePress(handle, mouseButton)
+        if mouseButton == "LeftButton" and press and press.handle == handle then press = nil end
+    end
+
     local function routeWheel(frame)
         frame:EnableMouseWheel(true)
         frame:SetScript("OnMouseWheel", function(_, delta)
@@ -21037,7 +21055,8 @@ function addon.hudLayout.BuildEditor(context, cursor)
         handle.highlight:SetColorTexture(0.25, 0.66, 0.96, 0.38)
         handle.highlight:Hide()
         local function start()
-            if not writable() or drag or cellDrag or previewOnly or not handle.rowID then return end
+            if not writable() or drag or cellDrag or previewOnly
+                or not handle:IsVisible() or not handle.rowID then return end
             if syncOwner() then refresh(); return end
             local x, y = point()
             if not x then return end
@@ -21045,7 +21064,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
             if handle.rowID ~= "showRepairCost" or handle.key == "l" then alignmentColumn = handle.key end
             highlightCells()
             refreshAlignment()
-            press = { handle = handle, x = x, y = y }
+            rememberPress(handle, x, y)
         end
         handle:SetScript("OnMouseDown", function(_, mouseButton)
             if mouseButton == "LeftButton" then start() end
@@ -21071,11 +21090,11 @@ function addon.hudLayout.BuildEditor(context, cursor)
             guide:Show()
         end
         handle:SetScript("OnDragStart", function()
+            local gesture = takePress(handle)
+            if not gesture then return end
             if not writable() or drag or cellDrag or previewOnly then return end
-            if not press or press.handle ~= handle then start() end
-            if not press or press.handle ~= handle or not handle.rowID then return end
             finishGapGesture()
-            cellDrag, press = press, nil
+            cellDrag = gesture
             cellDrag.offsetX, cellDrag.offsetY = handle.offsetX, handle.offsetY
             cellDrag.dx, cellDrag.dy = handle.offsetX, handle.offsetY
             cellDrag.before = model.Encode(draft)
@@ -21102,7 +21121,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         handle:SetScript("OnDragStop", finish)
         handle:SetScript("OnMouseUp", function(_, mouseButton)
             if mouseButton == "LeftButton" then
-                press = nil
+                releasePress(handle, mouseButton)
                 finish()
             end
         end)
@@ -21212,9 +21231,17 @@ function addon.hudLayout.BuildEditor(context, cursor)
             selected, selectedCell = self.rowID, nil
             refresh()
         end)
+        button:SetScript("OnMouseDown", function(self, mouseButton)
+            if mouseButton ~= "LeftButton" or not writable() or drag or cellDrag
+                or previewOnly or not self:IsVisible() or not self.rowID then return end
+            if syncOwner() then refresh(); return end
+            rememberPress(self)
+        end)
+        button:SetScript("OnMouseUp", releasePress)
         button:SetScript("OnDragStart", function(self)
-            if not writable() or not self.rowID or cellDrag then return end
-            local source = self.rowID
+            local gesture = takePress(self)
+            if not gesture or not writable() or drag or cellDrag or previewOnly then return end
+            local source = gesture.rowID
             if syncOwner() then refresh(); return end
             finishGapGesture()
             if not positions[source] then return end
@@ -21229,9 +21256,10 @@ function addon.hudLayout.BuildEditor(context, cursor)
         end)
         button:SetScript("OnDragStop", function()
             local source = drag
+            if not source then return end
             local target, after = dragTarget()
             resetDrag()
-            if not source or not target or not writable() then return end
+            if not target or not writable() then return end
             if syncOwner() or selected ~= source then refresh(); return end
             local before = model.Encode(draft)
             model.MoveRow(draft, rows, source, target, after)

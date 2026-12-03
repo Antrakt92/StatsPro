@@ -1084,6 +1084,38 @@ for _, forever in ipairs({ false, true }) do
     local firstValue = env.StatsProLayoutEditorRow1V.region
     check(first and second and first.rowID == "showStamina" and second.rowID == "showItemLevel",
         tostring(forever) .. ": grid order is " .. tostring(first and first.rowID) .. ", " .. tostring(second and second.rowID))
+    local function mouseDown(control) control:GetScript("OnMouseDown")(control, "LeftButton") end
+    local function mouseUp(control) control:GetScript("OnMouseUp")(control, "LeftButton") end
+    local function beginDrag(control)
+        mouseDown(control)
+        fire(control, "OnDragStart")
+    end
+    local editor = env.StatsProLayoutEditor
+    local valueHandle = env.StatsProLayoutEditorRow1V
+    for _, held in ipairs({ valueHandle, first }) do
+        mouseDown(held)
+        db.showStamina = false
+        test.cacheSettings()
+        check(addon:RunUpdateStatsSafe() and held.rowID == "showItemLevel",
+            "live HUD refresh reuses a held handle after its stat disappears")
+        fire(held, "OnDragStart")
+        check(not editor:GetScript("OnUpdate"), "a stale press cannot start a drag on the replacement stat")
+        mouseUp(held)
+        db.showStamina = true
+        test.cacheSettings()
+        check(addon:RunUpdateStatsSafe(), "restore original HUD rows")
+    end
+    local labelHandle = env.StatsProLayoutEditorRow1L
+    mouseDown(labelHandle)
+    db.labelStyle = "hidden"
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe() and not labelHandle:IsVisible(), "hiding labels retires the held cell")
+    fire(labelHandle, "OnDragStart")
+    check(not editor:GetScript("OnUpdate"), "a hidden cell cannot start dragging")
+    mouseUp(labelHandle)
+    db.labelStyle = "full"
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "restore full labels")
     local function labelLeft()
         local point, parent, relativePoint, x = firstLabel:GetPoint()
         check(parent == first and relativePoint == "LEFT", "label uses the row as its position reference")
@@ -1141,7 +1173,6 @@ for _, forever in ipairs({ false, true }) do
         forwarded = forwarded + delta
         frame:SetVerticalScroll(frame:GetVerticalScroll() - delta * 20)
     end)
-    local editor = env.StatsProLayoutEditor
     check(not env.StatsProLayoutEditorScroll and not env.StatsProLayoutEditorScrollBar,
         "the editor has no nested scroller")
     local originalScroll = outer:GetVerticalScroll()
@@ -1205,7 +1236,7 @@ for _, forever in ipairs({ false, true }) do
     check((db.hudLayout or "") == "", "cell movements edit a draft until Apply")
     x, y = 5, 190
     local before = test.panelVisualState()
-    fire(second, "OnDragStart")
+    beginDrag(second)
     local marker = env.StatsProLayoutEditorDropMarker
     check(marker:IsShown() and marker:GetWidth() == grid:GetWidth(),
         "a valid drop shows a full-width insertion line above the row buttons")
@@ -1216,7 +1247,7 @@ for _, forever in ipairs({ false, true }) do
     local getOuterHeight = outer.GetHeight
     outer.GetHeight = function() return grid:GetHeight() end
     x, y = grid:GetWidth() - 5, 200 - second:GetHeight() * 1.75
-    fire(first, "OnDragStart")
+    beginDrag(first)
     check(marker:IsShown() and marker:GetHeight() == 2, "the right edge also shows a row insertion line")
     fire(first, "OnDragStop")
     check(first.rowID == "showStamina" and firstLabel.justifyH == "CENTER",
@@ -1264,7 +1295,7 @@ for _, forever in ipairs({ false, true }) do
     local height = outer:GetHeight()
     outerRange = 500
     x, y = math.floor(grid:GetWidth() * 0.5), 200 - height + 2
-    fire(first, "OnDragStart")
+    beginDrag(first)
     editor:GetScript("OnUpdate")(editor, 0.05)
     check(outer:GetVerticalScroll() == originalScroll + 10, "edge dragging scrolls the whole tab")
     combat = true

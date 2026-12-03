@@ -266,6 +266,18 @@ for _,forever in ipairs({false,true}) do
     pending.sharedFonts.marker.scripts.OnClick()
     check(pending.sharedFonts.notice:IsVisible(),'pending campaign may be opened manually over own Settings')
     check(pendingEnv.StatsProDB.account.sharedFontsNotice==nil,'manual opening does not acknowledge pending campaign')
+    local language = pendingEnv.StatsProLanguageDropdown
+    language.dropdownInit()
+    for _, row in ipairs(language.dropdownEntries) do
+        if row.value == 'ruRU' then row.func(); break end
+    end
+    local notice = pending.sharedFonts.notice
+    check(notice:IsVisible(), 'language changes keep the manual notice open')
+    check(notice.title:GetText()==pending.sharedFonts.Message('ruRU','title'), 'open font notice title follows the selected language')
+    check(notice.body:GetText()==pending.sharedFonts.Message('ruRU','missing'), 'open font notice body follows the selected language')
+    check(notice.close:GetText()==pending.sharedFonts.Message('ruRU','gotIt'), 'open font notice close action follows the selected language')
+    check(notice.copy:GetText()==pending.sharedFonts.Message('ruRU','copyLink'), 'open font notice link action follows the selected language')
+    check(pendingEnv.StatsProDB.account.sharedFontsNotice==nil,'language change does not acknowledge the campaign')
     pending.sharedFonts.notice.close.scripts.OnClick()
     check(pendingEnv.StatsProDB.account.sharedFontsNotice=='acknowledged','manual confirmation persists pending campaign')
 end

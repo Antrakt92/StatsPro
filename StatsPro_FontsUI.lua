@@ -35,6 +35,7 @@ function shared.Guidance()
     return nil, false
 end
 function shared.UpdateGuidance()
+    if visible(shared.notice) then shared.UpdateNoticeAction() end
     local marker = shared.marker
     if not marker then return end
     local text, warning = shared.Guidance()
@@ -68,6 +69,8 @@ end
 function shared.UpdateNoticeAction()
     local frame = shared.notice
     if not frame or not frame.sharedFontsReady then return end
+    frame.title:SetText(message('title'))
+    frame.close:SetText(message('gotIt'))
     local body = message(packageKey(true))
     if shared.status == 'available' then
         local guidance, warning = shared.Guidance()
@@ -147,14 +150,11 @@ function shared.ShowNotice(confirm, suspend)
             if not visible(frame) or not visible(copy) then return end
             local action = frame.action
             if action == 'enable' then
-                local result = shared.EnableProvider()
+                shared.EnableProvider()
                 shared.UpdateGuidance()
-                if result == 'available' then shared.HideNotice()
-                else shared.UpdateNoticeAction() end
             elseif action == 'reload' then
                 shared.ReloadProvider()
                 shared.UpdateGuidance()
-                shared.UpdateNoticeAction()
             elseif action == 'copy' then shared.CopyLink(frame.confirm) end
         end)
         frame.copy = copy
@@ -175,9 +175,6 @@ function shared.ShowNotice(confirm, suspend)
     end
     frame.sharedFontsReady = true
     frame.confirm, frame.suspend = confirm, suspend
-    frame.title:SetText(message('title'))
-    frame.body:SetText(message(packageKey(true)))
-    frame.close:SetText(message('gotIt'))
     shared.UpdateNoticeAction()
     frame:SetPropagateKeyboardInput(true)
     _G.AntraktWindowLayers.Register(frame)

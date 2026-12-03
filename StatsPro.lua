@@ -15661,7 +15661,7 @@ function addon.settingsDesign.AddRetailStatDetails(key, add)
     if addon.critRuntime.HasUnsettledSpecIdentity() then return end
     local percent, ratingCR
     if key == "showArmor" then
-        percent = cached.armorDRCurrent
+        percent = ReadArmorDamageReduction()
     elseif key == "showVersatility" then
         ratingCR = CR_VERSATILITY_DAMAGE_DONE
         local bonus = safeCall(GetCombatRatingBonus, ratingCR)

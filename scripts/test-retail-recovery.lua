@@ -3229,3 +3229,48 @@ do
     assert(plain(rating) == "65.0%", "durability uses the new complete scan")
     print(flavor .. " gear HUD freshness regressions passed")
 end
+
+
+if not forever then
+    local combat, reduction, reads = false, 0.3, 0
+    local secretReduction = {}
+    local env, addon, test = loadStatsPro("enUS", {
+        unitGUID = function() return "Player-ArmorSettings" end,
+        specIndex = 1, specID = 64,
+        inCombatLockdown = function() return combat end,
+        issecretvalue = function(value) return rawequal(value, secretReduction) end,
+        unitArmor = function() reads = reads + 1; return 0, 5000 end,
+        unitEffectiveLevel = function() return 90 end,
+        getArmorEffectiveness = function() return reduction end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings = test.profileState().settings
+    settings.showDefensive, settings.showArmor = true, false
+    test.cacheSettings()
+    local function armorTooltip()
+        local displayed
+        addon.settingsDesign.AddRetailStatDetails("showArmor", function(label, value)
+            assert(label == "Current:", "the armor tooltip labels the clean live result")
+            displayed = value
+        end)
+        return displayed
+    end
+    local before = reads
+    assert(addon:RunUpdateStatsSafe() and reads == before, "hidden Armor skips ticker reads")
+    assert(armorTooltip() == "30.00%" and reads == before + 1, "unchecked Armor shows its live effect when hovered")
+    settings.showArmor = true
+    test.cacheSettings()
+    assert(addon:RunUpdateStatsSafe())
+    settings.showDefensive, reduction = false, 0.45
+    test.cacheSettings()
+    before = reads
+    assert(addon:RunUpdateStatsSafe() and reads == before, "hidden Defensive Stats skips ticker reads")
+    assert(armorTooltip() == "45.00%" and reads == before + 1, "hidden Defensive Stats does not make the Armor tooltip stale")
+    reduction = secretReduction
+    assert(armorTooltip() == nil, "restricted Armor does not display prior damage reduction as current")
+    combat = true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    before = reads
+    assert(armorTooltip() == nil and reads == before, "Armor tooltip respects combat restrictions before protected calls")
+    print("Retail Armor Settings tooltip live-read regressions passed")
+end

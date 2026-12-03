@@ -20845,6 +20845,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local gapGesture, previewOnly, hudPreview
     local fit = 1
     local alignmentColumn = "l"
+    local hiddenCaption = {}
     local columnNames = { l = "Stats", r = "Rating", v = "Values" }
     local cellDrag, selectedCell, press
     local grid = CreateFrame("Frame", "StatsProLayoutEditorGrid", editor)
@@ -21289,6 +21290,36 @@ function addon.hudLayout.BuildEditor(context, cursor)
                 hudPreview.cachedLabelH, hudPreview.cachedRatingH, hudPreview.cachedValueH = nil, nil, nil
             end
         end
+        -- Labels hidden on the HUD still identify draggable values in the grid.
+        -- Reserve their space outside the measured HUD bounds used for cell moves.
+        local captionWidth, captions = 0, nil
+        if labelStyle == "hidden" and not previewOnly and #rows > 0 then
+            captions = {}
+            for index, row in ipairs(rows) do captions[index] = L(model.ids[row.id]) end
+            local sample = table.concat(captions, "\n")
+            local maxCaptionWidth = math.floor(maxGridWidth * 0.4)
+            local probe = hiddenCaption.probe
+            if not probe then
+                probe = editor:CreateFontString("StatsProLayoutEditorHiddenCaptionProbe", "OVERLAY", "GameFontNormal")
+                probe:Hide()
+                hiddenCaption.probe = probe
+            end
+            local font, size, flags = source.appliedFont, source.appliedSize, source.appliedFontFlags
+            local fontChanged = hiddenCaption.font ~= font or hiddenCaption.size ~= size or hiddenCaption.flags ~= flags
+            if hiddenCaption.text ~= sample or fontChanged then
+                local fontReady = not fontChanged or not font or addon.fontRuntime.setRegionFont(probe, font, size, flags)
+                local measured
+                if fontReady then
+                    probe:SetText(sample)
+                    measured = MeasuredOrCached(probe, nil, "GetUnboundedStringWidth", maxCaptionWidth)
+                    hiddenCaption.text, hiddenCaption.font, hiddenCaption.size, hiddenCaption.flags =
+                        sample, font, size, flags
+                end
+                hiddenCaption.width = measured and measured > 0 and math.min(math.ceil(measured), maxCaptionWidth)
+                    or maxCaptionWidth
+            end
+            captionWidth = hiddenCaption.width
+        end
         hudPreview.previewLayout = draft
         hudPreview.editGeometry, hudPreview.editPositions = nil, nil
         hudPreview.frame:SetScale(1)
@@ -21301,12 +21332,12 @@ function addon.hudLayout.BuildEditor(context, cursor)
         RenderBucket(hudPreview, bucket)
         local geometry = hudPreview.editGeometry
         local measuredWidth = geometry and hudPreview.frame:GetWidth() or 80
-        local gripInset = 28
-        fit = math.min(1, (maxGridWidth - gripInset - gridPadding) / math.max(measuredWidth, 1))
-        local leftPad = gripInset
+        local leftPad = 28 + captionWidth
+        fit = math.min(1, (maxGridWidth - leftPad - gridPadding) / math.max(measuredWidth, 1))
         local span = leftPad + measuredWidth * fit + gridPadding
         local labelSpec = geometry and geometry.columns[1]
-        local seamX = labelSpec and labelSpec.width > 0
+        local seamX = captions and leftPad - 7
+            or labelSpec and labelSpec.width > 0
             and leftPad + (labelSpec.x + labelSpec.width + draft.columnGap * 0.5) * fit
         local sampleSize = math.max(1, math.floor((source.appliedSize or cached.fontSize or defaults.fontSize) * fit + 0.5))
         rowHeight = math.max(22, sampleSize + 6)
@@ -21373,7 +21404,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
                 local label = sourceIndex and block.labels[sourceIndex] or block.repairLabelStr
                 local rating = sourceIndex and displayText(block.ratings[sourceIndex]) or ""
                 local value = sourceIndex and displayText(block.values[sourceIndex]) or displayText(block.repairStr)
-                labelText = labelStyle == "hidden" and ("|cff8398ad" .. L(model.ids[row.id]) .. "|r")
+                labelText = captions and ("|cff8398ad" .. captions[index] .. "|r")
                     or displayText(label)
                 ratingText, valueText = splitNumbers and rating or "", splitNumbers and value or (rating .. value)
             end
@@ -21385,7 +21416,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
             local boxes = hudPreview.editPositions and hudPreview.editPositions[row.id]
             cell.label:ClearAllPoints()
             cell.label:SetPoint("LEFT", cell.button, "LEFT", 14, 0)
-            cell.label:SetWidth(labelWidth - 22)
+            cell.label:SetWidth(captions and captionWidth or labelWidth - 22)
             cell.label:SetJustifyH("LEFT")
             positionCell(cell.handles[1], row, "l", boxes and boxes.l, leftPad, rowTop)
             positionCell(cell.handles[2], row, "r", splitNumbers and boxes and boxes.r, leftPad, rowTop)

@@ -1040,14 +1040,26 @@ for _, forever in ipairs({ false, true }) do
         end
     end
     local createFrame = env.CreateFrame
+    local previewLabel, hiddenCaptionSample
     env.CreateFrame = function(frameType, name, ...)
         local frame = createFrame(frameType, name, ...)
-        if name == "StatsProLayoutHUDPreview" then
+        if name == "StatsProLayoutEditor" then
+            local makeText = frame.CreateFontString
+            frame.CreateFontString = function(owner, regionName, ...)
+                local region = makeText(owner, regionName, ...)
+                if regionName == "StatsProLayoutEditorHiddenCaptionProbe" then
+                    hiddenCaptionSample = region
+                    mockCellWidth(region)
+                end
+                return region
+            end
+        elseif name == "StatsProLayoutHUDPreview" then
             local measure, index = frame.CreateFontString, 0
             frame.CreateFontString = function(owner, ...)
                 local region = measure(owner, ...)
                 index = index + 1
                 region.statsProWidthOverride = widths[index]
+                if index == 1 then previewLabel = region end
                 if index == 6 then mockCellWidth(region) end
                 return region
             end
@@ -1425,6 +1437,35 @@ for _, forever in ipairs({ false, true }) do
     local previousLayout = assert(addon.profileTransfer.Parse(previousCode))
     local keptLayout = assert(addon.profileTransfer.BuildImportedSettings(db, previousLayout, { layout = true }))
     check(keptLayout.hudLayout == db.hudLayout, "a layout code with no custom field preserves the destination layout")
+
+    db.hudLayout, db.labelStyle, db.showRepairCost = nil, "hidden", false
+    db.showRating, db.showPercentage = false, true
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "hidden-label mode refreshes the grid")
+    local ghostLabel = env.StatsProLayoutEditorRow1L.region
+    local numericHandle = env.StatsProLayoutEditorRow1V
+    local ghostRight = xOffset(ghostLabel) + ghostLabel:GetWidth()
+    check(ghostLabel:GetText():find("Stamina", 1, true) and numericHandle:IsShown()
+        and ghostRight + 2 <= numericHandle.hitLeft,
+        "an editor-only hidden-label caption has space before the value")
+    check(numericHandle.contentLeft > ghostRight and grid:GetWidth() <= editor:GetWidth(),
+        "the ghost captions stay outside the draggable area and inside the grid")
+    hiddenCaptionSample.GetUnboundedStringWidth = function() return editor:GetWidth() * 2 end
+    env.StatsProDB.account.forceLocale = "deDE"
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "localized hidden-label captions refresh")
+    ghostRight = xOffset(ghostLabel) + ghostLabel:GetWidth()
+    check(ghostLabel:GetText():find("Ausdauer", 1, true)
+        and ghostLabel:GetWidth() <= math.floor(editor:GetWidth() * 0.4)
+        and ghostRight + 2 <= numericHandle.hitLeft and grid:GetWidth() <= editor:GetWidth(),
+        "a long translated caption stays in its capped column and does not expand the grid")
+    local compactHudWidth = test.panelVisualState().mainFrameWidth
+    local ghostGridWidth = grid:GetWidth()
+    fire(env.StatsProLayoutEditorpreview, "OnClick")
+    check(not first:IsShown() and grid:GetWidth() < ghostGridWidth
+        and not previewLabel:GetText():find("Ausdauer", 1, true)
+        and test.panelVisualState().mainFrameWidth == compactHudWidth,
+        "HUD Preview stays compact and does not display editor-only captions")
 end
 
 print('Settings menus: ' .. checks .. ' checks passed')

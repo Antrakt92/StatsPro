@@ -5247,7 +5247,6 @@ addon.dbRuntime = {
     mode = "legacy",
     version = 0,
     versionDisplay = "0",
-    warned = false,
     warnedMode = nil,
     rootRef = nil,
     activeAccount = nil,
@@ -6929,7 +6928,6 @@ function addon.dbRuntime.Refresh(forceFullValidation)
         addon.dbRuntime.generation = addon.dbRuntime.generation + 1
     end
     if not addon.dbRuntime.readOnly then
-        addon.dbRuntime.warned = false
         addon.dbRuntime.warnedMode = nil
     end
     return root
@@ -6988,7 +6986,6 @@ end
 function addon.dbRuntime.ShowReadOnlyGuidance(showGuidance)
     local mode = addon.dbRuntime.mode
     if showGuidance == true and addon.dbRuntime.warnedMode ~= mode then
-        addon.dbRuntime.warned = true
         addon.dbRuntime.warnedMode = mode
         if mode == "corrupt" then
             PrintMsg(L("StatsPro saved data is corrupted and remains read-only. Use /ss wipe outside combat to reset it."))
@@ -9183,7 +9180,7 @@ function addon.profileOps.ImportTransferToContext(
         end
 
         local character = root.characters[guid]
-        if not targetProfileID or not target or not character
+        if not character
             or not addon.dbRuntime.IsCleanType(specID, "number") then
             return nil, "missing-context"
         end

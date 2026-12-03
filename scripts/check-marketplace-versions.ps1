@@ -441,6 +441,11 @@ function Invoke-SelfTest {
     Assert-ThrowsMatch "duplicate CurseForge version rejected" {
         [void](Resolve-StatsProCurseForgeVersionIdMap -Json '[{"id":1,"gameVersionTypeID":517,"name":"12.1.0"},{"id":2,"gameVersionTypeID":517,"name":"12.1.0"}]' -RequiredVersions $versions)
     } "12\.1\.0"
+    Assert-ThrowsMatch "distinct CurseForge versions cannot share a canonical ID" {
+        [void](Resolve-StatsProCurseForgeVersionIdMap `
+            -Json '[{"id":120100,"gameVersionTypeID":517,"name":"12.1.0"},{"id":"120100","gameVersionTypeID":517,"name":"12.1.5"}]' `
+            -RequiredVersions $dualVersions)
+    } "duplicate game version ID"
     foreach ($invalidId in @('1.5', 'true', '1e3')) {
         Assert-ThrowsMatch "non-Int32 CurseForge version id '$invalidId' rejected" {
             [void](Resolve-StatsProCurseForgeVersionIdMap `

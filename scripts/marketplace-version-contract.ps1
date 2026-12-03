@@ -184,6 +184,7 @@ function Resolve-StatsProCurseForgeVersionIdMap {
         throw 'Forever publication requires exact game version 1.60.1.'
     }
     $ids = @()
+    $seenIds = [System.Collections.Generic.HashSet[int]]::new()
     foreach ($version in @($RequiredVersions)) {
         $versionMatches = @($items | Where-Object {
             [string]$_.name -ceq $version -and [int]$_.gameVersionTypeID -eq $typeId
@@ -201,6 +202,9 @@ function Resolve-StatsProCurseForgeVersionIdMap {
             -not [int]::TryParse([string]$rawId, [ref]$id) -or
             $id -le 0) {
             throw "CurseForge version '$version' has an invalid positive Int32 id."
+        }
+        if (-not $seenIds.Add($id)) {
+            throw "CurseForge version '$version' resolves to duplicate game version ID $id."
         }
         $ids += $id
     }

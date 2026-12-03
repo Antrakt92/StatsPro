@@ -13730,6 +13730,10 @@ tickerFrame:SetScript("OnUpdate", function(self, elapsed)
         profile.foreverStarterTickRetry = nil
         starterRetry()
     end
+    local forever = addon.forever
+    if forever.regenCombatTickRetry then
+        addon.AdvanceTickerFallback(forever, "regenCombatTickRetry", elapsed)
+    end
     if not isLoaded then return end
     local font = addon.fontRuntime
     if font.pendingSavedFontTickRetry or font.catalogLocaleTickRetry then

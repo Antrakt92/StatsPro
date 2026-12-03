@@ -399,16 +399,12 @@ end
 local regenCombatHint
 
 function F.NoteRegenCombatTransition(inCombat)
-    -- Bridge event/API ordering for one HUD refresh. A missing or spurious event
-    -- must not keep this row on the wrong rate for the rest of the session.
+    -- Bridge event/API ordering briefly, even if the native expiry timer is rejected.
     local hint = { inCombat = inCombat }
     regenCombatHint = hint
-    local timer = C_Timer
-    if type(timer) ~= "table" or type(timer.After) ~= "function" or not pcall(timer.After, 1, function()
+    F.regenCombatTickRetry = addon.ArmTickerFallback(1, function()
         if regenCombatHint == hint then regenCombatHint = nil end
-    end) then
-        regenCombatHint = nil
-    end
+    end)
 end
 
 local function ReadRegenCombatState()

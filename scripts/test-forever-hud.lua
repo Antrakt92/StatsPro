@@ -659,6 +659,56 @@ do
         "Retail has no HP regeneration setting or transfer field")
 end
 do
+    local combat = false
+    local regenEnv, _, regenTest = fixtures.loadStatsPro("enUS", {
+        forever = true,
+        unitGUID = function() return "Player-ForeverRegenTimer" end,
+        inCombatLockdown = function() return combat end,
+        foreverAPIs = {
+            GetManaRegen = function() return 6, 1 end,
+            GetHealthRegen = function() return 7, 3 end,
+        },
+    })
+    regenEnv.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings = regenTest.profileState().settings
+    settings.showTertiary = true
+    settings.showHealthRegen, settings.showHealthRegenHP5 = true, true
+    settings.showManaRegenMP5, settings.showCastingManaRegenMP5 = true, false
+    regenTest.cacheSettings()
+    local nativeAfter, rejectedCallbacks = regenEnv.C_Timer.After, {}
+    regenEnv.C_Timer.After = function(delay, callback)
+        if delay == 1 then
+            rejectedCallbacks[#rejectedCallbacks + 1] = callback
+            error("regen hint timer rejected")
+        end
+        nativeAfter(delay, callback)
+    end
+    local function expectRates(hp, hp5, mp5, phase)
+        local utility = regenTest.buildRenderBlocks()[3]
+        check(hasStat(utility, "Health Regen / sec", hp)
+            and hasStat(utility, "Health Regen / 5 sec", hp5)
+            and hasStat(utility, "Mana Regen / 5 sec", mp5),
+            phase)
+    end
+    regenEnv.__fireEvent("PLAYER_REGEN_DISABLED")
+    expectRates("3.00", "15.00", "5.00", "a rejected timer still bridges delayed combat entry")
+    tickHUD(regenEnv, 1.1)
+    expectRates("7.00", "35.00", "30.00", "the ticker expires an unconfirmed combat entry")
+    combat = true
+    regenEnv.__fireEvent("PLAYER_REGEN_ENABLED")
+    expectRates("7.00", "35.00", "30.00", "a rejected timer still bridges delayed combat exit")
+    tickHUD(regenEnv, 1.1)
+    expectRates("3.00", "15.00", "5.00", "the ticker expires an unconfirmed combat exit")
+    regenEnv.__fireEvent("PLAYER_REGEN_ENABLED")
+    combat = false
+    regenEnv.__fireEvent("PLAYER_REGEN_DISABLED")
+    rejectedCallbacks[3]()
+    expectRates("3.00", "15.00", "5.00", "an older expiry cannot clear the latest combat event")
+    tickHUD(regenEnv, 1.1)
+    rejectedCallbacks[4]()
+    expectRates("7.00", "35.00", "30.00", "a late native callback cannot replay a ticker expiry")
+end
+do
     local readable, dead, inCombat, rejectHaste = false, false, false, false
     local haste, power = 25, 84
     local crit, noHit = 7, false

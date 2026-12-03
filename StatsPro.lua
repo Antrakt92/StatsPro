@@ -11558,13 +11558,13 @@ function addon.hudLayout.ResolveCells(bucket, layout, geometry, measure)
         local offset = offsets and offsets[box.key]
         if offset then
             local x = box.x + offset.x
-            local y, row = model.CellY(offset, box, geometry, bucket.layoutIDs)
+            local y, targetRow = model.CellY(offset, box, geometry, bucket.layoutIDs)
             local left = x + box.hitOffset
             if y and left >= 0 and left + box.hitWidth <= geometry.width
                 and y >= 0 and y <= math.max(geometry.repairY, (geometry.lastRow - 1) * pitch)
                 and (offset.x ~= 0 or y ~= box.y) then
                 box.dx, box.dy = offset.x, y - box.y
-                box.x, box.y, box.gridRow = x, y, row
+                box.x, box.y, box.gridRow = x, y, targetRow
             end
         end
         local group = box.dx and moved or fixed
@@ -13195,8 +13195,11 @@ local function BuildTertiaryLines(labels, ratings, values, tooltipRows)
             local ratingDisplay, lastRating
             local visibilityKey = not specUnsettled and def.showKey or nil
             local lastPercent = SAFE_NUM.LastRetailStatValue(visibilityKey, currentPercent)
-            local percentVisible = shouldShowUnknown(
-                    visibilityKey, forceUnknownPercent, cached.hideZeroTertiary)
+            -- A directly formatted Movement percentage is visible on the first read.
+            -- After a clean zero, keep the same Hide Zero decision through restrictions.
+            local percentVisible = (hasFormattedValue and
+                    (not visibilityKey or cached.cleanRowVisibility[visibilityKey] == nil))
+                or shouldShowUnknown(visibilityKey, forceUnknownPercent, cached.hideZeroTertiary)
                 or shouldShow(visibilityKey, val, cached.hideZeroTertiary,
                     cached.showPercentage and lastPercent or nil)
             local visible = percentAffectsVisibility and percentVisible

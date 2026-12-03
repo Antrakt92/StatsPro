@@ -659,7 +659,7 @@ local function parse_require_profiles(value)
     return required
 end
 
-local function validate_snapshot(root, text, options)
+local function validate_snapshot(root, text, options, utc_date)
     validate_spec_manifest()
     validate_runtime_spec_parity(options.statsProLua)
     validate_exact_keys(root, make_key_set({ "schemaVersion", "source", "snapshots" }), "StatsProArchonTargets")
@@ -670,7 +670,7 @@ local function validate_snapshot(root, text, options)
     expect_equal(root.source, "archon", "source")
     expect_type(root.snapshots, "table", "snapshots")
     -- Keep date-only freshness aligned with the release candidate's UTC calendar.
-    local today = date_to_day(parse_date(options.today or os.date("!%Y-%m-%d"), "today"))
+    local today = date_to_day(parse_date(options.today or (utc_date or os.date)("!%Y-%m-%d"), "today"))
     local profiles = root.schemaVersion == 2 and LEGACY_V2_PROFILES or PROFILES
     local profileOrder = root.schemaVersion == 2 and LEGACY_V2_PROFILE_ORDER or PROFILE_ORDER
     local profileCount = count_keys(root.snapshots)
@@ -1180,24 +1180,15 @@ local function run_self_test(parsedOptions)
     end, "4 day")
     validate_snapshot(make_valid_fixture("2024-03-04"), nil, leapBoundary)
 
-    local nativeDate, nativeTime = os.date, os.time
-    local beforeNoon = nativeTime({ year = 2026, month = 12, day = 7, hour = 1 })
-    os.date = function(format)
+    local function utc_december_7(format)
         expect_equal(format, "!%Y-%m-%d", "default freshness date format")
         return "2026-12-07"
     end
-    os.time = function(date)
-        return date and nativeTime(date) or beforeNoon
-    end
-    local ok, err = pcall(function()
-        local earlyMorningOptions = { maxAgeDays = 3, statsProLua = options.statsProLua }
-        validate_snapshot(make_valid_fixture("2026-12-04"), nil, earlyMorningOptions)
-        assert_throws("four calendar days are stale before noon", function()
-            validate_snapshot(make_valid_fixture("2026-12-03"), nil, earlyMorningOptions)
-        end, "4 day")
-    end)
-    os.date, os.time = nativeDate, nativeTime
-    if not ok then error(err, 0) end
+    local defaultDateOptions = { maxAgeDays = 3, statsProLua = options.statsProLua }
+    validate_snapshot(make_valid_fixture("2026-12-04"), nil, defaultDateOptions, utc_december_7)
+    assert_throws("four calendar days are stale using the default UTC date", function()
+        validate_snapshot(make_valid_fixture("2026-12-03"), nil, defaultDateOptions, utc_december_7)
+    end, "4 day")
 
     assert_throws("negative max age rejected", function()
         parse_args({ "--max-age-days", "-1" })

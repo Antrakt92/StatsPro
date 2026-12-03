@@ -9850,9 +9850,7 @@ do
     speedState = "secret-after-zero"
     ok, blocks = pcall(speedTest.buildRenderBlocks)
     check("render.speed_hide_zero_restricted.after_zero_no_error", ok, blocks)
-    eq("render.speed_hide_zero_restricted.after_zero_visible", #(blocks[3].labels or {}), 1)
-    eq("render.speed_hide_zero_restricted.after_zero_live_value",
-        blocks[3].ratings[1]:find(secretText, 1, true) ~= nil, true)
+    eq("render.speed_hide_zero_restricted.after_zero_hidden", #(blocks[3].labels or {}), 0)
 
     speedState = "clean-nonzero"
     ok, blocks = pcall(speedTest.buildRenderBlocks)
@@ -9884,9 +9882,7 @@ do
     speedState = "secret-after-zero"
     ok, blocks = pcall(speedTest.buildRenderBlocks)
     check("render.speed_hide_zero_restricted.dual_after_zero_no_error", ok, blocks)
-    eq("render.speed_hide_zero_restricted.dual_after_zero_visible", #(blocks[3].labels or {}), 1)
-    eq("render.speed_hide_zero_restricted.dual_after_zero_live_value",
-        blocks[3].values[1]:find(secretText, 1, true) ~= nil, true)
+    eq("render.speed_hide_zero_restricted.dual_after_zero_hidden", #(blocks[3].labels or {}), 0)
 
     settings.showPercentage = false
     speedTest.cacheSettings()

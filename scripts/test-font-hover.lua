@@ -8,6 +8,30 @@ local function check(ok, message)
 end
 
 for _, forever in ipairs({ false, true }) do
+    local env, addon = fixtures.loadStatsPro("enUS", {
+        forever = forever, uiParentWidth = 390, uiParentHeight = 270,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local picker = addon.settingsUI.fontPicker
+    picker.Show(addon)
+    local function fits(width, height)
+        local scale = picker.frame:GetScale()
+        return picker.frame:IsShown() and picker.frame:GetWidth() * scale <= width
+            and picker.frame:GetHeight() * scale <= height
+    end
+    check(fits(390, 270), "the font picker opens within a compact viewport")
+    env.UIParent:SetSize(300, 235)
+    env.__fireEvent("DISPLAY_SIZE_CHANGED")
+    env.__flushTimers(0.1)
+    check(fits(300, 235), "an open font picker fits after a viewport resize")
+    env.UIParent:SetSize(1200, 900)
+    env.__fireEvent("DISPLAY_SIZE_CHANGED")
+    env.__flushTimers(0.1)
+    check(picker.frame:GetScale() == 1, "the font picker restores its normal scale")
+end
+
+for _, forever in ipairs({ false, true }) do
     local fonts = {
         { name = "Hover A", path = "Interface\\AddOns\\Media\\HoverA.ttf" },
         { name = "Hover B", path = "Interface\\AddOns\\Media\\HoverB.ttf" },

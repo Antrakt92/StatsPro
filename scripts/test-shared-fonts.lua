@@ -126,12 +126,25 @@ for _, forever in ipairs({false,true}) do
     local env,addon,test=fixtures.loadStatsPro('enUS',{
         forever=forever, statsProDB={fontSize=14}, testSharedFontsNotice=true,
         inCombatLockdown=function() return combat end,
+        uiParentWidth=390, uiParentHeight=270,
     })
     addon.sharedFonts.snapshot.links={}
     env.__fireEvent('PLAYER_ENTERING_WORLD')
     env.__flushTimers(.6)
     local notice=assert(addon.sharedFonts.notice,'existing account builds transition notice')
     check(notice:IsVisible(),'transition is actually visible')
+    check(notice:GetWidth()*notice:GetScale() <= 390 and notice:GetHeight()*notice:GetScale() <= 270,
+        'the shared fonts notice opens within a compact viewport')
+    local function resizeNoticeViewport(width, height)
+        env.UIParent:SetSize(width, height)
+        env.__fireEvent('DISPLAY_SIZE_CHANGED')
+        env.__flushTimers(0.1)
+    end
+    resizeNoticeViewport(360, 240)
+    check(notice:IsVisible() and notice:GetWidth()*notice:GetScale() <= 360
+        and notice:GetHeight()*notice:GetScale() <= 240, 'visible shared fonts notice fits a small viewport')
+    resizeNoticeViewport(900, 600)
+    check(notice:GetScale()==1, 'visible shared fonts notice restores its normal scale')
     check(not notice.copy:IsEnabled(),'null marketplace URLs disable copy truthfully')
     check(env.StatsProDB.account.sharedFontsNotice==nil,'display does not acknowledge')
     combat=true;env.__fireEvent('PLAYER_REGEN_DISABLED')

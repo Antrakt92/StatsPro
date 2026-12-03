@@ -16628,8 +16628,9 @@ end
 
 function addon.settingsDesign.RequestResponsiveFrameResize()
     local welcome = addon.hudPresets.welcome
+    local fontNotice = addon.sharedFonts.notice
     if not isLoaded and not addon.settingsUI.frame and type(addon.profileUI.ApplyManagerSize) ~= "function"
-        and not (welcome and welcome:IsVisible()) then return end
+        and not (welcome and welcome:IsVisible()) and not (fontNotice and fontNotice:IsVisible()) then return end
     local attempt = 0
     local function refresh()
         attempt = attempt + 1
@@ -16654,6 +16655,10 @@ function addon.settingsDesign.RequestResponsiveFrameResize()
         local settingsShown = settingsFrame and settingsFrame:IsVisible()
         local profilesShown = (manager and manager:IsVisible()) or (operation and operation:IsVisible())
         local welcomeShown = welcome and welcome:IsVisible()
+        local notice = addon.sharedFonts.notice
+        local noticeShown = notice and notice:IsVisible()
+        local picker = addon.settingsUI.fontPicker
+        local pickerShown = picker.frame and picker.frame:IsVisible()
         local applyManager = addon.profileUI.ApplyManagerSize
         -- Give each shown window one fresh viewport read after the first pass.
         -- The sizing methods already skip the native resize at matching dimensions.
@@ -16664,12 +16669,14 @@ function addon.settingsDesign.RequestResponsiveFrameResize()
             pcall(applyManager)
         end
         if welcomeShown then pcall(addon.hudPresets.ApplyWelcomeScale, welcome) end
+        if noticeShown then pcall(addon.sharedFonts.FitNotice, notice) end
+        if pickerShown then pcall(picker.FitViewport, picker.frame) end
         if isLoaded then
             addon.panelEditRuntime.RefreshViewport()
             pcall(mainPanel.ApplyViewportFit, mainPanel)
             pcall(defensivePanel.ApplyViewportFit, defensivePanel)
         end
-        local retryWindows = attempt == 1 and (settingsShown or profilesShown or welcomeShown)
+        local retryWindows = attempt == 1 and (settingsShown or profilesShown or welcomeShown or noticeShown or pickerShown)
         if retryPositions or retryWindows then RunCoalesced("responsiveFrameSize", 0.1, refresh) end
     end
     RunCoalesced("responsiveFrameSize", 0, refresh)
@@ -22339,6 +22346,11 @@ function addon.settingsUI.fontPicker.SchedulePendingRetry(self, generation, atte
     end)
 end
 
+function addon.settingsUI.fontPicker.FitViewport(frame)
+    local design = addon.settingsDesign
+    design.ApplyViewportScale(frame, design.ReadUIParentWidth(), design.ReadUIParentHeight(), 1)
+end
+
 function addon.settingsUI.fontPicker.Show(self)
     self.settingsUI.dropdownMenu.Hide(self)
     local picker = self.settingsUI.fontPicker
@@ -22356,6 +22368,7 @@ function addon.settingsUI.fontPicker.Show(self)
     self.windowLayers.Focus(self)
     local dropdown = picker.dropdown
     local button = _G["StatsProFontDropdownButton"] or dropdown.Button
+    picker.FitViewport(picker.frame)
     picker.frame:ClearAllPoints()
     if button then
         picker.frame:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)

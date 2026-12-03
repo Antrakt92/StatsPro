@@ -10036,10 +10036,12 @@ function addon.durabilityRuntime.ReadSlot(slot)
         return "unavailable", nil, nil, runtime.ReadPendingSlotItemID(slot)
     end
     if issecretvalue(current) or issecretvalue(maximum) then return "restricted" end
-    if current == nil and maximum == nil then
+    local zeroPair = current == 0 and maximum == 0
+    if zeroPair or (current == nil and maximum == nil) then
         local itemID, emptySlot = runtime.GetCleanEquippedItemID(slot)
         if itemID and runtime.IsItemDataPending(itemID) then return "uncached", nil, nil, itemID end
-        -- Cached item metadata does not guarantee a current durability reading.
+        -- Neither an empty pair nor 0/0 can override an unchanged durable item.
+        -- A different, cached item can have no durability even in the same slot.
         local knownDurableID = runtime.knownDurableItemIDs[slot]
         local unresolved = not (itemID or emptySlot)
         local canResolveLater = unresolved and DURABILITY_SCAN.potentiallyDurableSlots[slot]
@@ -10048,7 +10050,7 @@ function addon.durabilityRuntime.ReadSlot(slot)
             return "unavailable", nil, nil, canResolveLater and DURABILITY_SCAN.unresolvedItem or knownDurableID
         end
         runtime.knownDurableItemIDs[slot] = nil
-        if itemID and runtime.CanHaveDurability(slot, itemID) then
+        if not zeroPair and itemID and runtime.CanHaveDurability(slot, itemID) then
             return "unavailable", nil, nil, itemID
         end
         -- A failed identity read cannot confirm an empty slot either. Clients
@@ -10059,10 +10061,6 @@ function addon.durabilityRuntime.ReadSlot(slot)
         return "empty"
     end
     local finitePair = SAFE_NUM.IsCleanFiniteNumber(current) and SAFE_NUM.IsCleanFiniteNumber(maximum)
-    if finitePair and current == 0 and maximum == 0 then
-        runtime.knownDurableItemIDs[slot] = nil
-        return "empty"
-    end
     if not finitePair or maximum <= 0 or current < 0 or current > maximum then
         return "invalid", nil, nil, runtime.ReadPendingSlotItemID(slot)
     end

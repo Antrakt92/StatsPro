@@ -752,6 +752,99 @@ end
 print(flavor .. " equipped durability completeness regressions passed")
 
 do
+    local equippedID, zeroPair, cachedItem, inCombat = 103, false, true, false
+    local identityUnavailable = false
+    local env, addon, test = loadStatsPro("enUS", {
+        statsProDB = { showDurability = true, showRepairCost = true, useWorstDurability = false },
+        inCombatLockdown = function() return inCombat end,
+        getInventoryItemDurability = function(slot)
+            if slot == 1 then return 100, 100 end
+            if slot == 3 then
+                if zeroPair then return 0, 0 end
+                return 25, 100
+            end
+        end,
+        getTooltipInventoryItem = function() return { repairCost = 500 } end,
+    })
+    env.GetInventoryItemID = function(_, slot)
+        if slot == 1 then return 101 end
+        if slot ~= 3 then return end
+        if identityUnavailable then error("equipment identity unavailable") end
+        return equippedID
+    end
+    env.C_Item = { IsItemDataCachedByID = function() return cachedItem end }
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local function expect(complete, wear, repair, retry)
+        local state = test.durabilityState()
+        assert(state.durabilityComplete == complete and state.durabilityValue == wear and state.repairCost == repair,
+            "zero/max-zero must not replace a complete aggregate while a durable item is still equipped")
+        assert(state.durabilityRetryScheduled == retry, "durability retry budget follows completeness and combat state")
+    end
+    expect(true, 62.5, 500, false)
+
+    zeroPair = true
+    env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+    assert(addon:RunUpdateStatsSafe())
+    expect(false, 62.5, nil, true)
+    zeroPair = false
+    assert(env.__flushNextTimer() and addon:RunUpdateStatsSafe())
+    expect(true, 62.5, 500, false)
+
+    zeroPair, identityUnavailable = true, true
+    env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+    assert(addon:RunUpdateStatsSafe())
+    expect(false, 62.5, nil, true)
+    zeroPair, identityUnavailable = false, false
+    env.__fireEvent("ITEM_DATA_LOAD_RESULT", 103, true)
+    assert(addon:RunUpdateStatsSafe())
+    expect(true, 62.5, 500, false)
+
+    inCombat, zeroPair = true, true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+    assert(addon:RunUpdateStatsSafe())
+    expect(false, 62.5, nil, false)
+    inCombat, zeroPair = false, false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    assert(addon:RunUpdateStatsSafe())
+    expect(true, 62.5, 500, false)
+
+    equippedID, zeroPair, cachedItem = 104, true, false
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 3, true)
+    assert(addon:RunUpdateStatsSafe())
+    expect(false, 62.5, nil, true)
+    zeroPair, cachedItem = false, true
+    env.__fireEvent("ITEM_DATA_LOAD_RESULT", 104, true)
+    assert(addon:RunUpdateStatsSafe())
+    expect(true, 62.5, 500, false)
+
+    zeroPair = true
+    env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+    assert(addon:RunUpdateStatsSafe())
+    local limit = test.durabilityState().retryLimit
+    for _ = 1, limit * 2 do
+        if not test.durabilityState().durabilityRetryScheduled then break end
+        assert(env.__flushNextTimer() and addon:RunUpdateStatsSafe())
+    end
+    expect(false, 62.5, nil, false)
+    assert(test.durabilityState().durabilityRetryAttempt == limit, "persistent 0/0 spends only the bounded retry budget")
+    equippedID = nil
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 3, false)
+    assert(addon:RunUpdateStatsSafe())
+    expect(true, 100, 0, false)
+
+    equippedID, zeroPair = 104, false
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 3, true)
+    assert(addon:RunUpdateStatsSafe())
+    expect(true, 62.5, 500, false)
+    equippedID, zeroPair = 105, true
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 3, true)
+    assert(addon:RunUpdateStatsSafe())
+    expect(true, 100, 0, false)
+end
+print(flavor .. " zero durability pair retains confirmed equipment regressions passed")
+
+do
     local pendingSlot = forever and 18 or 16
     local available, reads = false, 0
     local identityMode, secretItem = "throws", {}

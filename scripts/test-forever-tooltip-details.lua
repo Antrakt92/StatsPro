@@ -14,6 +14,8 @@ local agilityCrit = 0.0125
 local rangedCrit = 5.45
 local hasShield = true
 local onAgilityCrit
+local combat = false
+local castingMana = 2
 local primary = { 79, 25, 35, 25, 40 }
 local env = setmetatable({
     GetBuildInfo = function() return "1.60.1", "71037", "Nov 20 2026", 16001 end,
@@ -38,9 +40,9 @@ local env = setmetatable({
         return agilityCrit
     end,
     GetHealthRegenFromSpirit = function() return 8 end,
-    GetHealthRegen = function() return 14 end,
+    GetHealthRegen = function() return 14, 4 end,
     GetManaRegenFromSpirit = function() return 3 end,
-    GetManaRegen = function() return 6, 2 end,
+    GetManaRegen = function() return 6, castingMana end,
     GetBlockChance = function() return 6.5 end,
     GetShieldBlock = function() return 27 end,
     UnitLevel = function() return 60 end,
@@ -81,7 +83,7 @@ local env = setmetatable({
     end,
 }, { __index = _G })
 env._G = env
-local addon = { profileRuntime = { ReadCombatState = function() return false end } }
+local addon = { profileRuntime = { ReadCombatState = function() return combat end } }
 setfenv(assert(loadfile(source)), env)("StatsPro", addon)
 local F = addon.forever
 assert(F.enabled)
@@ -152,6 +154,21 @@ class = "MAGE"
 local spirit = build("Spirit", "clean", 40)
 assert(spirit["Health Regen from Spirit / 5 sec (standing)"] == "30.00" and spirit["Health Regen / 5 sec"] == "70.00")
 assert(spirit["Mana Regen from Spirit / 5 sec"] == "15.00" and spirit["Mana Regen / 5 sec"] == "30.00")
+assert(spirit["Casting Mana Regen / 5 sec"] == nil, "the resting rate has its own label")
+combat = true
+local combatSpirit = build("Spirit", "clean", 40)
+assert(combatSpirit["Health Regen / 5 sec"] == "20.00" and combatSpirit["Casting Mana Regen / 5 sec"] == "10.00",
+    "Spirit tooltip uses the same combat regen rates as the corresponding HUD rows")
+assert(combatSpirit["Mana Regen / 5 sec"] == nil, "the casting rate cannot appear under the resting label")
+assert(combatSpirit["Mana Regen from Spirit / 5 sec"] == nil, "resting Spirit mana cannot explain the casting total")
+castingMana = secret
+assert(build("Spirit", "clean", 40)["Casting Mana Regen / 5 sec"] == nil,
+    "restricted combat MP5 stays out of tooltip arithmetic")
+combat = nil
+local unknownSpirit = build("Spirit", "clean", 40)
+assert(unknownSpirit["Mana Regen / 5 sec"] == nil and unknownSpirit["Casting Mana Regen / 5 sec"] == nil
+    and unknownSpirit["Mana Regen from Spirit / 5 sec"] == nil, "unknown combat state cannot authorize either MP5 rate")
+combat, castingMana = false, 2
 assert(next(build("Spirit", "clean", 39)) == nil, "different current spirit cannot supplement the last render")
 assert(build("Strength", "clean", 79)["Block Value from Strength"] == "3")
 assert(next(build("Strength", "clean", 78)) == nil)

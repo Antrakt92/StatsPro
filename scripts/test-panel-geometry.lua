@@ -1,7 +1,7 @@
 local forever = arg[1] == "forever"
 local fixtures = assert(loadfile("scripts/smoke.lua"))("fixtures")
 local hiddenDimension, secretA, secretB = {}, {}, {}
-local env, _, test = fixtures.loadStatsPro("enUS", {
+local env, addon, test = fixtures.loadStatsPro("enUS", {
     forever = forever,
     statsProDB = { showRating = true, showPercentage = true },
     issecretvalue = function(value)
@@ -1042,6 +1042,59 @@ if not forever then
         equal("unsafe saved rating remains in its normal column", rating:GetText(), "649 |")
         equal("unsafe saved rating leaves the original label intact", label:GetText(), "Crit:")
     end
+end
+
+do
+    local model = addon.hudLayout
+    local geometry = {
+        pitch = 10, width = 100, lastRow = 3, repairRow = 3, repairY = 21,
+        repairLabel = 10, repairWidth = 0,
+        columns = {
+            { x = 0, width = 10, align = "LEFT", lines = { "A", "B" } },
+            { x = 16, width = 10, align = "LEFT" },
+            { x = 32, width = 10, align = "LEFT", lines = { "", "C" } },
+        },
+    }
+    local bucket = {
+        layoutIDs = { "showStamina", "showItemLevel" },
+        repairLabelStr = "Repair",
+    }
+    local layout = model.Default()
+    layout.cells = {
+        showStamina = { l = { x = 0, y = 1, grid = true } },
+        showItemLevel = { l = { x = 16, y = 0, grid = true } },
+        showRepairCost = { l = { x = 32, y = -2, grid = true } },
+    }
+    local positions = model.ResolveCells(bucket, layout, geometry)
+    equal("a cell can move into a slot vacated by a later cell", positions.showStamina.l.y, 10)
+    equal("the later cell keeps its edited slot", positions.showItemLevel.l.x, 16)
+    equal("repair moves to the target row without its old gap", positions.showRepairCost.l.y, 0)
+    equal("repair does not collide with the next row after moving", positions.showRepairCost.l.x, 32)
+
+    layout.cells.showItemLevel.l.x = 32
+    positions = model.ResolveCells(bucket, layout, geometry)
+    equal("the later cell reverts when its destination is occupied", positions.showItemLevel.l.x, 0)
+    equal("fallback rechecks a move into the later cell's original slot", positions.showStamina.l.y, 0)
+
+    layout.cells = { showStamina = { l = { x = 16, y = 2, grid = true } } }
+    positions = model.ResolveCells(bucket, layout, geometry)
+    equal("a stat dropped beside repair uses the actual repair row position", positions.showStamina.l.y, 21)
+
+    bucket.layoutIDs = { "showStamina", false, "showItemLevel" }
+    geometry.lastRow, geometry.repairRow, geometry.repairY = 4, 4, 31
+    geometry.columns[1].lines = { "A", "Heading", "B" }
+    layout.cells.showStamina.l = { x = 16, y = 1, grid = true }
+    positions = model.ResolveCells(bucket, layout, geometry)
+    equal("a saved grid offset cannot land on a section header", positions.showStamina.l.y, 0)
+    equal("a rejected header destination preserves the original tab stop", positions.showStamina.l.x, 0)
+
+    -- Inline repair has an invisible label placeholder which spans the stat
+    -- column. Its separate short caption still leaves space for another cell.
+    geometry.lastRow, geometry.repairRow, geometry.repairY = 3, 2, 10
+    geometry.columns[1].width = 28
+    geometry.columns[1].lines = { "A", "\194\160", "B" }
+    positions = model.ResolveCells(bucket, layout, geometry)
+    equal("inline repair's blank line does not block a free destination", positions.showStamina.l.y, 10)
 end
 
 if #errors > 0 then error(table.concat(errors, "\n"), 0) end

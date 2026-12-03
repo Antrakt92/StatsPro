@@ -1820,6 +1820,46 @@ do
     end
 end
 
+if not forever then
+    local secretSpeed, speed, combat = {}, 0, false
+    local env, _, test = loadStatsPro("enUS", {
+        specIndex = 1, specID = 64,
+        inCombatLockdown = function() return combat end,
+        issecretvalue = function(value) return rawequal(value, secretSpeed) end,
+        getUnitSpeed = function() return 0, speed, 0, 0 end,
+        abbreviateNumbers = function(value)
+            if rawequal(value, secretSpeed) then return "125.0%" end
+            return value == 7 and "100.0%" or "150.0%"
+        end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings = test.profileState().settings
+    settings.showTertiary, settings.showPercentage, settings.showRating = true, true, false
+    settings.showSpeed, settings.hideZeroTertiary = true, true
+    test.cacheSettings()
+    local function movementRow()
+        for _, block in ipairs(test.buildRenderBlocks()) do
+            if block.splitKey == "splitTertiary" then
+                for index, label in ipairs(block.labels) do
+                    if label:find("Movement", 1, true) then
+                        return plain(block.ratings[index] .. block.values[index])
+                    end
+                end
+            end
+        end
+    end
+    assert(movementRow() == nil, "clean zero ground speed is hidden")
+    speed, combat = secretSpeed, true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    assert(movementRow() == nil, "successful native formatting cannot override the last clean Hide Zero decision")
+    speed, combat = 7, false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    assert(movementRow() == "100.0%", "clean nonzero ground speed is visible")
+    speed, combat = secretSpeed, true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    assert(movementRow() == "125.0%", "the visible restricted row displays the live formatted ground speed")
+end
+
 -- A failed hidden FontString stays retired. The next combat gets one fresh
 -- holder, and repeated native failures stay bounded for the session.
 do

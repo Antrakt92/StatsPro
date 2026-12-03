@@ -2250,8 +2250,14 @@ do
             local health, healthState = ReadHealthRegen(5)
             if healthState == "clean" then addNumber(add, "Health Regen / 5 sec", health, "%.2f") end
             if canUseMana() then
-                addScaled(add, "Mana Regen from Spirit / 5 sec", readClean("GetManaRegenFromSpirit", 1), 5, "%.2f")
-                addScaled(add, "Mana Regen / 5 sec", readClean("GetManaRegen", 1), 5, "%.2f")
+                local mana, manaState, rate = ReadAdaptiveManaRegenMP5(false)
+                if rate == ":resting" then
+                    addScaled(add, "Mana Regen from Spirit / 5 sec", readClean("GetManaRegenFromSpirit", 1), 5, "%.2f")
+                end
+                if manaState == "clean" then
+                    local label = rate == ":casting" and "Casting Mana Regen / 5 sec" or "Mana Regen / 5 sec"
+                    addNumber(add, label, mana, "%.2f")
+                end
             end
         elseif key == "Strength" then
             if readShieldStrength() == value then

@@ -1191,7 +1191,7 @@ for _, forever in ipairs({ false, true }) do
     check(xOffset(firstLabel) == labelBefore + 16 and xOffset(firstValue) == valueBefore + 16,
         "moving a label leaves its value at its independently saved position")
     check((db.hudLayout or "") == "", "cell movements edit a draft until Apply")
-    x, y = math.floor(grid:GetWidth() * 0.5), 190
+    x, y = 5, 190
     local before = test.panelVisualState()
     fire(second, "OnDragStart")
     local marker = env.StatsProLayoutEditorDropMarker
@@ -1199,17 +1199,26 @@ for _, forever in ipairs({ false, true }) do
         "a valid drop shows a full-width insertion line above the row buttons")
     fire(second, "OnDragStop")
     check(not marker:IsShown(), "completing a drag clears the insertion line")
-    check(first.rowID == "showItemLevel", "dragging the second row to the top changes the preview")
-    x = 5
+    check(first.rowID == "showItemLevel", "dragging the second row by its left grip reorders the preview")
+    check(firstLabel.justifyH == "CENTER", "reordering at the left grip preserves column alignment")
+    local getOuterHeight = outer.GetHeight
+    outer.GetHeight = function() return grid:GetHeight() end
+    x, y = grid:GetWidth() - 5, 200 - second:GetHeight() * 1.75
     fire(first, "OnDragStart")
-    check(marker:IsShown() and marker:GetHeight() == grid:GetHeight(),
-        "an edge drop indicates alignment across the whole panel")
+    check(marker:IsShown() and marker:GetHeight() == 2, "the right edge also shows a row insertion line")
     fire(first, "OnDragStop")
+    check(first.rowID == "showStamina" and firstLabel.justifyH == "CENTER",
+        "reordering at the right edge preserves column alignment")
+    outer.GetHeight = getOuterHeight
+    fire(env.StatsProLayoutEditorundo, "OnClick")
+    check(first.rowID == "showItemLevel", "Undo restores the order after an edge drop")
+    clickCell(env.StatsProLayoutEditorRow1L)
+    fire(alignLeft, "OnClick")
     local rowGap, columnGap = env.StatsProLayoutEditorrowGap, env.StatsProLayoutEditorcolumnGap
     check(rowGap:GetValue() == 0 and columnGap:GetValue() == model.defaultColumnGap,
         "gap handles start at the stored spacing")
     check(select(1, firstLabel:GetPoint()) == "LEFT" and labelLeft() <= rightX,
-        "dropping at the left edge aligns the labels")
+        "the Left button aligns the selected label column")
     fire(env.StatsProLayoutEditorpreview, "OnClick")
     check(env.StatsProLayoutHUDPreview:IsShown() and not first:IsShown(),
         "HUD Preview replaces grid chrome with the draft HUD")
@@ -1358,12 +1367,19 @@ for _, forever in ipairs({ false, true }) do
         "Defaults restores the original HUD after Apply")
     check(grid:GetWidth() < compactSpan + 32, "resetting the layout also compacts its grid")
 
-    db.displayMode, db.splitItemLevel = "split", true
+    db.isVisible, db.displayMode, db.splitItemLevel = false, "split", true
     test.cacheSettings()
-    addon.hudLayout.RefreshPreview()
+    check(addon:RunUpdateStatsSafe() and env.StatsProLayoutEditorpanel:IsShown()
+        and not test.panelVisualState().mainShown, "a hidden HUD still refreshes the open split editor")
     check(first.rowID == "showStamina", "split preview starts with the main panel")
     fire(env.StatsProLayoutEditorpanel, "OnClick")
     check(first.rowID == "showItemLevel", "split preview can show the side panel")
+    db.isVisible = true
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "enabling the HUD refreshes both render paths")
+    local cellLayout = assert(model.Decode("R:0:6:|showItemLevel.v.16.0g"))
+    local mainBucket, sideBucket = test.routeRenderBlocks(test.buildRenderBlocks(), "split", db, "full", cellLayout)
+    check(not mainBucket.cellLayout and sideBucket.cellLayout, "only the panel with moved cells measures their geometry")
 
     rowGap:SetValue(2)
     addon.profileRuntime.activationCount = addon.profileRuntime.activationCount + 1
@@ -1385,6 +1401,14 @@ for _, forever in ipairs({ false, true }) do
     local blocks = test.buildRenderBlocks()
     local repair = blocks[#blocks]
     check(repair.repairStr ~= "", "repair has a dedicated payload")
+    local repairCoin = env.StatsProLayoutEditorRow3V
+    check(repairCoin.rowID == "showRepairCost", "repair coin is the final editor value")
+    clickCell(repairCoin)
+    check(not alignLeft:IsEnabled() and not center:IsEnabled() and not alignRight:IsEnabled(),
+        "selecting the repair coin does not align an unrelated column")
+    clickCell(env.StatsProLayoutEditorRow1L)
+    check(alignLeft:IsEnabled() and center:IsEnabled() and alignRight:IsEnabled(),
+        "selecting a stat enables its alignment controls")
     local custom = assert(model.Decode("R:2:6:showStamina,showRepairCost,showItemLevel"))
     local bucket = test.routeRenderBlocks(blocks, "flat", {}, "full", custom)
     check(#bucket.labels == 3 and bucket.repairIndex == 2 and bucket.targetRows[2] == false,

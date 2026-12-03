@@ -180,7 +180,7 @@ Choose from **46 optional rows**:
 - All five attributes: Strength, Agility, Stamina, Intellect and Spirit.
 - Separate melee, ranged and spell crit, hit and haste; melee and ranged attack
   power; expertise, armor penetration and spell penetration.
-- Offhand hit, available separately from melee hit on the latest beta client.
+- Offhand hit, shown separately from melee hit.
 - Spell power by school and healing power.
 - Armor, defense, Dodge, Parry, Block, block value and school resistances.
 - Mana regeneration outside and during casting, per second or per five seconds.
@@ -203,14 +203,15 @@ off disables its individual controls while keeping your selections.
 - **Sectioned:** rows grouped under category headings.
 - **Split:** two independently movable panels, with selected groups on each.
 
-Open **Layout → HUD Layout Editor** to preview your visible stats. Drag rows to
-reorder them. The line shows where a row will land. Hold a row near the top or
-bottom of the grid to scroll, or select a row and use **Up** and **Down**.
-Drop at the left or right edge to align the labels. Drag the gap sliders or
-use **-** and **+** for single steps. In **Split**, use the panel button to
-switch between your two lists. **Undo** and **Redo** step through your draft.
-Click **Apply** to update the HUD. **Reset Layout** restores the editor's defaults when applied, and **Cancel**
-discards your draft.
+Open **Layout → HUD Layout Editor** to arrange your visible stats. Drag the
+left grip to reorder a row. The line shows where it will land. Drag a cell to
+move it within the grid. Click a stat label or value, then use **Left**,
+**Center**, or **Right** to align its column.
+
+Use the gap sliders to adjust spacing and **HUD Preview** to check the result.
+In **Split**, use the panel button to switch between your two lists. **Undo**
+steps back through your draft. **Reset Layout** restores the defaults in the
+draft. Click **Apply** to save changes, or close Settings to discard them.
 
 Panels resize to fit their rows, with rating and percentage columns aligned.
 Fresh and reset panels have a transparent background; add a darker backing in

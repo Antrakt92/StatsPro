@@ -228,6 +228,9 @@ local function parse_date(value, context)
         fail(context .. " must use YYYY-MM-DD, got " .. value)
     end
     local year, month, day = tonumber(y), tonumber(m), tonumber(d)
+    if year < 1 then
+        fail(context .. " has invalid year: " .. value)
+    end
     if month < 1 or month > 12 then
         fail(context .. " has invalid month: " .. value)
     end
@@ -238,23 +241,23 @@ local function parse_date(value, context)
     return { year = year, month = month, day = day, value = value }
 end
 
-local function date_to_time(date)
-    return os.time({ year = date.year, month = date.month, day = date.day, hour = 12, min = 0, sec = 0 })
+local function date_to_day(date)
+    local precedingYears = date.year - 1
+    local days = 365 * precedingYears + math.floor(precedingYears / 4)
+        - math.floor(precedingYears / 100) + math.floor(precedingYears / 400)
+    for month = 1, date.month - 1 do
+        days = days + days_in_month(date.year, month)
+    end
+    return days + date.day
 end
 
-local function validate_date(value, context, options)
-    local parsed = parse_date(value, context)
-    local today = options.today and parse_date(options.today, "today") or nil
-    local todayTime = today and date_to_time(today) or os.time()
-    local valueTime = date_to_time(parsed)
-    if valueTime > todayTime + 86400 then
+local function validate_date(value, context, options, today)
+    local ageDays = today - date_to_day(parse_date(value, context))
+    if ageDays < -1 then
         fail(context .. " is in the future: " .. value)
     end
-    if options.maxAgeDays and not options.allowStale then
-        local ageDays = math.floor((todayTime - valueTime) / 86400)
-        if ageDays > options.maxAgeDays then
-            fail(context .. " is stale: " .. value .. " is " .. tostring(ageDays) .. " day(s) old, max " .. tostring(options.maxAgeDays))
-        end
+    if options.maxAgeDays and not options.allowStale and ageDays > options.maxAgeDays then
+        fail(context .. " is stale: " .. value .. " is " .. tostring(ageDays) .. " day(s) old, max " .. tostring(options.maxAgeDays))
     end
 end
 
@@ -666,6 +669,8 @@ local function validate_snapshot(root, text, options)
     end
     expect_equal(root.source, "archon", "source")
     expect_type(root.snapshots, "table", "snapshots")
+    -- Keep date-only freshness aligned with the release candidate's UTC calendar.
+    local today = date_to_day(parse_date(options.today or os.date("!%Y-%m-%d"), "today"))
     local profiles = root.schemaVersion == 2 and LEGACY_V2_PROFILES or PROFILES
     local profileOrder = root.schemaVersion == 2 and LEGACY_V2_PROFILE_ORDER or PROFILE_ORDER
     local profileCount = count_keys(root.snapshots)
@@ -726,7 +731,7 @@ local function validate_snapshot(root, text, options)
                 end
             end
         end
-        validate_date(profile.capturedAt, profileContext .. ".capturedAt", options)
+        validate_date(profile.capturedAt, profileContext .. ".capturedAt", options, today)
         expect_type(profile.specs, "table", profileContext .. ".specs")
 
         local expectedClasses = {}
@@ -1163,6 +1168,36 @@ local function run_self_test(parsedOptions)
     assert_throws("stale capturedAt date", function()
         validate_snapshot(staleDate, nil, options)
     end, "stale")
+
+    assert_throws("year zero rejected", function()
+        validate_snapshot(make_valid_fixture("0000-01-01"), nil, { today = "2026-05-16", allowStale = true, statsProLua = options.statsProLua })
+    end, "invalid year")
+
+    local leapBoundary = { today = "2024-03-03", maxAgeDays = 3, statsProLua = options.statsProLua }
+    validate_snapshot(make_valid_fixture("2024-02-29"), nil, leapBoundary)
+    assert_throws("four calendar days across leap day are stale", function()
+        validate_snapshot(make_valid_fixture("2024-02-28"), nil, leapBoundary)
+    end, "4 day")
+    validate_snapshot(make_valid_fixture("2024-03-04"), nil, leapBoundary)
+
+    local nativeDate, nativeTime = os.date, os.time
+    local beforeNoon = nativeTime({ year = 2026, month = 12, day = 7, hour = 1 })
+    os.date = function(format)
+        expect_equal(format, "!%Y-%m-%d", "default freshness date format")
+        return "2026-12-07"
+    end
+    os.time = function(date)
+        return date and nativeTime(date) or beforeNoon
+    end
+    local ok, err = pcall(function()
+        local earlyMorningOptions = { maxAgeDays = 3, statsProLua = options.statsProLua }
+        validate_snapshot(make_valid_fixture("2026-12-04"), nil, earlyMorningOptions)
+        assert_throws("four calendar days are stale before noon", function()
+            validate_snapshot(make_valid_fixture("2026-12-03"), nil, earlyMorningOptions)
+        end, "4 day")
+    end)
+    os.date, os.time = nativeDate, nativeTime
+    if not ok then error(err, 0) end
 
     assert_throws("negative max age rejected", function()
         parse_args({ "--max-age-days", "-1" })

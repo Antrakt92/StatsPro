@@ -22230,6 +22230,19 @@ function addon.settingsUI.fontPicker.Populate(self, centerSelection)
             button.favoriteHover:SetColorTexture(1, 0.8, 0.25, 0.14)
             button.favoriteHover:Hide()
             button.text:SetJustifyH("LEFT")
+            local function bindChoice(control, choose)
+                control:HookScript("OnMouseDown", function(target, mouseButton)
+                    if mouseButton == "LeftButton" then target.statsProPressedFontPath = button.fontPath end
+                end)
+                control:SetScript("OnClick", function(target)
+                    local pressedPath = target.statsProPressedFontPath
+                    target.statsProPressedFontPath = nil
+                    -- Catalogue refreshes can reuse this control before the click releases.
+                    if not target:IsVisible()
+                        or (pressedPath and not SameFontPath(pressedPath, button.fontPath)) then return end
+                    choose(button)
+                end)
+            end
             local star = CreateFrame("Button", nil, button)
             star:SetSize(22, picker.rowHeight)
             star:SetPoint("RIGHT", button, "RIGHT", 0, 0)
@@ -22238,8 +22251,8 @@ function addon.settingsUI.fontPicker.Populate(self, centerSelection)
             star.icon:SetPoint("CENTER")
             star:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
             star:GetHighlightTexture():SetVertexColor(1, 0.8, 0.25, 0.2)
-            star:SetScript("OnClick", function()
-                picker.ToggleFavorite(self, button.fontPath)
+            bindChoice(star, function(row)
+                picker.ToggleFavorite(self, row.fontPath)
             end)
             star:SetScript("OnEnter", function()
                 picker.hoverGeneration = picker.hoverGeneration + 1
@@ -22269,7 +22282,7 @@ function addon.settingsUI.fontPicker.Populate(self, centerSelection)
             button:SetScript("OnLeave", function()
                 picker.ScheduleHoverExit(self)
             end)
-            button:SetScript("OnClick", function(target)
+            bindChoice(button, function(target)
                 if picker.Pick(self, { name = target.fontName, path = target.fontPath }) then
                     picker.Hide(self)
                 end

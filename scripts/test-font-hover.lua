@@ -32,6 +32,51 @@ for _, forever in ipairs({ false, true }) do
 end
 
 for _, forever in ipairs({ false, true }) do
+    for _, favorite in ipairs({ false, true }) do
+        local originalPath = "Interface\\AddOns\\Media\\Original.ttf"
+        local insertedPath = "Interface\\AddOns\\Media\\Inserted.ttf"
+        local env, addon = fixtures.loadStatsPro("enUS", {
+            forever = forever, lsmFonts = { { name = "ZZZ Original", path = originalPath } },
+            isKnownFontFile = function() return true end,
+        })
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        addon:OpenConfigMenu()
+        local picker = addon.settingsUI.fontPicker
+        picker.Show(addon)
+        local before = addon.fontRuntime.preferredPath()
+        local held
+        for _, button in ipairs(picker.buttons) do
+            if button.fontPath == originalPath then held = button; break end
+        end
+        check(held and held:IsVisible(), "the original font row is visible")
+        local control = favorite and held.favorite or held
+        local function fire(event)
+            if control.scripts[event] then control.scripts[event](control, "LeftButton") end
+            for _, hook in ipairs(control.hooks[event] or {}) do hook(control, "LeftButton") end
+        end
+        local favoriteKey = addon.sharedFonts.Identity(insertedPath)
+        fire("OnMouseDown")
+        env.__registerLSMFont("ZZY Inserted", insertedPath)
+        env.__flushTimers(0)
+        check(held.fontPath == insertedPath, "late font registration rebinds the pressed control")
+        fire("OnMouseUp")
+        fire("OnClick")
+        check(addon.fontRuntime.preferredPath() == before and not picker.Favorites(addon)[favoriteKey]
+            and picker.frame:IsShown(), "a rebound control cannot commit or favorite the replacement font")
+        fire("OnMouseDown")
+        fire("OnMouseUp")
+        fire("OnClick")
+        if favorite then
+            check(picker.Favorites(addon)[favoriteKey] and addon.fontRuntime.preferredPath() == before,
+                "a fresh press can favorite the replacement font")
+        else
+            check(addon.fontRuntime.preferredPath() == insertedPath and not picker.frame:IsShown(),
+                "a fresh press can choose the replacement font")
+        end
+    end
+end
+
+for _, forever in ipairs({ false, true }) do
     local fonts = {
         { name = "Hover A", path = "Interface\\AddOns\\Media\\HoverA.ttf" },
         { name = "Hover B", path = "Interface\\AddOns\\Media\\HoverB.ttf" },

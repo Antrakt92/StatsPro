@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.28.4 - 04-Dec-2026 — Archon target refresh
+
+- Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.
+
 ## 1.28.3 - 03-Dec-2026 — Layout, durability, and font fixes
 
 - Fixed overlapping labels and values in the Layout editor when HUD labels are hidden. The editor keeps its labels so you can identify each row.

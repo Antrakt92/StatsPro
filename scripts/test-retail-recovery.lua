@@ -628,7 +628,15 @@ do
             return equippedID
         end
     end
-    env.C_Item = { IsItemDataCachedByID = function() return true end }
+    local nonDurableID = 101
+    local holdableType, relicType = 23, 28
+    env.Enum = { InventoryType = { IndexHoldableType = holdableType, IndexRelicType = relicType } }
+    env.C_Item = {
+        IsItemDataCachedByID = function() return true end,
+        GetItemInventoryTypeByID = function(itemID)
+            if itemID == nonDurableID then return forever and relicType or holdableType end
+        end,
+    }
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     local state = test.durabilityState()
     assert(state.durabilityComplete and state.durabilityValue == 60 and state.repairCost == 400,
@@ -742,8 +750,14 @@ do
     state = test.durabilityState()
     assert(state.durabilityComplete and state.durabilityValue == 65 and state.repairCost == 400,
         "newly readable replacement contributes its own durability and repair cost")
-    equippedID, current, maximum = 99, 0, 0
+    equippedID = nonDurableID
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, true)
+    assert(addon:RunUpdateStatsSafe(), "replacement identity can appear before durability updates")
+    state = test.durabilityState()
+    assert(state.durabilityComplete and state.durabilityValue == 65 and state.repairCost == 400,
+        "readable durability still takes precedence while inventory metadata catches up")
+    current, maximum = 0, 0
+    env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
     assert(addon:RunUpdateStatsSafe(), "replacement slot renders safely")
     state = test.durabilityState()
     assert(state.durabilityComplete and state.durabilityValue == 80 and state.repairCost == 100,
@@ -761,10 +775,11 @@ do
             if slot == 1 then return 100, 100 end
             if slot == 3 then
                 if zeroPair then return 0, 0 end
+                if equippedID == 105 then return 45, 100 end
                 return 25, 100
             end
         end,
-        getTooltipInventoryItem = function() return { repairCost = 500 } end,
+        getTooltipInventoryItem = function() return { repairCost = equippedID == 105 and 350 or 500 } end,
     })
     env.GetInventoryItemID = function(_, slot)
         if slot == 1 then return 101 end
@@ -840,7 +855,10 @@ do
     equippedID, zeroPair = 105, true
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 3, true)
     assert(addon:RunUpdateStatsSafe())
-    expect(true, 100, 0, false)
+    expect(false, 62.5, nil, true)
+    zeroPair = false
+    assert(env.__flushNextTimer() and addon:RunUpdateStatsSafe(), "cached replacement still needs its durability data")
+    expect(true, 72.5, 350, false)
 end
 print(flavor .. " zero durability pair retains confirmed equipment regressions passed")
 

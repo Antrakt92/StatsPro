@@ -9912,7 +9912,8 @@ local function ReadArmorDamageReduction()
 end
 
 function addon.durabilityRuntime.CanHaveDurability(slot, itemID)
-    if not DURABILITY_SCAN.potentiallyDurableSlots[slot] then return false end
+    -- Only return false when the item type confirms the slot is non-durable.
+    if not DURABILITY_SCAN.potentiallyDurableSlots[slot] then return nil end
     -- Offhand frills and Forever relics share slots with shields and weapons.
     local inventoryTypes = _G.Enum and _G.Enum.InventoryType
     local nonDurableType = inventoryTypes and
@@ -9949,8 +9950,15 @@ function addon.durabilityRuntime.ReadSlot(slot)
     if zeroPair or (current == nil and maximum == nil) then
         local itemID, emptySlot = runtime.GetCleanEquippedItemID(slot)
         if itemID and runtime.IsItemDataPending(itemID) then return "uncached", nil, nil, itemID end
+        local canHaveDurability = itemID and runtime.CanHaveDurability(slot, itemID)
+        if canHaveDurability == false then
+            -- A lagging positive sample can briefly belong to the previous item.
+            runtime.knownDurableItemIDs[slot] = nil
+            return "empty"
+        end
         -- Neither an empty pair nor 0/0 can override an unchanged durable item.
-        -- A different, cached item can have no durability even in the same slot.
+        -- Cached item metadata also does not prove a replacement's live
+        -- durability is ready. Check whether the new item can have durability.
         local knownDurableID = runtime.knownDurableItemIDs[slot]
         local unresolved = not (itemID or emptySlot)
         local canResolveLater = unresolved and DURABILITY_SCAN.potentiallyDurableSlots[slot]
@@ -9959,7 +9967,7 @@ function addon.durabilityRuntime.ReadSlot(slot)
             return "unavailable", nil, nil, canResolveLater and DURABILITY_SCAN.unresolvedItem or knownDurableID
         end
         runtime.knownDurableItemIDs[slot] = nil
-        if not zeroPair and itemID and runtime.CanHaveDurability(slot, itemID) then
+        if canHaveDurability then
             return "unavailable", nil, nil, itemID
         end
         -- A failed identity read cannot confirm an empty slot either. Clients

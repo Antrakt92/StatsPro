@@ -1505,6 +1505,42 @@ for _, forever in ipairs({ false, true }) do
         "an unsuccessful render preserves the saved layout and the draft")
     fire(undo, "OnClick")
 
+    -- In Split mode, changing one panel must leave the other panel's live
+    -- geometry and saved settings alone.
+    fire(alignLeft, "OnClick")
+    rowGap:SetValue(1)
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    fire(env.StatsProLayoutEditorpanel, "OnClick")
+    fire(alignRight, "OnClick")
+    rowGap:SetValue(3)
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    check(model.Decode(db.hudLayout:match("^[^;]*")).rowGap == 1,
+        "applying the Side gap leaves the saved Main gap intact")
+    local mainLayout, sideLayout = model.DecodePanels(db.hudLayout)
+    check(mainLayout.align == "LEFT" and mainLayout.rowGap == 1
+        and sideLayout.align == "RIGHT" and sideLayout.rowGap == 3,
+        "Main and Side keep independent alignments and gaps after Apply")
+    local split = test.panelVisualState()
+    check(split.mainLabelAlign == "LEFT" and split.sideLabelAlign == "RIGHT",
+        "both live panels render their own label alignment")
+    db.displayMode = "flat"
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe() and test.panelVisualState().mainLabelAlign == "LEFT"
+        and not test.panelVisualState().sideShown, "Flat uses the Main layout")
+    db.displayMode = "split"
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe() and test.panelVisualState().sideLabelAlign == "RIGHT",
+        "switching back to Split restores Side")
+    check(rowGap:GetValue() == 1, "switching back restores the Main draft")
+    fire(env.StatsProLayoutEditorreset, "OnClick")
+    fire(undo, "OnClick")
+    check(rowGap:GetValue() == 1, "Undo restores only the active panel")
+    fire(env.StatsProLayoutEditorreset, "OnClick")
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    mainLayout, sideLayout = model.DecodePanels(db.hudLayout)
+    check(mainLayout.rowGap == 0 and sideLayout.rowGap == 3, "Reset Layout affects only the active panel")
+    db.hudLayout = nil
+
     db.displayMode, db.showRepairCost = "flat", true
     test.cacheSettings()
     check(addon:RunUpdateStatsSafe(), "repair can be displayed")

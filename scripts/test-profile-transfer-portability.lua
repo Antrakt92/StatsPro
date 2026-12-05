@@ -21,6 +21,16 @@ for _, forever in ipairs({ false, true }) do
     end
     assert(import({ hudLayout = customLayout }).hudLayout == customLayout, "custom layout is imported")
     assert(import({}).hudLayout == "", "default layout replaces the destination's custom layout")
+    local model = addon.hudLayout
+    local main, side = assert(model.DecodePanels(customLayout))
+    assert(main ~= side and main.cells ~= side.cells and model.Encode(side) == customLayout,
+        "a legacy layout starts both panels with matching, independent state")
+    assert(model.DecodePanels(customLayout .. ";broken") == nil, "invalid split layout is rejected")
+    local splitLayout = model.EncodePanels(main, model.Default())
+    local roundTrip = import({ hudLayout = splitLayout })
+    local importedMain, importedSide = model.DecodePanels(roundTrip.hudLayout)
+    assert(model.Encode(importedMain) == customLayout and model.Encode(importedSide) == "",
+        "profile transfer preserves two layouts, including an independently reset panel")
 end
 
 for _, forever in ipairs({ false, true }) do

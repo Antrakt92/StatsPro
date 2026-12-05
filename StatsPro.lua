@@ -457,6 +457,7 @@ local ADDON_VERSION = addon.ResolveAddonVersion("@project-version@",
 ============================================================ ]]
 addon.hudLayout = {
     maxRows = 64,
+    maxPanelBytes = 9500,
     maxRowGap = 16,
     maxColumnGap = 32,
     defaultColumnGap = 6,
@@ -500,7 +501,7 @@ end
 ---@return StatsProHUDLayout?
 function addon.hudLayout.Decode(value)
     local model = addon.hudLayout
-    if issecretvalue(value) or type(value) ~= "string" or #value > 9500 then return nil end
+    if issecretvalue(value) or type(value) ~= "string" or #value > model.maxPanelBytes then return nil end
     if value == "" then return model.Default() end
     local suffix
     local separator = value:find("|", 1, true)
@@ -583,6 +584,29 @@ function addon.hudLayout.Encode(layout)
         base = base .. "|" .. table.concat(tokens, ",")
     end
     return base
+end
+
+function addon.hudLayout.DecodePanels(value)
+    local model = addon.hudLayout
+    if issecretvalue(value) or type(value) ~= "string" or #value > 2 * model.maxPanelBytes + 1 then return nil end
+    local separator = value:find(";", 1, true)
+    local mainText = separator and value:sub(1, separator - 1) or value
+    local sideText = separator and value:sub(separator + 1) or mainText
+    -- Older profiles used one layout for both panels. Decode it twice so
+    -- editing either panel starts from that layout with independent state.
+    local main, side = model.Decode(mainText), model.Decode(sideText)
+    if main and side then return main, side end
+end
+
+function addon.hudLayout.EncodePanels(main, side)
+    local model = addon.hudLayout
+    local mainText, sideText = model.Encode(main), model.Encode(side)
+    if mainText == sideText then return mainText end
+    return mainText .. ";" .. sideText
+end
+
+function addon.hudLayout.HasCustomRows(layout)
+    return layout and (#layout.order > 0 or next(layout.cells or {}) ~= nil)
 end
 
 local defaults = {
@@ -5684,8 +5708,8 @@ function addon.profileTransfer.ReadField(settings, field)
     elseif field.kind == "preset" then
         value = addon.appearancePresets.CurrentID(settings)
     elseif field.kind == "hud-layout" then
-        local layout = addon.hudLayout.Decode(value)
-        value = layout and addon.hudLayout.Encode(layout) or ""
+        local main, side = addon.hudLayout.DecodePanels(value)
+        value = main and addon.hudLayout.EncodePanels(main, side) or ""
     elseif field.kind == "font" then
         value = addon.fontRuntime.savedPreference(settings)
         if not addon.dbRuntime.IsCleanType(value, "string") or #value > addon.profileTransfer.maxFontBytes
@@ -5707,8 +5731,8 @@ end
 
 function addon.profileTransfer.DecodeFieldValue(field, encoded)
     if field.kind == "hud-layout" then
-        local layout = addon.hudLayout.Decode(encoded)
-        return layout and addon.hudLayout.Encode(layout), layout ~= nil
+        local main, side = addon.hudLayout.DecodePanels(encoded)
+        return main and addon.hudLayout.EncodePanels(main, side), main ~= nil
     end
     if field.kind == "boolean" then
         if encoded == "1" then return true, true end
@@ -9350,7 +9374,10 @@ local function CacheSettings()
     cached.updateInterval = GetNumberDB("updateInterval")
     cached.fontSize = GetNumberDB("fontSize")
     cached.displayMode = addon.NormalizeDisplayMode(GetDB("displayMode"))
-    cached.hudLayout = addon.hudLayout.Decode(GetDB("hudLayout")) or addon.hudLayout.Default()
+    cached.hudLayout, cached.sideHUDLayout = addon.hudLayout.DecodePanels(GetDB("hudLayout"))
+    if not cached.hudLayout then
+        cached.hudLayout, cached.sideHUDLayout = addon.hudLayout.Default(), addon.hudLayout.Default()
+    end
     cached.labelStyle = NormalizeLabelStyle(GetDB("labelStyle"))
     cached.targetSnapshot = addon.archonTargets.ResolveAvailableSnapshotKey(GetDB("targetSnapshot"))
     -- WHY runtime clamp: corrupt SavedVariables should not make text invisible,
@@ -11618,7 +11645,8 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     if not self:IsShown() then
         self.frame:Show()
     end
-    local layout = self.previewLayout or cached.hudLayout
+    local layout = self.previewLayout
+        or (self.dbKeyPrefix == "defensive_" and cached.sideHUDLayout or cached.hudLayout)
     local rowGap = layout and layout.rowGap or 0
     local model = addon.hudLayout
     local align = model.ColumnAlignment(layout, "l")
@@ -13481,19 +13509,20 @@ function addon.hudLayout.BuildBucket(rows, mode, style, bucket, offsets)
     end
 end
 
-local function RouteRenderBlocks(blocks, mode, splitSelection, labelStyle, layout)
+local function RouteRenderBlocks(blocks, mode, splitSelection, labelStyle, layout, sideLayout)
     local mainBucket = NewRenderBucket()
     local sideBucket = NewRenderBucket()
     local style = NormalizeLabelStyle(labelStyle or cached.labelStyle)
-    local cellLayout = layout and layout.cells and next(layout.cells) ~= nil
-    if layout and (#layout.order > 0 or cellLayout) then
-        local offsets = cellLayout and layout.cells or nil
+    local model = addon.hudLayout
+    sideLayout = sideLayout or layout
+    if model.HasCustomRows(layout) or (mode == "split" and model.HasCustomRows(sideLayout)) then
+        layout = layout or model.Default()
         local selection = splitSelection or cached
-        addon.hudLayout.BuildBucket(addon.hudLayout.CollectRows(blocks, mode, selection, false, layout),
-            mode, style, mainBucket, offsets)
+        model.BuildBucket(model.CollectRows(blocks, mode, selection, false, layout),
+            mode, style, mainBucket, layout.cells)
         if mode == "split" then
-            addon.hudLayout.BuildBucket(addon.hudLayout.CollectRows(blocks, mode, selection, true, layout),
-                mode, style, sideBucket, offsets)
+            model.BuildBucket(model.CollectRows(blocks, mode, selection, true, sideLayout),
+                mode, style, sideBucket, sideLayout.cells)
         end
         return mainBucket, sideBucket
     end
@@ -13557,7 +13586,8 @@ local function UpdateStats()
     local blocks = BuildRenderBlocks()
     if showHUD then
         local mode = cached.displayMode or "flat"
-        local mainBucket, sideBucket = RouteRenderBlocks(blocks, mode, cached, cached.labelStyle, cached.hudLayout)
+        local mainBucket, sideBucket = RouteRenderBlocks(
+            blocks, mode, cached, cached.labelStyle, cached.hudLayout, cached.sideHUDLayout)
         RenderBucket(mainPanel, mainBucket)
         if mode == "split" then
             RenderBucket(defensivePanel, sideBucket)
@@ -20748,12 +20778,12 @@ function addon.hudLayout.BuildEditor(context, cursor)
     editor:SetSize(width, gridTop + 40 + footerGap + footerHeight)
     editor:SetPoint("TOPLEFT", cursor.padX, cursor.y)
     local pool, buttons, owner, activation, baseline = {}, {}, nil, nil, nil
-    local draft = model.Default()
+    local draft, otherDraft, keepSide = model.Default(), model.Default(), false
     local side, selected, drag, rows, cells, pitch, rowHeight = false, nil, nil, {}, {}, 24, 24
-    local gridShape = {}
+    local editorState = {}
     local positions, sliders = {}, {}
     local previewBlocks
-    local undo = {}
+    local undo, otherUndo = {}, {}
     local gapGesture, previewOnly, hudPreview
     local fit = 1
     local alignmentColumn = "l"
@@ -20819,7 +20849,24 @@ function addon.hudLayout.BuildEditor(context, cursor)
 
     local function clearHistory()
         wipe(undo)
+        wipe(otherUndo)
         gapGesture = nil
+    end
+
+    function editorState.selectPanel(wantSide, split)
+        if split then keepSide = true end
+        if side == wantSide then return end
+        side, selected, selectedCell = wantSide, nil, nil
+        draft, otherDraft = otherDraft, draft
+        undo, otherUndo = otherUndo, undo
+        alignmentColumn = "l"
+        resetDrag()
+    end
+
+    function editorState.encodeDrafts()
+        if not keepSide then return model.Encode(draft) end
+        if side then return model.EncodePanels(otherDraft, draft) end
+        return model.EncodePanels(draft, otherDraft)
     end
 
     local function remember(before)
@@ -20841,10 +20888,12 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local function syncOwner()
         local current = addon.dbRuntime.GetActiveSettings()
         local contextActivation = addon.profileRuntime.activationCount
-        local stored = model.Decode(GetDB("hudLayout")) or model.Default()
-        local fingerprint = model.Encode(stored)
+        local stored, storedSide = model.DecodePanels(GetDB("hudLayout"))
+        if not stored then stored, storedSide = model.Default(), model.Default() end
+        local fingerprint = model.EncodePanels(stored, storedSide)
         if not rawequal(current, owner) or contextActivation ~= activation or fingerprint ~= baseline then
-            owner, activation, baseline, draft = current, contextActivation, fingerprint, stored
+            owner, activation, baseline = current, contextActivation, fingerprint
+            draft, otherDraft, keepSide = stored, storedSide, fingerprint:find(";", 1, true) ~= nil
             selected, selectedCell, side = nil, nil, false
             alignmentColumn = "l"
             clearHistory()
@@ -21208,7 +21257,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         if blocks then previewBlocks = blocks end
         syncOwner()
         local mode = cached.displayMode or "flat"
-        if mode ~= "split" then side = false end
+        editorState.selectPanel(mode == "split" and side, mode == "split")
         previewBlocks = previewBlocks or BuildRenderBlocks()
         local nextRows = model.CollectRows(previewBlocks, mode, cached, side, draft)
         local labelStyle = NormalizeLabelStyle(cached.labelStyle)
@@ -21217,8 +21266,8 @@ function addon.hudLayout.BuildEditor(context, cursor)
         if drag or cellDrag then
             -- Keep ordinary value updates from moving the grid under the cursor.
             -- A changed row or column can invalidate the saved drop coordinates.
-            local sameShape = gridShape.mode == mode and gridShape.labelStyle == labelStyle
-                and gridShape.dualNumbers == dualNumbers and gridShape.hasRatingColumn == hasRatingColumn
+            local sameShape = editorState.mode == mode and editorState.labelStyle == labelStyle
+                and editorState.dualNumbers == dualNumbers and editorState.hasRatingColumn == hasRatingColumn
                 and #nextRows == #rows
             if sameShape then
                 for index, row in ipairs(nextRows) do
@@ -21232,8 +21281,8 @@ function addon.hudLayout.BuildEditor(context, cursor)
             resetDrag()
         end
         rows = nextRows
-        gridShape.mode, gridShape.labelStyle = mode, labelStyle
-        gridShape.dualNumbers, gridShape.hasRatingColumn = dualNumbers, hasRatingColumn
+        editorState.mode, editorState.labelStyle = mode, labelStyle
+        editorState.dualNumbers, editorState.hasRatingColumn = dualNumbers, hasRatingColumn
         cells = rows
         if mode == "sectioned" and labelStyle ~= "hidden" then
             cells = {}
@@ -21419,7 +21468,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         refreshAlignment()
         buttons.panel:SetText(L(side and "Side Panel" or "Main Panel"))
         if mode == "split" then buttons.panel:Show() else buttons.panel:Hide() end
-        local dirty = model.Encode(draft) ~= baseline
+        local dirty = editorState.encodeDrafts() ~= baseline
         style.SetControlBlocked(buttons.undo, "dependency", #undo == 0)
         style.SetControlBlocked(buttons.apply, "dependency", not dirty, "message", "No layout changes to apply.")
     end
@@ -21450,7 +21499,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end, nil, true)
 
     action("panel", "Main Panel", width - 258, 0, 112, function()
-        side, selected, selectedCell = not side, nil, nil
+        editorState.selectPanel(not side)
     end, nil, true)
     ---@param key "rowGap"|"columnGap"
     local function spacingControl(key, title, x, max)
@@ -21532,8 +21581,8 @@ function addon.hudLayout.BuildEditor(context, cursor)
     action("apply", "Apply", width - 104, -45, 104, function()
         local db = addon.dbRuntime.GetWritableSettings(true, "hudLayout")
         if not rawequal(db, owner) or not db then return end
-        local encoded = model.Encode(draft)
-        if encoded == baseline or not model.Decode(encoded) then return end
+        local encoded = editorState.encodeDrafts()
+        if encoded == baseline or not model.DecodePanels(encoded) then return end
         local previous, oldBaseline = db.hudLayout, baseline
         local positionsBefore = addon.profileOps.CapturePositionFields(db)
         local mainOrigin = mainPanel:CaptureLayoutOrigin()
@@ -21556,6 +21605,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
             PrintMsg(L("Could not apply the HUD layout."))
         else
             previewOnly = false
+            if not keepSide then otherDraft = model.Decode(encoded) end
             resetDrag()
             clearHistory()
         end
@@ -21569,7 +21619,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end)
     context.frame:HookScript("OnHide", function()
         owner, activation, baseline, selected, selectedCell = nil, nil, nil, nil, nil
-        draft = model.Default()
+        draft, otherDraft, keepSide = model.Default(), model.Default(), false
     end)
     model.IsEditorVisible = function() return editor:IsVisible() end
     model.RefreshPreview = refresh
@@ -24570,6 +24620,7 @@ if addon and addon.__statsproSmoke == true then
                 mainRenderedValueW = mainPanel.lastRenderedValueW,
                 mainRenderedRepairW = mainPanel.lastRenderedRepairW,
                 mainLabelText = mainPanel.labelText:GetText(),
+                mainLabelAlign = mainPanel.lastLayoutAlign or "RIGHT",
                 mainLabelAlpha = mainPanel.labelText:GetAlpha(),
                 mainRatingText = mainPanel.ratingText:GetText(),
                 mainValueText = mainPanel.valueText:GetText(),
@@ -24596,6 +24647,7 @@ if addon and addon.__statsproSmoke == true then
                 sideRenderedRatingW = defensivePanel.lastRenderedRatingW,
                 sideRenderedValueW = defensivePanel.lastRenderedValueW,
                 sideLabelText = defensivePanel.labelText:GetText(),
+                sideLabelAlign = defensivePanel.lastLayoutAlign or "RIGHT",
                 sideRatingText = defensivePanel.ratingText:GetText(),
                 sideValueText = defensivePanel.valueText:GetText(),
                 sideRatingPoints = defensivePanel.ratingText.points,

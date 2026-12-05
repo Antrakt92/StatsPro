@@ -15731,7 +15731,7 @@ function addon.settingsDesign.OnControlLeave(control)
     addon.settingsDesign.RefreshControl(control)
 end
 
-function addon.settingsDesign.OnControlHide(control)
+function addon.settingsDesign.ResetControlInteraction(control)
     control.statsProHovered = false
     control.statsProPressed = false
     addon.settingsDesign.HideControlTooltip(control)
@@ -15748,21 +15748,14 @@ function addon.settingsDesign.OnControlUp(control)
     addon.settingsDesign.RefreshControl(control)
 end
 
-function addon.settingsDesign.OnControlDisabled(control)
-    control.statsProHovered = false
-    control.statsProPressed = false
-    addon.settingsDesign.HideControlTooltip(control)
-    addon.settingsDesign.RefreshControl(control)
-end
-
 function addon.settingsDesign.HookControl(control)
     control:HookScript("OnEnter", addon.settingsDesign.OnControlEnter)
     control:HookScript("OnLeave", addon.settingsDesign.OnControlLeave)
     control:HookScript("OnMouseDown", addon.settingsDesign.OnControlDown)
     control:HookScript("OnMouseUp", addon.settingsDesign.OnControlUp)
-    control:HookScript("OnHide", addon.settingsDesign.OnControlHide)
+    control:HookScript("OnHide", addon.settingsDesign.ResetControlInteraction)
     control:HookScript("OnEnable", addon.settingsDesign.RefreshControl)
-    control:HookScript("OnDisable", addon.settingsDesign.OnControlDisabled)
+    control:HookScript("OnDisable", addon.settingsDesign.ResetControlInteraction)
 end
 
 function addon.settingsDesign.RefreshEnabledState(control)
@@ -20047,7 +20040,7 @@ function addon.settingsUI.dropdownMenu.BuildFrame(self)
             row.info = nil
             row.mark:Hide()
             self.settingsDesign.SetListRowSelected(row, false)
-            self.settingsDesign.OnControlHide(row)
+            self.settingsDesign.ResetControlInteraction(row)
         end
         if dropdown and dropdown.statsProTrigger then
             dropdown.statsProTrigger.statsProActive = false

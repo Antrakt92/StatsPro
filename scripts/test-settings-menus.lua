@@ -1541,6 +1541,19 @@ for _, forever in ipairs({ false, true }) do
         "category headings appear in both panels with independent alignment")
     check(first.rowID == nil and env.StatsProLayoutEditorRow2.rowID == "showItemLevel",
         "the Side editor reserves a row for its category heading")
+    db.labelStyle = "short"
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "refresh grouped panels with short labels")
+    local short = test.panelVisualState()
+    local divider = "|cffb3bdb8—|r"
+    check(short.mainLabelText:find(divider, 1, true) and short.sideLabelText:find(divider, 1, true)
+        and not short.mainLabelText:find("Character", 1, true) and not short.sideLabelText:find("Gear", 1, true),
+        "short Split labels use a plain divider on both panels")
+    local sectioned = test.routeRenderBlocks(test.buildRenderBlocks(), "sectioned", db, "short")
+    check(sectioned.labels[1] == divider, "single-panel Sectioned mode also uses the short divider")
+    db.labelStyle = "full"
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "restore full category names")
     local stamina = { id = "showStamina", block = { sectionKey = "Character" } }
     local gear = { id = "showItemLevel", block = { sectionKey = "Gear" } }
     local agility = { id = "secondCharacterStat", block = stamina.block }

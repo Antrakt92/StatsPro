@@ -4881,9 +4881,10 @@ end
 
 -- WHY function (not a constant): resolved at use time so locale-toggle flips update
 -- section headers on next render. Cheap: one string.format per visible section.
-local function SectionHeader(labelKey)
+local function SectionHeader(labelKey, labelStyle)
     -- Reuse the Settings secondary-text neutral: brighter than the old gray,
     -- still subordinate to stat colors, with the default outline helping on terrain.
+    if labelStyle == "short" then return "|cffb3bdb8—|r" end
     return string.format("|cffb3bdb8— %s —|r", L(labelKey))
 end
 
@@ -13434,7 +13435,7 @@ end
 local function AddSectionedBlockToBucket(bucket, block, lastSectionKey, labelStyle)
     if not BlockHasContent(block) then return lastSectionKey end
     if NormalizeLabelStyle(labelStyle) ~= "hidden" and block.sectionKey and block.sectionKey ~= lastSectionKey then
-        PushHeader(bucket.labels, bucket.ratings, bucket.values, SectionHeader(block.sectionKey))
+        PushHeader(bucket.labels, bucket.ratings, bucket.values, SectionHeader(block.sectionKey, labelStyle))
         if bucket.targetRows then bucket.targetRows[#bucket.targetRows + 1] = false end
         lastSectionKey = block.sectionKey
     elseif block.sectionKey and block.sectionKey ~= lastSectionKey then
@@ -13525,14 +13526,14 @@ function addon.hudLayout.CollectRows(blocks, mode, splitSelection, wantSide, lay
     return rows
 end
 
-function addon.hudLayout.BuildBucket(rows, showSections, bucket, offsets)
+function addon.hudLayout.BuildBucket(rows, sectionStyle, bucket, offsets)
     local lastSection
     for position, row in ipairs(rows) do
         if offsets and offsets[row.id] then bucket.cellLayout = true end
         local block, index = row.block, row.index
-        if showSections and block.sectionKey ~= lastSection then
+        if sectionStyle and block.sectionKey ~= lastSection then
             lastSection = block.sectionKey
-            PushHeader(bucket.labels, bucket.ratings, bucket.values, SectionHeader(lastSection))
+            PushHeader(bucket.labels, bucket.ratings, bucket.values, SectionHeader(lastSection, sectionStyle))
             bucket.targetRows[#bucket.labels] = false
             bucket.layoutIDs[#bucket.labels] = false
         end
@@ -13568,10 +13569,10 @@ local function RouteRenderBlocks(blocks, mode, splitSelection, labelStyle, layou
         layout = layout or model.Default()
         sideLayout = sideLayout or layout
         model.BuildBucket(model.CollectRows(blocks, mode, selection, false, layout, showSections),
-            showSections, mainBucket, layout.cells)
+            showSections and style or nil, mainBucket, layout.cells)
         if mode == "split" then
             model.BuildBucket(model.CollectRows(blocks, mode, selection, true, sideLayout, showSections),
-                showSections, sideBucket, sideLayout.cells)
+                showSections and style or nil, sideBucket, sideLayout.cells)
         end
         return mainBucket, sideBucket
     end
@@ -21400,7 +21401,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         hudPreview.backgroundTexture:SetColorTexture(0, 0, 0, cached.panelBackgroundAlpha or 0)
         local bucket = NewRenderBucket()
         bucket.cellLayout = true
-        model.BuildBucket(rows, showSections, bucket)
+        model.BuildBucket(rows, showSections and labelStyle or nil, bucket)
         RenderBucket(hudPreview, bucket)
         local geometry = hudPreview.editGeometry
         local measuredWidth = geometry and hudPreview.frame:GetWidth() or 80
@@ -21468,7 +21469,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
                 end
             end
             if row.header then
-                labelText, ratingText, valueText = SectionHeader(row.header), "", ""
+                labelText, ratingText, valueText = SectionHeader(row.header, labelStyle), "", ""
             else
                 local block, sourceIndex = row.block, row.index
                 local label = sourceIndex and block.labels[sourceIndex] or block.repairLabelStr

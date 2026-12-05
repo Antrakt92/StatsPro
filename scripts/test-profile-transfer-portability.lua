@@ -1,6 +1,29 @@
 local fixtures = assert(loadfile("scripts/smoke.lua"))("fixtures")
 
 for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever,
+        unitGUID = function() return "Player-1-TRANSFER-LAYOUT" end,
+        getSpecialization = function() return 1 end,
+        specID = 73,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local transfer = addon.profileTransfer
+    local sections = { layout = true }
+    local customLayout = "L:4:12:"
+    local state = test.profileRuntimeState()
+    local function import(settings)
+        local code = assert(transfer.Serialize("Layout", settings, sections))
+        local package = assert(transfer.Parse(code))
+        assert(addon.profileOps.ImportTransferToContext(
+            package, sections, state.activeGUID, state.activeSpecID))
+        return addon.dbRuntime.GetActiveSettings()
+    end
+    assert(import({ hudLayout = customLayout }).hudLayout == customLayout, "custom layout is imported")
+    assert(import({}).hudLayout == "", "default layout replaces the destination's custom layout")
+end
+
+for _, forever in ipairs({ false, true }) do
     local wideEnv, wide = fixtures.loadStatsPro("enUS", { forever = forever, uiParentWidth = 7680 })
     wideEnv.__fireEvent("PLAYER_ENTERING_WORLD")
     local env, addon, test = fixtures.loadStatsPro("enUS", {

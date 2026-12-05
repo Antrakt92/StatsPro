@@ -1464,9 +1464,13 @@ for _, forever in ipairs({ false, true }) do
     local repairVisual = test.panelVisualState()
     check(repairVisual.mainRepairShown and repairVisual.mainRepairPoints[1][5] == -repairVisual.mainLastLineH,
         "repair anchors to its moved row at the selected row spacing")
-    local previousCode = assert(addon.profileTransfer.Serialize("Previous layout", {}, { layout = true }))
-    local previousLayout = assert(addon.profileTransfer.Parse(previousCode))
-    local keptLayout = assert(addon.profileTransfer.BuildImportedSettings(db, previousLayout, { layout = true }))
+    local transfer = addon.profileTransfer
+    local previousCode = assert(transfer.Serialize("Previous layout", {}, { layout = true }))
+    local payload = assert(transfer.Base64Decode(previousCode:match("^[^:]+:[^:]+:(.+)$")))
+    local legacyPayload = payload:gsub("\nhudLayout=[^\n]*", "")
+    local legacyCode = transfer.prefix .. transfer.Adler32(legacyPayload) .. ":" .. transfer.Base64Encode(legacyPayload)
+    local previousLayout = assert(transfer.Parse(legacyCode))
+    local keptLayout = assert(transfer.BuildImportedSettings(db, previousLayout, { layout = true }))
     check(keptLayout.hudLayout == db.hudLayout, "a layout code with no custom field preserves the destination layout")
 
     db.hudLayout, db.labelStyle, db.showRepairCost = nil, "hidden", false

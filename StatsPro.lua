@@ -5790,14 +5790,14 @@ function addon.profileTransfer.Serialize(profileName, settings, sections)
         "name=" .. addon.profileTransfer.HexEncode(normalizedName),
         "sections=" .. table.concat(sectionNames, ","),
     }
+    -- An explicit empty HUD layout resets the destination. Older exports
+    -- omit the field and still preserve its existing layout.
     for _, field in ipairs(addon.profileTransfer.fields) do
         if selected[field.section] then
             local value = addon.profileTransfer.ReadField(settings, field)
             local encoded = addon.profileTransfer.EncodeFieldValue(field, value)
             if type(encoded) ~= "string" or encoded:find("[\r\n]") then return nil, "invalid" end
-            if field.kind ~= "hud-layout" or encoded ~= "" then
-                lines[#lines + 1] = field.id .. "=" .. encoded
-            end
+            lines[#lines + 1] = field.id .. "=" .. encoded
         end
     end
     local payload = table.concat(lines, "\n")

@@ -22909,9 +22909,10 @@ do
     eq("profiles.transfer.golden.scale", goldenPackage.values.scale, 1.3)
     eq("profiles.transfer.golden.boolean", goldenPackage.values.isLocked, false)
     eq("profiles.transfer.golden.enum", goldenPackage.values.displayMode, "flat")
+    local defaultExport = transfer.serialize("SPP1 compatibility", source.settings, { layout = true })
+    local defaultPayload = transfer.decodePayload(defaultExport)
     eq("profiles.transfer.golden.writer",
-        transfer.serialize("SPP1 compatibility", source.settings, { layout = true }),
-        golden)
+        defaultPayload:gsub("\nhudLayout=", "", 1), transfer.decodePayload(golden))
 
     local package, parseReason, parseDetail = transfer.parse("  " .. encoded .. "  ")
     check("profiles.transfer.parse.success", type(package) == "table",
@@ -22940,7 +22941,7 @@ do
         layout = {
             "point", "relativePoint", "xOfs", "yOfs", "defensive_point",
             "defensive_relativePoint", "defensive_xOfs", "defensive_yOfs",
-            "scale", "isVisible", "isLocked", "displayMode", "labelStyle",
+            "scale", "isVisible", "isLocked", "displayMode", "hudLayout", "labelStyle",
             "splitCharacter", "splitItemLevel", "splitOffensive", "splitTertiary",
             "splitDefensive", "splitDurability", "splitRepairCost",
         },

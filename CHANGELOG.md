@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.28.6 - 05-Dec-2026 — Archon target refresh
+
+- Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.
+
 ## 1.28.5 - 05-Dec-2026 — HUD layout, durability, and profile fixes
 
 - The HUD Layout editor cancels a drag when a stat row or cell disappears. Ordinary value changes leave the drag active.

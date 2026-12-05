@@ -1477,8 +1477,15 @@ for _, forever in ipairs({ false, true }) do
         "Defaults restores the original HUD after Apply")
     check(grid:GetWidth() < compactSpan + 32, "resetting the layout also compacts its grid")
 
-    db.isVisible, db.displayMode, db.splitItemLevel = false, "split", true
-    test.cacheSettings()
+    db.isVisible, db.splitItemLevel = false, true
+    local displayMenu = addon.settingsUI.dropdownMenu
+    displayMenu.Show(addon, env.StatsProDisplayModeDropdown)
+    for _, button in ipairs(displayMenu.buttons) do
+        if button.info and button.info.value == "split" then
+            fire(button, "OnClick")
+            break
+        end
+    end
     check(addon:RunUpdateStatsSafe() and env.StatsProLayoutEditorpanel:IsShown()
         and not test.panelVisualState().mainShown, "a hidden HUD still refreshes the open split editor")
     check(first.rowID == "showStamina", "split preview starts with the main panel")
@@ -1523,6 +1530,27 @@ for _, forever in ipairs({ false, true }) do
     local split = test.panelVisualState()
     check(split.mainLabelAlign == "LEFT" and split.sideLabelAlign == "RIGHT",
         "both live panels render their own label alignment")
+    local sections = env.StatsProSplitSectionHeadersCheck
+    check(sections and sections:IsEnabled(), "Split offers category headings")
+    sections:SetChecked(true)
+    fire(sections, "OnClick")
+    local grouped = test.panelVisualState()
+    check(db.splitSectionHeaders == true and grouped.mainLabelText:find("Character", 1, true)
+        and grouped.sideLabelText:find("Gear", 1, true)
+        and grouped.mainLabelAlign == "LEFT" and grouped.sideLabelAlign == "RIGHT",
+        "category headings appear in both panels with independent alignment")
+    check(first.rowID == nil and env.StatsProLayoutEditorRow2.rowID == "showItemLevel",
+        "the Side editor reserves a row for its category heading")
+    local stamina = { id = "showStamina", block = { sectionKey = "Character" } }
+    local gear = { id = "showItemLevel", block = { sectionKey = "Gear" } }
+    local agility = { id = "secondCharacterStat", block = stamina.block }
+    local groupedRows = model.GroupRows({ stamina, gear, agility })
+    check(groupedRows[1] == stamina and groupedRows[2] == agility and groupedRows[3] == gear,
+        "interleaved custom rows form consistent groups with their own order")
+    sections:SetChecked(false)
+    fire(sections, "OnClick")
+    check(first.rowID == "showItemLevel" and test.panelVisualState().sideLabelText == split.sideLabelText,
+        "disabling category headings restores the plain list")
     db.displayMode = "flat"
     test.cacheSettings()
     check(addon:RunUpdateStatsSafe() and test.panelVisualState().mainLabelAlign == "LEFT"

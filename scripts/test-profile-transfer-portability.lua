@@ -31,6 +31,10 @@ for _, forever in ipairs({ false, true }) do
     local importedMain, importedSide = model.DecodePanels(roundTrip.hudLayout)
     assert(model.Encode(importedMain) == customLayout and model.Encode(importedSide) == "",
         "profile transfer preserves two layouts, including an independently reset panel")
+    assert(import({ displayMode = "split", splitSectionHeaders = true }).splitSectionHeaders == true,
+        "layout transfer preserves category headings")
+    assert(import({ displayMode = "split" }).splitSectionHeaders == false,
+        "layout codes without the heading option restore plain lists")
 end
 
 for _, forever in ipairs({ false, true }) do

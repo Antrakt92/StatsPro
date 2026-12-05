@@ -15220,7 +15220,7 @@ do
                 control.width >= 24 and control.height >= 24,
                 "localized control is smaller than 24x24px")
         end
-        eq(prefix .. ".checkbox_count", counts.checkbox, 40)
+        eq(prefix .. ".checkbox_count", counts.checkbox, 41)
         eq(prefix .. ".swatch_count", counts.swatch, 18)
         eq(prefix .. ".slider_count", counts.slider, 7)
         eq(prefix .. ".dropdown_count", counts.dropdown, 6)
@@ -26111,7 +26111,7 @@ do
             control.height >= 24 and control.width >= 24,
             "interactive control is smaller than 24x24px")
     end
-    eq("config.control_design.checkbox_count", counts.checkbox, 40)
+    eq("config.control_design.checkbox_count", counts.checkbox, 41)
     eq("config.control_design.swatch_count", counts.swatch, 18)
     eq("config.control_design.slider_count", counts.slider, 7)
     eq("config.control_design.dropdown_trigger_count", counts.dropdown, 6)

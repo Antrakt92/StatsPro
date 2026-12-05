@@ -652,6 +652,7 @@ local defaults = {
     -- Split routing: when displayMode="split", checked blocks move to the side panel.
     -- Defaults preserve the original split behavior (main = character/offense/tertiary,
     -- side = defensive/gear).
+    splitSectionHeaders = false,
     splitCharacter = false,
     splitItemLevel = true,
     splitOffensive = false,
@@ -1766,7 +1767,7 @@ local CACHED_BOOL_KEYS = {
     "showDodge", "showParry", "showBlock", "showArmor", "showStagger",
     "showDurability", "showRepairCost", "useAutoColorDurability", "useWorstDurability",
     -- Split routing:
-    "splitCharacter", "splitItemLevel", "splitOffensive", "splitTertiary",
+    "splitSectionHeaders", "splitCharacter", "splitItemLevel", "splitOffensive", "splitTertiary",
     "splitDefensive", "splitDurability", "splitRepairCost",
 }
 
@@ -2132,6 +2133,7 @@ local LABELS_BY_LOCALE = {
         ["Display Mode:"] = "Display Mode:", ["Tooltip Targets:"] = "Tooltip Targets:", ["Label Style:"] = "Label Style:", ["Text Outline:"] = "Text Outline:", ["Add favorite"] = "Add favorite", ["Remove favorite"] = "Remove favorite", ["Font:"] = "Font:", ["Language:"] = "Language:",
         -- Dropdown options (Display Mode):
         ["Flat"] = "Flat", ["Sectioned"] = "Sectioned", ["Split"] = "Split",
+        ["Group Split panels by category"] = "Group Split panels by category",
         ["Mythic+"] = "Mythic+", ["Raid"] = "Raid",
         ["Raid Normal"] = "Raid Normal", ["Raid Heroic"] = "Raid Heroic", ["Raid Mythic"] = "Raid Mythic",
         ["Unavailable"] = "Unavailable",
@@ -2262,6 +2264,7 @@ local LABELS_BY_LOCALE = {
         ["Display Mode:"] = "Режим отображения:", ["Tooltip Targets:"] = "Цели в подсказке:", ["Label Style:"] = "Стиль меток:", ["Text Outline:"] = "Контур текста:", ["Add favorite"] = "В избранное", ["Remove favorite"] = "Убрать из избранного", ["Font:"] = "Шрифт:", ["Language:"] = "Язык:",
         -- Dropdown options (Display Mode):
         ["Flat"] = "Плоский", ["Sectioned"] = "По секциям", ["Split"] = "Разделённый",
+        ["Group Split panels by category"] = "Группировать панели по категориям",
         ["Mythic+"] = "Мифик+", ["Raid"] = "Рейд",
         ["Raid Normal"] = "Рейд: обычный", ["Raid Heroic"] = "Рейд: героический", ["Raid Mythic"] = "Рейд: эпохальный",
         ["Unavailable"] = "Недоступно",
@@ -2387,6 +2390,7 @@ local LABELS_BY_LOCALE = {
         ["Scale:"] = "Skalierung:", ["Refresh Rate (sec):"] = "Aktualisierungsrate (Sek.):", ["Font Size:"] = "Schriftgröße:", ["Text Opacity:"] = "Textdeckkraft:", ["Panel Background:"] = "Panelhintergrund:",
         ["Display Mode:"] = "Anzeigemodus:", ["Tooltip Targets:"] = "Tooltip-Ziele:", ["Label Style:"] = "Labelstil:", ["Text Outline:"] = "Textkontur:", ["Add favorite"] = "Favorit hinzufügen", ["Remove favorite"] = "Favorit entfernen", ["Font:"] = "Schrift:", ["Language:"] = "Sprache:",
         ["Flat"] = "Flach", ["Sectioned"] = "Gruppiert", ["Split"] = "Geteilt",
+        ["Group Split panels by category"] = "Geteilte Bereiche nach Kategorie gruppieren",
         ["Mythic+"] = "Mythic+", ["Raid"] = "Raid",
         ["Raid Normal"] = "Raid Normal", ["Raid Heroic"] = "Raid Heroisch", ["Raid Mythic"] = "Raid Mythisch",
         ["Unavailable"] = "Nicht verfügbar",
@@ -2508,6 +2512,7 @@ local LABELS_BY_LOCALE = {
         ["Scale:"] = "Échelle :", ["Refresh Rate (sec):"] = "Fréquence (sec) :", ["Font Size:"] = "Taille de police :", ["Text Opacity:"] = "Opacité du texte :", ["Panel Background:"] = "Arrière-plan du panneau :",
         ["Display Mode:"] = "Mode d'affichage :", ["Tooltip Targets:"] = "Cibles infobulle :", ["Label Style:"] = "Style d'étiquette :", ["Text Outline:"] = "Contour du texte :", ["Add favorite"] = "Ajouter aux favoris", ["Remove favorite"] = "Retirer des favoris", ["Font:"] = "Police :", ["Language:"] = "Langue :",
         ["Flat"] = "Plat", ["Sectioned"] = "Par sections", ["Split"] = "Séparé",
+        ["Group Split panels by category"] = "Grouper les panneaux par catégorie",
         ["Mythic+"] = "Mythique+", ["Raid"] = "Raid",
         ["Raid Normal"] = "Raid normal", ["Raid Heroic"] = "Raid héroïque", ["Raid Mythic"] = "Raid mythique",
         ["Unavailable"] = "Indisponible",
@@ -2629,6 +2634,7 @@ local LABELS_BY_LOCALE = {
         ["Scale:"] = "Escala:", ["Refresh Rate (sec):"] = "Frecuencia (s):", ["Font Size:"] = "Tamaño de fuente:", ["Text Opacity:"] = "Opacidad del texto:", ["Panel Background:"] = "Fondo del panel:",
         ["Display Mode:"] = "Modo:", ["Tooltip Targets:"] = "Objetivos tooltip:", ["Label Style:"] = "Estilo de etiqueta:", ["Text Outline:"] = "Contorno del texto:", ["Add favorite"] = "Añadir a favoritos", ["Remove favorite"] = "Quitar de favoritos", ["Font:"] = "Fuente:", ["Language:"] = "Idioma:",
         ["Flat"] = "Plano", ["Sectioned"] = "Por secciones", ["Split"] = "Dividido",
+        ["Group Split panels by category"] = "Agrupar paneles por categoría",
         ["Mythic+"] = "Mítico+", ["Raid"] = "Banda",
         ["Raid Normal"] = "Banda normal", ["Raid Heroic"] = "Banda heroica", ["Raid Mythic"] = "Banda mítica",
         ["Unavailable"] = "No disponible",
@@ -2776,6 +2782,7 @@ local LABELS_BY_LOCALE = {
         ["Scale:"] = "Scala:", ["Refresh Rate (sec):"] = "Frequenza (sec):", ["Font Size:"] = "Dimensione font:", ["Text Opacity:"] = "Opacità del testo:", ["Panel Background:"] = "Sfondo pannello:",
         ["Display Mode:"] = "Modalità:", ["Tooltip Targets:"] = "Target tooltip:", ["Label Style:"] = "Stile etichetta:", ["Text Outline:"] = "Contorno testo:", ["Add favorite"] = "Aggiungi ai preferiti", ["Remove favorite"] = "Rimuovi dai preferiti", ["Font:"] = "Font:", ["Language:"] = "Lingua:",
         ["Flat"] = "Piatto", ["Sectioned"] = "A sezioni", ["Split"] = "Diviso",
+        ["Group Split panels by category"] = "Raggruppa i pannelli per categoria",
         ["Mythic+"] = "Mitica+", ["Raid"] = "Incursione",
         ["Raid Normal"] = "Incursione Normale", ["Raid Heroic"] = "Incursione Eroica", ["Raid Mythic"] = "Incursione Mitica",
         ["Unavailable"] = "Non disponibile",
@@ -2897,6 +2904,7 @@ local LABELS_BY_LOCALE = {
         ["Scale:"] = "Escala:", ["Refresh Rate (sec):"] = "Atualização (s):", ["Font Size:"] = "Tamanho da fonte:", ["Text Opacity:"] = "Opacidade do texto:", ["Panel Background:"] = "Fundo do painel:",
         ["Display Mode:"] = "Modo:", ["Tooltip Targets:"] = "Alvos do tooltip:", ["Label Style:"] = "Estilo do rótulo:", ["Text Outline:"] = "Contorno do texto:", ["Add favorite"] = "Adicionar aos favoritos", ["Remove favorite"] = "Remover dos favoritos", ["Font:"] = "Fonte:", ["Language:"] = "Idioma:",
         ["Flat"] = "Plano", ["Sectioned"] = "Por seções", ["Split"] = "Dividido",
+        ["Group Split panels by category"] = "Agrupar painéis por categoria",
         ["Mythic+"] = "Mítico+", ["Raid"] = "Raide",
         ["Raid Normal"] = "Raide Normal", ["Raid Heroic"] = "Raide Heroico", ["Raid Mythic"] = "Raide Mítico",
         ["Unavailable"] = "Indisponível",
@@ -3019,6 +3027,7 @@ local LABELS_BY_LOCALE = {
         ["Scale:"] = "크기:", ["Refresh Rate (sec):"] = "갱신 주기 (초):", ["Font Size:"] = "글꼴 크기:", ["Text Opacity:"] = "텍스트 투명도:", ["Panel Background:"] = "패널 배경:",
         ["Display Mode:"] = "표시 모드:", ["Tooltip Targets:"] = "툴팁 목표:", ["Label Style:"] = "라벨 스타일:", ["Text Outline:"] = "글자 외곽선:", ["Add favorite"] = "즐겨찾기 추가", ["Remove favorite"] = "즐겨찾기 제거", ["Font:"] = "글꼴:", ["Language:"] = "언어:",
         ["Flat"] = "단일", ["Sectioned"] = "구역별", ["Split"] = "분리",
+        ["Group Split panels by category"] = "분리 패널을 분류별로 그룹화",
         ["Mythic+"] = "쐐기+", ["Raid"] = "공격대",
         ["Raid Normal"] = "일반 공격대", ["Raid Heroic"] = "영웅 공격대", ["Raid Mythic"] = "신화 공격대",
         ["Unavailable"] = "사용 불가",
@@ -3140,6 +3149,7 @@ local LABELS_BY_LOCALE = {
         ["Scale:"] = "缩放:", ["Refresh Rate (sec):"] = "刷新率 (秒):", ["Font Size:"] = "字体大小:", ["Text Opacity:"] = "文字不透明度:", ["Panel Background:"] = "面板背景:",
         ["Display Mode:"] = "显示模式:", ["Tooltip Targets:"] = "提示目标:", ["Label Style:"] = "标签样式:", ["Text Outline:"] = "文字描边:", ["Add favorite"] = "添加收藏", ["Remove favorite"] = "取消收藏", ["Font:"] = "字体:", ["Language:"] = "语言:",
         ["Flat"] = "扁平", ["Sectioned"] = "分组", ["Split"] = "分离",
+        ["Group Split panels by category"] = "按类别分组分离面板",
         ["Mythic+"] = "史诗+", ["Raid"] = "团队",
         ["Raid Normal"] = "普通团队", ["Raid Heroic"] = "英雄团队", ["Raid Mythic"] = "史诗团队",
         ["Unavailable"] = "不可用",
@@ -3261,6 +3271,7 @@ local LABELS_BY_LOCALE = {
         ["Scale:"] = "縮放:", ["Refresh Rate (sec):"] = "更新率 (秒):", ["Font Size:"] = "字型大小:", ["Text Opacity:"] = "文字不透明度:", ["Panel Background:"] = "面板背景:",
         ["Display Mode:"] = "顯示模式:", ["Tooltip Targets:"] = "提示目標:", ["Label Style:"] = "標籤樣式:", ["Text Outline:"] = "文字描邊:", ["Add favorite"] = "加入最愛", ["Remove favorite"] = "移除最愛", ["Font:"] = "字型:", ["Language:"] = "語言:",
         ["Flat"] = "扁平", ["Sectioned"] = "分組", ["Split"] = "分離",
+        ["Group Split panels by category"] = "依類別分組分離面板",
         ["Mythic+"] = "傳奇+", ["Raid"] = "團隊",
         ["Raid Normal"] = "普通團隊", ["Raid Heroic"] = "英雄團隊", ["Raid Mythic"] = "傳奇團隊",
         ["Unavailable"] = "無法使用",
@@ -5427,7 +5438,7 @@ addon.profileOps = {
             defensive_xOfs = true, defensive_yOfs = true,
             scale = true, isVisible = true, isLocked = true,
             displayMode = true, labelStyle = true, hudLayout = true,
-            splitCharacter = true, splitItemLevel = true, splitOffensive = true,
+            splitSectionHeaders = true, splitCharacter = true, splitItemLevel = true, splitOffensive = true,
             splitTertiary = true, splitDefensive = true,
             splitDurability = true, splitRepairCost = true,
         },
@@ -5509,6 +5520,7 @@ addon.profileTransfer = {
         { id="isLocked", section="layout", kind="boolean" },
         { id="displayMode", section="layout", kind="enum" },
         { id="hudLayout", section="layout", kind="hud-layout" },
+        { id="splitSectionHeaders", section="layout", kind="boolean" },
         { id="labelStyle", section="layout", kind="enum" },
         { id="splitCharacter", section="layout", kind="boolean" },
         { id="splitItemLevel", section="layout", kind="boolean" },
@@ -5821,7 +5833,11 @@ function addon.profileTransfer.Serialize(profileName, settings, sections)
             local value = addon.profileTransfer.ReadField(settings, field)
             local encoded = addon.profileTransfer.EncodeFieldValue(field, value)
             if type(encoded) ~= "string" or encoded:find("[\r\n]") then return nil, "invalid" end
-            lines[#lines + 1] = field.id .. "=" .. encoded
+            -- Omit the default to keep ordinary layout codes readable by
+            -- versions that predate headings in Split mode.
+            if field.id ~= "splitSectionHeaders" or value == true then
+                lines[#lines + 1] = field.id .. "=" .. encoded
+            end
         end
     end
     local payload = table.concat(lines, "\n")
@@ -5919,6 +5935,12 @@ function addon.profileTransfer.Parse(value)
     if sections.layout and not seen.hudLayout then
         omittedFields.hudLayout = true
         expectedCount = expectedCount - 1
+    end
+    if sections.layout and not seen.splitSectionHeaders then
+        -- Layout exports without this option show plain lists in Split.
+        package.values.splitSectionHeaders = false
+        seen.splitSectionHeaders = true
+        fieldCount = fieldCount + 1
     end
     if sections.stats and legacyStats then
         for _, fieldID in ipairs(legacyStats) do
@@ -13454,7 +13476,31 @@ local function BuildRenderBlocks()
     return blocks
 end
 
-function addon.hudLayout.CollectRows(blocks, mode, splitSelection, wantSide, layout)
+function addon.hudLayout.ShowSections(mode, splitSelection, style)
+    return style ~= "hidden" and (mode == "sectioned"
+        or (mode == "split" and splitSelection.splitSectionHeaders == true))
+end
+
+function addon.hudLayout.GroupRows(rows)
+    local groups, order = {}, {}
+    for _, row in ipairs(rows) do
+        local key = row.block.sectionKey
+        local group = groups[key]
+        if not group then
+            group = {}
+            groups[key] = group
+            order[#order + 1] = group
+        end
+        group[#group + 1] = row
+    end
+    local grouped = {}
+    for _, group in ipairs(order) do
+        for _, row in ipairs(group) do grouped[#grouped + 1] = row end
+    end
+    return grouped
+end
+
+function addon.hudLayout.CollectRows(blocks, mode, splitSelection, wantSide, layout, showSections)
     local rows, ranks = {}, {}
     for index, id in ipairs(layout.order) do ranks[id] = index end
     for _, block in ipairs(blocks) do
@@ -13474,16 +13520,17 @@ function addon.hudLayout.CollectRows(blocks, mode, splitSelection, wantSide, lay
     end
     if #layout.order > 0 then
         table.sort(rows, function(a, b) return a.rank < b.rank end)
+        if mode == "split" and showSections then return addon.hudLayout.GroupRows(rows) end
     end
     return rows
 end
 
-function addon.hudLayout.BuildBucket(rows, mode, style, bucket, offsets)
+function addon.hudLayout.BuildBucket(rows, showSections, bucket, offsets)
     local lastSection
     for position, row in ipairs(rows) do
         if offsets and offsets[row.id] then bucket.cellLayout = true end
         local block, index = row.block, row.index
-        if mode == "sectioned" and style ~= "hidden" and block.sectionKey ~= lastSection then
+        if showSections and block.sectionKey ~= lastSection then
             lastSection = block.sectionKey
             PushHeader(bucket.labels, bucket.ratings, bucket.values, SectionHeader(lastSection))
             bucket.targetRows[#bucket.labels] = false
@@ -13514,20 +13561,21 @@ local function RouteRenderBlocks(blocks, mode, splitSelection, labelStyle, layou
     local sideBucket = NewRenderBucket()
     local style = NormalizeLabelStyle(labelStyle or cached.labelStyle)
     local model = addon.hudLayout
+    local selection = splitSelection or cached
+    local showSections = model.ShowSections(mode, selection, style)
     sideLayout = sideLayout or layout
-    if model.HasCustomRows(layout) or (mode == "split" and model.HasCustomRows(sideLayout)) then
+    if model.HasCustomRows(layout) or (mode == "split" and (showSections or model.HasCustomRows(sideLayout))) then
         layout = layout or model.Default()
-        local selection = splitSelection or cached
-        model.BuildBucket(model.CollectRows(blocks, mode, selection, false, layout),
-            mode, style, mainBucket, layout.cells)
+        sideLayout = sideLayout or layout
+        model.BuildBucket(model.CollectRows(blocks, mode, selection, false, layout, showSections),
+            showSections, mainBucket, layout.cells)
         if mode == "split" then
-            model.BuildBucket(model.CollectRows(blocks, mode, selection, true, sideLayout),
-                mode, style, sideBucket, sideLayout.cells)
+            model.BuildBucket(model.CollectRows(blocks, mode, selection, true, sideLayout, showSections),
+                showSections, sideBucket, sideLayout.cells)
         end
         return mainBucket, sideBucket
     end
     if mode == "split" then
-        local selection = splitSelection or cached
         for _, block in ipairs(blocks) do
             AddBlockToBucket(selection[block.splitKey] and sideBucket or mainBucket, block)
         end
@@ -21259,14 +21307,16 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local mode = cached.displayMode or "flat"
         editorState.selectPanel(mode == "split" and side, mode == "split")
         previewBlocks = previewBlocks or BuildRenderBlocks()
-        local nextRows = model.CollectRows(previewBlocks, mode, cached, side, draft)
         local labelStyle = NormalizeLabelStyle(cached.labelStyle)
+        local showSections = model.ShowSections(mode, cached, labelStyle)
+        local nextRows = model.CollectRows(previewBlocks, mode, cached, side, draft, showSections)
         local dualNumbers = not addon.forever.enabled and IsDualColMode()
         local hasRatingColumn = not addon.forever.enabled and (cached.showRating or not cached.showPercentage)
         if drag or cellDrag then
             -- Keep ordinary value updates from moving the grid under the cursor.
             -- A changed row or column can invalidate the saved drop coordinates.
             local sameShape = editorState.mode == mode and editorState.labelStyle == labelStyle
+                and editorState.showSections == showSections
                 and editorState.dualNumbers == dualNumbers and editorState.hasRatingColumn == hasRatingColumn
                 and #nextRows == #rows
             if sameShape then
@@ -21282,9 +21332,10 @@ function addon.hudLayout.BuildEditor(context, cursor)
         end
         rows = nextRows
         editorState.mode, editorState.labelStyle = mode, labelStyle
+        editorState.showSections = showSections
         editorState.dualNumbers, editorState.hasRatingColumn = dualNumbers, hasRatingColumn
         cells = rows
-        if mode == "sectioned" and labelStyle ~= "hidden" then
+        if showSections then
             cells = {}
             local section
             for _, row in ipairs(rows) do
@@ -21349,7 +21400,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         hudPreview.backgroundTexture:SetColorTexture(0, 0, 0, cached.panelBackgroundAlpha or 0)
         local bucket = NewRenderBucket()
         bucket.cellLayout = true
-        model.BuildBucket(rows, mode, labelStyle, bucket)
+        model.BuildBucket(rows, showSections, bucket)
         RenderBucket(hudPreview, bucket)
         local geometry = hudPreview.editGeometry
         local measuredWidth = geometry and hudPreview.frame:GetWidth() or 80
@@ -21694,6 +21745,10 @@ function addon.settingsUI.BuildLayoutTab(self, context)
                 addon.panelEditRuntime.Refresh()
                 addon.hudPresets.RefreshUI()
             end)
+        splitBlockChecks[#splitBlockChecks + 1] = CreateCheckbox(layoutTab,
+            "StatsProSplitSectionHeadersCheck", "Group Split panels by category",
+            "splitSectionHeaders", cd.padX, cd.y, nil, context.scrollChildWidth - 2 * cd.padX - 32)
+        CursorAdvance(cd, 24)
     end
 
     -- Scale slider — panel-level visual scale. Grouped with Frame & Position because it

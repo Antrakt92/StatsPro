@@ -234,14 +234,14 @@ function Assert-UndefinedFieldDiagnosticsEnabled {
     }
 }
 
-function Get-StatsProTopLevelLocalNameCount {
+function Get-StatsProTopLevelLocalDeclarationCount {
     param([string]$Path)
 
-    # Lua 5.1 allows 200 locals per chunk. Only column-zero `local`
-    # declarations add names to the main-chunk scope; indented lines belong
-    # to nested blocks and are ignored here.
+    # Keep a reserve below Lua 5.1's limit for active locals. By source
+    # convention, main-chunk declarations are at column zero. A shadowing
+    # declaration still takes a separate slot even if its name was used above.
     $text = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
-    $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $count = 0
     foreach ($line in ($text -split "`n")) {
         $stripped = $line.TrimEnd()
         if ($stripped -cnotmatch '^local[ \t]') {
@@ -250,7 +250,7 @@ function Get-StatsProTopLevelLocalNameCount {
         $rest = $stripped -replace '^local[ \t]+', ''
         $functionMatch = [regex]::Match($rest, '\Afunction[ \t]+([A-Za-z_][A-Za-z0-9_]*)')
         if ($functionMatch.Success) {
-            [void]$names.Add($functionMatch.Groups[1].Value)
+            $count++
             continue
         }
         $head = (($rest -split '=', 2)[0] -split '--', 2)[0]
@@ -263,14 +263,14 @@ function Get-StatsProTopLevelLocalNameCount {
             if ($name -cnotmatch '\A[A-Za-z_][A-Za-z0-9_]*\z') {
                 throw "Unparseable top-level local declaration in ${Path}: '$stripped'."
             }
-            [void]$names.Add($name)
             $declared++
         }
         if ($declared -eq 0) {
             throw "Unparseable top-level local declaration in ${Path}: '$stripped'."
         }
+        $count += $declared
     }
-    return $names.Count
+    return $count
 }
 
 function Assert-StatsProTopLevelLocalBudget {
@@ -281,14 +281,14 @@ function Assert-StatsProTopLevelLocalBudget {
         [int]$WarnAt = 195
     )
 
-    $count = Get-StatsProTopLevelLocalNameCount -Path $Path
-    Write-Host "StatsPro.lua top-level local names: $count (limit $Limit, warn at >=$WarnAt, fail at >=$FailAt)."
+    $count = Get-StatsProTopLevelLocalDeclarationCount -Path $Path
+    Write-Host "StatsPro.lua top-level local declarations: $count (limit $Limit, warn at >=$WarnAt, fail at >=$FailAt)."
     if ($count -ge $FailAt) {
-        throw "StatsPro.lua declares $count top-level local names (limit $Limit, fail at >=$FailAt). Fold new state into tables or existing scopes instead of adding file-scope locals."
+        throw "StatsPro.lua has $count top-level local declarations (limit $Limit, fail at >=$FailAt). Fold new state into tables or existing scopes instead of adding file-scope locals."
     }
     if ($count -ge $WarnAt) {
         $headroom = $Limit - $count
-        Write-Warning "StatsPro.lua declares $count top-level local names (limit $Limit, headroom $headroom). File is close to the Lua 5.1 chunk ceiling; prefer tables over new file-scope locals."
+        Write-Warning "StatsPro.lua has $count top-level local declarations (limit $Limit, headroom $headroom). File is close to the Lua 5.1 chunk ceiling; prefer tables over new file-scope locals."
     }
 }
 
@@ -696,21 +696,24 @@ function Invoke-SelfTest {
 local alpha, beta = 1, 2
 local gamma-- trailing comment without space
 local function delta() end
-	local indented = 1
+do
+	local nested = 1
+end
 local epsilon;
 local alpha = 3
+local function delta() end
 '@ -Encoding UTF8
-        $localsCount = Get-StatsProTopLevelLocalNameCount -Path $localsFixture
-        if ($localsCount -ne 5) {
-            throw "Top-level local fixture should declare 5 unique names, got $localsCount."
+        $localsCount = Get-StatsProTopLevelLocalDeclarationCount -Path $localsFixture
+        if ($localsCount -ne 7) {
+            throw "Fixture must count both shadowing declarations in its 7 top-level locals, got $localsCount."
         }
         Assert-ThrowsMatch "top-level local budget trips at the reserve threshold" {
-            Assert-StatsProTopLevelLocalBudget -Path $localsFixture -Limit 200 -FailAt 5
-        } "5 top-level local names"
-        Assert-StatsProTopLevelLocalBudget -Path $localsFixture -Limit 200 -FailAt 6
+            Assert-StatsProTopLevelLocalBudget -Path $localsFixture -Limit 200 -FailAt 7
+        } "7 top-level local declarations"
+        Assert-StatsProTopLevelLocalBudget -Path $localsFixture -Limit 200 -FailAt 8
         Set-Content -LiteralPath $localsFixture -Value "local 123bad = 1`n" -Encoding UTF8
         Assert-ThrowsMatch "unparseable top-level local rejected" {
-            [void](Get-StatsProTopLevelLocalNameCount -Path $localsFixture)
+            [void](Get-StatsProTopLevelLocalDeclarationCount -Path $localsFixture)
         } "Unparseable top-level local"
     }
     finally {

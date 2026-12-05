@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.28.5 - 05-Dec-2026 — HUD layout, durability, and profile fixes
+
+- The HUD Layout editor cancels a drag when a stat row or cell disappears. Ordinary value changes leave the drag active.
+- Durability keeps its last complete reading while replacement gear loads. Repair estimates wait for complete gear data. Confirmed items without durability are excluded once their readings settle.
+- Importing a newly exported default HUD layout resets custom positioning and spacing. Older codes with no HUD layout field keep the destination layout.
+- Simplified how Settings controls reset their hover and pressed states, and tightened the Lua 5.1 local-variable limit check.
+
 ## 1.28.4 - 04-Dec-2026 — Archon target refresh
 
 - Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.

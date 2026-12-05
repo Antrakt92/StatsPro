@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.29.4 - 05-Dec-2026 — HUD layout, durability, and profile fixes
+
+- The HUD Layout editor cancels a drag when a stat row or cell disappears. Ordinary value changes leave the drag active.
+- Durability keeps its last complete reading while replacement gear loads. Repair estimates wait for complete gear data. Confirmed items without durability are excluded once their readings settle.
+- Importing a newly exported default HUD layout resets custom positioning and spacing. Older codes with no HUD layout field keep the destination layout.
+- Simplified how Settings controls reset their hover and pressed states, and tightened the Lua 5.1 local-variable limit check.
+
 ## 1.29.3 - 03-Dec-2026 — Layout, durability, and font fixes
 
 - Fixed overlapping labels and values in the Layout editor when HUD labels are hidden. The editor keeps its labels so you can identify each row.

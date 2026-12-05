@@ -1545,12 +1545,24 @@ for _, forever in ipairs({ false, true }) do
     test.cacheSettings()
     check(addon:RunUpdateStatsSafe(), "refresh grouped panels with short labels")
     local short = test.panelVisualState()
-    local divider = "|cffb3bdb8—|r"
-    check(short.mainLabelText:find(divider, 1, true) and short.sideLabelText:find(divider, 1, true)
-        and not short.mainLabelText:find("Character", 1, true) and not short.sideLabelText:find("Gear", 1, true),
-        "short Split labels use a plain divider on both panels")
+    check(not short.mainLabelText:find("—", 1, true) and not short.sideLabelText:find("—", 1, true)
+        and short.mainLabelAlpha > 0 and first.rowID == "showItemLevel",
+        "Short omits the leading header for a single category on each panel")
     local sectioned = test.routeRenderBlocks(test.buildRenderBlocks(), "sectioned", db, "short")
-    check(sectioned.labels[1] == divider, "single-panel Sectioned mode also uses the short divider")
+    check(#sectioned.labels == 2 and sectioned.sectionGaps[1] == 2,
+        "Sectioned adds a gap before the second category without a full header row")
+    db.splitItemLevel = false
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "render both categories on one Split panel")
+    local spaced = test.panelVisualState()
+    db.splitSectionHeaders = false
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "render the same short rows without grouping")
+    local ungrouped = test.panelVisualState()
+    check(math.abs(spaced.mainFrameHeight - ungrouped.mainFrameHeight - 5) < 0.01
+        and spaced.mainLabelAlpha == 0 and ungrouped.mainLabelAlpha > 0,
+        "Short inserts exactly a small gap and restores regular columns when disabled")
+    db.splitItemLevel, db.splitSectionHeaders = true, true
     db.labelStyle = "full"
     test.cacheSettings()
     check(addon:RunUpdateStatsSafe(), "restore full category names")

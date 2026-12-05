@@ -461,6 +461,7 @@ addon.hudLayout = {
     maxRowGap = 16,
     maxColumnGap = 32,
     defaultColumnGap = 6,
+    shortSectionGap = 5,
     maxColumnOffset = 160,
     cellColumnStep = 16,
     cellKeys = { "l", "r", "v" },
@@ -4881,10 +4882,9 @@ end
 
 -- WHY function (not a constant): resolved at use time so locale-toggle flips update
 -- section headers on next render. Cheap: one string.format per visible section.
-local function SectionHeader(labelKey, labelStyle)
+local function SectionHeader(labelKey)
     -- Reuse the Settings secondary-text neutral: brighter than the old gray,
     -- still subordinate to stat colors, with the default outline helping on terrain.
-    if labelStyle == "short" then return "|cffb3bdb8—|r" end
     return string.format("|cffb3bdb8— %s —|r", L(labelKey))
 end
 
@@ -11349,7 +11349,7 @@ function addon.forever.ShowStatTooltip(anchor, meta)
     return true
 end
 
-function Panel:ApplyTooltipRows(targetRows, lineCount, movedCells)
+function Panel:ApplyTooltipRows(targetRows, lineCount, movedCells, sectionGaps)
     self.lastTargetRows = targetRows
     local forever = addon.forever.enabled
     local showTooltip = forever and addon.forever.ShowStatTooltip or addon.archonTargets.ShowTooltip
@@ -11391,7 +11391,7 @@ function Panel:ApplyTooltipRows(targetRows, lineCount, movedCells)
             end
             local previousMeta = overlay.statsProTargetMeta
             local x = cell and cell.hitX or 0
-            local y = cell and cell.y or (i - 1) * rowHeight
+            local y = cell and cell.y or addon.hudLayout.RowY(i, rowHeight, sectionGaps)
             local width = cell and cell.hitWidth
             if overlay.statsProRowHeight ~= rowHeight or overlay.statsProHitX ~= x
                 or overlay.statsProHitY ~= y or overlay.statsProHitWidth ~= width then
@@ -11464,6 +11464,16 @@ function Panel:ApplyWidth(region, key, width)
     self[key] = width
 end
 
+function addon.hudLayout.RowY(row, pitch, sectionGaps)
+    local y = (row - 1) * pitch
+    if not sectionGaps then return y end
+    for _, firstRow in ipairs(sectionGaps) do
+        if firstRow > row then break end
+        y = y + addon.hudLayout.shortSectionGap
+    end
+    return y
+end
+
 function addon.hudLayout.CellY(offset, box, geometry, layoutIDs)
     if not offset.grid then return box.y + offset.y end
     local row = math.max(1, math.min(geometry.lastRow, box.row + offset.y))
@@ -11471,7 +11481,7 @@ function addon.hudLayout.CellY(offset, box, geometry, layoutIDs)
     if row == geometry.repairRow and (geometry.repairLabel or geometry.repairWidth > 0) then
         return geometry.repairY, row
     end
-    if layoutIDs[row] then return (row - 1) * geometry.pitch, row end
+    if layoutIDs[row] then return addon.hudLayout.RowY(row, geometry.pitch, geometry.sectionGaps), row end
 end
 
 -- Resolve collisions before lifting any text out of its normal column. Column
@@ -11503,7 +11513,7 @@ function addon.hudLayout.ResolveCells(bucket, layout, geometry, measure)
             for column, key in ipairs(model.cellKeys) do
                 local spec = columns[column]
                 add(id, spec.key or key, spec, spec.lines and spec.lines[index], index,
-                    (index - 1) * pitch, bucket.targetRows and bucket.targetRows[index], column)
+                    model.RowY(index, pitch, geometry.sectionGaps), bucket.targetRows and bucket.targetRows[index], column)
             end
         end
     end
@@ -11525,7 +11535,7 @@ function addon.hudLayout.ResolveCells(bucket, layout, geometry, measure)
             local y, targetRow = model.CellY(offset, box, geometry, bucket.layoutIDs)
             local left = x + box.hitOffset
             if y and left >= 0 and left + box.hitWidth <= geometry.width
-                and y >= 0 and y <= math.max(geometry.repairY, (geometry.lastRow - 1) * pitch)
+                and y >= 0 and y <= math.max(geometry.repairY, model.RowY(geometry.lastRow, pitch, geometry.sectionGaps))
                 and (offset.x ~= 0 or y ~= box.y) then
                 box.dx, box.dy = offset.x, y - box.y
                 box.x, box.y, box.gridRow = x, y, targetRow
@@ -11573,10 +11583,12 @@ function addon.hudLayout.ResolveCells(bucket, layout, geometry, measure)
     return positions, occupied
 end
 
--- Keep the multiline columns as the measurement source. Lift only explicitly
--- moved cells into single-line regions and reserve their original line with a blank.
+-- Keep multiline columns for measurement. Lift moved cells individually, or
+-- all visible cells when compact sections need variable vertical spacing.
 function Panel:PlaceCells(bucket, layout, geometry)
-    local columns, mask, placed = geometry.columns, {}, {}
+    local columns, mask, placed, moved = geometry.columns, {}, {}, {}
+    local compactSections = geometry.sectionGaps ~= nil
+    local measureCells = not compactSections or self.previewLayout or (layout.cells and next(layout.cells))
     local probe = self.cellWidthProbe
     if not probe then
         probe = self.frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -11589,16 +11601,19 @@ function Panel:PlaceCells(bucket, layout, geometry)
         probe.statsProCellFont, probe.statsProCellSize, probe.statsProCellFlags = font, size, flags
     end
     local positions, occupied = addon.hudLayout.ResolveCells(bucket, layout, geometry, function(spec, value)
-        if issecretvalue(value) or (font and (probe.statsProCellFont ~= font
+        if not measureCells or issecretvalue(value) or (font and (probe.statsProCellFont ~= font
             or probe.statsProCellSize ~= size or probe.statsProCellFlags ~= flags)) then return spec.width end
         probe:SetText(value)
         local width = MeasuredOrCached(probe, nil, "GetUnboundedStringWidth", spec.width)
         return width > 0 and math.min(spec.width, width) or spec.width
     end)
     for _, box in ipairs(occupied) do
-        if box.dx then
-            if box.column then
-                placed[#placed + 1] = box
+        if box.column then
+            if compactSections or box.dx then placed[#placed + 1] = box end
+            if box.dx then
+                moved[#moved + 1] = box
+            end
+            if box.dx and not compactSections then
                 mask[box.column] = mask[box.column] or {}
                 mask[box.column][box.row] = "\194\160"
             end
@@ -11648,7 +11663,7 @@ function Panel:PlaceCells(bucket, layout, geometry)
         if type(cell.meta) == "table" then cell.hitX = cell.x + cell.hitOffset end
     end
     for index = #placed + 1, #self.cellRegions do self.cellRegions[index]:Hide() end
-    return placed, positions.showRepairCost
+    return moved, positions.showRepairCost
 end
 
 -- Hide frame if no lines; otherwise apply text+height.
@@ -11798,10 +11813,15 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     self.lastRenderedValueW = valueW
 
     local repairH, repairRowY = 0, 0
+    local sectionGaps = cellBucket and cellBucket.sectionGaps
     if hasRepair then
         local repairLabelVisible = repairLabelStr and repairLabelStr ~= ""
         repairRowY = repairIndex and -((repairIndex - 1) * lineH)
             or (hasRows and -(lineCount * lineH + 1) or 0)
+        if sectionGaps then
+            local row = repairIndex or lineCount + 1
+            repairRowY = repairRowY - model.RowY(row, 0, sectionGaps)
+        end
 
         -- Measure the entire label before alignment: its previous width may truncate
         -- a longer translation. Keep the intrinsic cache separate from the stat width.
@@ -11893,6 +11913,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         hasRating and (ratingLeft + ratingW) or 0, hasValue and (valueLeft + valueW) or 0) - origin
     totalW = math.max(totalW, repairTotal)
     local height = lineCount * lineH - (hasRows and rowGap or 0) + repairH
+        + model.RowY(lineCount + (hasRepair and not repairIndex and 1 or 0), 0, sectionGaps)
     local movedTargets
     local repairWidth = self.lastRenderedRepairW or 0
     local repairPositions
@@ -11900,7 +11921,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     local repairRow = repairIndex or lastRow
     if cellBucket then
         movedTargets, repairPositions = self:PlaceCells(cellBucket, layout, {
-            width = totalW, pitch = lineH, repairY = -repairRowY,
+            width = totalW, pitch = lineH, repairY = -repairRowY, sectionGaps = sectionGaps,
             repairRow = repairRow, lastRow = lastRow,
             repairLabel = repairLabelW > 0 and repairLabelW or nil, repairWidth = repairWidth,
             columns = {
@@ -11916,6 +11937,14 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         for _, region in ipairs(self.cellRegions) do region:Hide() end
     end
     self.lastCellBucket = cellBucket
+    local textAlpha = cached.textAlpha or 1
+    local columnAlpha = sectionGaps and 0 or textAlpha
+    if self.lastColumnAlpha ~= columnAlpha then
+        self.labelText:SetAlpha(columnAlpha)
+        self.ratingText:SetAlpha(columnAlpha)
+        self.valueText:SetAlpha(columnAlpha)
+        self.lastColumnAlpha = columnAlpha
+    end
     if self.lastLabelOffset ~= nil or labelShift ~= origin then
         self:ApplyColumnOffset(self.labelText, "lastLabelOffset", labelShift - origin, true)
     end
@@ -11952,7 +11981,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         self.heightDirty = false
     end
     self:ApplyViewportFit()
-    self:ApplyTooltipRows(targetRows, lineCount, movedTargets)
+    self:ApplyTooltipRows(targetRows, lineCount, movedTargets, sectionGaps)
 end
 
 function Panel:FontRegions()
@@ -12063,9 +12092,11 @@ end
 -- region transforms — alpha survives. Re-calling here would defeat ApplyStyle's
 -- idempotency early-return optimization for no benefit.
 function Panel:ApplyTextAlpha(alpha)
-    self.labelText:SetAlpha(alpha)
-    self.ratingText:SetAlpha(alpha)
-    self.valueText:SetAlpha(alpha)
+    local columnAlpha = self.lastCellBucket and self.lastCellBucket.sectionGaps and 0 or alpha
+    self.labelText:SetAlpha(columnAlpha)
+    self.ratingText:SetAlpha(columnAlpha)
+    self.valueText:SetAlpha(columnAlpha)
+    self.lastColumnAlpha = columnAlpha
     self.repairText:SetAlpha(alpha)
     self.repairLabelText:SetAlpha(alpha)
     for _, region in ipairs(self.cellRegions or {}) do region:SetAlpha(alpha) end
@@ -13435,7 +13466,7 @@ end
 local function AddSectionedBlockToBucket(bucket, block, lastSectionKey, labelStyle)
     if not BlockHasContent(block) then return lastSectionKey end
     if NormalizeLabelStyle(labelStyle) ~= "hidden" and block.sectionKey and block.sectionKey ~= lastSectionKey then
-        PushHeader(bucket.labels, bucket.ratings, bucket.values, SectionHeader(block.sectionKey, labelStyle))
+        PushHeader(bucket.labels, bucket.ratings, bucket.values, SectionHeader(block.sectionKey))
         if bucket.targetRows then bucket.targetRows[#bucket.targetRows + 1] = false end
         lastSectionKey = block.sectionKey
     elseif block.sectionKey and block.sectionKey ~= lastSectionKey then
@@ -13463,7 +13494,7 @@ local function RenderBucket(panel, bucket)
             bucket.repairLabelStr,
             bucket.targetRows,
             bucket.repairIndex,
-            bucket.cellLayout and bucket)
+            (bucket.cellLayout or bucket.sectionGaps) and bucket)
     else
         panel:Hide()
     end
@@ -13532,10 +13563,17 @@ function addon.hudLayout.BuildBucket(rows, sectionStyle, bucket, offsets)
         if offsets and offsets[row.id] then bucket.cellLayout = true end
         local block, index = row.block, row.index
         if sectionStyle and block.sectionKey ~= lastSection then
+            if sectionStyle == "short" then
+                if lastSection then
+                    bucket.sectionGaps = bucket.sectionGaps or {}
+                    bucket.sectionGaps[#bucket.sectionGaps + 1] = position
+                end
+            else
+                PushHeader(bucket.labels, bucket.ratings, bucket.values, SectionHeader(block.sectionKey))
+                bucket.targetRows[#bucket.labels] = false
+                bucket.layoutIDs[#bucket.labels] = false
+            end
             lastSection = block.sectionKey
-            PushHeader(bucket.labels, bucket.ratings, bucket.values, SectionHeader(lastSection, sectionStyle))
-            bucket.targetRows[#bucket.labels] = false
-            bucket.layoutIDs[#bucket.labels] = false
         end
         if index then
             PushRow(bucket.labels, bucket.ratings, bucket.values, block.labels[index],
@@ -13565,7 +13603,8 @@ local function RouteRenderBlocks(blocks, mode, splitSelection, labelStyle, layou
     local selection = splitSelection or cached
     local showSections = model.ShowSections(mode, selection, style)
     sideLayout = sideLayout or layout
-    if model.HasCustomRows(layout) or (mode == "split" and (showSections or model.HasCustomRows(sideLayout))) then
+    if (showSections and style == "short") or model.HasCustomRows(layout)
+        or (mode == "split" and (showSections or model.HasCustomRows(sideLayout))) then
         layout = layout or model.Default()
         sideLayout = sideLayout or layout
         model.BuildBucket(model.CollectRows(blocks, mode, selection, false, layout, showSections),
@@ -21163,7 +21202,9 @@ function addon.hudLayout.BuildEditor(context, cursor)
         handle.contentLeft = leftPad
         handle.contentRight = leftPad + hudPreview.editGeometry.width * fit
         handle.offsetX = (box.dx or 0) * fit
-        handle.offsetY = math.floor((box.dy or 0) / hudPreview.editGeometry.pitch + 0.5) * pitch
+        local rowOffset = box.gridRow and box.gridRow - box.row
+            or math.floor((box.dy or 0) / hudPreview.editGeometry.pitch + 0.5)
+        handle.offsetY = rowOffset * pitch
         placeCell(handle, handle.offsetX, handle.offsetY)
         handle:Show()
     end
@@ -21336,7 +21377,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         editorState.showSections = showSections
         editorState.dualNumbers, editorState.hasRatingColumn = dualNumbers, hasRatingColumn
         cells = rows
-        if showSections then
+        if showSections and labelStyle ~= "short" then
             cells = {}
             local section
             for _, row in ipairs(rows) do
@@ -21469,7 +21510,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
                 end
             end
             if row.header then
-                labelText, ratingText, valueText = SectionHeader(row.header, labelStyle), "", ""
+                labelText, ratingText, valueText = SectionHeader(row.header), "", ""
             else
                 local block, sourceIndex = row.block, row.index
                 local label = sourceIndex and block.labels[sourceIndex] or block.repairLabelStr

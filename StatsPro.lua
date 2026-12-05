@@ -11426,11 +11426,15 @@ end
 
 -- Resolve collisions before lifting any text out of its normal column. Column
 -- measurements already account for restricted values without inspecting them.
+function addon.hudLayout.HasCellText(text)
+    return issecretvalue(text) or (type(text) == "string" and text ~= "")
+end
+
 function addon.hudLayout.ResolveCells(bucket, layout, geometry, measure)
     local model = addon.hudLayout
     local columns, positions, occupied = geometry.columns, {}, {}
     local function add(id, key, spec, text, row, y, meta, column)
-        if not (issecretvalue(text) or (type(text) == "string" and text ~= "")) then return end
+        if not model.HasCellText(text) then return end
         local box = { id = id, key = key, spec = spec, row = row, x = spec.x, y = y,
             originY = y, gridRow = row,
             text = text, meta = meta, column = column }
@@ -20753,6 +20757,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local pool, buttons, owner, activation, baseline = {}, {}, nil, nil, nil
     local draft = model.Default()
     local side, selected, drag, rows, cells, pitch, rowHeight = false, nil, nil, {}, {}, 24, 24
+    local gridShape = {}
     local positions, sliders = {}, {}
     local previewBlocks
     local undo = {}
@@ -21194,16 +21199,48 @@ function addon.hudLayout.BuildEditor(context, cursor)
         return type(text) == "string" and text or ""
     end
 
+    local function sameRowCells(row, previous)
+        if row.id ~= previous.id then return false end
+        if not row.index then return true end -- The repair row is present only with a value.
+        local block, index = row.block, row.index
+        local oldBlock, oldIndex = previous.block, previous.index
+        local hasText = model.HasCellText
+        return hasText(block.labels[index]) == hasText(oldBlock.labels[oldIndex])
+            and hasText(block.ratings[index]) == hasText(oldBlock.ratings[oldIndex])
+            and hasText(block.values[index]) == hasText(oldBlock.values[oldIndex])
+    end
+
     refresh = function(blocks)
         if not editor:IsVisible() then return end
         if blocks then previewBlocks = blocks end
         syncOwner()
-        if drag or cellDrag then return end
         local mode = cached.displayMode or "flat"
         if mode ~= "split" then side = false end
         previewBlocks = previewBlocks or BuildRenderBlocks()
-        rows = model.CollectRows(previewBlocks, mode, cached, side, draft)
+        local nextRows = model.CollectRows(previewBlocks, mode, cached, side, draft)
         local labelStyle = NormalizeLabelStyle(cached.labelStyle)
+        local dualNumbers = not addon.forever.enabled and IsDualColMode()
+        local hasRatingColumn = not addon.forever.enabled and (cached.showRating or not cached.showPercentage)
+        if drag or cellDrag then
+            -- Keep ordinary value updates from moving the grid under the cursor.
+            -- A changed row or column can invalidate the saved drop coordinates.
+            local sameShape = gridShape.mode == mode and gridShape.labelStyle == labelStyle
+                and gridShape.dualNumbers == dualNumbers and gridShape.hasRatingColumn == hasRatingColumn
+                and #nextRows == #rows
+            if sameShape then
+                for index, row in ipairs(nextRows) do
+                    if not sameRowCells(row, rows[index]) then
+                        sameShape = false
+                        break
+                    end
+                end
+            end
+            if sameShape then return end
+            resetDrag()
+        end
+        rows = nextRows
+        gridShape.mode, gridShape.labelStyle = mode, labelStyle
+        gridShape.dualNumbers, gridShape.hasRatingColumn = dualNumbers, hasRatingColumn
         cells = rows
         if mode == "sectioned" and labelStyle ~= "hidden" then
             cells = {}
@@ -21304,8 +21341,6 @@ function addon.hudLayout.BuildEditor(context, cursor)
             grid:SetHeight(height)
             editor:SetHeight(gridTop + height + footerGap + footerHeight)
         end
-        local dualNumbers = not addon.forever.enabled and IsDualColMode()
-        local hasRatingColumn = not addon.forever.enabled and (cached.showRating or not cached.showPercentage)
         wipe(positions)
         for index, row in ipairs(cells) do
             if row.id then positions[row.id] = index end

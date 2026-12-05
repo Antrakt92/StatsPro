@@ -1007,11 +1007,14 @@ end
 
 for _, forever in ipairs({ false, true }) do
     local x, y, combat = 200, 190, false
+    local haste, hasteRating = 0, 0
     local env, addon, test = fixtures.loadStatsPro("enUS", {
         forever = forever,
         statsProDB = { point = "TOPRIGHT", relativePoint = "TOPRIGHT", xOfs = -160, yOfs = -100 },
         inCombatLockdown = function() return combat end,
         getCursorPosition = function() return x, y end,
+        getHaste = function() return haste end,
+        getCombatRating = function() return hasteRating end,
         getAverageItemLevel = function() return 30, 28 end,
         foreverAPIs = { UnitStat = function(_, id) return 20, 20 + id end },
     })
@@ -1069,6 +1072,8 @@ for _, forever in ipairs({ false, true }) do
     addon:OpenConfigMenu()
     addon.settingsUI.context.switchToTab(2)
     local grid = env.StatsProLayoutEditorGrid
+    local outer = addon.settingsUI.context.scrollFrame
+    outer.GetTop = function() return 200 end
     grid.GetEffectiveScale = function() return 1 end
     grid.GetLeft = function() return 0 end
     grid.GetTop = function() return 200 end
@@ -1105,6 +1110,60 @@ for _, forever in ipairs({ false, true }) do
         test.cacheSettings()
         check(addon:RunUpdateStatsSafe(), "restore original HUD rows")
     end
+    for _, held in ipairs({ valueHandle, second }) do
+        beginDrag(held)
+        local update = editor:GetScript("OnUpdate")
+        check(update and addon:RunUpdateStatsSafe() and editor:GetScript("OnUpdate") == update,
+            "a live update with the same rows keeps the active drag")
+        db.showStamina = false
+        test.cacheSettings()
+        check(addon:RunUpdateStatsSafe() and not editor:GetScript("OnUpdate")
+            and first.rowID == "showItemLevel" and not second:IsVisible(),
+            "an active drag stops when its source or drop target disappears")
+        fire(held, "OnDragStop")
+        mouseUp(held)
+        check(not env.StatsProLayoutEditorapply:IsEnabled(),
+            "releasing after a live grid change leaves the draft unchanged")
+        db.showStamina = true
+        test.cacheSettings()
+        check(addon:RunUpdateStatsSafe(), "restore original HUD rows")
+    end
+    if not forever then
+        local oldHaste, oldOffensive = db.showHaste, db.showOffensive
+        db.showHaste, db.showOffensive = true, true
+        haste, hasteRating = 12.5, 100
+        test.cacheSettings()
+        check(addon:RunUpdateStatsSafe(), "show a rated Haste row")
+        local row, rating, percent
+        for index = 1, 10 do
+            local name = "StatsProLayoutEditorRow" .. index
+            local candidate = env[name]
+            if candidate and candidate.rowID == "showHaste" then
+                row, rating, percent = candidate, env[name .. "R"], env[name .. "V"]
+                break
+            end
+        end
+        check(row and rating:IsShown() and percent:IsShown(), "Haste starts with both numeric handles")
+        beginDrag(percent)
+        local update = editor:GetScript("OnUpdate")
+        haste = 25.5
+        check(update and addon:RunUpdateStatsSafe() and editor:GetScript("OnUpdate") == update,
+            "a changed Haste value with the same cells keeps the drag")
+        haste = nil
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+        check(addon:RunUpdateStatsSafe() and not editor:GetScript("OnUpdate")
+            and row.rowID == "showHaste" and rating:IsShown() and not percent:IsShown(),
+            "losing the percentage handle cancels the drag without hiding the Haste row")
+        mouseUp(percent)
+        fire(percent, "OnDragStop")
+        check(not env.StatsProLayoutEditorapply:IsEnabled(), "losing a percentage does not edit the draft")
+        haste = 18
+        check(addon:RunUpdateStatsSafe() and percent:IsShown(), "live Haste restores the percentage handle")
+        db.showHaste, db.showOffensive = oldHaste, oldOffensive
+        haste, hasteRating = 0, 0
+        test.cacheSettings()
+        check(addon:RunUpdateStatsSafe(), "restore original HUD rows")
+    end
     local labelHandle = env.StatsProLayoutEditorRow1L
     mouseDown(labelHandle)
     db.labelStyle = "hidden"
@@ -1116,6 +1175,16 @@ for _, forever in ipairs({ false, true }) do
     db.labelStyle = "full"
     test.cacheSettings()
     check(addon:RunUpdateStatsSafe(), "restore full labels")
+    beginDrag(labelHandle)
+    check(editor:GetScript("OnUpdate"), "the label can start an active drag")
+    db.labelStyle = "hidden"
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe() and not editor:GetScript("OnUpdate") and not labelHandle:IsVisible(),
+        "hiding labels cancels an active drag without changing the visible row order")
+    mouseUp(labelHandle)
+    db.labelStyle = "full"
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "restore full labels after the canceled gesture")
     local function labelLeft()
         local point, parent, relativePoint, x = firstLabel:GetPoint()
         check(parent == first and relativePoint == "LEFT", "label uses the row as its position reference")
@@ -1165,8 +1234,6 @@ for _, forever in ipairs({ false, true }) do
     clickCell(firstValueCell)
     fire(center, "OnClick")
     check((db.hudLayout or "") == "", "alignment edits stay in the draft until Apply")
-    local outer = addon.settingsUI.context.scrollFrame
-    outer.GetTop = function() return 200 end
     local outerWheel, forwarded = outer:GetScript("OnMouseWheel"), 0
     outer:SetScript("OnMouseWheel", function(frame, delta)
         check(frame == outer, "wheel is dispatched to the Settings scroll frame")

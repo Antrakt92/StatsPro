@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.29.0 - 06-Dec-2026 — Split HUD layouts and Archon targets
+
+- Main and Side panels now keep independent layouts in Split mode, including row order, alignment and spacing.
+- Split mode can group stats by category. Short labels use compact gaps between groups.
+- Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.
+
 ## 1.28.6 - 05-Dec-2026 — Archon target refresh
 
 - Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.

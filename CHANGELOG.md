@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.29.1 - 07-Dec-2026 — Archon target refresh
+
+- Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.
+
 ## 1.29.0 - 06-Dec-2026 — Split HUD layouts and Archon targets
 
 - Main and Side panels now keep independent layouts in Split mode, including row order, alignment and spacing.

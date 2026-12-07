@@ -1546,7 +1546,8 @@ for _, forever in ipairs({ false, true }) do
     check(addon:RunUpdateStatsSafe(), "refresh grouped panels with short labels")
     local short = test.panelVisualState()
     check(not short.mainLabelText:find("—", 1, true) and not short.sideLabelText:find("—", 1, true)
-        and short.mainLabelAlpha > 0 and first.rowID == "showItemLevel",
+        and short.mainLabelAlpha > 0 and first.rowID == "showItemLevel"
+        and not short.mainSectionDividers and not short.sideSectionDividers,
         "Short omits the leading header for a single category on each panel")
     local sectioned = test.routeRenderBlocks(test.buildRenderBlocks(), "sectioned", db, "short")
     check(#sectioned.labels == 2 and sectioned.sectionGaps[1] == 2,
@@ -1555,12 +1556,18 @@ for _, forever in ipairs({ false, true }) do
     test.cacheSettings()
     check(addon:RunUpdateStatsSafe(), "render both categories on one Split panel")
     local spaced = test.panelVisualState()
+    local divider = spaced.mainSectionDividers and spaced.mainSectionDividers[1]
+    check(divider and divider:IsShown() and #spaced.mainSectionDividers == 1
+        and divider:GetHeight() == 1, "Short draws one thin divider between two categories")
+    local _, _, _, _, dividerY = divider:GetPoint()
+    check(math.abs(dividerY + spaced.mainLastLineH + model.shortSectionGap / 2) < 0.01,
+        "the divider is centered inside the existing gap")
     db.splitSectionHeaders = false
     test.cacheSettings()
     check(addon:RunUpdateStatsSafe(), "render the same short rows without grouping")
     local ungrouped = test.panelVisualState()
     check(math.abs(spaced.mainFrameHeight - ungrouped.mainFrameHeight - 5) < 0.01
-        and spaced.mainLabelAlpha == 0 and ungrouped.mainLabelAlpha > 0,
+        and spaced.mainLabelAlpha == 0 and ungrouped.mainLabelAlpha > 0 and not divider:IsShown(),
         "Short inserts exactly a small gap and restores regular columns when disabled")
     db.splitItemLevel, db.splitSectionHeaders = true, true
     db.labelStyle = "full"

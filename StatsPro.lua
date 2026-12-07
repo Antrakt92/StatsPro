@@ -10697,6 +10697,7 @@ function Panel:Hide()
     self.lastRepairLabelText = nil
     self.lastCellBucket = nil
     for _, region in ipairs(self.cellRegions or {}) do region:Hide() end
+    self:ApplySectionDividers()
     if self.repairText:IsShown() then self.repairText:Hide() end
     if self.repairLabelText:IsShown() then self.repairLabelText:Hide() end
     -- WARNING: reset lineCount + hasRepair caches too; otherwise re-show may use stale
@@ -11474,6 +11475,35 @@ function addon.hudLayout.RowY(row, pitch, sectionGaps)
     return y
 end
 
+function Panel:ApplySectionDividers(sectionGaps, pitch, repairRow, repairY)
+    if not sectionGaps and not self.sectionDividers then return end
+    local dividers = self.sectionDividers or {}
+    self.sectionDividers = dividers
+    local count = sectionGaps and #sectionGaps or 0
+    for index = 1, count do
+        local row = sectionGaps[index]
+        local bottom = row == repairRow and repairY or addon.hudLayout.RowY(row, pitch, sectionGaps)
+        local y = -bottom + addon.hudLayout.shortSectionGap / 2
+        local divider = dividers[index]
+        if not divider then
+            divider = self.frame:CreateTexture(nil, "ARTWORK")
+            divider:SetColorTexture(0.70, 0.74, 0.72, 0.7)
+            divider:SetHeight(1)
+            divider:SetAlpha(cached.textAlpha or 1)
+            dividers[index] = divider
+        end
+        if divider.statsProDividerY ~= y then
+            divider.statsProDividerY = nil
+            divider:ClearAllPoints()
+            divider:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 2, y)
+            divider:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", -2, y)
+            divider.statsProDividerY = y
+        end
+        divider:Show()
+    end
+    for index = count + 1, #dividers do dividers[index]:Hide() end
+end
+
 function addon.hudLayout.CellY(offset, box, geometry, layoutIDs)
     if not offset.grid then return box.y + offset.y end
     local row = math.max(1, math.min(geometry.lastRow, box.row + offset.y))
@@ -11981,6 +12011,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         self.heightDirty = false
     end
     self:ApplyViewportFit()
+    self:ApplySectionDividers(sectionGaps, lineH, hasRepair and repairRow or nil, -repairRowY)
     self:ApplyTooltipRows(targetRows, lineCount, movedTargets, sectionGaps)
 end
 
@@ -12100,6 +12131,7 @@ function Panel:ApplyTextAlpha(alpha)
     self.repairText:SetAlpha(alpha)
     self.repairLabelText:SetAlpha(alpha)
     for _, region in ipairs(self.cellRegions or {}) do region:SetAlpha(alpha) end
+    for _, divider in ipairs(self.sectionDividers or {}) do divider:SetAlpha(alpha) end
 end
 
 -- Re-runs SetTextSafe with the last-known content. For font-only changes (font picker
@@ -24719,6 +24751,7 @@ if addon and addon.__statsproSmoke == true then
                 mainLabelText = mainPanel.labelText:GetText(),
                 mainLabelAlign = mainPanel.lastLayoutAlign or "RIGHT",
                 mainLabelAlpha = mainPanel.labelText:GetAlpha(),
+                mainSectionDividers = mainPanel.sectionDividers,
                 mainRatingText = mainPanel.ratingText:GetText(),
                 mainValueText = mainPanel.valueText:GetText(),
                 mainRatingPoints = mainPanel.ratingText.points,
@@ -24744,6 +24777,7 @@ if addon and addon.__statsproSmoke == true then
                 sideRenderedRatingW = defensivePanel.lastRenderedRatingW,
                 sideRenderedValueW = defensivePanel.lastRenderedValueW,
                 sideLabelText = defensivePanel.labelText:GetText(),
+                sideSectionDividers = defensivePanel.sectionDividers,
                 sideLabelAlign = defensivePanel.lastLayoutAlign or "RIGHT",
                 sideRatingText = defensivePanel.ratingText:GetText(),
                 sideValueText = defensivePanel.valueText:GetText(),

@@ -12398,6 +12398,7 @@ function addon.fontRuntime.RestoreCommittedPreviewFont(retryAttempt)
     local restored = runtime.applyCommittedTextStyle(
         runtime.preferredPath(), GetNumberDB("fontSize"), true, true)
     runtime.previewRestoreToken = nil
+    runtime.previewRestoreTickRetry = nil
     if restored then return true end
 
     local profile = addon.profileRuntime
@@ -12418,7 +12419,7 @@ function addon.fontRuntime.RestoreCommittedPreviewFont(retryAttempt)
         if attempt <= 3 then
             local token = {}
             runtime.previewRestoreToken = token
-            C_Timer.After(0.25 * attempt, function()
+            runtime.previewRestoreTickRetry = addon.ArmTickerFallback(0.25 * attempt, function()
                 if runtime.previewRestoreToken ~= token then return end
                 runtime.previewRestoreToken = nil
                 if profile.suppressIntermediateRefresh or profile.transitioning
@@ -13800,9 +13801,10 @@ tickerFrame:SetScript("OnUpdate", function(self, elapsed)
     end
     if not isLoaded then return end
     local font = addon.fontRuntime
-    if font.pendingSavedFontTickRetry or font.catalogLocaleTickRetry then
+    if font.pendingSavedFontTickRetry or font.catalogLocaleTickRetry or font.previewRestoreTickRetry then
         addon.AdvanceTickerFallback(font, "pendingSavedFontTickRetry", elapsed)
         addon.AdvanceTickerFallback(font, "catalogLocaleTickRetry", elapsed)
+        addon.AdvanceTickerFallback(font, "previewRestoreTickRetry", elapsed)
     end
     local picker = addon.settingsUI.fontPicker
     if picker.catalogRefreshTickRetry or picker.pendingFontTickRetry or picker.hoverExitTickRetry then

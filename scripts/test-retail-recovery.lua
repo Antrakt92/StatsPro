@@ -2159,6 +2159,29 @@ print(flavor .. " rejected font and welcome timers recover through the HUD ticke
 do
     local env, addon = loadStatsPro("enUS", {})
     env.__fireEvent("PLAYER_ENTERING_WORLD")
+    env.UnitGUID = nil
+    local runtime = addon.fontRuntime
+    local attempts = 0
+    runtime.applyCommittedTextStyle = function()
+        attempts = attempts + 1
+        return attempts > 1
+    end
+    local restoreTimer = rejectArm(env, 0.25)
+    local ok, restored = pcall(runtime.RestoreCommittedPreviewFont)
+    assert(ok and restored == false, "a rejected font preview restore timer cannot escape")
+    local lateCallback = restoreTimer()
+    advanceTicker(env, 0.2)
+    assert(attempts == 1, "the preview restore respects the retry delay")
+    advanceTicker(env, 0.1)
+    assert(attempts == 2 and runtime.previewRestoreToken == nil, "the HUD ticker restores the committed font")
+    lateCallback()
+    assert(attempts == 2, "a late timer callback cannot repeat a completed restore")
+end
+print(flavor .. " rejected font preview restore timer recovers through the HUD ticker")
+
+do
+    local env, addon = loadStatsPro("enUS", {})
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
     assert(addon:OpenConfigMenu() ~= false)
     local picker = addon.settingsUI.fontPicker
     picker.Show(addon)

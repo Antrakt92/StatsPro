@@ -22886,7 +22886,7 @@ do
         "Жена 配置", source.settings, sections)
     check("profiles.transfer.serialize.success", type(encoded) == "string", encodeReason)
     check("profiles.transfer.serialize.prefix", string.sub(encoded, 1, 5) == "SPP1:")
-    check("profiles.transfer.serialize.bounded", #encoded < 16384)
+    check("profiles.transfer.serialize.bounded", #encoded < addon.profileTransfer.maxEncodedBytes)
     eq("profiles.transfer.serialize.deterministic",
         transfer.serialize("Жена 配置", source.settings, sections), encoded)
 
@@ -22993,7 +22993,7 @@ do
     eq("profiles.transfer.parse.old_version_reason", rejectedReason, "invalid")
     rejected = transfer.parse("return setmetatable({}, { __index = _G })")
     eq("profiles.transfer.parse.lua_never_evaluated", rejected, nil)
-    local oversized = string.rep(" ", 16385)
+    local oversized = string.rep(" ", addon.profileTransfer.maxEncodedBytes + 1)
     local oversizedDetail
     rejected, rejectedReason, oversizedDetail = transfer.parse(oversized)
     eq("profiles.transfer.parse.oversized_rejected", rejected, nil)

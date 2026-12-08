@@ -35,6 +35,74 @@ for _, forever in ipairs({ false, true }) do
         "layout transfer preserves category headings")
     assert(import({ displayMode = "split" }).splitSectionHeaders == false,
         "layout codes without the heading option restore plain lists")
+
+    local function displayMode(mode)
+        addon.dbRuntime.GetActiveSettings().displayMode = mode
+        test.cacheSettings()
+        assert(addon:RunUpdateStatsSafe())
+    end
+    local function openLayout()
+        addon:OpenConfigMenu()
+        addon.settingsUI.context.switchToTab(2)
+        assert(addon:RunUpdateStatsSafe())
+    end
+    local function changeRowGap(value)
+        env.StatsProLayoutEditorrowGap:SetValue(value)
+        local apply = env.StatsProLayoutEditorapply
+        assert(apply:IsEnabled())
+        apply.scripts.OnClick(apply)
+    end
+    local saved = import({ displayMode = "flat", hudLayout = customLayout })
+    openLayout()
+    displayMode("split")
+    displayMode("flat")
+    changeRowGap(6)
+    local flatMain, flatSide = model.DecodePanels(saved.hudLayout)
+    assert(flatMain.rowGap == 6 and flatSide.rowGap == 6,
+        "viewing Split without edits does not change how a legacy layout is saved in Flat")
+    displayMode("split")
+    changeRowGap(8)
+    local sideButton = env.StatsProLayoutEditorpanel
+    sideButton.scripts.OnClick(sideButton)
+    changeRowGap(8)
+    addon:OpenConfigMenu()
+    local sameSplitLayout = saved.hudLayout
+    displayMode("flat")
+    openLayout()
+    changeRowGap(10)
+    flatMain, flatSide = model.DecodePanels(saved.hudLayout)
+    assert(flatMain.rowGap == 10 and flatSide.rowGap == 8,
+        "a matching but explicitly configured Side layout stays independent after reopening")
+    addon:OpenConfigMenu()
+    assert(import({ displayMode = "split", hudLayout = sameSplitLayout }).hudLayout == sameSplitLayout
+        and sameSplitLayout:find(";", 1, true), "layout transfer preserves explicit matching panel layouts")
+
+    local function densePanel(offset)
+        local panel = model.Default()
+        for id in pairs(model.ids) do
+            panel.order[#panel.order + 1] = id
+            panel.cells[id] = {
+                l = { x = offset, y = 0, grid = true },
+                v = { x = offset, y = 0, grid = true },
+            }
+        end
+        table.sort(panel.order)
+        return panel
+    end
+    local dense = model.EncodePanels(densePanel(-16), densePanel(16))
+    local fontPath = "Interface\\AddOns\\Custom\\Fonts\\"
+    local longFont = fontPath .. string.rep("x", transfer.maxFontBytes - #fontPath - 4) .. ".ttf"
+    local allSections = { stats = true, layout = true, appearance = true }
+    local fullCode = assert(transfer.Serialize("Dense split", {
+        displayMode = "split", hudLayout = dense, font = longFont,
+    }, allSections))
+    local fullPackage = assert(transfer.Parse(fullCode))
+    assert(fullPackage.values.hudLayout == dense and fullPackage.values.font == longFont,
+        "a complete dense split profile preserves both panels and a maximum-length font")
+    local invalid, reason, detail = transfer.Parse(string.rep("x", transfer.maxEncodedBytes + 1))
+    assert(not invalid and reason == "invalid" and detail == "size", "oversized input is rejected")
+    local oversizedPayload = transfer.Base64Encode(string.rep("x", transfer.maxPayloadBytes + 1))
+    assert(not transfer.Base64Decode(oversizedPayload), "oversized decoded payload is rejected")
 end
 
 for _, forever in ipairs({ false, true }) do

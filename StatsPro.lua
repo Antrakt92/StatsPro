@@ -596,13 +596,13 @@ function addon.hudLayout.DecodePanels(value)
     -- Older profiles used one layout for both panels. Decode it twice so
     -- editing either panel starts from that layout with independent state.
     local main, side = model.Decode(mainText), model.Decode(sideText)
-    if main and side then return main, side end
+    if main and side then return main, side, separator ~= nil end
 end
 
-function addon.hudLayout.EncodePanels(main, side)
+function addon.hudLayout.EncodePanels(main, side, independent)
     local model = addon.hudLayout
     local mainText, sideText = model.Encode(main), model.Encode(side)
-    if mainText == sideText then return mainText end
+    if not independent and mainText == sideText then return mainText end
     return mainText .. ";" .. sideText
 end
 
@@ -5460,8 +5460,6 @@ addon.profileOps = {
 addon.profileTransfer = {
     formatVersion = 1,
     prefix = "SPP1:",
-    maxEncodedBytes = 16384,
-    maxPayloadBytes = 12000,
     maxFontBytes = 512,
     validationToken = {},
     sectionOrder = { "stats", "layout", "appearance" },
@@ -5600,11 +5598,33 @@ do
             end
         end
     end
+    -- Bound a complete export even when both panels and a custom font are at
+    -- their limits. UTF-8 profile names and font paths use two hex digits per byte.
+    local valueBounds = {
+        ["hud-layout"] = 2 * addon.hudLayout.maxPanelBytes + 1,
+        font = 2 * transfer.maxFontBytes,
+        anchor = #"BOTTOMRIGHT",
+        boolean = 1,
+        preset = 32,
+    }
+    local payloadBytes = #"name=" + 8 * addon.profileOps.maxNameCodepoints
+        + #"\nsections=" + #table.concat(transfer.sectionOrder, ",")
     for _, field in ipairs(transfer.fields) do
         transfer.fieldByID[field.id] = field
         transfer.sectionFieldCounts[field.section] =
             transfer.sectionFieldCounts[field.section] + 1
+        -- %.17g uses at most 24 bytes for a finite double including sign and exponent.
+        local valueBytes = valueBounds[field.kind] or 24
+        if field.kind == "enum" then
+            valueBytes = 0
+            for value in pairs(transfer.allowedStrings[field.id]) do
+                valueBytes = math.max(valueBytes, #value)
+            end
+        end
+        payloadBytes = payloadBytes + 2 + #field.id + valueBytes
     end
+    transfer.maxPayloadBytes = payloadBytes
+    transfer.maxEncodedBytes = #transfer.prefix + 9 + 4 * math.ceil(payloadBytes / 3)
     -- WHY derived once: the envelope pattern stays identical to prefix by
     -- construction, so a version bump cannot leave a stale SPP1 literal behind.
     transfer.envelopePattern = "^" .. transfer.prefix
@@ -5721,8 +5741,8 @@ function addon.profileTransfer.ReadField(settings, field)
     elseif field.kind == "preset" then
         value = addon.appearancePresets.CurrentID(settings)
     elseif field.kind == "hud-layout" then
-        local main, side = addon.hudLayout.DecodePanels(value)
-        value = main and addon.hudLayout.EncodePanels(main, side) or ""
+        local main, side, independent = addon.hudLayout.DecodePanels(value)
+        value = main and addon.hudLayout.EncodePanels(main, side, independent) or ""
     elseif field.kind == "font" then
         value = addon.fontRuntime.savedPreference(settings)
         if not addon.dbRuntime.IsCleanType(value, "string") or #value > addon.profileTransfer.maxFontBytes
@@ -5744,8 +5764,8 @@ end
 
 function addon.profileTransfer.DecodeFieldValue(field, encoded)
     if field.kind == "hud-layout" then
-        local main, side = addon.hudLayout.DecodePanels(encoded)
-        return main and addon.hudLayout.EncodePanels(main, side), main ~= nil
+        local main, side, independent = addon.hudLayout.DecodePanels(encoded)
+        return main and addon.hudLayout.EncodePanels(main, side, independent), main ~= nil
     end
     if field.kind == "boolean" then
         if encoded == "1" then return true, true end
@@ -13432,29 +13452,123 @@ local RENDER_BLOCK_DEFS = {
 
 do
     local ids = { showItemLevel = "ItemLevel", showDurability = "Durability", showRepairCost = "Repair" }
-    if addon.forever.enabled then
-        for _, group in pairs(addon.forever.rows) do
-            for _, row in ipairs(group) do ids[row.showKey] = row.label end
-        end
-    else
-        ids.showMainStat, ids.showStamina, ids.showVersatility, ids.showArmor = "Show Main Stat", "Stamina", "Vers", "Armor"
-        for _, group in ipairs({ OFFENSIVE_STATS, TERTIARY_STATS, DEFENSIVE_STATS }) do
-            for _, row in ipairs(group) do ids[row.showKey] = row.label end
+    local sectionsByID = { showItemLevel = "Gear", showDurability = "Gear", showRepairCost = "Gear" }
+    local function register(group, section)
+        for _, row in ipairs(group) do
+            ids[row.showKey] = row.label
+            sectionsByID[row.showKey] = section
         end
     end
+    if addon.forever.enabled then
+        register(addon.forever.rows.character, "Character")
+        register(addon.forever.rows.offensive, "Offensive")
+        register(addon.forever.rows.utility, "Utility")
+        register(addon.forever.rows.defensive, "Defensive")
+    else
+        ids.showMainStat, ids.showStamina, ids.showVersatility, ids.showArmor = "Show Main Stat", "Stamina", "Vers", "Armor"
+        sectionsByID.showMainStat, sectionsByID.showStamina = "Character", "Character"
+        sectionsByID.showVersatility, sectionsByID.showArmor = "Offensive", "Defensive"
+        register(OFFENSIVE_STATS, "Offensive")
+        register(TERTIARY_STATS, "Tertiary")
+        register(DEFENSIVE_STATS, "Defensive")
+    end
     addon.hudLayout.ids = ids
+    addon.hudLayout.sectionsByID = sectionsByID
 end
 
-function addon.hudLayout.MoveRow(layout, visible, source, target, after)
-    if source == target or not addon.hudLayout.ids[source] or not addon.hudLayout.ids[target] then return false end
+function addon.hudLayout.GetMoveBounds(visible, source, target, after, grouped)
+    if source == target then return end
     local sourceIndex, targetIndex
     for index, row in ipairs(visible) do
         if row.id == source then sourceIndex = index end
         if row.id == target then targetIndex = index end
     end
-    if not sourceIndex or not targetIndex then return false end
-    local destination = targetIndex + (after and 1 or 0) - (sourceIndex < targetIndex and 1 or 0)
-    if destination == sourceIndex then return false end
+    if not sourceIndex or not targetIndex then return end
+    local first, last = sourceIndex, sourceIndex
+    if grouped then
+        local sourceSection = visible[sourceIndex].block.sectionKey
+        local targetSection = visible[targetIndex].block.sectionKey
+        if sourceSection ~= targetSection then
+            local neighbor = visible[targetIndex + (after and 1 or -1)]
+            if neighbor and neighbor.block.sectionKey == targetSection then return end
+            while visible[first - 1] and visible[first - 1].block.sectionKey == sourceSection do
+                first = first - 1
+            end
+            while visible[last + 1] and visible[last + 1].block.sectionKey == sourceSection do
+                last = last + 1
+            end
+        end
+    end
+    local destination = targetIndex + (after and 1 or 0)
+    if destination < first or destination > last + 1 then return first, last, destination end
+end
+
+function addon.hudLayout.MoveGroupedRows(layout, visible, first, last, destination)
+    local ordered, visibleIDs = {}, {}
+    for index = 1, #visible + 1 do
+        if index == destination then
+            for moved = first, last do ordered[#ordered + 1] = visible[moved].id end
+        end
+        local row = visible[index]
+        if row then
+            visibleIDs[row.id] = true
+            if index < first or index > last then ordered[#ordered + 1] = row.id end
+        end
+    end
+    local function indexSections(ids)
+        local sections, members = {}, {}
+        for _, id in ipairs(ids) do
+            local section = addon.hudLayout.sectionsByID[id] or id
+            if not members[section] then
+                sections[#sections + 1] = section
+                members[section] = {}
+            end
+            local group = members[section]
+            group[#group + 1] = id
+        end
+        return sections, members
+    end
+    local oldSections, oldMembers = indexSections(layout.order)
+    local newSections, newMembers = indexSections(ordered)
+    local sections, nextSection = {}, 1
+    for _, section in ipairs(oldSections) do
+        if newMembers[section] then
+            sections[#sections + 1] = newSections[nextSection]
+            nextSection = nextSection + 1
+        else
+            sections[#sections + 1] = section
+        end
+    end
+    for index = nextSection, #newSections do sections[#sections + 1] = newSections[index] end
+
+    -- Move hidden stats with their categories so showing them again cannot
+    -- undo the visible category order. Preserve their order within each group.
+    local order = {}
+    for _, section in ipairs(sections) do
+        local members, nextVisible = newMembers[section], 1
+        for _, id in ipairs(oldMembers[section] or {}) do
+            if visibleIDs[id] then
+                order[#order + 1] = members[nextVisible]
+                nextVisible = nextVisible + 1
+            else
+                order[#order + 1] = id
+            end
+        end
+        if members then
+            for index = nextVisible, #members do order[#order + 1] = members[index] end
+        end
+    end
+    layout.order = order
+end
+
+function addon.hudLayout.MoveRow(layout, visible, source, target, after, grouped)
+    if not addon.hudLayout.ids[source] or not addon.hudLayout.ids[target] then return false end
+    local first, last, destination = addon.hudLayout.GetMoveBounds(visible, source, target, after, grouped)
+    if not first then return false end
+    if grouped then
+        addon.hudLayout.MoveGroupedRows(layout, visible, first, last, destination)
+        return true
+    end
     local present, order = {}, {}
     for _, id in ipairs(layout.order) do
         if id ~= source then
@@ -13541,9 +13655,12 @@ local function BuildRenderBlocks()
     return blocks
 end
 
+function addon.hudLayout.IsGroupedSplit(mode, splitSelection)
+    return mode == "split" and splitSelection.splitSectionHeaders == true
+end
+
 function addon.hudLayout.ShowSections(mode, splitSelection, style)
-    return style ~= "hidden" and (mode == "sectioned"
-        or (mode == "split" and splitSelection.splitSectionHeaders == true))
+    return style ~= "hidden" and (mode == "sectioned" or addon.hudLayout.IsGroupedSplit(mode, splitSelection))
 end
 
 function addon.hudLayout.GroupRows(rows)
@@ -13565,7 +13682,7 @@ function addon.hudLayout.GroupRows(rows)
     return grouped
 end
 
-function addon.hudLayout.CollectRows(blocks, mode, splitSelection, wantSide, layout, showSections)
+function addon.hudLayout.CollectRows(blocks, mode, splitSelection, wantSide, layout)
     local rows, ranks = {}, {}
     for index, id in ipairs(layout.order) do ranks[id] = index end
     for _, block in ipairs(blocks) do
@@ -13585,7 +13702,7 @@ function addon.hudLayout.CollectRows(blocks, mode, splitSelection, wantSide, lay
     end
     if #layout.order > 0 then
         table.sort(rows, function(a, b) return a.rank < b.rank end)
-        if mode == "split" and showSections then return addon.hudLayout.GroupRows(rows) end
+        if addon.hudLayout.IsGroupedSplit(mode, splitSelection) then return addon.hudLayout.GroupRows(rows) end
     end
     return rows
 end
@@ -13640,10 +13757,10 @@ local function RouteRenderBlocks(blocks, mode, splitSelection, labelStyle, layou
         or (mode == "split" and (showSections or model.HasCustomRows(sideLayout))) then
         layout = layout or model.Default()
         sideLayout = sideLayout or layout
-        model.BuildBucket(model.CollectRows(blocks, mode, selection, false, layout, showSections),
+        model.BuildBucket(model.CollectRows(blocks, mode, selection, false, layout),
             showSections and style or nil, mainBucket, layout.cells)
         if mode == "split" then
-            model.BuildBucket(model.CollectRows(blocks, mode, selection, true, sideLayout, showSections),
+            model.BuildBucket(model.CollectRows(blocks, mode, selection, true, sideLayout),
                 showSections and style or nil, sideBucket, sideLayout.cells)
         end
         return mainBucket, sideBucket
@@ -20973,10 +21090,10 @@ function addon.hudLayout.BuildEditor(context, cursor)
         wipe(undo)
         wipe(otherUndo)
         gapGesture = nil
+        editorState.editedSplit = nil
     end
 
-    function editorState.selectPanel(wantSide, split)
-        if split then keepSide = true end
+    function editorState.selectPanel(wantSide)
         if side == wantSide then return end
         side, selected, selectedCell = wantSide, nil, nil
         draft, otherDraft = otherDraft, draft
@@ -20986,13 +21103,23 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end
 
     function editorState.encodeDrafts()
-        if not keepSide then return model.Encode(draft) end
-        if side then return model.EncodePanels(otherDraft, draft) end
-        return model.EncodePanels(draft, otherDraft)
+        local mainDraft, sideDraft = draft, otherDraft
+        if side then mainDraft, sideDraft = otherDraft, draft end
+        if not keepSide and editorState.mode ~= "split" and not editorState.editedSplit then
+            return model.Encode(mainDraft)
+        end
+        local encoded = model.EncodePanels(mainDraft, sideDraft, true)
+        -- Viewing or undoing back to an untouched shared layout doesn't split it.
+        if not keepSide and encoded == baseline .. ";" .. baseline then
+            editorState.editedSplit = nil
+            return baseline
+        end
+        return encoded
     end
 
     local function remember(before)
         if before == model.Encode(draft) then return end
+        if editorState.mode == "split" then editorState.editedSplit = true end
         undo[#undo + 1] = before
         if #undo > 24 then table.remove(undo, 1) end
     end
@@ -21010,12 +21137,12 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local function syncOwner()
         local current = addon.dbRuntime.GetActiveSettings()
         local contextActivation = addon.profileRuntime.activationCount
-        local stored, storedSide = model.DecodePanels(GetDB("hudLayout"))
+        local stored, storedSide, independent = model.DecodePanels(GetDB("hudLayout"))
         if not stored then stored, storedSide = model.Default(), model.Default() end
-        local fingerprint = model.EncodePanels(stored, storedSide)
+        local fingerprint = model.EncodePanels(stored, storedSide, independent)
         if not rawequal(current, owner) or contextActivation ~= activation or fingerprint ~= baseline then
             owner, activation, baseline = current, contextActivation, fingerprint
-            draft, otherDraft, keepSide = stored, storedSide, fingerprint:find(";", 1, true) ~= nil
+            draft, otherDraft, keepSide = stored, storedSide, independent == true
             selected, selectedCell, side = nil, nil, false
             alignmentColumn = "l"
             clearHistory()
@@ -21266,7 +21393,10 @@ function addon.hudLayout.BuildEditor(context, cursor)
             end
         end
         if not x or y < 0 or y > grid:GetHeight() then return end
-        return model.GetDrop(cells, x, y, span, rowHeight, pitch)
+        local target, after, destination = model.GetDrop(cells, x, y, span, rowHeight, pitch)
+        if editorState.grouped
+            and not model.GetMoveBounds(rows, drag, target, after, true) then return end
+        return target, after, destination
     end
 
     local function showDrop(target, after, destination)
@@ -21275,10 +21405,16 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local source = positions[drag]
         local boundary = destination + (after and 1 or 0)
         if source and (boundary == source or boundary == source + 1) then return end
+        local markerRow = destination
+        if not after and source and editorState.grouped
+            and cells[source].block.sectionKey ~= cells[destination].block.sectionKey
+            and cells[destination - 1] and cells[destination - 1].header then
+            markerRow = destination - 1
+        end
         marker:ClearAllPoints()
         marker:SetSize(grid:GetWidth(), 2)
         marker:SetPoint("TOPLEFT", grid, "TOPLEFT", 0,
-            -((destination - 1) * pitch + (after and rowHeight or 0)))
+            -((markerRow - 1) * pitch + (after and rowHeight or 0)))
         marker:SetFrameLevel(grid:GetFrameLevel() + 2)
         marker:Show()
     end
@@ -21349,7 +21485,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
             if not target or not writable() then return end
             if syncOwner() or selected ~= source then refresh(); return end
             local before = model.Encode(draft)
-            model.MoveRow(draft, rows, source, target, after)
+            model.MoveRow(draft, rows, source, target, after, editorState.grouped)
             remember(before)
             refresh()
         end)
@@ -21381,18 +21517,19 @@ function addon.hudLayout.BuildEditor(context, cursor)
         if blocks then previewBlocks = blocks end
         syncOwner()
         local mode = cached.displayMode or "flat"
-        editorState.selectPanel(mode == "split" and side, mode == "split")
+        editorState.selectPanel(mode == "split" and side)
         previewBlocks = previewBlocks or BuildRenderBlocks()
         local labelStyle = NormalizeLabelStyle(cached.labelStyle)
+        local grouped = model.IsGroupedSplit(mode, cached)
         local showSections = model.ShowSections(mode, cached, labelStyle)
-        local nextRows = model.CollectRows(previewBlocks, mode, cached, side, draft, showSections)
+        local nextRows = model.CollectRows(previewBlocks, mode, cached, side, draft)
         local dualNumbers = not addon.forever.enabled and IsDualColMode()
         local hasRatingColumn = not addon.forever.enabled and (cached.showRating or not cached.showPercentage)
         if drag or cellDrag then
             -- Keep ordinary value updates from moving the grid under the cursor.
             -- A changed row or column can invalidate the saved drop coordinates.
             local sameShape = editorState.mode == mode and editorState.labelStyle == labelStyle
-                and editorState.showSections == showSections
+                and editorState.grouped == grouped
                 and editorState.dualNumbers == dualNumbers and editorState.hasRatingColumn == hasRatingColumn
                 and #nextRows == #rows
             if sameShape then
@@ -21408,7 +21545,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         end
         rows = nextRows
         editorState.mode, editorState.labelStyle = mode, labelStyle
-        editorState.showSections = showSections
+        editorState.grouped = grouped
         editorState.dualNumbers, editorState.hasRatingColumn = dualNumbers, hasRatingColumn
         cells = rows
         if showSections and labelStyle ~= "short" then
@@ -21709,7 +21846,8 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local db = addon.dbRuntime.GetWritableSettings(true, "hudLayout")
         if not rawequal(db, owner) or not db then return end
         local encoded = editorState.encodeDrafts()
-        if encoded == baseline or not model.DecodePanels(encoded) then return end
+        local validated, _, independent = model.DecodePanels(encoded)
+        if encoded == baseline or not validated then return end
         local previous, oldBaseline = db.hudLayout, baseline
         local positionsBefore = addon.profileOps.CapturePositionFields(db)
         local mainOrigin = mainPanel:CaptureLayoutOrigin()
@@ -21732,6 +21870,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
             PrintMsg(L("Could not apply the HUD layout."))
         else
             previewOnly = false
+            keepSide = independent
             if not keepSide then otherDraft = model.Decode(encoded) end
             resetDrag()
             clearHistory()

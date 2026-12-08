@@ -1579,6 +1579,45 @@ for _, forever in ipairs({ false, true }) do
     local groupedRows = model.GroupRows({ stamina, gear, agility })
     check(groupedRows[1] == stamina and groupedRows[2] == agility and groupedRows[3] == gear,
         "interleaved custom rows form consistent groups with their own order")
+    local firstStat = forever and "showAgility" or "showMainStat"
+    local critical = forever and "showMeleeCrit" or "showCrit"
+    local hasteStat = forever and "showMeleeHaste" or "showHaste"
+    local groupLayout = model.Default()
+    groupLayout.order = { firstStat, critical, "showStamina", hasteStat, "showRepairCost" }
+    local groupBlocks = {
+        { sectionKey = "Character", splitKey = "splitCharacter", layoutIDs = { firstStat, "showStamina" },
+            labels = { "Primary", "Stamina" }, ratings = { "1", "2" }, values = { "", "" } },
+        { sectionKey = "Offensive", splitKey = "splitOffensive", layoutIDs = { critical, hasteStat },
+            labels = { "Critical Strike", "Haste" }, ratings = { "3", "4" }, values = { "", "" } },
+    }
+    local function visibleRows()
+        return model.CollectRows(groupBlocks, "split", db, false, groupLayout)
+    end
+    local valueOnly = test.routeRenderBlocks(groupBlocks, "split", db, "hidden", groupLayout)
+    check(valueOnly.layoutIDs[1] == firstStat and valueOnly.layoutIDs[2] == "showStamina"
+        and valueOnly.layoutIDs[3] == critical and #valueOnly.labels == 4 and not valueOnly.sectionGaps,
+        "hidden labels preserve group order while suppressing category headings and gaps")
+    check(model.MoveRow(groupLayout, visibleRows(), firstStat, "showStamina", true, true),
+        "grouped Split supports reordering within a category")
+    local reordered = visibleRows()
+    check(reordered[1].id == "showStamina" and reordered[2].id == firstStat and reordered[3].id == critical,
+        "moving a row within Character does not move Offensive ahead of it")
+    check(not model.MoveRow(groupLayout, reordered, critical, firstStat, false, true),
+        "a category cannot be dropped between another category's rows")
+    check(model.MoveRow(groupLayout, reordered, critical, "showStamina", false, true),
+        "dropping before the first Character row moves the entire Offensive category")
+    reordered = visibleRows()
+    check(reordered[1].id == critical and reordered[2].id == hasteStat
+        and reordered[3].id == "showStamina" and groupLayout.order[5] == "showRepairCost",
+        "category moves preserve the order within each category and keep hidden rows")
+    groupLayout.order = { firstStat, "showStamina", critical, hasteStat }
+    groupBlocks[1].layoutIDs = { "showStamina" }
+    check(model.MoveRow(groupLayout, visibleRows(), critical, "showStamina", false, true),
+        "category order can be changed while one of its rows is hidden")
+    groupBlocks[1].layoutIDs = { firstStat, "showStamina" }
+    reordered = visibleRows()
+    check(reordered[1].id == critical and reordered[3].id == firstStat and reordered[4].id == "showStamina",
+        "re-enabling the hidden row keeps both the category position and the original order within it")
     sections:SetChecked(false)
     fire(sections, "OnClick")
     check(first.rowID == "showItemLevel" and test.panelVisualState().sideLabelText == split.sideLabelText,
@@ -1600,6 +1639,34 @@ for _, forever in ipairs({ false, true }) do
     mainLayout, sideLayout = model.DecodePanels(db.hudLayout)
     check(mainLayout.rowGap == 0 and sideLayout.rowGap == 3, "Reset Layout affects only the active panel")
     db.hudLayout = nil
+
+    local oldStat = db[firstStat]
+    local oldSpec = env.C_SpecializationInfo
+    if not forever then
+        env.C_SpecializationInfo = {
+            GetSpecialization = function() return 1 end,
+            GetSpecializationInfo = function() return 71, "Arms", nil, nil, "DAMAGER", 1 end,
+        }
+    end
+    db[firstStat], db.splitItemLevel, db.splitSectionHeaders, db.labelStyle = true, false, true, "short"
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "open the grouped Short drag fixture")
+    local third = env.StatsProLayoutEditorRow3
+    check(first.rowID == firstStat and second.rowID == "showStamina" and third.rowID == "showItemLevel",
+        "the editor shows two Character rows above Gear")
+    x, y = 5, 200 + select(5, second:GetPoint()) - 3
+    beginDrag(third)
+    check(not marker:IsShown(), "the editor does not mark a drop inside another category")
+    fire(third, "OnDragStop")
+    check(not env.StatsProLayoutEditorapply:IsEnabled(), "the invalid drop leaves the draft unchanged")
+    x, y = 5, 197
+    beginDrag(third)
+    check(marker:IsShown(), "the first row is a valid boundary for a category move")
+    fire(third, "OnDragStop")
+    check(first.rowID == "showItemLevel" and second.rowID == firstStat and third.rowID == "showStamina",
+        "the preview applies the category move in the indicated position")
+    env.C_SpecializationInfo = oldSpec
+    db[firstStat], db.splitItemLevel, db.splitSectionHeaders, db.labelStyle = oldStat, true, false, "full"
 
     db.displayMode, db.showRepairCost = "flat", true
     test.cacheSettings()

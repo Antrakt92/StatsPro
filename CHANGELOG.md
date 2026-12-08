@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.29.2 - 08-Dec-2026 — HUD dividers and Archon targets
+
+- Added thin dividers between stat categories in Split HUD mode when using grouped short labels.
+- Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.
+
 ## 1.29.1 - 07-Dec-2026 — Archon target refresh
 
 - Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.

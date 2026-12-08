@@ -174,6 +174,17 @@ function Test-StatsProMarketplaceVersionSelection {
     return $accepted -ccontains $SelectedVersion
 }
 
+function ConvertTo-StatsProCurseForgePositiveInt32 {
+    param([AllowNull()][object]$Value)
+
+    $typeCode = if ($null -eq $Value) { [System.TypeCode]::Empty } else { [System.Type]::GetTypeCode($Value.GetType()) }
+    $isInteger = $typeCode -ge [System.TypeCode]::SByte -and $typeCode -le [System.TypeCode]::UInt64
+    $id = 0
+    if (($Value -is [string] -or $isInteger) -and [int]::TryParse([string]$Value, [ref]$id) -and $id -gt 0) {
+        return $id
+    }
+}
+
 function Resolve-StatsProCurseForgeVersionIdMap {
     param([string]$Json, [string[]]$RequiredVersions, [ValidateSet('Retail', 'Forever')][string]$Flavor = 'Retail')
 
@@ -186,21 +197,22 @@ function Resolve-StatsProCurseForgeVersionIdMap {
     $ids = @()
     $seenIds = [System.Collections.Generic.HashSet[int]]::new()
     foreach ($version in @($RequiredVersions)) {
-        $versionMatches = @($items | Where-Object {
-            [string]$_.name -ceq $version -and [int]$_.gameVersionTypeID -eq $typeId
+        $versionMatches = @(foreach ($item in $items) {
+            if ([string]$item.name -cne $version) { continue }
+            # PowerShell casts fractional values by rounding. Validate the
+            # category before comparing so malformed metadata cannot match.
+            $itemTypeId = ConvertTo-StatsProCurseForgePositiveInt32 $item.gameVersionTypeID
+            if ($null -eq $itemTypeId) {
+                throw "CurseForge version '$version' has an invalid positive Int32 gameVersionTypeID."
+            }
+            if ($itemTypeId -eq $typeId) { $item }
         })
         if ($versionMatches.Count -ne 1) {
             throw "CurseForge must expose exactly one $Flavor game version '$version' with gameVersionTypeID $typeId; found $($versionMatches.Count)."
         }
 
-        $rawId = $versionMatches[0].id
-        $isString = $rawId -is [string]
-        $typeCode = if ($null -eq $rawId) { [System.TypeCode]::Empty } else { [System.Type]::GetTypeCode($rawId.GetType()) }
-        $isInteger = $typeCode -ge [System.TypeCode]::SByte -and $typeCode -le [System.TypeCode]::UInt64
-        $id = 0
-        if ((-not $isString -and -not $isInteger) -or
-            -not [int]::TryParse([string]$rawId, [ref]$id) -or
-            $id -le 0) {
+        $id = ConvertTo-StatsProCurseForgePositiveInt32 $versionMatches[0].id
+        if ($null -eq $id) {
             throw "CurseForge version '$version' has an invalid positive Int32 id."
         }
         if (-not $seenIds.Add($id)) {

@@ -453,6 +453,29 @@ function Invoke-SelfTest {
                 -RequiredVersions @('12.1.0'))
         } "invalid positive Int32 id"
     }
+    foreach ($case in @(
+        @{ Flavor = 'Retail'; Version = '12.1.0'; TypeId = 517; OtherTypeId = 88568 },
+        @{ Flavor = 'Forever'; Version = '1.60.1'; TypeId = 88568; OtherTypeId = 517 }
+    )) {
+        $typeId = $case.TypeId
+        $version = $case.Version
+        $flavor = $case.Flavor
+        $entryFormat = '{{"id":{0},"gameVersionTypeID":{1},"name":"{2}"}}'
+        $entry = $entryFormat -f 120100, ('"{0}"' -f $typeId), $version
+        $otherFlavorEntry = $entryFormat -f 1, $case.OtherTypeId, $version
+        $ids = @(Resolve-StatsProCurseForgeVersionIdMap -Json "[$otherFlavorEntry,$entry]" -RequiredVersions @($version) -Flavor $flavor)
+        if ($ids.Count -ne 1 -or $ids[0] -ne 120100) {
+            throw "$flavor must select only the exact game version category."
+        }
+        foreach ($invalidTypeId in @("${typeId}.25", 'true', 'null', '2147483648')) {
+            $invalidEntry = $entryFormat -f 2, $invalidTypeId, $version
+            foreach ($json in @("[$invalidEntry]", "[$entry,$invalidEntry]")) {
+                Assert-ThrowsMatch "$flavor invalid category '$invalidTypeId' rejected" {
+                    [void](Resolve-StatsProCurseForgeVersionIdMap -Json $json -RequiredVersions @($version) -Flavor $flavor)
+                } "invalid positive Int32 gameVersionTypeID"
+            }
+        }
+    }
     Assert-ThrowsMatch "missing Wago version and aggregate rejected" {
         [void](Resolve-StatsProWagoVersionSelection -Json '{"patches":{"retail":["12.0.7"]}}' -RequiredVersions $versions -RequireDirectCompatibilityMatch)
     } "12\.1\.0"

@@ -120,21 +120,29 @@ function Test-CurseForgeFileVersionMatch {
     )
 
     Assert-StatsProReleaseTag -Value $Version
+    # PowerShell containment coerces its right operand to an element's type.
+    # Treat version labels and category IDs as separate, typed evidence.
+    $gameVersions = @($File.gameVersions | Where-Object { $_ -is [string] })
+    $gameVersionTypeIds = @(foreach ($rawTypeId in $File.gameVersionTypeIds) {
+        $typeId = ConvertTo-StatsProCurseForgePositiveInt32 $rawTypeId
+        if ($null -eq $typeId) { return $false }
+        $typeId
+    })
     if ($Flavor -ieq 'Forever') {
         $type = [string]$File.releaseType
         if ($type -cnotin @('1', 'release', '2', 'beta')) { return $false }
         $suffix = if ($type -cin @('2','beta')) { '-Forever-beta' } else { '-Forever' }
         if ([string]$File.fileName -cne "StatsPro-$Version$suffix.zip" -or
             [string]$File.displayName -cne "$Version$suffix" -or
-            @($File.gameVersions) -cnotcontains '1.60.1' -or
-            @($File.gameVersionTypeIds) -notcontains 88568 -or
-            @($File.gameVersionTypeIds) -contains 517) {
+            $gameVersions -cnotcontains '1.60.1' -or
+            $gameVersionTypeIds -notcontains 88568 -or
+            $gameVersionTypeIds -contains 517) {
             return $false
         }
     } elseif ([string]$File.fileName -match '-Forever(?:-beta)?\.zip$' -or
         [string]$File.displayName -match '-Forever(?:-beta)?$' -or
-        @($File.gameVersionTypeIds) -contains 88568 -or
-        @($File.gameVersions) -contains '1.60.1') {
+        $gameVersionTypeIds -contains 88568 -or
+        $gameVersions -ccontains '1.60.1') {
         return $false
     }
     $escapedVersion = [regex]::Escape($Version)
@@ -855,6 +863,22 @@ function Invoke-SelfTest {
     }
     if (Test-CurseForgeFileVersionMatch -File $foreverFixture -Version 'v1.2.3') {
         throw 'Retail diagnostics must not accept a Forever beta file with the same release tag.'
+    }
+    $stableForever = [pscustomobject]@{
+        displayName = 'v1.2.3-Forever'; fileName = 'StatsPro-v1.2.3-Forever.zip'
+        gameVersions = @('1.60.1'); gameVersionTypeIds = @('88568'); releaseType = 'release'
+    }
+    if (-not (Test-CurseForgeFileVersionMatch -File $stableForever -Version 'v1.2.3' -Flavor Forever)) {
+        throw 'Forever diagnostics must accept an exact version with a decimal string category ID.'
+    }
+    $stableForever.gameVersions = @($true)
+    if (Test-CurseForgeFileVersionMatch -File $stableForever -Version 'v1.2.3' -Flavor Forever) {
+        throw 'Forever diagnostics must not coerce a Boolean to an exact game version match.'
+    }
+    $stableForever.gameVersions = @('1.60.1')
+    $stableForever.gameVersionTypeIds = @([double]88568)
+    if (Test-CurseForgeFileVersionMatch -File $stableForever -Version 'v1.2.3' -Flavor Forever) {
+        throw 'Forever diagnostics must require an integer or decimal string category ID.'
     }
     foreach ($metadata in @(
         @{ gameVersionTypeIds = @(88568) },

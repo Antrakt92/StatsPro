@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.30.0 - 08-Dec-2026 — Split HUD categories and independent layouts
+
+- Set row order, alignment and spacing separately for Main and Side panels in Split mode.
+- Group stats by category in Split mode. Short labels use thin dividers between groups to save space.
+- Reorder stats within a category or drag them to a category boundary to move the whole group. The order stays in place when hidden stats return.
+- Both panel layouts carry over when sharing a profile, including larger custom layouts.
+- Restore the saved font when closing its preview, even if the game temporarily rejects the refresh timer.
+- Tightened CurseForge version validation during publishing.
+
 ## 1.29.4 - 05-Dec-2026 — HUD layout, durability, and profile fixes
 
 - The HUD Layout editor cancels a drag when a stat row or cell disappears. Ordinary value changes leave the drag active.

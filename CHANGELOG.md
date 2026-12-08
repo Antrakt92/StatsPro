@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.29.3 - 08-Dec-2026 — HUD layout and profile fixes
+
+- Reorder stats within a category or drag them to a category boundary to move the whole group. The order stays in place when hidden stats return.
+- Keep Main and Side layouts independent after reopening Settings or sharing a profile. Larger layouts now export successfully.
+- Restore the saved font when closing its preview, even if the game temporarily rejects the refresh timer.
+- Tightened CurseForge version validation during publishing.
+
 ## 1.29.2 - 08-Dec-2026 — HUD dividers and Archon targets
 
 - Added thin dividers between stat categories in Split HUD mode when using grouped short labels.

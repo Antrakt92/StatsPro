@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.30.1 - 09-Dec-2026 — HUD categories and profile fixes
+
+- Sectioned mode keeps each category together after rearranging stats in Flat mode. The Layout editor follows the same order as the HUD.
+- HUD diagnostics now report the applied layouts, including custom row order and inline repair cost.
+- Melee and ranged Attack Power can keep updating in combat after a temporary gap in the verified stat source.
+- Release checks reject malformed marketplace version lists and unexpected archive metadata.
+
 ## 1.30.0 - 08-Dec-2026 — Split HUD categories and independent layouts
 
 - Set row order, alignment and spacing separately for Main and Side panels in Split mode.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.29.5 - 09-Dec-2026 — HUD categories and profile fixes
+
+- Sectioned mode keeps each category together after rearranging stats in Flat mode. The Layout editor follows the same order as the HUD.
+- HUD diagnostics now report the applied layouts, including custom row order and inline repair cost.
+- Automatic Retail profile names use the available space when a long specialization name is shortened.
+- Release checks reject malformed marketplace version lists and unexpected archive metadata.
+
 ## 1.29.4 - 09-Dec-2026 — Archon target refresh
 
 - Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.

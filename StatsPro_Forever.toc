@@ -14,7 +14,7 @@
 ## Notes-zhCN: WoW Forever角色属性与装备面板。
 ## Notes-zhTW: WoW Forever角色屬性與裝備面板。
 ## Author: Antrakt
-## Version: 1.30.0
+## Version: 1.30.1
 ## IconTexture: Interface\AddOns\StatsPro\textures\forever-logo.png
 ## OptionalDeps: AntraktFonts
 ## SavedVariables: StatsProDB, StatsProSelfTest

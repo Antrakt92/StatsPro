@@ -153,6 +153,8 @@ HasSPEffectsAttackPower = function() return conversion end
 PlayerEffectiveAttackPower = function() return 207, 43, 128, nativeAP, 430 end
 UnitAttackPower = function() return 27, 52, 0 end
 Expect("AttackPower", 79, "clean")
+nativeAP = nil
+Expect("AttackPower", 79, "clean")
 UnitAttackPower = function() return secret, secret, secret end
 UnitRangedAttackPower = function() return secret, secret, secret end
 multiplier, nativeAP = secret, secret
@@ -164,6 +166,8 @@ multiplier, conversion = 0, false
 local rangedAP = 73
 PlayerEffectiveAttackPower = function() return 207, 43, 128, nativeAP, rangedAP end
 UnitRangedAttackPower = function() return 50, 30, -7 end
+Expect("RangedAttackPower", 73, "clean")
+rangedAP = secret
 Expect("RangedAttackPower", 73, "clean")
 UnitRangedAttackPower = function() return secret, secret, secret end
 multiplier, rangedAP = secret, nextAP

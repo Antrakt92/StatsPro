@@ -203,11 +203,15 @@ local function ReadWeaponAttackPower(base, nativeIndex)
     if totalState == "clean" then
         -- The base melee/ranged returns exclude weapon-only attack power.
         local native, nativeState = Read("PlayerEffectiveAttackPower", nativeIndex)
-        if nativeState ~= "clean" or native ~= total then
-            nativeAttackPowerMatches[nativeIndex] = nil
-        elseif total > 0 then
-            -- A shared zero can occur before either source has real player data.
-            nativeAttackPowerMatches[nativeIndex] = true
+        -- An unreadable sample provides no new comparison. Keep the last
+        -- confirmed match until a clean mismatch or a stat-context change.
+        if nativeState == "clean" then
+            if native ~= total then
+                nativeAttackPowerMatches[nativeIndex] = nil
+            elseif total > 0 then
+                -- A shared zero can occur before either source has real player data.
+                nativeAttackPowerMatches[nativeIndex] = true
+            end
         end
         return total, "clean", nil, { mode = "weapon" }
     end

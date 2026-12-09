@@ -13643,12 +13643,12 @@ local function BuildRenderBlocks()
     return blocks
 end
 
-function addon.hudLayout.IsGroupedSplit(mode, splitSelection)
-    return mode == "split" and splitSelection.splitSectionHeaders == true
+function addon.hudLayout.GroupsRows(mode, splitSelection)
+    return mode == "sectioned" or (mode == "split" and splitSelection.splitSectionHeaders == true)
 end
 
 function addon.hudLayout.ShowSections(mode, splitSelection, style)
-    return style ~= "hidden" and (mode == "sectioned" or addon.hudLayout.IsGroupedSplit(mode, splitSelection))
+    return style ~= "hidden" and addon.hudLayout.GroupsRows(mode, splitSelection)
 end
 
 function addon.hudLayout.GroupRows(rows)
@@ -13690,7 +13690,7 @@ function addon.hudLayout.CollectRows(blocks, mode, splitSelection, wantSide, lay
     end
     if #layout.order > 0 then
         table.sort(rows, function(a, b) return a.rank < b.rank end)
-        if addon.hudLayout.IsGroupedSplit(mode, splitSelection) then return addon.hudLayout.GroupRows(rows) end
+        if addon.hudLayout.GroupsRows(mode, splitSelection) then return addon.hudLayout.GroupRows(rows) end
     end
     return rows
 end
@@ -21468,7 +21468,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         editorState.selectPanel(mode == "split" and side)
         previewBlocks = previewBlocks or BuildRenderBlocks()
         local labelStyle = NormalizeLabelStyle(cached.labelStyle)
-        local grouped = model.IsGroupedSplit(mode, cached)
+        local grouped = model.GroupsRows(mode, cached)
         local showSections = model.ShowSections(mode, cached, labelStyle)
         local nextRows = model.CollectRows(previewBlocks, mode, cached, side, draft)
         local dualNumbers = not addon.forever.enabled and IsDualColMode()
@@ -24064,7 +24064,8 @@ local function PrintDebugBucketDump()
         PrintMsg("bucket: snapshot failed: " .. SAFE_NUM.DumpCell(blocks))
         return
     end
-    local main, side = RouteRenderBlocks(blocks, mode, cached, cached.labelStyle)
+    local main, side = RouteRenderBlocks(
+        blocks, mode, cached, cached.labelStyle, cached.hudLayout, cached.sideHUDLayout)
 
     for _, b in ipairs({ { "main", main }, { "side", side } }) do
         local n, bucket = b[1], b[2]

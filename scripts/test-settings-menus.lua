@@ -1597,6 +1597,23 @@ for _, forever in ipairs({ false, true }) do
     check(valueOnly.layoutIDs[1] == firstStat and valueOnly.layoutIDs[2] == "showStamina"
         and valueOnly.layoutIDs[3] == critical and #valueOnly.labels == 4 and not valueOnly.sectionGaps,
         "hidden labels preserve group order while suppressing category headings and gaps")
+    local savedOrder = model.Encode(groupLayout)
+    local flatBucket = test.routeRenderBlocks(groupBlocks, "flat", db, "full", groupLayout)
+    local plainSplit = test.routeRenderBlocks(groupBlocks, "split", {}, "full", groupLayout)
+    check(flatBucket.layoutIDs[2] == critical and plainSplit.layoutIDs[2] == critical,
+        "Flat and ungrouped Split keep interleaved rows")
+    local fullSectioned = test.routeRenderBlocks(groupBlocks, "sectioned", db, "full", groupLayout)
+    check(#fullSectioned.labels == 6 and fullSectioned.layoutIDs[3] == "showStamina"
+        and fullSectioned.layoutIDs[5] == critical,
+        "Sectioned displays one full heading per category, even with an interleaved saved order")
+    local shortSectioned = test.routeRenderBlocks(groupBlocks, "sectioned", db, "short", groupLayout)
+    check(#shortSectioned.sectionGaps == 1 and shortSectioned.sectionGaps[1] == 3,
+        "Sectioned Short uses one divider between the two categories")
+    local hiddenSectioned = test.routeRenderBlocks(groupBlocks, "sectioned", db, "hidden", groupLayout)
+    check(hiddenSectioned.layoutIDs[2] == "showStamina" and hiddenSectioned.layoutIDs[3] == critical
+        and #hiddenSectioned.labels == 4 and not hiddenSectioned.sectionGaps,
+        "Sectioned retains category order without visible headings and gaps")
+    check(model.Encode(groupLayout) == savedOrder, "switching display modes does not rewrite saved order")
     check(model.MoveRow(groupLayout, visibleRows(), firstStat, "showStamina", true, true),
         "grouped Split supports reordering within a category")
     local reordered = visibleRows()
@@ -1665,6 +1682,23 @@ for _, forever in ipairs({ false, true }) do
     fire(third, "OnDragStop")
     check(first.rowID == "showItemLevel" and second.rowID == firstStat and third.rowID == "showStamina",
         "the preview applies the category move in the indicated position")
+    fire(undo, "OnClick")
+    db.displayMode = "sectioned"
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe() and first.rowID == firstStat and third.rowID == "showItemLevel",
+        "switching to Sectioned preserves the unmodified category order")
+    x, y = 5, 200 + select(5, second:GetPoint()) - 3
+    beginDrag(third)
+    check(not marker:IsShown(), "Sectioned rejects a drop inside another category")
+    fire(third, "OnDragStop")
+    check(not env.StatsProLayoutEditorapply:IsEnabled(), "the invalid Sectioned drop leaves the draft unchanged")
+    x, y = 5, 197
+    beginDrag(third)
+    check(marker:IsShown(), "Sectioned marks a valid category boundary")
+    fire(third, "OnDragStop")
+    check(first.rowID == "showItemLevel" and second.rowID == firstStat and third.rowID == "showStamina",
+        "the Sectioned editor moves the category at the indicated position")
+    fire(undo, "OnClick")
     env.C_SpecializationInfo = oldSpec
     db[firstStat], db.splitItemLevel, db.splitSectionHeaders, db.labelStyle = oldStat, true, false, "full"
 
@@ -1694,6 +1728,10 @@ for _, forever in ipairs({ false, true }) do
     local repairVisual = test.panelVisualState()
     check(repairVisual.mainRepairShown and repairVisual.mainRepairPoints[1][5] == -repairVisual.mainLastLineH,
         "repair anchors to its moved row at the selected row spacing")
+    env.__prints = {}
+    env.SlashCmdList.STATSPRO("debug bucket")
+    check(table.concat(env.__prints, "\n"):find("bucket: main L=3 R=3 V=3 parity=true", 1, true) ~= nil,
+        "the bucket diagnostic includes the inline repair row reserved by the saved HUD layout")
     local transfer = addon.profileTransfer
     local previousCode = assert(transfer.Serialize("Previous layout", {}, { layout = true }))
     local payload = assert(transfer.Base64Decode(previousCode:match("^[^:]+:[^:]+:(.+)$")))

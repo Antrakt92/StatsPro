@@ -8098,6 +8098,37 @@ function addon.profileOps.ShouldFail(stage)
     return true
 end
 
+-- Return a complete UTF-8 character or nil for an invalid sequence.
+function addon.profileOps.ReadUTF8Character(value, index)
+    local first = string.byte(value, index)
+    if not first then return nil end
+    if first < 0x80 then return 1, first end
+
+    local length, secondMin, secondMax, leadBase
+    if first >= 0xC2 and first <= 0xDF then
+        length, secondMin, secondMax, leadBase = 2, 0x80, 0xBF, 0xC0
+    elseif first >= 0xE0 and first <= 0xEF then
+        length, secondMin, secondMax, leadBase = 3, 0x80, 0xBF, 0xE0
+        if first == 0xE0 then secondMin = 0xA0 end
+        if first == 0xED then secondMax = 0x9F end
+    elseif first >= 0xF0 and first <= 0xF4 then
+        length, secondMin, secondMax, leadBase = 4, 0x80, 0xBF, 0xF0
+        if first == 0xF0 then secondMin = 0x90 end
+        if first == 0xF4 then secondMax = 0x8F end
+    else
+        return nil
+    end
+    local second = string.byte(value, index + 1)
+    if not second or second < secondMin or second > secondMax then return nil end
+    local codepoint = (first - leadBase) * 0x40 + second - 0x80
+    for offset = 2, length - 1 do
+        local continuation = string.byte(value, index + offset)
+        if not continuation or continuation < 0x80 or continuation > 0xBF then return nil end
+        codepoint = codepoint * 0x40 + continuation - 0x80
+    end
+    return length, codepoint
+end
+
 function addon.profileOps.NormalizeNameShape(rawName, maxCodepoints, truncate)
     if not addon.dbRuntime.IsCleanType(rawName, "string") then return nil, "invalid-name" end
     local name = rawName:match("^ *(.-) *$")
@@ -8107,55 +8138,12 @@ function addon.profileOps.NormalizeNameShape(rawName, maxCodepoints, truncate)
         return nil, "invalid-name"
     end
 
-    local index, byteCount, codepoints, prefixEnd = 1, #name, 0, 0
+    local index, byteCount, codepoints = 1, #name, 0
+    local prefixEnd, prefixCodepoints = 0, 0
     while index <= byteCount do
-        local first = string.byte(name, index)
-        local length, secondMin, secondMax = 1, nil, nil
-        local codepoint = first
-        if first < 0x80 then
-            if first < 0x20 or first == 0x7F or first == 0x7C then
-                return nil, "invalid-name"
-            end
-        elseif first >= 0xC2 and first <= 0xDF then
-            length, secondMin, secondMax = 2, 0x80, 0xBF
-        elseif first == 0xE0 then
-            length, secondMin, secondMax = 3, 0xA0, 0xBF
-        elseif (first >= 0xE1 and first <= 0xEC)
-            or (first >= 0xEE and first <= 0xEF) then
-            length, secondMin, secondMax = 3, 0x80, 0xBF
-        elseif first == 0xED then
-            length, secondMin, secondMax = 3, 0x80, 0x9F
-        elseif first == 0xF0 then
-            length, secondMin, secondMax = 4, 0x90, 0xBF
-        elseif first >= 0xF1 and first <= 0xF3 then
-            length, secondMin, secondMax = 4, 0x80, 0xBF
-        elseif first == 0xF4 then
-            length, secondMin, secondMax = 4, 0x80, 0x8F
-        else
+        local length, codepoint = addon.profileOps.ReadUTF8Character(name, index)
+        if not length or codepoint < 0x20 or codepoint == 0x7F or codepoint == 0x7C then
             return nil, "invalid-name"
-        end
-        if length > 1 then
-            local second = string.byte(name, index + 1)
-            if not second or second < secondMin or second > secondMax then
-                return nil, "invalid-name"
-            end
-            for offset = 2, length - 1 do
-                local continuation = string.byte(name, index + offset)
-                if not continuation or continuation < 0x80 or continuation > 0xBF then
-                    return nil, "invalid-name"
-                end
-            end
-            if length == 2 then
-                codepoint = (first - 0xC0) * 0x40 + (second - 0x80)
-            elseif length == 3 then
-                codepoint = (first - 0xE0) * 0x1000
-                    + (second - 0x80) * 0x40 + (string.byte(name, index + 2) - 0x80)
-            else
-                codepoint = (first - 0xF0) * 0x40000
-                    + (second - 0x80) * 0x1000
-                    + (string.byte(name, index + 2) - 0x80) * 0x40
-                    + (string.byte(name, index + 3) - 0x80)
-            end
         end
         -- WHY: U+180E is a current Cf shaping control used in Mongolian text,
         -- not a Unicode Separator, so it remains valid inside localized names.
@@ -8171,13 +8159,13 @@ function addon.profileOps.NormalizeNameShape(rawName, maxCodepoints, truncate)
         end
         index = index + length
         codepoints = codepoints + 1
-        if codepoints <= maxCodepoints then prefixEnd = index - 1 end
+        if codepoints <= maxCodepoints and codepoint ~= 0x20 then
+            prefixEnd, prefixCodepoints = index - 1, codepoints
+        end
     end
     if codepoints > maxCodepoints then
         if not truncate then return nil, "name-too-long" end
-        name = string.sub(name, 1, prefixEnd):match("^(.-) *$")
-        if name == "" then return nil, "invalid-name" end
-        codepoints = maxCodepoints
+        return string.sub(name, 1, prefixEnd), prefixCodepoints
     end
     return name, codepoints
 end
@@ -16678,49 +16666,9 @@ local function CursorAdvance(c, h) c.y = c.y - (h or 24) - c.gap end
 local function CursorGap(c, n)     c.y = c.y - (n or 8) end
 local function CursorUsed(c)       return math.abs(c.initialY - c.y) + 16 end
 
--- Lead-byte ranges per RFC 3629, mirroring NormalizeNameShape second-byte
--- floors/ceilings (E0 needs 0xA0-0xBF, ED needs 0x80-0x9F rejecting
--- surrogates ED A0-BF, F0 needs 0x90-0xBF, F4 needs 0x80-0x8F, else
--- 0x80-0xBF). Truncated tails and bad 3rd/4th continuations degrade to
--- length 1 so malformed input progresses 1 byte to avoid infinite loop.
-local function Utf8CharLen(s, i)
-    local pos = i or 1
-    local b1 = s and string.byte(s, pos)
-    if not b1 then return 0 end
-    if b1 < 0x80 then return 1 end
-    local secondMin, secondMax, length
-    if b1 >= 0xC2 and b1 <= 0xDF then
-        secondMin, secondMax, length = 0x80, 0xBF, 2
-    elseif b1 == 0xE0 then
-        secondMin, secondMax, length = 0xA0, 0xBF, 3
-    elseif (b1 >= 0xE1 and b1 <= 0xEC) or (b1 >= 0xEE and b1 <= 0xEF) then
-        secondMin, secondMax, length = 0x80, 0xBF, 3
-    elseif b1 == 0xED then
-        secondMin, secondMax, length = 0x80, 0x9F, 3
-    elseif b1 == 0xF0 then
-        secondMin, secondMax, length = 0x90, 0xBF, 4
-    elseif b1 >= 0xF1 and b1 <= 0xF3 then
-        secondMin, secondMax, length = 0x80, 0xBF, 4
-    elseif b1 == 0xF4 then
-        secondMin, secondMax, length = 0x80, 0x8F, 4
-    else
-        return 1
-    end
-    local b2 = string.byte(s, pos + 1)
-    if not b2 or b2 < secondMin or b2 > secondMax then return 1 end
-    for offset = 2, length - 1 do
-        local continuation = string.byte(s, pos + offset)
-        if not continuation or continuation < 0x80 or continuation > 0xBF then
-            return 1
-        end
-    end
-    return length
-end
-
 local function FirstUTF8Char(s)
     if not s or s == "" then return "" end
-    local charLen = Utf8CharLen(s, 1)
-    if charLen <= 0 then return "" end
+    local charLen = addon.profileOps.ReadUTF8Character(s, 1) or 1
     return string.sub(s, 1, charLen)
 end
 

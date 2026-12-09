@@ -8,6 +8,39 @@ for _, forever in ipairs({ false, true }) do
         specID = 73,
     })
     env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local normalise = addon.profileOps.NormalizeNameShape
+    local two = string.char(0xD0, 0x96)
+    local three = string.char(0xE7, 0x95, 0x8C)
+    local four = string.char(0xF0, 0x9F, 0x8C, 0x99)
+    local name, count = normalise(two .. " " .. three .. "  " .. four, 5, true)
+    assert(name == two .. " " .. three and count == 3,
+        "truncated profile name reports the codepoints remaining after trimming")
+    name, count = normalise(two .. three .. four, 3, false)
+    assert(name == two .. three .. four and count == 3, "valid UTF-8 keeps whole characters")
+    for _, bad in ipairs({
+        string.char(0xC0, 0x80), string.char(0xE0, 0x9F, 0xBF),
+        string.char(0xED, 0xA0, 0x80), string.char(0xF0, 0x8F, 0xBF, 0xBF),
+        string.char(0xF4, 0x90, 0x80, 0x80), string.char(0xF0, 0x9F, 0x8C),
+        string.char(0xE7, 0x95, 0x41), "|",
+    }) do
+        local invalidName, reason = normalise("Valid " .. bad, 3, true)
+        assert(not invalidName and reason == "invalid-name",
+            "truncation still validates all bytes of the discarded suffix")
+        if bad ~= "|" then
+            assert(test.getStyledLabelText(bad, "short") == bad:sub(1, 1) .. ":",
+                "short labels keep the fallback for a malformed UTF-8 leading byte")
+        end
+    end
+    for _, char in ipairs({ two, three, four }) do
+        assert(test.getStyledLabelText(char .. " label", "short") == char .. ":",
+            "short labels preserve the complete first UTF-8 character")
+    end
+    local prefix = string.rep("x", addon.profileOps.maxNameCodepoints - 8)
+    local composed = addon.profileRuntime.SpecProfileName({
+        displayName = "Player", specName = prefix .. "    Z", specID = 1,
+    }, {})
+    assert(composed == "Playe - " .. prefix, "truncated labels leave the remaining name budget available")
+
     local transfer = addon.profileTransfer
     local sections = { layout = true }
     local customLayout = "L:4:12:"

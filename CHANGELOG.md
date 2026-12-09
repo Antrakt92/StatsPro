@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.29.4 - 09-Dec-2026 — Archon target refresh
+
+- Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.
+
 ## 1.29.3 - 08-Dec-2026 — HUD layout and profile fixes
 
 - Reorder stats within a category or drag them to a category boundary to move the whole group. The order stays in place when hidden stats return.

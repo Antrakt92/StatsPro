@@ -591,16 +591,19 @@ function Assert-StatsProReleaseJson {
     )
 
     Assert-StatsProReleaseTag -Value $ExpectedTag
+    if ($JsonText -cnotmatch '\A\s*\{') {
+        throw "release.json must be an object."
+    }
     $json = ConvertFrom-JsonCompat $JsonText
     if ($json.releases -isnot [System.Array] -or $json.releases.Count -eq 0) {
         throw "release.json requires a nonempty releases array."
     }
-    $statsProReleases = @($json.releases | Where-Object { $_.name -is [string] -and $_.name -ceq "StatsPro" })
-    if ($statsProReleases.Count -ne 1) {
-        throw "release.json must contain exactly one StatsPro release, found $($statsProReleases.Count)."
+    $release = $json.releases[0]
+    if ($json.releases.Count -ne 1 -or $release -isnot [pscustomobject] -or
+        $release.name -isnot [string] -or $release.name -cne "StatsPro") {
+        throw "release.json must contain exactly one StatsPro release."
     }
 
-    $release = $statsProReleases[0]
     if ($release.version -isnot [string] -or $release.version -cne $ExpectedTag) {
         throw "release.json StatsPro version is '$($release.version)', expected '$ExpectedTag'."
     }
@@ -1323,6 +1326,15 @@ function Invoke-SelfTest {
         Assert-ThrowsMatch "release json mismatch rejected" {
             Assert-StatsProReleaseJson -JsonText '{"releases":[{"name":"Other"}]}' -ExpectedTag "v1.2.3" -ExpectedInterfaces @(120007)
         } "StatsPro"
+        $validReleaseEntry = '{"name":"StatsPro","version":"v1.2.3","filename":"StatsPro-v1.2.3.zip","nolib":false,"metadata":[{"flavor":"mainline","interface":120007}]}'
+        Assert-ThrowsMatch "release json with an unrelated second release rejected" {
+            $document = '{"releases":[{"name":"Other"},' + $validReleaseEntry + ']}'
+            Assert-StatsProReleaseJson -JsonText $document -ExpectedTag "v1.2.3" -ExpectedInterfaces @(120007)
+        } "exactly one StatsPro release"
+        Assert-ThrowsMatch "release json wrapped in a singleton array rejected" {
+            $document = '[{"releases":[' + $validReleaseEntry + ']}]'
+            Assert-StatsProReleaseJson -JsonText $document -ExpectedTag "v1.2.3" -ExpectedInterfaces @(120007)
+        } "must be an object"
         Assert-ThrowsMatch "release json wrong version rejected" {
             Assert-StatsProReleaseJson -JsonText '{"releases":[{"name":"StatsPro","version":"v1.2.2","filename":"StatsPro-v1.2.3.zip","nolib":false,"metadata":[{"flavor":"mainline","interface":120007}]}]}' -ExpectedTag "v1.2.3" -ExpectedInterfaces @(120007)
         } "version"

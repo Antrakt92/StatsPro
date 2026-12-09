@@ -189,6 +189,11 @@ function Resolve-StatsProCurseForgeVersionIdMap {
     param([string]$Json, [string[]]$RequiredVersions, [ValidateSet('Retail', 'Forever')][string]$Flavor = 'Retail')
 
     $Flavor = ConvertTo-StatsProMarketplaceFlavor -Value $Flavor
+    # ConvertFrom-JsonCompat enumerates arrays, so distinguish a single
+    # object from an array containing one object before parsing.
+    if ($Json -cnotmatch '\A\s*\[') {
+        throw 'CurseForge game versions response must be an array.'
+    }
     $items = @(ConvertFrom-JsonCompat $Json)
     $typeId = if ($Flavor -ieq 'Forever') { 88568 } else { 517 }
     if ($Flavor -ieq 'Forever' -and (@($RequiredVersions).Count -ne 1 -or $RequiredVersions[0] -cne '1.60.1')) {
@@ -230,8 +235,11 @@ function Resolve-StatsProWagoVersionSelection {
     $Flavor = ConvertTo-StatsProMarketplaceFlavor -Value $Flavor
 
     # SYNC: BigWigs Packager release.sh::upload_wago reads patches.retail from this endpoint.
+    if ($Json -cnotmatch '\A\s*\{') {
+        throw "Wago game data must contain a patches object."
+    }
     $data = ConvertFrom-JsonCompat $Json
-    if ($null -eq $data -or $null -eq $data.patches) {
+    if ($data -isnot [pscustomobject] -or $data.patches -isnot [pscustomobject]) {
         throw "Wago game data must contain a patches object."
     }
     if ($Flavor -ieq 'Forever') {
@@ -255,16 +263,19 @@ function Resolve-StatsProWagoVersionSelection {
         return @('1.60.1')
     }
     $retailProperty = $data.patches.PSObject.Properties["retail"]
-    if ($null -eq $retailProperty) {
-        throw "Wago game data is missing patches.retail; Packager would ignore Retail versions."
+    if ($null -eq $retailProperty -or $retailProperty.Value -isnot [System.Array]) {
+        throw "Wago game data must contain patches.retail as an array."
     }
 
-    $retailVersions = @($retailProperty.Value | ForEach-Object { [string]$_ })
+    $retailVersions = $retailProperty.Value
     if ($retailVersions.Count -eq 0) {
         throw "Wago patches.retail is empty; Packager would ignore Retail versions."
     }
     $seen = @{}
     foreach ($versionText in $retailVersions) {
+        if ($versionText -isnot [string]) {
+            throw 'Wago patches.retail contains a non-string version.'
+        }
         try {
             Assert-StatsProMarketplaceVersionFormat -Value $versionText
         }

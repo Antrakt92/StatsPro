@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$TocPath = (Join-Path (Resolve-Path (Join-Path $PSScriptRoot "..")) "StatsPro.toc"),
+    [string]$TocPath,
     [string]$CurseForgeVersionsJsonPath,
     [string]$WagoVersionsJsonPath,
     [switch]$SelfTest
@@ -467,6 +467,17 @@ function Invoke-SelfTest {
         if ($ids.Count -ne 1 -or $ids[0] -ne 120100) {
             throw "$flavor must select only the exact game version category."
         }
+        Assert-ThrowsMatch "$flavor CurseForge response must be an array" {
+            [void](Resolve-StatsProCurseForgeVersionIdMap -Json $entry -RequiredVersions @($version) -Flavor $flavor)
+        } "must be an array"
+        Assert-ThrowsMatch "$flavor Wago response must be an object" {
+            $wrapped = '[{{"patches":{{"{0}":["{1}"]}}}}]' -f $flavor.ToLowerInvariant(), $version
+            [void](Resolve-StatsProWagoVersionSelection -Json $wrapped -RequiredVersions @($version) -Flavor $flavor)
+        } "must contain a patches object"
+        Assert-ThrowsMatch "$flavor Wago patches must be an array" {
+            $scalar = '{{"patches":{{"{0}":"{1}"}}}}' -f $flavor.ToLowerInvariant(), $version
+            [void](Resolve-StatsProWagoVersionSelection -Json $scalar -RequiredVersions @($version) -Flavor $flavor)
+        } "must contain patches\..* as an array"
         foreach ($invalidTypeId in @("${typeId}.25", 'true', 'null', '2147483648')) {
             $invalidEntry = $entryFormat -f 2, $invalidTypeId, $version
             foreach ($json in @("[$invalidEntry]", "[$entry,$invalidEntry]")) {
@@ -649,6 +660,9 @@ if ($SelfTest) {
     return
 }
 
+if (-not $PSBoundParameters.ContainsKey('TocPath')) {
+    $TocPath = Join-Path (Split-Path -Parent $PSScriptRoot) "StatsPro.toc"
+}
 Assert-MarketplaceVersions `
     -TocPath $TocPath `
     -CurseForgeVersionsJsonPath $CurseForgeVersionsJsonPath `

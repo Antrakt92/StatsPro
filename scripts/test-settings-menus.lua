@@ -41,6 +41,55 @@ local function fire(control, event)
     if control.scripts[event] then control.scripts[event](control) end
     for _, hook in ipairs(control.hooks[event] or {}) do hook(control) end
 end
+for _, forever in ipairs({ false, true }) do
+    local env, addon = fixtures.loadStatsPro("enUS", { forever = forever })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local context = addon.settingsUI.context
+    context.switchToTab(2)
+    local scroll, tab = context.scrollFrame, context.layoutTab
+    local editor = env.StatsProLayoutEditor
+    editor:SetHeight(editor:GetHeight() + 180)
+    fire(editor, "OnSizeChanged")
+    local geometry = addon.settingsDesign.tokens.geometry
+    local viewport = context.frame:GetHeight() - geometry.scrollTop
+        - geometry.scrollBottom - geometry.layoutActionHeight
+    local bottom = tab.contentHeight - viewport
+    check(bottom > 0, "layout fixture has an accessible bottom")
+
+    -- A native range notification can precede the wheel's vertical notification.
+    scroll:SetVerticalScroll(bottom)
+    fire(scroll, "OnScrollRangeChanged")
+    fire(scroll, "OnVerticalScroll")
+    check(scroll:GetVerticalScroll() == bottom, "range notification does not undo a wheel scroll")
+
+    local nativeSetHeight = tab.SetHeight
+    tab.SetHeight = function(frame, height)
+        nativeSetHeight(frame, height)
+        scroll:SetVerticalScroll(0)
+        fire(scroll, "OnVerticalScroll")
+        fire(scroll, "OnScrollRangeChanged")
+    end
+    editor:SetHeight(editor:GetHeight() - 24)
+    fire(editor, "OnSizeChanged")
+    check(scroll:GetVerticalScroll() == bottom - 24,
+        "a disappearing HUD row clamps Layout to the new bottom without losing the offset")
+    local nativeSetScroll = scroll.SetVerticalScroll
+    scroll.SetVerticalScroll = function(frame) nativeSetScroll(frame, 0) end
+    check(addon.settingsUI.RefreshActiveScroll() == false and context.scrollRestorePending[2],
+        "a late native range keeps the requested offset pending")
+    scroll.SetVerticalScroll = nativeSetScroll
+    fire(scroll, "OnScrollRangeChanged")
+    check(scroll:GetVerticalScroll() == bottom - 24 and not context.scrollRestorePending[2],
+        "a settled native range restores the pending offset")
+
+    local caption = env.StatsProDisplayModeDropdownText
+    local captionPoint = caption.points[1]
+    check(captionPoint and captionPoint[1] == "LEFT"
+        and captionPoint[2] == env.StatsProDisplayModeDropdown.statsProTrigger
+        and captionPoint[3] == "LEFT" and captionPoint[5] == 0,
+        "display mode text is vertically centered on the visible field")
+end
 do
     local env, addon, test = fixtures.loadStatsPro('enUS', {
         forever = true, unitGUID = function() return 'Player-SharedSwatch' end,

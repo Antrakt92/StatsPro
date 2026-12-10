@@ -16358,6 +16358,9 @@ function addon.settingsDesign.StyleDropdown(dropdown, label, nameText, fieldWidt
     button:ClearAllPoints()
     button:SetPoint("TOPLEFT", dropdown, "TOPLEFT", 16, -4)
     button:SetPoint("BOTTOMRIGHT", dropdown, "BOTTOMRIGHT", -8, 4)
+    text:ClearAllPoints()
+    text:SetPoint("LEFT", button, "LEFT", 12, 0)
+    text:SetJustifyV("MIDDLE")
     for _, suffix in ipairs({ "Left", "Middle", "Right" }) do
         local texture = name and _G[name .. suffix]
         if texture then texture:SetAlpha(0) end
@@ -20821,12 +20824,13 @@ function addon.settingsUI.RefreshActiveScroll()
     target = math.max(0, math.min(target, maximum))
     local wasRestoring = context.restoringScroll
     context.restoringScroll = true
-    local refreshed = pcall(function()
+    local refreshed, applied = pcall(function()
         context.scrollChild:SetHeight(tab.contentHeight)
         context.scrollFrame:SetVerticalScroll(target)
+        return context.scrollFrame:GetVerticalScroll()
     end)
     context.restoringScroll = wasRestoring
-    if not refreshed then
+    if not refreshed or not SAFE_NUM.IsCleanFiniteNumber(applied) or math.abs(applied - target) > 0.5 then
         context.scrollRestorePending[index] = true
         return false
     end
@@ -21177,7 +21181,13 @@ function addon.settingsUI.BuildShell(self)
     }
     self.settingsUI.context = context
     scrollFrame:HookScript("OnVerticalScroll", self.settingsUI.SaveActiveScroll)
-    scrollFrame:HookScript("OnScrollRangeChanged", self.settingsUI.RefreshActiveScroll)
+    scrollFrame:HookScript("OnScrollRangeChanged", function()
+        -- Native range notifications can precede the wheel's vertical notification.
+        -- Ordinary scroll input must not reapply the previous saved offset.
+        if context.scrollRestorePending[configFrame.activeTabIndex] then
+            self.settingsUI.RefreshActiveScroll()
+        end
+    end)
     scrollFrame:HookScript("OnSizeChanged", self.settingsUI.RefreshActiveScroll)
     return context
 end
@@ -22886,12 +22896,25 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         tinsert(tab.statsProSections, section)
     end
     local lowerHeight = CursorUsed(cd)
+    layoutTab:SetHeight(lowerHeight)
     local function resizeLayoutTab()
-        layoutTab:SetHeight(lowerHeight)
-        editorContainer:SetHeight(editorTop + editor:GetHeight())
-        tab.contentHeight = 20 + setup:GetHeight() + editorTop + editor:GetHeight() + lowerHeight
-        tab:SetHeight(tab.contentHeight)
-        if tab:IsVisible() then self.settingsUI.RefreshActiveScroll() end
+        local editorHeight = editorTop + editor:GetHeight()
+        local height = 20 + setup:GetHeight() + editorHeight + lowerHeight
+        if tab.contentHeight == height then return end
+        local active = context.frame.activeTabIndex == 2 and tab:IsVisible()
+        if active then self.settingsUI.SaveActiveScroll() end
+        local wasRestoring = context.restoringScroll
+        context.restoringScroll = true
+        local resized, failure = pcall(function()
+            editorContainer:SetHeight(editorHeight)
+            tab:SetHeight(height)
+        end)
+        context.restoringScroll = wasRestoring
+        if not resized then error(failure, 0) end
+        tab.contentHeight = height
+        if active and self.settingsUI.RefreshActiveScroll() == false then
+            self.settingsDesign.RequestResponsiveFrameResize()
+        end
     end
     function route.refresh(mode)
         local split = mode == "split"

@@ -26324,7 +26324,7 @@ addon.selfTest = {
     samples = {},
     seq = 0,
     oocTarget = 10,
-    combatTicks = 0,
+    phaseTicks = 0,
     combatTimeoutTicks = 120,
     recoveryNeeded = 3,
     recoveryLeft = 0,
@@ -26659,8 +26659,7 @@ function addon.selfTest.Reset()
     addon.selfTest.state = "idle"
     addon.selfTest.samples = {}
     addon.selfTest.seq = 0
-    addon.selfTest.combatTicks = 0
-    addon.selfTest.unknownTicks = 0
+    addon.selfTest.phaseTicks = 0
     addon.selfTest.recoveryLeft = 0
     addon.selfTest.sawCombat = false
     addon.selfTest.errBase = 0
@@ -26781,19 +26780,19 @@ function addon.selfTest.OnTick()
         return
     end
     local state = addon.selfTest.state
+    if state == "await-combat" then return end
+    addon.selfTest.phaseTicks = addon.selfTest.phaseTicks + 1
+    local expired = addon.selfTest.phaseTicks >= addon.selfTest.combatTimeoutTicks
     local combat = addon.selfTest.ReadCombat()
-    -- Unknown state breaks the recovery streak and cannot leave a ticker alive
-    -- indefinitely if the client API stops providing trustworthy combat state.
+    -- Unreadable ticks consume the same budget as readable ticks and break recovery.
     if combat == nil then
         addon.selfTest.recoveryLeft = 0
-        addon.selfTest.unknownTicks = addon.selfTest.unknownTicks + 1
-        if addon.selfTest.unknownTicks >= addon.selfTest.combatTimeoutTicks then
-            addon.selfTest.Finish("timeout")
-        end
+        if expired then addon.selfTest.Finish("timeout") end
         return
     end
-    addon.selfTest.unknownTicks = 0
     if state == "ooc-collect" then
+        -- Each readable tick advances the short warmup or starts the combat phase.
+        addon.selfTest.phaseTicks = 0
         if combat then
             addon.selfTest.ToCombat()
             return
@@ -26810,39 +26809,30 @@ function addon.selfTest.OnTick()
         end
         return
     end
-    if state == "await-combat" then return end
     if state == "combat-collect" then
         if combat then
             addon.selfTest.recoveryLeft = 0
-            addon.selfTest.combatTicks = addon.selfTest.combatTicks + 1
             if not addon.selfTest.TakeSample(true, false) then return end
-            if addon.selfTest.combatTicks >= addon.selfTest.combatTimeoutTicks then
-                addon.selfTest.Finish("timeout")
-            end
-            return
-        end
-        if addon.selfTest.recoveryLeft > 0 then
+        elseif addon.selfTest.recoveryLeft > 0 then
             -- Truncation already finished the run; only a recorded sample may
             -- advance the current recovery streak or publish a successful report.
             if not addon.selfTest.TakeSample(false, true) then return end
             addon.selfTest.recoveryLeft = addon.selfTest.recoveryLeft - 1
             if addon.selfTest.recoveryLeft <= 0 then
                 addon.selfTest.Finish("ok")
+                return
             end
-            return
-        end
-        if addon.selfTest.sawCombat then
+        elseif not expired and addon.selfTest.sawCombat then
             addon.selfTest.BeginRecovery()
-            return
         end
-        return
+        if expired then addon.selfTest.Finish("timeout") end
     end
 end
 
 function addon.selfTest.ToCombat()
     addon.selfTest.sawCombat = true
     addon.selfTest.state = "combat-collect"
-    addon.selfTest.combatTicks = 0
+    addon.selfTest.phaseTicks = 0
     PrintMsg("selftest: combat detected, collecting combat samples.")
 end
 
@@ -26908,8 +26898,10 @@ function addon.selfTest.Finish(reason)
     addon.selfTest.SaveToSV()
     addon.selfTest.state = "done"
     addon.selfTest.PrintSummary()
-    if addon.selfTest.ReadCombat() ~= false then
+    local combat = addon.selfTest.ReadCombat()
+    if combat ~= false then
         addon.selfTest.deferredWindow = true
+        if combat == nil then addon.selfTest.ScheduleDeferredWindow(0.1) end
         PrintMsg("selftest: copy window deferred until you leave combat.")
         return
     end
@@ -27219,7 +27211,7 @@ end
 
 function addon.selfTest.OnSettingsOpened()
     local guided = addon.selfTest
-    if guided.copyNeedsSettings and guided.state == "done" then
+    if guided.state == "done" and (guided.copyNeedsSettings or guided.deferredWindow) then
         local _, reason = guided.ShowWindow()
         -- An unreadable combat state can settle without another combat event.
         if reason == "combat" then guided.ScheduleDeferredWindow(0.1) end

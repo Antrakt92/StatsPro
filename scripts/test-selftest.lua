@@ -268,6 +268,47 @@ for _, forever in ipairs({ false, true }) do
     for _ = 1, guided.oocTarget do guided.OnTick() end
     combat = true
     env.__fireEvent("PLAYER_REGEN_DISABLED")
+    guided.OnTick()
+    combat = false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    for tick = 2, guided.combatTimeoutTicks do
+        if tick % 2 == 0 then combat = nil else combat = false end
+        guided.OnTick()
+    end
+    local report = assert(guided.report, "intermittently unreadable recovery reaches the sampling deadline")
+    assert(guided.state == "done" and report.totals.timeout and not report.totals.recovered
+        and guided.ticker == nil, "incomplete recovery stops sampling without claiming recovery")
+
+    local payload = assert(guided.BuildPayload())
+    assert(guided.windowRetryToken, "unreadable combat state schedules a bounded copy retry")
+    env.__flushTimers(1)
+    assert(guided.deferredWindow and not guided.windowRetryToken,
+        "unreadable combat state cannot keep a copy retry alive indefinitely")
+    combat = false
+    addon:OpenConfigMenu()
+    assert(not guided.deferredWindow and guided.report == report
+        and guided.BuildPayload() == payload, "Settings reopens the existing report without another combat event")
+    assert(guided.Start(), "a timed-out report can be followed by a fresh run")
+    for _ = 1, guided.oocTarget do guided.OnTick() end
+    combat = true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    for _ = 1, guided.combatTimeoutTicks - guided.recoveryNeeded do guided.OnTick() end
+    combat = false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    for _ = 1, guided.recoveryNeeded do guided.OnTick() end
+    report = assert(guided.report)
+    assert(guided.state == "done" and report.totals.recovered and not report.totals.timeout,
+        "complete recovery on the final tick takes precedence over timeout")
+end
+
+for _, forever in ipairs({ false, true }) do
+    local combat = false
+    local env, addon = loadStatsPro(forever, { inCombatLockdown = function() return combat end })
+    local guided = addon.selfTest
+    assert(guided.Start())
+    for _ = 1, guided.oocTarget do guided.OnTick() end
+    combat = true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
     for _ = 1, guided.combatTimeoutTicks do guided.OnTick() end
     assert(guided.state == "done" and guided.deferredWindow and env.StatsProSelfTest.report)
     env.__fireEvent("PLAYER_REGEN_ENABLED")

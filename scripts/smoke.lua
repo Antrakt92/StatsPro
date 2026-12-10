@@ -6153,7 +6153,7 @@ do
         eq("selftest.reentry." .. mode .. ".active", guided.state, "combat-collect")
         eq("selftest.reentry." .. mode .. ".not_recovered", guided.recovered, false)
         eq("selftest.reentry." .. mode .. ".combat_sample", guided.samples[#guided.samples].combat, true)
-        eq("selftest.reentry." .. mode .. ".budget_preserved", guided.combatTicks, 4)
+        eq("selftest.reentry." .. mode .. ".budget_preserved", guided.phaseTicks, 5)
         eq("selftest.reentry." .. mode .. ".no_report", env.StatsProSelfTest, nil)
         combat = false
         fireEvent("selftest.reentry." .. mode .. ".final_end", env, "PLAYER_REGEN_ENABLED")

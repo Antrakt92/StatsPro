@@ -185,6 +185,7 @@ Choose from **46 optional rows**:
 - Spell power by school and healing power.
 - Armor, defense, Dodge, Parry, Block, block value and school resistances.
 - Mana regeneration outside and during casting, per second or per five seconds.
+- Health regeneration per second or per five seconds (HP5).
 - Movement speed for your current travel mode, shown as a percentage of base
   ground run speed.
 
@@ -284,9 +285,10 @@ profiles. Role-template assignment is hidden in Forever.
 
 ### Appearance themes
 
-Use the live text sample on **Appearance** to check the font, text size,
-outline and background. A font coverage warning offers a shortcut to compatible
-fonts for the selected language. Language applies to the whole account.
+Changes to font, text size, outline and background are visible on the HUD as
+you adjust them on **Appearance**. A font coverage warning offers a shortcut
+to compatible fonts for the selected language. Language applies to the whole
+account.
 
 Adjust fonts, colors and scale yourself, or expand **Appearance Presets** to
 preview **Default**, **Classic**, **Clean Dark**, **Midnight**, **Monochrome** or

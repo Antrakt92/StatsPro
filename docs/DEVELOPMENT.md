@@ -85,7 +85,7 @@ file names and marketplace metadata, and do not mark Classic Era compatibility.
 
 Retail-only updates publish the Retail package. Keep Forever download links in
 the player guide and marketplace descriptions on a Forever-filtered file list.
-For a direct GitHub download, link to the matching `forever-vX.Y.Z` prerelease.
+For a direct GitHub download, link to the matching `forever-vX.Y.Z` release.
 GitHub's `releases/latest` link serves Retail.
 
 Maintainers publish releases through the tag-triggered workflow. A normal pull
@@ -99,6 +99,7 @@ never published receive no CHANGELOG heading.
 Forever-only maintenance uses lightweight `forever-vX.Y.Z` tags and the separate
 Forever release workflow. Its version comes from `StatsPro_Forever.toc`,
 and its cumulative notes live in [`CHANGELOG-FOREVER.md`](../CHANGELOG-FOREVER.md).
-These GitHub prereleases contain only the Forever archive and leave Retail's
-latest release unchanged. Failed or uncertain uploads recover under a new beta
-version; never rerun an upload or move its tag.
+These stable GitHub releases contain only the Forever archive and leave
+Retail's latest release unchanged. If an upload fails or its outcome is
+uncertain, recover under a new Forever version. The original upload attempt
+and tag stay immutable.

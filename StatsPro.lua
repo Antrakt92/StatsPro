@@ -17347,7 +17347,7 @@ function addon.presetRuntime.ApplyPreview(service)
         -- changed. Do not re-read and silently adopt a different transaction graph.
         session.expected.generation = addon.dbRuntime.generation
         service.session = session
-        if service.session and not addon.presetRuntime.ApplyRuntimeSafe(service) then
+        if not addon.presetRuntime.ApplyRuntimeSafe(service) then
             service.ForceCancelPreview()
             result = "preview-resume-failed"
         end

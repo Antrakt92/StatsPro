@@ -111,7 +111,7 @@ function Get-SingleRegexMatch {
         [string]$Description
     )
 
-    $Text = Get-Content -Path $Path -Raw -Encoding UTF8
+    $Text = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
     $Matches = [regex]::Matches($Text, $Pattern, [System.Text.RegularExpressions.RegexOptions]::Multiline)
     if ($Matches.Count -eq 0) {
         throw "Missing $Description in $Path"

@@ -7,7 +7,7 @@ param(
     [string]$ExportTopChangelogPath,
     [switch]$VerifyPublishedChangelog,
     [string]$Repository = $env:GITHUB_REPOSITORY,
-    [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot ".."))
+    [string]$RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot ".."))
 )
 
 $ErrorActionPreference = "Stop"
@@ -280,7 +280,7 @@ function Get-FirstRegexObject {
         [string]$Description
     )
 
-    $Text = Get-Content -Path $Path -Raw -Encoding UTF8
+    $Text = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
     $Match = [regex]::Match($Text, $Pattern, [System.Text.RegularExpressions.RegexOptions]::Multiline)
     if (-not $Match.Success) {
         throw "Missing or malformed $Description in $Path"
@@ -491,7 +491,7 @@ function Assert-PublishedChangelogReleaseParity {
 function Get-TopChangelogEntry {
     param([string]$Path)
 
-    $text = Get-Content -Path $Path -Raw -Encoding UTF8
+    $text = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
     $headingMatches = [regex]::Matches(
         $text,
         (Get-ChangelogHeadingPattern),
@@ -543,6 +543,7 @@ function Assert-StatsProFlavorVersions {
 
 function Assert-ReleaseVersion {
     param(
+        [string]$Root,
         [string]$TagValue,
         [bool]$ShouldEnforceSemVer,
         [bool]$ShouldEnforceSemVerWhenAhead,
@@ -554,20 +555,21 @@ function Assert-ReleaseVersion {
 
     $TagName = Normalize-ReleaseTagName $TagValue
     $TagVersion = Get-ReleaseVersionFromTag $TagName
+    $changelogPath = Join-Path $Root "CHANGELOG.md"
 
     $TocVersion = Get-SingleRegexMatch `
-        -Path "StatsPro.toc" `
+        -Path (Join-Path $Root "StatsPro.toc") `
         -Pattern "^##\s+Version:\s*([0-9]+\.[0-9]+\.[0-9]+)\s*$" `
         -Description "TOC Version"
 
     $CurrentRelease = Get-SingleRegexMatch `
-        -Path "StatsPro.lua" `
+        -Path (Join-Path $Root "StatsPro.lua") `
         -Pattern '^\s*local\s+CURRENT_RELEASE\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$' `
         -Description "CURRENT_RELEASE"
 
     $HeadingPattern = Get-ChangelogHeadingPattern
     $ChangelogHeading = Get-FirstRegexObject `
-        -Path "CHANGELOG.md" `
+        -Path $changelogPath `
         -Pattern $HeadingPattern `
         -Description "top changelog heading (`## X.Y.Z - DD-MMM-YYYY [em dash] Title`)"
 
@@ -595,11 +597,11 @@ function Assert-ReleaseVersion {
         throw ($Errors -join "`n")
     }
 
-    Assert-StatsProFlavorVersions -Root (Get-Location).Path -RetailVersion $TocVersion
+    Assert-StatsProFlavorVersions -Root $Root -RetailVersion $TocVersion
 
     if ($ShouldVerifyPublishedChangelog) {
         $releases = @(Get-GitHubReleaseInventory -RepositoryName $RepositoryName)
-        $changelogText = Get-Content -Path "CHANGELOG.md" -Raw -Encoding UTF8
+        $changelogText = Get-Content -LiteralPath $changelogPath -Raw -Encoding UTF8
         Assert-PublishedChangelogReleaseParity `
             -ChangelogText $changelogText `
             -Releases $releases `
@@ -619,7 +621,7 @@ function Assert-ReleaseVersion {
             -PermitMismatch:$PermitSemVerMismatch
     }
 
-    Export-TopChangelogEntry -SourcePath "CHANGELOG.md" -DestinationPath $ExportTopChangelogPath
+    Export-TopChangelogEntry -SourcePath $changelogPath -DestinationPath $ExportTopChangelogPath
 
     Write-Host "Release version check passed: $TagName -> $TagVersion"
 }
@@ -762,9 +764,9 @@ function Invoke-SelfTest {
         throw "Paginated GitHub release inventory must retain every page; expected 101 releases, got $($slurpReleases.Count)."
     }
 
-    $root = Join-Path ([System.IO.Path]::GetTempPath()) ("statspro-version-" + [System.Guid]::NewGuid().ToString("N"))
+    $root = Join-Path ([System.IO.Path]::GetTempPath()) ("statspro-version-[literal]-" + [System.Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $root | Out-Null
-    Push-Location $root
+    Push-Location -LiteralPath $root
     try {
         $flavorRoot = Join-Path $root 'flavor-fixtures'
         New-Item -ItemType Directory -Path $flavorRoot | Out-Null
@@ -796,16 +798,16 @@ function Invoke-SelfTest {
         [void](Invoke-Git -Arguments @("config", "user.email", "statspro-tests@example.invalid"))
         [void](Invoke-Git -Arguments @("config", "user.name", "StatsPro Tests"))
 
-        Set-Content -Path "StatsPro.toc" -Value "## Version: 1.0.0" -Encoding UTF8
-        Set-Content -Path "StatsPro.lua" -Value 'local CURRENT_RELEASE = "1.0.0"' -Encoding UTF8
-        Set-Content -Path "CHANGELOG.md" -Value "# Changelog`n`n## 1.0.0 - 01-Jan-2026 $([char]0x2014) Initial`n" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "StatsPro.toc") -Value "## Version: 1.0.0" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "StatsPro.lua") -Value 'local CURRENT_RELEASE = "1.0.0"' -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "CHANGELOG.md") -Value "# Changelog`n`n## 1.0.0 - 01-Jan-2026 $([char]0x2014) Initial`n" -Encoding UTF8
         [void](Invoke-Git -Arguments @("add", "."))
         [void](Invoke-Git -Arguments @("commit", "-m", "chore: initial release"))
         [void](Invoke-Git -Arguments @("tag", "v1.0.0"))
 
-        Set-Content -Path "StatsPro.toc" -Value "## Version: 1.0.1" -Encoding UTF8
-        Set-Content -Path "StatsPro.lua" -Value 'local CURRENT_RELEASE = "1.0.1"' -Encoding UTF8
-        Set-Content -Path "CHANGELOG.md" -Value "# Changelog`n`n## 1.0.1 - 02-Jan-2026 $([char]0x2014) Fix`n`n### Fixed`n`n- Release gate regression.`n`n## 1.0.0 - 01-Jan-2026 $([char]0x2014) Initial`n" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "StatsPro.toc") -Value "## Version: 1.0.1" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "StatsPro.lua") -Value 'local CURRENT_RELEASE = "1.0.1"' -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "CHANGELOG.md") -Value "# Changelog`n`n## 1.0.1 - 02-Jan-2026 $([char]0x2014) Fix`n`n### Fixed`n`n- Release gate regression.`n`n## 1.0.0 - 01-Jan-2026 $([char]0x2014) Initial`n" -Encoding UTF8
         [void](Invoke-Git -Arguments @("add", "."))
         [void](Invoke-Git -Arguments @("commit", "-m", "fix: repair release gate"))
         $fixtureTree = (Invoke-Git -Arguments @("write-tree")).Output[0]
@@ -819,8 +821,8 @@ function Invoke-SelfTest {
         } "not a canonical StatsPro release tag"
         [void](Invoke-Git -Arguments @("tag", "-d", "v01.0.0"))
         $topChangelogPath = Join-Path $root "TOP-CHANGELOG.md"
-        Assert-ReleaseVersion -TagValue "v1.0.1" -ShouldEnforceSemVer:$false -ShouldEnforceSemVerWhenAhead:$true -PermitSemVerMismatch:$false -ExportTopChangelogPath $topChangelogPath
-        $topChangelog = Get-Content -Path $topChangelogPath -Raw -Encoding UTF8
+        & $PSCommandPath -RepoRoot $root -Tag "v1.0.1" -EnforceSemVerWhenAhead -ExportTopChangelogPath $topChangelogPath
+        $topChangelog = Get-Content -LiteralPath $topChangelogPath -Raw -Encoding UTF8
         if (-not $topChangelog.StartsWith("# Changelog`n`n## 1.0.1 - 02-Jan-2026 $([char]0x2014) Fix")) {
             throw "exported top changelog must preserve the H1 and current release heading, got: $topChangelog"
         }
@@ -828,41 +830,41 @@ function Invoke-SelfTest {
         if ([regex]::Matches($topChangelog, $topHeadingPattern).Count -ne 1) {
             throw "exported top changelog must contain exactly one version heading, got: $topChangelog"
         }
-        Assert-ReleaseVersion -TagValue "v1.0.1" -ShouldEnforceSemVer:$true -PermitSemVerMismatch:$false
+        Assert-ReleaseVersion -Root $root -TagValue "v1.0.1" -ShouldEnforceSemVer:$true -PermitSemVerMismatch:$false
 
-        Set-Content -Path "StatsPro.toc" -Value "## Version: 1.1.0" -Encoding UTF8
-        Set-Content -Path "StatsPro.lua" -Value 'local CURRENT_RELEASE = "1.1.0"' -Encoding UTF8
-        Set-Content -Path "CHANGELOG.md" -Value "# Changelog`n`n## 1.1.0 - 03-Jan-2026 $([char]0x2014) Feature`n" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "StatsPro.toc") -Value "## Version: 1.1.0" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "StatsPro.lua") -Value 'local CURRENT_RELEASE = "1.1.0"' -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "CHANGELOG.md") -Value "# Changelog`n`n## 1.1.0 - 03-Jan-2026 $([char]0x2014) Feature`n" -Encoding UTF8
         Assert-ThrowsMatch "patch commit cannot release minor without override" {
-            Assert-ReleaseVersion -TagValue "v1.1.0" -ShouldEnforceSemVer:$true -PermitSemVerMismatch:$false
+            Assert-ReleaseVersion -Root $root -TagValue "v1.1.0" -ShouldEnforceSemVer:$true -PermitSemVerMismatch:$false
         } "require patch bump 1\.0\.1"
         Assert-ThrowsMatch "when-ahead rejects wrong prepared minor bump" {
-            Assert-ReleaseVersion -TagValue "v1.1.0" -ShouldEnforceSemVer:$false -ShouldEnforceSemVerWhenAhead:$true -PermitSemVerMismatch:$false
+            Assert-ReleaseVersion -Root $root -TagValue "v1.1.0" -ShouldEnforceSemVer:$false -ShouldEnforceSemVerWhenAhead:$true -PermitSemVerMismatch:$false
         } "require patch bump 1\.0\.1"
-        Assert-ReleaseVersion -TagValue "v1.1.0" -ShouldEnforceSemVer:$true -PermitSemVerMismatch:$true
+        Assert-ReleaseVersion -Root $root -TagValue "v1.1.0" -ShouldEnforceSemVer:$true -PermitSemVerMismatch:$true
 
         [void](Invoke-Git -Arguments @("commit", "-am", "feat: add target panel"))
-        Assert-ReleaseVersion -TagValue "refs/tags/v1.1.0" -ShouldEnforceSemVer:$true -PermitSemVerMismatch:$false
+        Assert-ReleaseVersion -Root $root -TagValue "refs/tags/v1.1.0" -ShouldEnforceSemVer:$true -PermitSemVerMismatch:$false
         [void](Invoke-Git -Arguments @("tag", "v1.1.0"))
 
-        Set-Content -Path "notes.txt" -Value "unreleased follow-up" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "notes.txt") -Value "unreleased follow-up" -Encoding UTF8
         [void](Invoke-Git -Arguments @("add", "notes.txt"))
         [void](Invoke-Git -Arguments @("commit", "-m", "fix: unreleased follow-up"))
-        Assert-ReleaseVersion -TagValue "v1.1.0" -ShouldEnforceSemVer:$false -ShouldEnforceSemVerWhenAhead:$true -PermitSemVerMismatch:$false
+        Assert-ReleaseVersion -Root $root -TagValue "v1.1.0" -ShouldEnforceSemVer:$false -ShouldEnforceSemVerWhenAhead:$true -PermitSemVerMismatch:$false
 
-        Set-Content -Path "StatsPro.toc" -Value "## Version: 1.0.9" -Encoding UTF8
-        Set-Content -Path "StatsPro.lua" -Value 'local CURRENT_RELEASE = "1.0.9"' -Encoding UTF8
-        Set-Content -Path "CHANGELOG.md" -Value "# Changelog`n`n## 1.0.9 - 04-Jan-2026 $([char]0x2014) Regression`n" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "StatsPro.toc") -Value "## Version: 1.0.9" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "StatsPro.lua") -Value 'local CURRENT_RELEASE = "1.0.9"' -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "CHANGELOG.md") -Value "# Changelog`n`n## 1.0.9 - 04-Jan-2026 $([char]0x2014) Regression`n" -Encoding UTF8
         Assert-ThrowsMatch "when-ahead rejects version behind latest tag" {
-            Assert-ReleaseVersion -TagValue "v1.0.9" -ShouldEnforceSemVer:$false -ShouldEnforceSemVerWhenAhead:$true -PermitSemVerMismatch:$false
+            Assert-ReleaseVersion -Root $root -TagValue "v1.0.9" -ShouldEnforceSemVer:$false -ShouldEnforceSemVerWhenAhead:$true -PermitSemVerMismatch:$false
         } "older than latest reachable release tag v1\.1\.0"
 
-        Set-Content -Path "StatsPro.toc" -Value "## Version: 2.0.0" -Encoding UTF8
-        Set-Content -Path "StatsPro.lua" -Value 'local CURRENT_RELEASE = "2.0.0"' -Encoding UTF8
-        Set-Content -Path "CHANGELOG.md" -Value "# Changelog`n`n## 2.0.0 - 05-Jan-2026 $([char]0x2014) Breaking`n" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "StatsPro.toc") -Value "## Version: 2.0.0" -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "StatsPro.lua") -Value 'local CURRENT_RELEASE = "2.0.0"' -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $root "CHANGELOG.md") -Value "# Changelog`n`n## 2.0.0 - 05-Jan-2026 $([char]0x2014) Breaking`n" -Encoding UTF8
         [void](Invoke-Git -Arguments @("add", "."))
         [void](Invoke-Git -Arguments @("commit", "-m", "fix!: change saved variables contract"))
-        Assert-ReleaseVersion -TagValue "v2.0.0" -ShouldEnforceSemVer:$true -PermitSemVerMismatch:$false
+        Assert-ReleaseVersion -Root $root -TagValue "v2.0.0" -ShouldEnforceSemVer:$true -PermitSemVerMismatch:$false
 
         Assert-ThrowsMatch "unknown conventional prefix rejected" {
             Get-CommitBump -CommitRecords @("misc: unclear release impact")
@@ -890,10 +892,11 @@ if ($SelfTest) {
     return
 }
 
-$RepoRoot = (Resolve-Path $RepoRoot).Path
-Push-Location $RepoRoot
+$RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
+Push-Location -LiteralPath $RepoRoot
 try {
     Assert-ReleaseVersion `
+        -Root $RepoRoot `
         -TagValue $Tag `
         -ShouldEnforceSemVer:$EnforceSemVer.IsPresent `
         -ShouldEnforceSemVerWhenAhead:$EnforceSemVerWhenAhead.IsPresent `

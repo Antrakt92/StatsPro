@@ -1,7 +1,7 @@
 param(
     [switch]$SelfTest,
     [switch]$ListRuntimeLuaRefs,
-    [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")),
+    [string]$RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")),
     [string]$TocPath = "StatsPro.toc"
 )
 
@@ -355,12 +355,12 @@ function Get-TocRuntimeContract {
         [string]$TocPath
     )
 
-    $root = (Resolve-Path $RepoRoot).Path
+    $root = (Resolve-Path -LiteralPath $RepoRoot).Path
     $tocFullPath = if ([System.IO.Path]::IsPathRooted($TocPath)) {
-        (Resolve-Path $TocPath).Path
+        (Resolve-Path -LiteralPath $TocPath).Path
     }
     else {
-        (Resolve-Path (Join-Path $root $TocPath)).Path
+        (Resolve-Path -LiteralPath (Join-Path $root $TocPath)).Path
     }
     $metadata = [ordered]@{}
     $loadRefs = @()
@@ -452,16 +452,16 @@ function New-TestRuntimeFiles {
     New-Item -ItemType Directory -Path (Join-Path $Root "libs\LibStub") | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $Root "libs\CallbackHandler-1.0") | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $Root "libs\LibSharedMedia-3.0") | Out-Null
-    Set-Content -Path (Join-Path $Root "libs\LibStub\LibStub.lua") -Value "" -Encoding UTF8
-    Set-Content -Path (Join-Path $Root "libs\CallbackHandler-1.0\CallbackHandler-1.0.lua") -Value "" -Encoding UTF8
-    Set-Content -Path (Join-Path $Root "libs\LibSharedMedia-3.0\LibSharedMedia-3.0.lua") -Value "" -Encoding UTF8
-    Set-Content -Path (Join-Path $Root "AntraktWindowLayers.lua") -Value "" -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $Root "libs\LibStub\LibStub.lua") -Value "" -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $Root "libs\CallbackHandler-1.0\CallbackHandler-1.0.lua") -Value "" -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $Root "libs\LibSharedMedia-3.0\LibSharedMedia-3.0.lua") -Value "" -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $Root "AntraktWindowLayers.lua") -Value "" -Encoding UTF8
     foreach ($name in @("AntraktFontCatalog.lua", "AntraktFontNotice.lua", "StatsPro_FontsUI.lua")) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../$name") -Destination (Join-Path $Root $name)
     }
-    Set-Content -Path (Join-Path $Root "StatsPro_Fonts.lua") -Value "" -Encoding UTF8
-    Set-Content -Path (Join-Path $Root "StatsPro_ArchonTargets.lua") -Value "" -Encoding UTF8
-    Set-Content -Path (Join-Path $Root "StatsPro.lua") -Value "" -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $Root "StatsPro_Fonts.lua") -Value "" -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $Root "StatsPro_ArchonTargets.lua") -Value "" -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $Root "StatsPro.lua") -Value "" -Encoding UTF8
 }
 
 function Set-TestToc {
@@ -472,7 +472,7 @@ function Set-TestToc {
     )
 
     $content = @("## Interface: 120100") + $SavedVariablesLines + $Refs
-    Set-Content -Path (Join-Path $Root "StatsPro.toc") -Value ($content -join "`n") -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $Root "StatsPro.toc") -Value ($content -join "`n") -Encoding UTF8
 }
 
 function Write-TestTocNotes {
@@ -483,7 +483,7 @@ function Write-TestTocNotes {
 
     $path = Join-Path $Root "notes-contract.toc"
     $lines = @($Notes.Keys | ForEach-Object { "## ${_}: $($Notes[$_])" })
-    Set-Content -Path $path -Value $lines -Encoding UTF8
+    Set-Content -LiteralPath $path -Value $lines -Encoding UTF8
     return $path
 }
 
@@ -491,8 +491,8 @@ function Write-TestThirdPartyNotices {
     param([string]$Root)
 
     New-Item -ItemType Directory -Path (Join-Path $Root "LICENSES") -Force | Out-Null
-    Set-Content -Path (Join-Path $Root "LICENSES\CallbackHandler.txt") -Value "callback license" -Encoding UTF8
-    Set-Content -Path (Join-Path $Root "LICENSES\LibSharedMedia.txt") -Value "lsm license" -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $Root "LICENSES\CallbackHandler.txt") -Value "callback license" -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $Root "LICENSES\LibSharedMedia.txt") -Value "lsm license" -Encoding UTF8
 
     $entries = @(
         [pscustomobject][ordered]@{
@@ -538,13 +538,13 @@ function Write-TestThirdPartyNotices {
         }
         $lines += ""
     }
-    Set-Content -Path (Join-Path $Root "THIRD-PARTY-NOTICES.md") -Value $lines -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $Root "THIRD-PARTY-NOTICES.md") -Value $lines -Encoding UTF8
     return @($entries)
 }
 
 function Invoke-SelfTest {
     Assert-StatsProReleaseTagContractSelfTest
-    $root = Join-Path ([System.IO.Path]::GetTempPath()) ("statspro-metadata-" + [System.Guid]::NewGuid().ToString("N"))
+    $root = Join-Path ([System.IO.Path]::GetTempPath()) ("statspro-metadata-[literal]-" + [System.Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $root | Out-Null
     try {
         New-TestRuntimeFiles -Root $root
@@ -636,6 +636,10 @@ function Invoke-SelfTest {
         $contract = Get-TocRuntimeContract -RepoRoot $root -TocPath (Join-Path $root "StatsPro.toc")
         if ($contract.RuntimeLuaRefs.Count -ne 10) {
             throw "expected ten runtime Lua refs, got $($contract.RuntimeLuaRefs.Count)"
+        }
+        $listed = & $PSCommandPath -RepoRoot $root -TocPath (Join-Path $root 'StatsPro.toc') -ListRuntimeLuaRefs
+        if (@(ConvertFrom-JsonCompat $listed).Count -ne 10) {
+            throw "metadata entry point must list ten runtime Lua refs under a literal root"
         }
         if (-not $contract.RuntimeLuaRefs[0].IsVendored) {
             throw "expected first runtime ref to be marked vendored"
@@ -944,7 +948,7 @@ GitHub issues are public.
             [void](Get-TocRuntimeContract -RepoRoot $root -TocPath (Join-Path $root "StatsPro.toc"))
         } "inline comment"
 
-        Set-Content -Path (Join-Path $root ".pkgmeta") -Value @"
+        Set-Content -LiteralPath (Join-Path $root ".pkgmeta") -Value @"
 ignore:
   - .github
   - .gitattributes
@@ -959,7 +963,7 @@ ignore:
         Assert-NoRuntimeLibExternals -Path (Join-Path $root ".pkgmeta")
         Assert-StatsProThirdPartyMaterials -Root $root -Requirements $noticeRequirements
 
-        Set-Content -Path (Join-Path $root ".pkgmeta") -Value @"
+        Set-Content -LiteralPath (Join-Path $root ".pkgmeta") -Value @"
 ignore:
   - .github
   - .gitattributes
@@ -970,7 +974,7 @@ ignore:
             Assert-RequiredPkgmetaIgnores -Path (Join-Path $root ".pkgmeta")
         } "LibSharedMedia-3\.0/\*\.xml"
 
-        Set-Content -Path (Join-Path $root ".pkgmeta") -Value @"
+        Set-Content -LiteralPath (Join-Path $root ".pkgmeta") -Value @"
 ignore:
   - .github
   - .gitattributes
@@ -1023,8 +1027,8 @@ if ($SelfTest) {
     return
 }
 
-$RepoRoot = (Resolve-Path $RepoRoot).Path
-Push-Location $RepoRoot
+$RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
+Push-Location -LiteralPath $RepoRoot
 try {
     $contract = Get-TocRuntimeContract -RepoRoot $RepoRoot -TocPath $TocPath
     if ($ListRuntimeLuaRefs) {

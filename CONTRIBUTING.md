@@ -11,8 +11,8 @@ include the language and the label that needs changing.
 
 ## Set up and check
 
-Use Git and PowerShell on Windows. Clone the repository so checks can read
-tracked files and release history:
+Use Git and PowerShell 7 (`pwsh`) on Windows. Clone the repository so checks
+can read tracked files and release history.
 
 ```powershell
 git clone https://github.com/Antrakt92/StatsPro.git

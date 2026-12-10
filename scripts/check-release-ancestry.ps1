@@ -4,7 +4,7 @@ param(
     [string]$MainRef = "origin/main",
     [switch]$AllowAncestor,
     [switch]$SelfTest,
-    [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot ".."))
+    [string]$RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot ".."))
 )
 
 $ErrorActionPreference = "Stop"
@@ -99,11 +99,11 @@ function New-TestRepo {
     $work = Join-Path $Root "work"
     [void](Invoke-Git -Arguments @("init", "--bare", $origin))
     [void](Invoke-Git -Arguments @("clone", $origin, $work))
-    Push-Location $work
+    Push-Location -LiteralPath $work
     try {
         [void](Invoke-Git -Arguments @("config", "user.email", "statspro-tests@example.invalid"))
         [void](Invoke-Git -Arguments @("config", "user.name", "StatsPro Tests"))
-        Set-Content -Path "file.txt" -Value "one" -Encoding ASCII
+        Set-Content -LiteralPath (Join-Path $work "file.txt") -Value "one" -Encoding ASCII
         [void](Invoke-Git -Arguments @("add", "file.txt"))
         [void](Invoke-Git -Arguments @("commit", "-m", "chore: initial"))
         [void](Invoke-Git -Arguments @("branch", "-M", "main"))
@@ -126,14 +126,19 @@ function Invoke-SelfTest {
         } "Malformed StatsPro release tag"
     }
 
-    $root = Join-Path ([System.IO.Path]::GetTempPath()) ("statspro-ancestry-" + [System.Guid]::NewGuid().ToString("N"))
+    $root = Join-Path ([System.IO.Path]::GetTempPath()) ("statspro-ancestry-[literal]-" + [System.Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $root | Out-Null
     try {
         $work = New-TestRepo -Root $root
-        Push-Location $work
+        Push-Location -LiteralPath $work
         try {
             [void](Invoke-Git -Arguments @("tag", "v1.0.0"))
-            Assert-ReleaseTagAtMainHead -TagName "v1.0.0" -RemoteName "origin" -MainRefName "origin/main" -PermitAncestor:$false
+            $fixtureScripts = Join-Path $work 'scripts'
+            [void][System.IO.Directory]::CreateDirectory($fixtureScripts)
+            foreach ($name in @('check-release-ancestry.ps1', 'release-check-contract.ps1', 'release-tag-contract.ps1')) {
+                [System.IO.File]::Copy((Join-Path $PSScriptRoot $name), (Join-Path $fixtureScripts $name))
+            }
+            & (Join-Path $fixtureScripts 'check-release-ancestry.ps1') -Tag 'v1.0.0'
 
             [void](Invoke-Git -Arguments @("tag", "-a", "v1.0.1", "-m", "v1.0.1"))
             Assert-ThrowsMatch "annotated current release tag rejected" {
@@ -146,7 +151,7 @@ function Invoke-SelfTest {
                 throw "Historical annotated tags must remain resolvable to their commit."
             }
 
-            Set-Content -Path "file.txt" -Value "two" -Encoding ASCII
+            Set-Content -LiteralPath (Join-Path $work "file.txt") -Value "two" -Encoding ASCII
             [void](Invoke-Git -Arguments @("commit", "-am", "fix: main update"))
             [void](Invoke-Git -Arguments @("push", "origin", "main"))
             [void](Invoke-Git -Arguments @("tag", "v1.0.2"))
@@ -157,7 +162,7 @@ function Invoke-SelfTest {
             Assert-ReleaseTagAtMainHead -TagName "v1.0.0" -RemoteName "origin" -MainRefName "origin/main" -PermitAncestor:$true
 
             [void](Invoke-Git -Arguments @("checkout", "-b", "side"))
-            Set-Content -Path "file.txt" -Value "side" -Encoding ASCII
+            Set-Content -LiteralPath (Join-Path $work "file.txt") -Value "side" -Encoding ASCII
             [void](Invoke-Git -Arguments @("commit", "-am", "fix: side update"))
             [void](Invoke-Git -Arguments @("tag", "v1.0.3"))
             Assert-ThrowsMatch "side branch tag rejected" {
@@ -185,8 +190,8 @@ if ($SelfTest) {
     return
 }
 
-$RepoRoot = (Resolve-Path $RepoRoot).Path
-Push-Location $RepoRoot
+$RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
+Push-Location -LiteralPath $RepoRoot
 try {
     $TagName = Normalize-ReleaseTagName $Tag
     Assert-ReleaseTagAtMainHead -TagName $TagName -RemoteName $Remote -MainRefName $MainRef -PermitAncestor:$AllowAncestor.IsPresent

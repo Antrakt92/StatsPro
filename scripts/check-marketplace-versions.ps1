@@ -13,7 +13,7 @@ $ErrorActionPreference = "Stop"
 function Get-MarketplaceProjectIds {
     param([string]$Path)
 
-    $tocText = Get-Content -LiteralPath (Resolve-Path $Path).Path -Raw -Encoding UTF8
+    $tocText = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
     return Get-StatsProMarketplaceProjectIdsFromToc -Text $tocText
 }
 
@@ -226,7 +226,7 @@ function Read-JsonTextOrFetch {
     )
 
     if (-not [string]::IsNullOrWhiteSpace($Path)) {
-        return Get-Content -LiteralPath (Resolve-Path $Path).Path -Raw -Encoding UTF8
+        return Get-Content -LiteralPath $Path -Raw -Encoding UTF8
     }
 
     try {
@@ -331,16 +331,22 @@ function Invoke-SelfTest {
 ## X-Wago-ID: EGPemEN1
 ## X-WoWI-ID: 27130
 '@
-    $tempToc = [System.IO.Path]::GetTempFileName()
+    $localFixturePath = Join-Path ([System.IO.Path]::GetTempPath()) ("statspro-marketplace-[literal]-" + [guid]::NewGuid().ToString("N") + ".tmp")
     try {
-        Set-Content -LiteralPath $tempToc -Value $tocFixture -Encoding UTF8
-        $projectIds = Get-MarketplaceProjectIds -Path $tempToc
+        Set-Content -LiteralPath $localFixturePath -Value $tocFixture -Encoding UTF8
+        $projectIds = Get-MarketplaceProjectIds -Path $localFixturePath
         if ($projectIds.CurseForge -ne "1525100" -or $projectIds.Wago -ne "EGPemEN1" -or $projectIds.WowInterface -ne "27130") {
             throw "Marketplace project ID mapping mismatch."
         }
+        Set-Content -LiteralPath $localFixturePath -Value '[{"id":120100,"gameVersionTypeID":517,"name":"12.1.0"}]' -Encoding UTF8
+        $localJson = Read-JsonTextOrFetch -Path $localFixturePath -Description 'local version fixture'
+        $localVersions = @(Resolve-StatsProCurseForgeVersionIdMap -Json $localJson -RequiredVersions '12.1.0')
+        if ($localVersions.Count -ne 1 -or $localVersions[0] -ne 120100) {
+            throw "Marketplace version fixture did not resolve from its literal path."
+        }
     }
     finally {
-        Remove-Item -LiteralPath $tempToc -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $localFixturePath -Force -ErrorAction SilentlyContinue
     }
     Assert-ThrowsMatch "duplicate marketplace ID rejected" {
         [void](Get-RequiredTocMetadataValue `

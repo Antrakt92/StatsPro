@@ -575,7 +575,7 @@ function Write-SmokeContract {
     }
 }
 
-$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $ArchonTargetsFile = Join-Path $RepoRoot "StatsPro_ArchonTargets.lua"
 $SmokeFile = Join-Path $RepoRoot "scripts\smoke.lua"
 $SmokeContractFile = Join-Path $RepoRoot "scripts\smoke-contract.json"
@@ -1067,7 +1067,7 @@ $GateOwnedToolRoot = if ($EnforceToolLocks) { New-StatsProOwnedToolInvocationRoo
 $LocationPushed = $false
 $GateFailure = $null
 try {
-Push-Location -Path $RepoRoot
+Push-Location -LiteralPath $RepoRoot
 $LocationPushed = $true
 
 $ToolLocks = $null

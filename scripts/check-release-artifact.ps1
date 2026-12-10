@@ -5,7 +5,7 @@ param(
     [string]$ReleaseJsonPath,
     [string]$ExpectedTag,
     [string]$PackagerProjectVersion,
-    [string]$SourceRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")),
+    [string]$SourceRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")),
     [int]$ArchonMaxAgeDays = 3,
     [string]$ToolLockPath = (Join-Path $PSScriptRoot "tool-version-locks.json"),
     [switch]$EnforceToolLocks,
@@ -862,8 +862,8 @@ function Assert-StatsProReleaseArtifact {
         -not [System.StringComparer]::Ordinal.Equals($PackagerProjectVersion, $ExpectedTag)) {
         throw "Packager project version '$PackagerProjectVersion' must exactly match release tag '$ExpectedTag' in exact-tag mode."
     }
-    $zipFullPath = (Resolve-Path $ZipPath).Path
-    $sourceFullPath = (Resolve-Path $SourceRoot).Path
+    $zipFullPath = (Resolve-Path -LiteralPath $ZipPath).Path
+    $sourceFullPath = (Resolve-Path -LiteralPath $SourceRoot).Path
 
     Assert-StatsProSelectedFlavorArtifacts -Root $sourceFullPath -Tag $ExpectedTag `
         -ForeverArchivePath $ForeverArchivePath -RequireSelectedFlavors:$RequireSelectedFlavors
@@ -891,7 +891,7 @@ function Assert-StatsProReleaseArtifact {
             if ($WriteReleaseJson) {
                 Write-StatsProReleaseJson -Path $ReleaseJsonPath -ExpectedTag $ExpectedTag -Interfaces $versionMetadata.Interfaces
             }
-            $releaseJsonText = Get-Content -LiteralPath (Resolve-Path $ReleaseJsonPath).Path -Raw -Encoding UTF8
+            $releaseJsonText = Get-Content -LiteralPath (Resolve-Path -LiteralPath $ReleaseJsonPath).Path -Raw -Encoding UTF8
             Assert-StatsProReleaseJson -JsonText $releaseJsonText -ExpectedTag $ExpectedTag -ExpectedInterfaces $versionMetadata.Interfaces
         }
     }
@@ -967,10 +967,10 @@ function Invoke-SelfTest {
     if ((Get-StatsProTextSha256 -Text "abc") -cne "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD") {
         throw "SHA256 abc vector must preserve exact uppercase hexadecimal."
     }
-    $sourceRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+    $sourceRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
     $tag = Get-SourceVersionTag -Root $sourceRoot
     $interfaces = @(Get-TocInterfaceValues -TocPath (Join-Path $sourceRoot "StatsPro.toc"))
-    $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("statspro-artifact-test-" + [System.Guid]::NewGuid().ToString("N"))
+    $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("statspro-artifact-test-[literal]-" + [System.Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $tempDir | Out-Null
     try {
         [void](Normalize-StatsProZipEntryPath "StatsPro/StatsPro.lua")

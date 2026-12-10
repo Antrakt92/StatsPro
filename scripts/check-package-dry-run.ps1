@@ -2,7 +2,7 @@ param(
     [string]$ArchivePath,
     [string]$ExpectedTag,
     [string]$PackagerProjectVersion,
-    [string]$SourceRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")),
+    [string]$SourceRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")),
     [string]$PackageRoot = (Join-Path (Join-Path (Join-Path $PSScriptRoot "..") ".release") "StatsPro"),
     [string]$ReleaseRoot = (Join-Path (Join-Path $PSScriptRoot "..") ".release"),
     [string]$ManifestPath,
@@ -311,7 +311,7 @@ function Get-StatsProPackageManifestLines {
     }
     $resolvedRoot = (Resolve-Path -LiteralPath $Root).Path
     $filesByRelativePath = @{}
-    foreach ($file in (Get-ChildItem -LiteralPath $resolvedRoot -Recurse -File)) {
+    foreach ($file in (Get-ChildItem -LiteralPath $resolvedRoot -Recurse -File -Force)) {
         $relative = [System.IO.Path]::GetRelativePath($resolvedRoot, $file.FullName) -replace "\\", "/"
         if ($filesByRelativePath.ContainsKey($relative)) {
             throw "Package root contains duplicate canonical path $relative."
@@ -330,14 +330,50 @@ function Get-StatsProPackageManifestLines {
     return $lines
 }
 
+function Assert-StatsProArchiveMatchesPackageManifest {
+    param([string]$ArchivePath, [string[]]$ManifestLines)
+
+    $remaining = [System.Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach ($line in $ManifestLines) {
+        $path, $hash = $line -split [char]9, 2
+        $remaining.Add($path, $hash)
+    }
+
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($ArchivePath)
+    try {
+        foreach ($entry in $archive.Entries) {
+            $name = $entry.FullName.Replace('\', '/')
+            if ($name.EndsWith('/', [StringComparison]::Ordinal)) { continue }
+            if (-not $name.StartsWith('StatsPro/', [StringComparison]::Ordinal)) {
+                throw "Package archive file '$name' is outside StatsPro/."
+            }
+            $path = $name.Substring('StatsPro/'.Length)
+            if (-not $remaining.ContainsKey($path)) {
+                throw "Package tree is missing archive file '$path' or the archive lists it twice."
+            }
+            $stream = $entry.Open()
+            try { $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+            finally { $stream.Dispose() }
+            if ($hash -cne $remaining[$path]) {
+                throw "Package tree file '$path' differs from the archive."
+            }
+            [void]$remaining.Remove($path)
+        }
+    }
+    finally { $archive.Dispose() }
+
+    if ($remaining.Count -gt 0) {
+        throw "Package tree has files absent from the archive: $($remaining.Keys -join ', ')."
+    }
+}
+
 function Assert-StatsProPackageManifestMatches {
-    param([string]$Root, [string]$ExpectedManifestPath)
+    param([string[]]$Actual, [string]$ExpectedManifestPath)
 
     if (-not (Test-Path -LiteralPath $ExpectedManifestPath -PathType Leaf)) {
         throw "Expected package manifest not found: $ExpectedManifestPath"
     }
     $expected = @(Get-Content -LiteralPath $ExpectedManifestPath)
-    $actual = @(Get-StatsProPackageManifestLines -Root $Root)
     if ($expected.Count -ne $actual.Count) {
         throw "Package tree is not repeatable between dry-run builds: manifest line count is $($actual.Count), expected $($expected.Count)."
     }
@@ -349,14 +385,13 @@ function Assert-StatsProPackageManifestMatches {
 }
 
 function Save-StatsProPackageManifest {
-    param([string]$Root, [string]$Path)
+    param([string[]]$ManifestLines, [string]$Path)
 
     $parent = Split-Path -Parent $Path
     if (-not [string]::IsNullOrWhiteSpace($parent) -and -not (Test-Path -LiteralPath $parent)) {
         New-Item -ItemType Directory -Path $parent -Force | Out-Null
     }
-    Get-StatsProPackageManifestLines -Root $Root |
-        Set-Content -LiteralPath $Path -Encoding UTF8
+    $ManifestLines | Set-Content -LiteralPath $Path -Encoding UTF8
 }
 
 function Assert-StatsProInGameSolicitationBoundary {
@@ -476,7 +511,7 @@ function Invoke-SelfTest {
             Assert-StatsProSourceSurfaceOptions -Options @{ SourceSurfaceOnly = $true; $option = 'fixture' }
         } 'cannot be combined'
     }
-    $sourceRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+    $sourceRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
     $tag = Get-StatsProSourceVersionTag -Root $sourceRoot
     Assert-StatsProReleaseTag -Value $tag
     Assert-ThrowsMatch "leading-zero expected tag rejected" {
@@ -607,14 +642,35 @@ steps:
         Set-Content -LiteralPath (Join-Path $packageRoot "nested\b.txt") -Value "two" -Encoding UTF8
 
         $manifest = Join-Path $tempDir "manifest.tsv"
-        Get-StatsProPackageManifestLines -Root $packageRoot |
-            Set-Content -LiteralPath $manifest -Encoding UTF8
-        Assert-StatsProPackageManifestMatches -Root $packageRoot -ExpectedManifestPath $manifest
+        $manifestLines = @(Get-StatsProPackageManifestLines -Root $packageRoot)
+        Save-StatsProPackageManifest -ManifestLines $manifestLines -Path $manifest
+        Assert-StatsProPackageManifestMatches -Actual $manifestLines -ExpectedManifestPath $manifest
+
+        $fixtureZip = Join-Path $tempDir "package-tree.zip"
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($packageRoot, $fixtureZip,
+            [System.IO.Compression.CompressionLevel]::Optimal, $true)
+        Assert-StatsProArchiveMatchesPackageManifest -ArchivePath $fixtureZip -ManifestLines $manifestLines
+        $otherPackageRoot = Join-Path $tempDir "unrelated-tree"
+        [void][System.IO.Directory]::CreateDirectory($otherPackageRoot)
+        [System.IO.File]::WriteAllText((Join-Path $otherPackageRoot 'notes.txt'), 'unrelated package')
+        Assert-ThrowsMatch "unrelated package tree rejected" {
+            Assert-StatsProArchiveMatchesPackageManifest -ArchivePath $fixtureZip -ManifestLines @(Get-StatsProPackageManifestLines -Root $otherPackageRoot)
+        } "missing archive file"
+        $extraFile = Join-Path $packageRoot '.extra'
+        [System.IO.File]::WriteAllText($extraFile, 'not in archive')
+        Assert-ThrowsMatch "added package file rejected" {
+            Assert-StatsProArchiveMatchesPackageManifest -ArchivePath $fixtureZip -ManifestLines @(Get-StatsProPackageManifestLines -Root $packageRoot)
+        } "files absent from the archive"
+        Remove-Item -LiteralPath $extraFile
 
         Set-Content -LiteralPath (Join-Path $packageRoot "nested\b.txt") -Value "changed" -Encoding UTF8
+        $changedLines = @(Get-StatsProPackageManifestLines -Root $packageRoot)
         Assert-ThrowsMatch "manifest mismatch rejected" {
-            Assert-StatsProPackageManifestMatches -Root $packageRoot -ExpectedManifestPath $manifest
+            Assert-StatsProPackageManifestMatches -Actual $changedLines -ExpectedManifestPath $manifest
         } "not repeatable"
+        Assert-ThrowsMatch "modified package bytes rejected" {
+            Assert-StatsProArchiveMatchesPackageManifest -ArchivePath $fixtureZip -ManifestLines $changedLines
+        } "differs from the archive"
 
         $runtimePath = Join-Path $packageRoot "StatsPro.lua"
         Copy-Item -LiteralPath (Join-Path $sourceRoot "StatsPro.lua") -Destination $runtimePath
@@ -736,15 +792,17 @@ Invoke-StatsProPackageArtifactCheck `
     -RequireExactPackagerProjectVersion:$RequireExactPackagerProjectVersion.IsPresent
 
 $resolvedPackageRoot = (Resolve-Path -LiteralPath $PackageRoot).Path
+$manifestLines = @(Get-StatsProPackageManifestLines -Root $resolvedPackageRoot)
+Assert-StatsProArchiveMatchesPackageManifest -ArchivePath $resolvedArchivePath -ManifestLines $manifestLines
 Assert-StatsProInGameSolicitationBoundary -Root $resolvedPackageRoot
 
 if (-not [string]::IsNullOrWhiteSpace($ManifestPath) -or -not [string]::IsNullOrWhiteSpace($CompareManifestPath)) {
     if (-not [string]::IsNullOrWhiteSpace($ManifestPath)) {
-        Save-StatsProPackageManifest -Root $resolvedPackageRoot -Path $ManifestPath
+        Save-StatsProPackageManifest -ManifestLines $manifestLines -Path $ManifestPath
         Write-Host "StatsPro package manifest saved to $ManifestPath."
     }
     if (-not [string]::IsNullOrWhiteSpace($CompareManifestPath)) {
-        Assert-StatsProPackageManifestMatches -Root $resolvedPackageRoot -ExpectedManifestPath $CompareManifestPath
+        Assert-StatsProPackageManifestMatches -Actual $manifestLines -ExpectedManifestPath $CompareManifestPath
         Write-Host "StatsPro package manifest matches $CompareManifestPath."
     }
 }

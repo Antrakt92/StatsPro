@@ -81,7 +81,8 @@ available if you prefer.
 
 Outside combat, you can also right-click the HUD to open Settings.
 To choose another setup later, expand **Quick Setup**
-at the top of the **Stats** tab. Use the search field to find a stat or **Only enabled** to review what the HUD can display.
+at the top of the **Stats** tab. Search by a stat name or an abbreviation like
+`iLvl`, or select **Only enabled** to review the active choices.
 
 ### Shared fonts
 
@@ -213,9 +214,9 @@ move it within the grid. Select a label, rating, or value to align that column
 with **Left**, **Center**, or **Right**. Adjust spacing with the gap sliders.
 
 **Undo** steps back through edits to the selected grid. **Reset Layout** restores
-that grid's defaults. Click **Apply** at the top to save the mode, category
-assignments and grid edits together. **Cancel** or closing Settings discards
-that draft.
+that grid's defaults. **Apply** and **Cancel** stay at the bottom while you
+scroll. Apply saves the mode, category assignments and grid edits together.
+Cancel or closing Settings discards that draft.
 
 Panels resize to fit their rows, with rating and percentage columns aligned.
 Fresh and reset panels have a transparent background; add a darker backing in
@@ -244,7 +245,8 @@ activate it again later.
 
 In **Profiles & sharing...**, copy **Stats**, **Layout**, **Appearance** or all
 settings from another character or Retail specialization. You can also share one
-set of settings between them. **Make this specialization independent...** in
+set of settings between them. The Settings header shows how many characters or
+specializations use the current shared profile. **Make this specialization independent...** in
 Retail, or **Make this character independent...** in Forever, gives it its own
 copy again.
 

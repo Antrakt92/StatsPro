@@ -6110,12 +6110,10 @@ function addon.profileOps.CountAllReferences(root)
     return countsByProfile
 end
 
-function addon.profileUI.BuildViewModel(includeRegistryDetails)
+function addon.profileUI.BuildViewModel(includeRegistryDetails, includeActiveScope)
     if includeRegistryDetails == nil then includeRegistryDetails = true end
-    -- The manager traverses the complete registry graph. Revalidate it here so
-    -- in-place SavedVariables corruption cannot bypass the identity cache used by
-    -- hot render paths and then reach unguarded character/reference traversal.
-    -- A hidden manager only needs the lightweight current-profile header model.
+    -- Revalidate the manager's complete traversal. The scope badge only needs
+    -- the assignment counts captured at the last successful registry validation.
     local root = addon.dbRuntime.Refresh(includeRegistryDetails)
     local runtime = addon.profileRuntime
     local pending = runtime.pendingResolution or runtime.scheduledToken ~= nil
@@ -6170,6 +6168,9 @@ function addon.profileUI.BuildViewModel(includeRegistryDetails)
 
     model.canMutate = not model.readOnly and combat == false and not pending
         and not runtime.transitioning and not addon.profileOps.inProgress
+    if includeActiveScope and not model.readOnly and model.activeProfileID then
+        model.activeSharedCount = addon.dbRuntime.validatedSpecAssignments[model.activeProfileID]
+    end
     if not includeRegistryDetails then return model end
     local referenceCounts = addon.profileOps.CountAllReferences(root)
     for _, role in ipairs(addon.profileOps.roleOrder) do
@@ -6691,6 +6692,13 @@ function addon.dbRuntime.CacheValidatedRegistry(root, account, defaultProfileID)
     addon.dbRuntime.validatedProfilesRef = rawget(root, "profiles")
     addon.dbRuntime.validatedRoleTemplatesRef = rawget(root, "roleTemplates")
     addon.dbRuntime.validatedCharactersRef = rawget(root, "characters")
+    local assignments = {}
+    for _, character in pairs(addon.dbRuntime.validatedCharactersRef) do
+        for _, profileID in pairs(character.specProfiles or {}) do
+            assignments[profileID] = (assignments[profileID] or 0) + 1
+        end
+    end
+    addon.dbRuntime.validatedSpecAssignments = assignments
     addon.dbRuntime.validatedDefaultProfileID = defaultProfileID
     addon.dbRuntime.validatedDefaultProfileRef = addon.dbRuntime.validatedProfilesRef[defaultProfileID]
     addon.dbRuntime.validatedAccountWideEnabled = account.accountWideEnabled
@@ -15602,6 +15610,7 @@ addon.settingsDesign = {
             tabInset = 18, tabTop = 86, tabHeight = 28, tabGap = 4, tabWidth = 152,
             viewportInset = 12, viewportTop = 122, viewportBottom = 12,
             scrollLeft = 16, scrollRight = 32, scrollTop = 126, scrollBottom = 16,
+            layoutActionHeight = 38,
             contentWidth = 450,
             minHitTarget = 24,
             sectionHeaderHeight = 22,
@@ -20056,7 +20065,7 @@ function addon.profileUI.BuildSettingsUI(owner)
     end
 
     function ui.RefreshAll()
-        local model = ui.BuildViewModel(manager:IsShown())
+        local model = ui.BuildViewModel(manager:IsShown(), header:IsVisible())
         ui.currentModel = model
         ui.refreshCount = ui.refreshCount + 1
 
@@ -20078,7 +20087,12 @@ function addon.profileUI.BuildSettingsUI(owner)
         elseif model.activeGUID and model.activeSpecID then
             profileButton:SetText(ui.FormatSpecName(model.activeSpecID, model.activeSpecName)
                 .. " - " .. (model.activeDisplayName or L("Character")))
-            scopeLabel = L(addon.forever.enabled and "By character" or "By specialization")
+            if (model.activeSharedCount or 0) > 1 then
+                scopeLabel = string.format(L(addon.forever.enabled
+                    and "Shared with %d characters" or "Shared with %d specializations"), model.activeSharedCount)
+            else
+                scopeLabel = L(addon.forever.enabled and "By character" or "By specialization")
+            end
         else
             profileButton:SetText(L("Account default profile"))
         end
@@ -20668,7 +20682,8 @@ function addon.settingsUI.RefreshActiveScroll()
     local geometry = addon.settingsDesign.tokens.geometry
     -- The viewport is anchored to this shell; derive its settled height without
     -- relying on a ScrollFrame range that may lag a content/size change.
-    local viewportHeight = height - geometry.scrollTop - geometry.scrollBottom
+    local footerHeight = index == 2 and geometry.layoutActionHeight or 0
+    local viewportHeight = height - geometry.scrollTop - geometry.scrollBottom - footerHeight
     if viewportHeight <= 0 then return end
     local target = context.scrollOffsets[index] or 0
     local maximum = math.max(0, tab.contentHeight - viewportHeight)
@@ -20905,6 +20920,11 @@ function addon.settingsUI.BuildShell(self)
         shellGeometry.scrollBottom)
     self.settingsDesign.StyleScrollFrame(scrollFrame)
 
+    local layoutActions = CreateFrame("Frame", "StatsProLayoutActions", configFrame)
+    layoutActions:SetPoint("BOTTOMLEFT", shellGeometry.scrollLeft, shellGeometry.scrollBottom)
+    layoutActions:SetSize(shellGeometry.contentWidth, shellGeometry.layoutActionHeight)
+    layoutActions:Hide()
+
     local scrollChild = CreateFrame("Frame", nil, scrollFrame)
     -- SYNC: the 16px left / 32px right anchors reserve the template scrollbar gutter;
     -- the 450px child keeps a 2px inset inside that viewport. Explicit width avoids construction-time
@@ -20938,6 +20958,13 @@ function addon.settingsUI.BuildShell(self)
         local navigation = self.settingsUI.context
         local wasRestoring = navigation and navigation.restoringScroll
         if navigation then navigation.restoringScroll = true end
+        if (idx == 2) ~= layoutActions:IsShown() then
+            scrollFrame:ClearAllPoints()
+            scrollFrame:SetPoint("TOPLEFT", shellGeometry.scrollLeft, -shellGeometry.scrollTop)
+            local footerHeight = idx == 2 and shellGeometry.layoutActionHeight or 0
+            scrollFrame:SetPoint("BOTTOMRIGHT", -shellGeometry.scrollRight, shellGeometry.scrollBottom + footerHeight)
+            if idx == 2 then layoutActions:Show() else layoutActions:Hide() end
+        end
         configFrame.activeTabIndex = idx
         for i, content in ipairs(tabContents) do
             if i == idx then
@@ -21004,6 +21031,7 @@ function addon.settingsUI.BuildShell(self)
         switchToTab = SwitchToTab,
         layoutDropdownRows = {},
         displayDropdownRows = {},
+        layoutActions = layoutActions,
     }
     self.settingsUI.context = context
     scrollFrame:HookScript("OnVerticalScroll", self.settingsUI.SaveActiveScroll)
@@ -21073,7 +21101,7 @@ do
     end
 end
 
-function addon.hudLayout.BuildEditor(context, cursor, setup)
+function addon.hudLayout.BuildEditor(context, cursor)
     local model, style = addon.hudLayout, addon.settingsDesign
     local parent = context.layoutEditorParent
     CursorSection(cursor, "HUD Layout Editor")
@@ -22040,14 +22068,14 @@ function addon.hudLayout.BuildEditor(context, cursor, setup)
         draft = model.Default()
         selected, selectedCell = nil, nil
     end, footer)
-    action("cancel", "Cancel", width - 218, -29, 104, function()
+    action("cancel", "Cancel", width - 206, -8, 104, function()
         draft, otherDraft, keepSide = model.DecodePanels(baseline)
         if side then draft, otherDraft = otherDraft, draft end
         editorState.restoreRouting()
         selected, selectedCell, previewOnly = nil, nil, false
         clearHistory()
-    end, setup, true)
-    action("apply", "Apply", width - 104, -29, 104, function()
+    end, context.layoutActions, true)
+    action("apply", "Apply", width - 92, -8, 104, function()
         if not addon.hudPresets.BeforeManualEdit("displayMode") or syncOwner() then return end
         local db = addon.dbRuntime.GetWritableSettings(true, "hudLayout")
         if not rawequal(db, owner) or not db then return end
@@ -22095,7 +22123,8 @@ function addon.hudLayout.BuildEditor(context, cursor, setup)
             clearHistory()
             addon.hudPresets.RefreshUI()
         end
-    end, setup, true)
+    end, context.layoutActions, true)
+    routeWheel(context.layoutActions)
     style.RegisterMutationControl(buttons.apply)
     editor:SetScript("OnShow", function() refresh(BuildRenderBlocks()) end)
     editor:SetScript("OnHide", function()
@@ -22123,7 +22152,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     local setup = CreateFrame("Frame", "StatsProLayoutSetup", tab)
     setup:SetPoint("TOPLEFT", 12, -8)
     setup:SetWidth(context.scrollChildWidth - 24)
-    setup:SetHeight(66)
+    setup:SetHeight(52)
     local route = {}
     function route.Get(_, key) return GetDB(key) end
     context.layoutDraft = route
@@ -22143,12 +22172,12 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     local summary = setup:CreateFontString(nil, "OVERLAY")
     style.ApplyTextRole(summary, "metadata")
     summary:SetPoint("TOPLEFT", 0, -33)
-    summary:SetWidth(setup:GetWidth() - 230)
+    summary:SetWidth(setup:GetWidth())
     summary:SetJustifyH("LEFT")
     summary:SetWordWrap(true)
     summary:SetMaxLines(2)
     local categories = CreateFrame("Frame", "StatsProLayoutCategories", setup)
-    categories:SetPoint("TOPLEFT", 0, -62)
+    categories:SetPoint("TOPLEFT", 0, -48)
     categories:SetSize(setup:GetWidth(), 129)
     local categoryCursor = NewCursor(categories, 0, 0)
     CursorSection(categoryCursor, "Side Panel Contains")
@@ -22172,7 +22201,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     editorContainer:SetWidth(context.scrollChildWidth)
     editorContainer:SetHeight(1)
     context.layoutEditorParent = editorContainer
-    local editor, editorTop = addon.hudLayout.BuildEditor(context, NewCursor(editorContainer, 12, 0), setup)
+    local editor, editorTop = addon.hudLayout.BuildEditor(context, NewCursor(editorContainer, 12, 0))
     tab.statsProSections = tab.statsProSections or {}
     for _, container in ipairs({ categories, editorContainer }) do
         for _, section in ipairs(container.statsProSections or {}) do
@@ -22323,7 +22352,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
             style.RefreshControl(cb)
         end
         if split then categories:Show() else categories:Hide() end
-        local height = split and 66 + categories:GetHeight() or 66
+        local height = split and 52 + categories:GetHeight() or 52
         if setup:GetHeight() ~= height then
             setup:SetHeight(height)
             resizeLayoutTab()
@@ -23838,7 +23867,8 @@ addon.settingsUI.dependentStatGroups = {
 }
 
 function addon.settingsUI.BuildDependentStatGroup(self, parent, cursor, definition, discovery)
-    local group = discovery.begin(definition.section, definition.masterKey)
+    local group = discovery.begin(definition.section, definition.masterKey,
+        definition.masterLabel, definition.hideZeroKey)
     local rowY = cursor.y
     local subControls = {}
     local function ApplySubControlsEnabled(masterOn)
@@ -23987,10 +24017,11 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
     PushLocalizedLabel(function() emptyText:SetText(L("No matching stats")) end)
 
     local api = {}
-    function api.begin(label, masterKey)
+    function api.begin(label, masterKey, masterLabel, hideZeroKey)
         local origin = cursor.y
         CursorSection(cursor, label)
-        local group = { label = label, masterKey = masterKey, origin = origin, rows = {},
+        local group = { label = label, masterKey = masterKey, masterLabel = masterLabel,
+            hideZeroKey = hideZeroKey, origin = origin, rows = {},
             header = body.statsProSections[#body.statsProSections].surface }
         groups[#groups + 1] = group
         return group
@@ -24020,13 +24051,47 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
         end
     end
     local originalHeight, lastKey, lastEnabled
-    local aliases = { showCrit = "Critical Strike", showVersatility = "Versatility" }
-    local function matches(words, label)
-        local index = self.settingsUI.StatsSearchKey
-        local translated = index(L(label))
-        local english = index(label)
+    local indexedLocale, indexedMainStat, hideZeroSearch
+    local aliases = {
+        showCrit = "Critical Strike", showVersatility = "Versatility",
+        showMeleeCrit = "Melee Critical Strike", showRangedCrit = "Ranged Critical Strike",
+        showSpellCrit = "Spell Critical Strike",
+        showItemLevel = "ItemLevel", showDurability = "Durability", showRepairCost = "Repair",
+        showHealthRegen = "HP/s", showHealthRegenHP5 = "HP5 HP/5s",
+        showManaRegen = "MP/s", showCastingManaRegen = "Casting MP/s",
+        showManaRegenMP5 = "MP5 MP/5s", showCastingManaRegenMP5 = "Casting MP5 MP/5s",
+    }
+    local function searchText(label, alias, short, englishShort)
+        local normalize = self.settingsUI.StatsSearchKey
+        return normalize(table.concat(
+            { L(label), label, alias and L(alias) or "", alias or "", short or "", englishShort or "" }, "\0"))
+    end
+    local function updateIndex()
+        local locale = cached.activeLabelsLocale or GetLocale()
+        local mainStat = not self.forever.enabled and PRIMARY_STATS_BY_ID[GetCurrentMainStatId()]
+        if indexedLocale == locale and indexedMainStat == mainStat then return end
+        indexedLocale, indexedMainStat = locale, mainStat
+        hideZeroSearch = searchText("Hide Zero Values")
+        for _, group in ipairs(groups) do
+            group.search = searchText(group.label)
+            group.masterSearch = group.masterLabel and searchText(group.masterLabel)
+            for _, row in ipairs(group.rows) do
+                local alias = row.key == "showMainStat" and mainStat and mainStat.label or aliases[row.key]
+                local shortGear = alias and style.shortGearLabels[locale]
+                local short = shortGear and shortGear[alias]
+                local englishShort
+                if self.forever.enabled then
+                    short = short or self.forever.ShortLabel(row.label, locale)
+                    if locale ~= "enUS" then englishShort = self.forever.ShortLabel(row.label, "enUS") end
+                end
+                row.search = searchText(row.label, alias, short, englishShort)
+            end
+        end
+    end
+    local function matches(words, text)
+        if not text then return false end
         for _, word in ipairs(words) do
-            if not translated:find(word, 1, true) and not english:find(word, 1, true) then return false end
+            if not text:find(word, 1, true) then return false end
         end
         return true
     end
@@ -24044,16 +24109,16 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
         lastKey, lastEnabled = query, only
         local words = {}
         for word in query:gmatch("%S+") do words[#words + 1] = word end
+        if query ~= "" then updateIndex() end
         local y, found = firstY, false
         for _, group in ipairs(groups) do
             local masterOn = not group.masterKey or GetBoolDB(group.masterKey)
-            local sectionHit = filtered and matches(words, group.label)
+            local sectionHit = query == "" or matches(words, group.search)
             local visibleRows, visibleKeys = {}, {}
             for _, row in ipairs(group.rows) do
                 local rowEnabled = not only or (masterOn and GetBoolDB(row.key)
                     and (not row.follows or GetBoolDB(row.follows)))
-                local rowHit = not filtered or (rowEnabled and (sectionHit or matches(words, row.label)
-                    or (aliases[row.key] and matches(words, aliases[row.key])) or visibleKeys[row.follows]))
+                local rowHit = rowEnabled and (sectionHit or matches(words, row.search) or visibleKeys[row.follows])
                 if rowHit then
                     visibleRows[#visibleRows + 1] = row
                     visibleKeys[row.key] = true
@@ -24061,10 +24126,15 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
                 show(row.control, rowHit)
                 show(row.control.statsProSwatch, rowHit)
             end
-            local visible = #visibleRows > 0
+            local hasRows = #visibleRows > 0
+            local showHideZero = group.hideZero and (hasRows or (query ~= ""
+                and (not only or (masterOn and GetBoolDB(group.hideZeroKey))) and matches(words, hideZeroSearch)))
+            local showMaster = group.master and (hasRows or showHideZero or (query ~= "" and (not only or masterOn)
+                and matches(words, group.masterSearch)))
+            local visible = hasRows or showMaster or showHideZero
             show(group.header, visible)
-            show(group.master, visible)
-            show(group.hideZero, visible)
+            show(group.master, showMaster)
+            show(group.hideZero, showHideZero)
             if not filtered then
                 position(group.header, pad, group.origin + 4, true)
                 position(group.master, pad, group.origin - 30)
@@ -24074,9 +24144,9 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
                 found = true
                 position(group.header, pad, y + 4, true)
                 y = y - 30
-                if group.master then
-                    position(group.master, pad, y)
-                    position(group.hideZero, pad + CONFIG_COL_OFFSET, y)
+                if showMaster or showHideZero then
+                    if showMaster then position(group.master, pad, y) end
+                    if showHideZero then position(group.hideZero, pad + (showMaster and CONFIG_COL_OFFSET or 0), y) end
                     y = y - 26
                 end
                 local column = 0
@@ -24131,6 +24201,7 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
                 if enabled:GetChecked() then update(true) end
             end
             if group.master then group.master:HookScript("OnClick", afterClick) end
+            if group.hideZero then group.hideZero:HookScript("OnClick", afterClick) end
             for _, row in ipairs(group.rows) do row.control:HookScript("OnClick", afterClick) end
         end
         PushRefresher(function()
@@ -24237,14 +24308,15 @@ function addon.settingsUI.BuildStatsTab(self, context)
                     SetCheckboxEnabled(control, GetBoolDB(master), masterLabel)
                 end
             end
+            local hideZeroKey = ({ offensive = "hideZeroOffensive", defensive = "hideZeroDefensive",
+                utility = "hideZeroTertiary" })[group]
             local statsGroup = discovery.begin(({ character = "Character", offensive = "Offensive Stats",
-                defensive = "Defensive Stats", utility = "Utility" })[group], master)
+                defensive = "Defensive Stats", utility = "Utility" })[group], master, masterLabel, hideZeroKey)
             if group ~= "character" then
                 statsGroup.master = CreateCheckbox(statsBody, "StatsProForever" .. group .. "Master",
                     masterLabel, master, cs.padX, cs.y, RefreshDependencies)
                 statsGroup.hideZero = CreateCheckbox(statsBody, "StatsProForever" .. group .. "HideZero",
-                    "Hide Zero Values", ({ offensive = "hideZeroOffensive", defensive = "hideZeroDefensive",
-                        utility = "hideZeroTertiary" })[group], cs.padX + CONFIG_COL_OFFSET, cs.y)
+                    "Hide Zero Values", hideZeroKey, cs.padX + CONFIG_COL_OFFSET, cs.y)
                 subControls[#subControls + 1] = statsGroup.hideZero
                 CursorAdvance(cs, 26)
             end

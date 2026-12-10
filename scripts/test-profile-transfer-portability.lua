@@ -308,9 +308,11 @@ local function sameTree(left, right)
 end
 
 for _, settings in ipairs({
-    { locale = "enUS", scope = "By specialization", account = "Entire account" },
-    { locale = "ruRU", forever = true, scope = "По персонажам", account = "Весь аккаунт" },
-    { locale = "zhCN", scope = "按专精", account = "整个账号" },
+    { locale = "enUS", scope = "By specialization", account = "Entire account",
+        shared = "Shared with 2 specializations" },
+    { locale = "ruRU", forever = true, scope = "По персонажам", account = "Весь аккаунт",
+        shared = "Общие для 2 персонажей" },
+    { locale = "zhCN", scope = "按专精", account = "整个账号", shared = "与 2 个专精共享" },
 }) do
     local env, addon = fixtures.loadStatsPro(settings.locale, {
         forever = settings.forever, uiParentWidth = 500, uiParentHeight = 260,
@@ -365,6 +367,20 @@ for _, settings in ipairs({
     addon.profileUI.RefreshSafe()
     assert(scope:GetText() == settings.scope and sharing:IsShown(),
         "returning to individual settings restores scope and available actions")
+    addon.profileUI.HideManager()
+    local otherGUID = "Player-1-Shared-Scope"
+    env.StatsProDB.characters[otherGUID] = {
+        displayName = "Other-Realm", lastSeen = 1, defaultProfileID = model.defaultProfileID,
+        specProfiles = { [model.activeSpecID] = model.defaultProfileID },
+    }
+    assert(addon.profileOps.Assign(otherGUID, model.activeSpecID, model.activeProfileID))
+    assert(scope:GetText() == settings.shared, "sharing updates the header immediately with Profiles closed")
+    assert(addon.profileOps.EnableAccountWide(model.activeProfileID))
+    assert(scope:GetText() == settings.account, "account scope overrides the underlying shared assignment")
+    assert(addon.profileOps.DisableAccountWide())
+    assert(scope:GetText() == settings.shared, "disabling account-wide restores the shared scope")
+    assert(addon.profileOps.Assign(otherGUID, model.activeSpecID, model.defaultProfileID))
+    assert(scope:GetText() == settings.scope, "unlinking the last other context restores the individual scope")
     addon.profileRuntime.pendingResolution = true
     addon.profileUI.RefreshSafe()
     assert(scope:GetText() == "" and name.points[1][3] == 0,

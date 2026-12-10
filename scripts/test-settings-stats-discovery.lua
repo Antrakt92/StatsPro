@@ -22,16 +22,19 @@ local function point(frame)
 end
 
 for _, forever in ipairs({ false, true }) do
+    local primaryStat = 4
     local env, addon, test = fixtures.loadStatsPro("enUS", {
         forever = forever,
         unitClassToken = "MAGE",
         unitGUID = function() return "Player-StatsDiscovery" end,
         specIndex = 1, specID = 64,
+        getSpecializationInfo = function() return 64, "Frost", nil, nil, "DAMAGER", primaryStat end,
     })
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     local db = test.profileState().settings
     local rowKey = forever and "showMeleeCrit" or "showCrit"
     db.showOffensive, db[rowKey], db.showStamina = true, true, false
+    db.hideZeroOffensive = true
     db.showDurability, db.useAutoColorDurability, db.useWorstDurability = true, false, true
     test.cacheSettings()
     addon:OpenConfigMenu()
@@ -44,12 +47,50 @@ for _, forever in ipairs({ false, true }) do
     local crit = forever and env.StatsProForeverMeleeCrit or env.StatsProCritCheck
     local stamina = forever and env.StatsProForeverStamina or env.StatsProStaminaCheck
     local master = forever and env.StatsProForeveroffensiveMaster or env.StatsProOffensiveCheck
+    local hideZero = forever and env.StatsProForeveroffensiveHideZero or env.StatsProHideZeroOffCheck
     local durability, autoColor, worst = env.StatsProDurabilityCheck, env.StatsProAutoColorCheck, env.StatsProWorstDurCheck
     local originalHeight = addon.settingsUI.context.statsTab.contentHeight
     local originalX, originalY = point(stamina)
     assert(crit:IsShown() and stamina:IsShown() and master:IsShown() and not clear:IsShown() and not empty:IsShown())
 
-    query(input, forever and " CRIT MELEE " or "STRIKE CRITICAL")
+    query(input, "show offensive stats")
+    assert(master:IsShown() and not crit:IsShown() and not empty:IsShown(), "search finds the category control itself")
+    query(input, "hide zero")
+    assert(hideZero:IsShown() and master:IsShown() and not crit:IsShown() and not empty:IsShown(),
+        "search finds Hide Zero controls and keeps each category control within reach")
+    toggle(master, false)
+    assert(master:IsShown() and hideZero:IsShown(), "search keeps the switch for an inactive category")
+    toggle(master, true)
+    toggle(enabled, true)
+    assert(hideZero:IsShown(), "enabled-only keeps a checked control")
+    toggle(hideZero, false)
+    assert(not hideZero:IsShown(), "enabled-only immediately removes an unchecked group option")
+    fire(clear, "OnClick")
+    query(input, "iLvl")
+    assert(env.StatsProItemLevelCheck:IsShown() and not crit:IsShown(), "search accepts the item-level HUD label")
+    if forever then
+        query(input, "HP5")
+        assert(env.StatsProForeverHealthRegenHP5:IsShown() and not env.StatsProForeverHealthRegen:IsShown(),
+            "HP5 matches five-second health regeneration")
+        query(input, "MP5")
+        assert(env.StatsProForeverManaRegenMP5:IsShown() and env.StatsProForeverCastingManaRegenMP5:IsShown()
+            and not env.StatsProForeverManaRegen:IsShown(), "MP5 matches five-second mana regeneration in both modes")
+        query(input, "Cri Ran")
+        assert(env.StatsProForeverRangedCrit:IsShown() and not crit:IsShown(), "search accepts the short HUD label")
+    else
+        query(input, "show intellect")
+        assert(env.StatsProMainStatCheck:IsShown() and not stamina:IsShown(), "search finds the actual current primary stat")
+        primaryStat = nil
+        addon.profileRuntime.RefreshConfigControls()
+        assert(not env.StatsProMainStatCheck:IsShown(), "search discards a primary alias once the client cannot resolve it")
+        primaryStat = 4
+        addon.profileRuntime.RefreshConfigControls()
+        assert(env.StatsProMainStatCheck:IsShown(), "search recovers the alias without retyping the query")
+        query(input, "Agility")
+        assert(not env.StatsProMainStatCheck:IsShown(), "search does not substitute a different primary stat")
+    end
+
+    query(input, forever and " STRIKE CRITICAL MELEE " or "STRIKE CRITICAL")
     assert(crit:IsShown() and crit.statsProSwatch:IsShown() and master:IsShown(), "search keeps a real stat and its category control")
     assert(not stamina:IsShown() and not stamina.statsProSwatch:IsShown(), "unmatched stat and its swatch disappear together")
     assert(addon.settingsUI.context.statsTab.contentHeight < originalHeight, "results compress the scroll child")
@@ -96,6 +137,10 @@ for _, forever in ipairs({ false, true }) do
     addon.settingsUI.frame.SwitchToTab(1)
     query(input, "ВЫНОСЛИВОСТЬ")
     assert(stamina:IsShown() and not crit:IsShown() and not empty:IsShown(), "search finds uppercase Cyrillic text")
+    if not forever then
+        query(input, "ИНТЕЛЛЕКТ")
+        assert(env.StatsProMainStatCheck:IsShown() and not stamina:IsShown(), "the active primary stat alias is localized")
+    end
 end
 
 print("Stats search and enabled-only regressions passed for Retail and Forever")

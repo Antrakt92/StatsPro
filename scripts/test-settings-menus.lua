@@ -1086,6 +1086,20 @@ for _, forever in ipairs({ false, true }) do
     addon.settingsUI.context.switchToTab(2)
     local grid = env.StatsProLayoutEditorGrid
     local outer = addon.settingsUI.context.scrollFrame
+    local footer = env.StatsProLayoutActions
+    local geometry = addon.settingsDesign.tokens.geometry
+    local function bottomInset() return outer.points[2][3] end
+    check(footer:IsVisible() and footer:GetParent() == addon.settingsUI.frame
+        and env.StatsProLayoutEditorapply:GetParent() == footer
+        and env.StatsProLayoutEditorcancel:GetParent() == footer
+        and bottomInset() == geometry.scrollBottom + footer:GetHeight(),
+        "Layout actions stay outside the scroll child and reserve their own space")
+    addon.settingsUI.context.switchToTab(3)
+    check(not footer:IsVisible() and bottomInset() == geometry.scrollBottom,
+        "Appearance reclaims the Layout footer space")
+    addon.settingsUI.context.switchToTab(2)
+    check(footer:IsVisible() and bottomInset() == geometry.scrollBottom + footer:GetHeight(),
+        "returning to Layout restores the fixed action bar")
     outer.GetTop = function() return 200 end
     grid.GetEffectiveScale = function() return 1 end
     grid.GetLeft = function() return 0 end

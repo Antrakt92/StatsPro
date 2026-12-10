@@ -16979,11 +16979,16 @@ function addon.settingsDesign.ReadUIParentWidth()
     return addon.settingsDesign.ReadUIParentDimension("GetWidth")
 end
 
-function addon.settingsDesign.ApplyViewportScale(frame, width, height, parentScale)
+function addon.settingsDesign.ViewportScale(width, height, frameWidth, frameHeight, parentScale, maxScale)
     if not width or not height or width <= 32 or height <= 32 then return end
-    local scale = math.min(1, (width - 32) / (frame:GetWidth() * parentScale),
-        (height - 32) / (frame:GetHeight() * parentScale))
-    if frame:GetScale() ~= scale then frame:SetScale(scale) end
+    return math.min(maxScale or 1, (width - 32) / (frameWidth * parentScale),
+        (height - 32) / (frameHeight * parentScale))
+end
+
+function addon.settingsDesign.ApplyViewportScale(frame, width, height, parentScale, maxScale)
+    local scale = addon.settingsDesign.ViewportScale(
+        width, height, frame:GetWidth(), frame:GetHeight(), parentScale, maxScale)
+    if scale and frame:GetScale() ~= scale then frame:SetScale(scale) end
 end
 
 function addon.settingsDesign.FitRootFrame(frame)
@@ -20507,6 +20512,14 @@ function addon.settingsUI.dropdownMenu.Toggle(self, dropdown)
     menu.Show(self, dropdown)
 end
 
+function addon.settingsUI.dropdownMenu.FitViewport(self, width, height)
+    local menu = self.settingsUI.dropdownMenu
+    local owner = self.settingsUI.frame
+    -- The popup is a UIParent child, so explicitly match the owner's scale
+    -- when there is room and shrink taller lists separately when necessary.
+    self.settingsDesign.ApplyViewportScale(menu.frame, width, height, 1, owner:GetScale())
+end
+
 function addon.settingsUI.dropdownMenu.Show(self, dropdown)
     local menu = self.settingsUI.dropdownMenu
     local owner = self.settingsUI.context and self.settingsUI.context.frame
@@ -20539,6 +20552,7 @@ function addon.settingsUI.dropdownMenu.Show(self, dropdown)
     -- the rest of Settings. They do not belong to the config font registry.
     local needsScroll = #entries > 12
     menu.frame:SetSize(width + (needsScroll and 32 or 12), math.min(#entries, 12) * pitch + 12)
+    menu.FitViewport(self, self.settingsDesign.ReadUIParentWidth(), self.settingsDesign.ReadUIParentHeight())
     menu.scroll:ClearAllPoints()
     menu.scroll:SetPoint("TOPLEFT", 6, -6)
     menu.scroll:SetPoint("BOTTOMRIGHT", needsScroll and -26 or -6, 6)
@@ -20828,11 +20842,15 @@ function addon.settingsUI.ApplyFrameSize(self)
     local frameWidth = geometry.windowWidth
     local parentHeight = self.settingsDesign.ReadUIParentHeight()
     if not parentHeight then return false end
+    local parentWidth = self.settingsDesign.ReadUIParentWidth()
     local maxHeight = math.max(geometry.minHeight,
         math.min(geometry.maxHeight, parentHeight * geometry.parentHeightRatio))
+    local scale = self.settingsDesign.ViewportScale(parentWidth, parentHeight, frameWidth, maxHeight, 1)
+    local sizeChanged = frame:GetWidth() ~= frameWidth or frame:GetHeight() ~= maxHeight
+    local scaleChanged = scale and frame:GetScale() ~= scale
     local ui = self.settingsUI
     local navigation = ui.context
-    if frame:GetWidth() ~= frameWidth or frame:GetHeight() ~= maxHeight then
+    if sizeChanged or scaleChanged then
         ui.SaveActiveScroll()
         local wasRestoring = navigation and navigation.restoringScroll
         if navigation then
@@ -20841,9 +20859,16 @@ function addon.settingsUI.ApplyFrameSize(self)
             local index = frame.activeTabIndex
             if index then navigation.scrollRestorePending[index] = true end
         end
-        local resized = pcall(frame.SetSize, frame, frameWidth, maxHeight)
+        local resized = pcall(function()
+            if sizeChanged then frame:SetSize(frameWidth, maxHeight) end
+            if scaleChanged then frame:SetScale(scale) end
+        end)
         if navigation then navigation.restoringScroll = wasRestoring end
         if not resized then return false end
+    end
+    local menu = ui.dropdownMenu
+    if menu.frame and menu.frame:IsShown() then
+        if not pcall(menu.FitViewport, self, parentWidth, parentHeight) then return false end
     end
     if navigation and navigation.scrollRestorePending[frame.activeTabIndex] then
         return ui.RefreshActiveScroll() == true

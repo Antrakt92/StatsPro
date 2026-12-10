@@ -2032,4 +2032,42 @@ for _, forever in ipairs({ false, true }) do
         "Split applies the same numeric alignment to the live HUD")
 end
 
+for _, forever in ipairs({ false, true }) do
+    local env, addon = fixtures.loadStatsPro("enUS", { forever = forever })
+    env.UIParent:SetSize(420, 230)
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local context, settings = addon.settingsUI.context, env.StatsProConfigFrame
+    local function fits(frame)
+        local scale = frame:GetScale()
+        return frame:GetWidth() * scale <= env.UIParent:GetWidth()
+            and frame:GetHeight() * scale <= env.UIParent:GetHeight()
+    end
+    check(settings:GetWidth() == 500 and settings:GetHeight() == 260 and fits(settings),
+        "small screens fit the Settings shell while preserving its internal dimensions")
+    context.switchToTab(2)
+    local shellScale = settings:GetScale()
+    local scroll = context.scrollFrame
+    local footer = env.StatsProLayoutActions
+    scroll:SetVerticalScroll(25)
+    addon.settingsUI.SaveActiveScroll()
+    env.UIParent:SetSize(360, 230)
+    check(addon.settingsUI.ApplyFrameSize(addon) and fits(settings) and settings:GetScale() < shellScale
+        and scroll:GetVerticalScroll() == 25 and footer:IsVisible(),
+        "a width-only viewport resize preserves the Layout scroll offset and action footer")
+    context.switchToTab(3)
+    check(addon.settingsUI.dropdownMenu.Show(addon, env.StatsProLanguageDropdown), "open the language menu")
+    local menu = env.StatsProSettingsMenu
+    local _, anchor = menu:GetPoint()
+    check(fits(menu) and menu:GetScale() <= settings:GetScale()
+        and anchor == env.StatsProLanguageDropdown.statsProTrigger,
+        "the scaled language menu remains anchored to the scaled Settings field")
+    env.UIParent:SetSize(420, 200)
+    check(addon.settingsUI.ApplyFrameSize(addon) and fits(settings) and fits(menu),
+        "an open language menu refits when the viewport shrinks")
+    env.UIParent:SetSize(1280, 720)
+    check(addon.settingsUI.ApplyFrameSize(addon) and settings:GetScale() == 1 and menu:GetScale() == 1,
+        "enlarging the viewport restores full-size Settings and menu")
+end
+
 print('Settings menus: ' .. checks .. ' checks passed')

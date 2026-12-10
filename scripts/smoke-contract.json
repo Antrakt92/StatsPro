@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "totalAssertions": 48893,
+  "totalAssertions": 48823,
   "suites": [
     {
       "name": "core-panel-persistence",
@@ -14,8 +14,8 @@
     },
     {
       "name": "fonts",
-      "assertions": 6144,
-      "fingerprint": "123389b5"
+      "assertions": 6118,
+      "fingerprint": "230c97cf"
     },
     {
       "name": "durability-repair",
@@ -24,8 +24,8 @@
     },
     {
       "name": "settings-compatibility",
-      "assertions": 26817,
-      "fingerprint": "46d1ff06"
+      "assertions": 26773,
+      "fingerprint": "072562fb"
     },
     {
       "name": "profile-context",

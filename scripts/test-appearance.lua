@@ -222,21 +222,14 @@ for _, forever in ipairs({ false, true }) do
 end
 
 for _, forever in ipairs({ false, true }) do
-    local sampleEnv, sampleAddon, sampleTest = fixtures.loadStatsPro("enUS", { forever = forever })
-    sampleEnv.__fireEvent("PLAYER_ENTERING_WORLD")
-    sampleAddon:OpenConfigMenu()
-    local owner = assert(sampleEnv.StatsProConfigFrame)
+    local appearanceEnv, appearanceAddon, appearanceTest = fixtures.loadStatsPro("enUS", { forever = forever })
+    appearanceEnv.__fireEvent("PLAYER_ENTERING_WORLD")
+    appearanceAddon:OpenConfigMenu()
+    local owner = assert(appearanceEnv.StatsProConfigFrame)
     owner.SwitchToTab(3)
-    local sample = assert(owner.appearanceSample)
-    local chooseFont = assert(sampleEnv.StatsProChooseCompatibleFont)
-    local picker = sampleAddon.settingsUI.fontPicker
-    local function expectSample(label)
-        local expected = sampleTest.panelFontState()
-        local font, size, flags = sample.text:GetFont()
-        assert(font == expected.mainAppliedFont, label .. ": font follows HUD")
-        assert(size == expected.mainAppliedSize, label .. ": size follows HUD")
-        assert((flags or "") == (expected.mainAppliedFontFlags or ""), label .. ": outline follows HUD")
-    end
+    assert(not appearanceEnv.StatsProAppearanceSample, "Appearance opens without a separate HUD sample")
+    local chooseFont = assert(appearanceEnv.StatsProChooseCompatibleFont)
+    local picker = appearanceAddon.settingsUI.fontPicker
     local function selectRow(dropdown, value)
         dropdown.dropdownInit()
         for _, row in ipairs(dropdown.dropdownEntries) do
@@ -245,57 +238,47 @@ for _, forever in ipairs({ false, true }) do
         error("missing appearance dropdown choice: " .. value)
     end
     local function setSlider(name, value)
-        local slider = assert(sampleEnv[name])
+        local slider = assert(appearanceEnv[name])
         slider:SetValue(value)
         slider:GetScript("OnValueChanged")(slider, value)
     end
 
-    expectSample("initial")
-    assert(sample.text:GetText():find("Durability", 1, true))
     assert(not chooseFont:IsShown(), "compatible English font leaves the warning action hidden")
     local defaultHeight = owner.appearanceTab.contentHeight
-    local originalFont = sampleTest.profileState().settings.font
-    assert(picker.Preview(sampleAddon, "Fonts\\ARIALN.TTF"))
-    expectSample("font hover")
-    assert(sample.text:GetFont() == "Fonts\\ARIALN.TTF")
-    picker.CancelPreview(sampleAddon)
-    expectSample("font hover cancel")
-    assert(sampleTest.profileState().settings.font == originalFont, "hover does not save a font")
+    local originalFont = appearanceTest.profileState().settings.font
+    assert(picker.Preview(appearanceAddon, "Fonts\\ARIALN.TTF"))
+    assert(appearanceTest.panelFontState().mainLabelFont == "Fonts\\ARIALN.TTF")
+    picker.CancelPreview(appearanceAddon)
+    assert(appearanceTest.profileState().settings.font == originalFont, "hover does not save a font")
 
     setSlider("StatsProFontSlider", 32)
-    expectSample("text size")
-    local _, size = sample.text:GetFont()
-    assert(size == 32)
+    assert(appearanceTest.panelFontState().mainLabelSize == 32, "text size applies to the HUD")
     setSlider("StatsProTextAlphaSlider", 65)
-    assert(sample.text:GetAlpha() == 0.65)
+    assert(appearanceTest.panelVisualState().mainLabelAlpha == 0.65)
     setSlider("StatsProPanelBackgroundSlider", 40)
-    assert(sample.background.colorTexture.a == 0.4)
-    selectRow(sampleEnv.StatsProTextOutlineDropdown, "thick")
-    expectSample("outline")
+    assert(appearanceTest.panelVisualState().mainBackgroundTextureAlpha == 0.4)
+    selectRow(appearanceEnv.StatsProTextOutlineDropdown, "thick")
 
-    assert(sampleAddon.appearancePresets.StartPreview("high-contrast"))
-    expectSample("theme preview")
-    assert(sampleAddon.appearancePresets.CancelPreview())
-    expectSample("theme preview cancelled")
-    assert(sample.text:GetAlpha() == 0.65 and sample.background.colorTexture.a == 0.4)
+    assert(appearanceTest.panelFontState().mainAppliedTextOutlineStyle == "thick", "outline applies to the HUD")
 
-    sampleAddon.settingsUI.localization.Preview(sampleAddon, "ruRU")
-    expectSample("language hover")
-    assert(sample.text:GetText():find("Прочность", 1, true))
-    sampleAddon.settingsUI.localization.CancelPreview(sampleAddon)
-    expectSample("language hover cancel")
-    assert(sample.text:GetText():find("Durability", 1, true))
-    selectRow(sampleEnv.StatsProLanguageDropdown, "ruRU")
-    expectSample("committed language")
+    assert(appearanceAddon.appearancePresets.StartPreview("high-contrast"))
+    assert(appearanceAddon.appearancePresets.CancelPreview())
+    local restored = appearanceTest.panelVisualState()
+    assert(restored.mainLabelAlpha == 0.65 and restored.mainBackgroundTextureAlpha == 0.4,
+        "cancelling the preset restores HUD opacity and background")
+
+    appearanceAddon.settingsUI.localization.Preview(appearanceAddon, "ruRU")
+    appearanceAddon.settingsUI.localization.CancelPreview(appearanceAddon)
+    selectRow(appearanceEnv.StatsProLanguageDropdown, "ruRU")
     assert(chooseFont:IsShown(), "old preferred font requires coverage action")
     assert(owner.appearanceTab.contentHeight > defaultHeight, "warning and action fit the scroll content")
-    assert(sampleTest.profileState().settings.font == originalFont, "language fallback keeps the preference")
+    assert(appearanceTest.profileState().settings.font == originalFont, "language fallback keeps the preference")
     local buttonBottom = 30
     chooseFont.GetBottom = function() return buttonBottom end
     chooseFont.GetTop = function() return buttonBottom + 26 end
     chooseFont.GetEffectiveScale = function() return 1 end
-    sampleEnv.UIParent.GetEffectiveScale = function() return 1 end
-    picker.BuildFrame(sampleAddon)
+    appearanceEnv.UIParent.GetEffectiveScale = function() return 1 end
+    picker.BuildFrame(appearanceAddon)
     picker.initialized = true
     picker.frame.GetEffectiveScale = function() return 1 end
     chooseFont:GetScript("OnClick")(chooseFont)
@@ -303,17 +286,16 @@ for _, forever in ipairs({ false, true }) do
         "compatibility action opens the picker next to the warning")
     assert(picker.frame.points[1][1] == "BOTTOMLEFT" and picker.frame.points[1][3] == "TOPLEFT",
         "picker opens upward near the bottom of the viewport")
-    picker.Hide(sampleAddon)
+    picker.Hide(appearanceAddon)
     buttonBottom = 520
     chooseFont:GetScript("OnClick")(chooseFont)
     assert(picker.frame.points[1][1] == "TOPLEFT" and picker.frame.points[1][3] == "BOTTOMLEFT",
         "picker opens downward when there is room")
-    assert(sampleTest.profileState().settings.font == originalFont, "opening guide leaves preference unchanged")
-    local compatible = assert(picker.BuildFontsList(sampleAddon)[1], "the picker offers a compatible font")
-    assert(picker.Pick(sampleAddon, compatible))
-    expectSample("compatible font committed")
+    assert(appearanceTest.profileState().settings.font == originalFont, "opening guide leaves preference unchanged")
+    local compatible = assert(picker.BuildFontsList(appearanceAddon)[1], "the picker offers a compatible font")
+    assert(picker.Pick(appearanceAddon, compatible))
     assert(not chooseFont:IsShown() and owner.appearanceTab.contentHeight == defaultHeight,
         "successful selection removes the warning and restores the compact layout")
-    picker.Hide(sampleAddon)
+    picker.Hide(appearanceAddon)
 end
 print("Appearance cold-client and cross-language regressions passed")

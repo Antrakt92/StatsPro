@@ -23024,8 +23024,6 @@ function addon.settingsUI.fontPicker.RefreshCaption(self)
         picker.Populate(self, true)
         picker.SchedulePendingRetry(self, picker.retryGeneration, 1)
     end
-    local context = self.settingsUI.context
-    if context and context.refreshAppearanceSample then context.refreshAppearanceSample() end
 end
 
 function addon.settingsUI.fontPicker.Preview(self, path)
@@ -23607,78 +23605,21 @@ end
 
 do
     local labels = {
-        enUS = { "HUD text sample", "Text Size:", "Language applies to all characters.", "Choose a compatible font" },
-        deDE = { "HUD-Textvorschau", "Textgröße:", "Die Sprache gilt für alle Charaktere.", "Passende Schrift wählen" },
-        esES = { "Muestra de texto del HUD", "Tamaño del texto:", "El idioma se aplica a todos los personajes.", "Elegir una fuente compatible" },
-        frFR = { "Aperçu du texte du HUD", "Taille du texte :", "La langue s’applique à tous les personnages.", "Choisir une police compatible" },
-        itIT = { "Esempio di testo dell’HUD", "Dimensione del testo:", "La lingua si applica a tutti i personaggi.", "Scegli un font compatibile" },
-        koKR = { "HUD 텍스트 예시", "텍스트 크기:", "언어 설정은 모든 캐릭터에 적용됩니다.", "호환되는 글꼴 선택" },
-        ptBR = { "Amostra de texto do HUD", "Tamanho do texto:", "O idioma se aplica a todos os personagens.", "Escolher uma fonte compatível" },
-        ruRU = { "Образец текста HUD", "Размер текста:", "Язык применяется ко всем персонажам.", "Выбрать совместимый шрифт" },
-        zhCN = { "HUD 文字示例", "文字大小：", "语言设置适用于所有角色。", "选择兼容字体" },
-        zhTW = { "HUD 文字範例", "文字大小：", "語言設定適用於所有角色。", "選擇相容字型" },
+        enUS = { "Text Size:", "Language applies to all characters.", "Choose a compatible font" },
+        deDE = { "Textgröße:", "Die Sprache gilt für alle Charaktere.", "Passende Schrift wählen" },
+        esES = { "Tamaño del texto:", "El idioma se aplica a todos los personajes.", "Elegir una fuente compatible" },
+        frFR = { "Taille du texte :", "La langue s’applique à tous les personnages.", "Choisir une police compatible" },
+        itIT = { "Dimensione del testo:", "La lingua si applica a tutti i personaggi.", "Scegli un font compatibile" },
+        koKR = { "텍스트 크기:", "언어 설정은 모든 캐릭터에 적용됩니다.", "호환되는 글꼴 선택" },
+        ptBR = { "Tamanho do texto:", "O idioma se aplica a todos os personagens.", "Escolher uma fonte compatível" },
+        ruRU = { "Размер текста:", "Язык применяется ко всем персонажам.", "Выбрать совместимый шрифт" },
+        zhCN = { "文字大小：", "语言设置适用于所有角色。", "选择兼容字体" },
+        zhTW = { "文字大小：", "語言設定適用於所有角色。", "選擇相容字型" },
     }
     labels.esMX = labels.esES
     for locale, values in pairs(labels) do
         for index, key in ipairs(labels.enUS) do LABELS_BY_LOCALE[locale][key] = values[index] end
     end
-end
-
-function addon.settingsUI.BuildAppearanceSample(self, context, parent, cursor)
-    local caption = parent:CreateFontString(nil, "OVERLAY")
-    self.settingsDesign.ApplyTextRole(caption, "metadata")
-    caption:SetPoint("TOPLEFT", cursor.padX, cursor.y)
-    PushLocalizedLabel(function() caption:SetText(L("HUD text sample")) end)
-
-    local sample = CreateFrame("Frame", "StatsProAppearanceSample", parent)
-    sample:SetPoint("TOPLEFT", cursor.padX, cursor.y - 17)
-    sample:SetPoint("TOPRIGHT", -cursor.padX, cursor.y - 17)
-    sample:SetHeight(44)
-    local surface = self.settingsDesign.CreateTextureSurface(sample, "raised")
-    surface:SetAllPoints(sample)
-    local background = sample:CreateTexture(nil, "ARTWORK")
-    background:SetPoint("TOPLEFT", 1, -1)
-    background:SetPoint("BOTTOMRIGHT", -1, 1)
-    local text = sample:CreateFontString("StatsProAppearanceSampleText", "OVERLAY", "GameFontNormal")
-    text:SetPoint("LEFT", 8, 0)
-    text:SetPoint("RIGHT", -8, 0)
-    text:SetJustifyH("CENTER")
-    text:SetWordWrap(false)
-    text:SetMaxLines(1)
-    local runtime = self.fontRuntime
-    local fontObject = runtime.getOwnedFontObject("appearanceSample")
-    if self.__statsproSmoke == true then
-        context.frame.appearanceSample = { text = text, background = background }
-    end
-
-    local shownFont, shownSize, shownFlags
-    local function refresh()
-        -- Use only the panel's applied font metadata. Fixed example text never
-        -- reads live stats, even while the game restricts the HUD's data.
-        local font, size, flags = mainPanel.appliedFont, mainPanel.appliedSize, mainPanel.appliedFontFlags
-        if not font then return end
-        if shownFont ~= font or shownSize ~= size or shownFlags ~= flags then
-            local inherited = fontObject and runtime.setOwnedFont(fontObject, nil, font, size, flags)
-                and runtime.attachOwnedFontObject(text, fontObject)
-                and runtime.matchesAppliedFont(text, font, size, flags)
-            if not inherited and not runtime.setRegionFont(text, font, size, flags) then
-                return
-            end
-            shownFont, shownSize, shownFlags = font, size, flags
-        end
-        local colors = cached.colorStrings
-        local labelColor = colors.durability or "ffffff"
-        local valueColor = cached.useAutoColorDurability and RGBToHex(ComputeDurabilityColor(95)) or labelColor
-        text:SetText(string.format("|cff%s%s:|r %s", labelColor, L("Durability"),
-            (FmtColorPct(valueColor, 95))))
-        text:SetAlpha(cached.textAlpha or 1)
-        background:SetColorTexture(0, 0, 0, cached.panelBackgroundAlpha or 0)
-    end
-    context.refreshAppearanceSample = refresh
-    PushLocalizedLabel(refresh)
-    PushRefresher(refresh)
-    cursor.y = cursor.y - 67
-    return refresh
 end
 
 function addon.settingsUI.BuildAppearanceTab(self, context)
@@ -23800,7 +23741,6 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
     appearanceBody:SetPoint("TOPLEFT", displayTab, "TOPLEFT", 0, 0)
     appearanceBody:SetPoint("TOPRIGHT", displayTab, "TOPRIGHT", 0, 0)
     cd = NewCursor(appearanceBody, 12, -4)
-    local refreshSample = self.settingsUI.BuildAppearanceSample(self, context, appearanceBody, cd)
     local updateAppearanceHeight
 
     -- Typography section: text rendering (font face + size).
@@ -24061,25 +24001,17 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         self.readabilityConfig.textOutlineOptions,
         readabilityCursor,
         self.readabilityConfig.getTextOutlineStyle,
-        function(value, opt, dropdown)
-            local accepted = self.readabilityConfig.selectTextOutlineStyle(value, opt, dropdown)
-            if accepted then refreshSample() end
-            return accepted
-        end)
+        self.readabilityConfig.selectTextOutlineStyle)
 
     CreateConfigSlider(readability, "StatsProTextAlphaSlider", "Text Opacity:", "textAlpha", readabilityCursor,
         25, 100, 5, "25%", "100%", "%d%%",
         function(value)
             cached.textAlpha = value / 100
             ApplyTextAlphaToAllPanels(cached.textAlpha)
-            refreshSample()
         end)
     CreateConfigSlider(readability, "StatsProPanelBackgroundSlider", "Panel Background:", "panelBackgroundAlpha", readabilityCursor,
         0, 80, 5, "0%", "80%", "%d%%",
-        function(value)
-            self.readabilityConfig.changePanelBackgroundAlpha(value)
-            refreshSample()
-        end)
+        self.readabilityConfig.changePanelBackgroundAlpha)
     local readabilityHeight = CursorUsed(readabilityCursor)
     readability:SetHeight(readabilityHeight)
     local presetUI = self.appearancePresets.ui

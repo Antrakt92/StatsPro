@@ -2841,9 +2841,9 @@ function Assert-TrustedManualWorkflowBoundary {
     if ($ifLines.Count -ne 1) {
         throw "Trusted manual job '$JobName' must require the exact main ref as defense in depth."
     }
-    $environmentLines = @([regex]::Matches($jobBlock.Value, '(?m)^    environment:\s*(.*?)\s*$'))
-    if ($environmentLines.Count -ne 1 -or $environmentLines[0].Groups[1].Value -ne 'marketplace-manual') {
-        throw "Trusted manual job '$JobName' must bind exactly environment marketplace-manual."
+    $environmentBlocks = @([regex]::Matches($jobBlock.Value, '(?m)^    environment:\r?\n      name: marketplace-manual\r?\n      deployment: false\r?$'))
+    if ($environmentBlocks.Count -ne 1) {
+        throw "Trusted manual job '$JobName' must bind exactly environment marketplace-manual with deployment: false."
     }
     $stepBlocks = @([regex]::Matches($jobBlock.Value, '(?ms)^\s{6}- name: .+?\s*$.*?(?=^\s{6}- name:|\z)'))
     $rawStepStarts = @([regex]::Matches($jobBlock.Value, '(?m)^\s{6}-\s+'))
@@ -2987,7 +2987,9 @@ permissions:
 jobs:
   preflight:
     if: ${{ github.ref == 'refs/heads/main' }}
-    environment: marketplace-manual
+    environment:
+      name: marketplace-manual
+      deployment: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -3138,7 +3140,9 @@ permissions:
 jobs:
   files:
     if: ${{ github.ref == 'refs/heads/main' }}
-    environment: marketplace-manual
+    environment:
+      name: marketplace-manual
+      deployment: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -4926,9 +4930,14 @@ function Invoke-SelfTest {
     } "exact main ref"
     Assert-ThrowsMatch "wrong marketplace credential environment rejected" {
         Assert-MarketplaceCredentialWorkflowBoundary -WorkflowText $marketplaceWorkflowText.Replace(
-            'environment: marketplace-manual',
-            'environment: marketplace-release')
+            'name: marketplace-manual',
+            'name: marketplace-release')
     } "environment marketplace-manual"
+    Assert-ThrowsMatch "manual credential checks must not create deployments" {
+        Assert-MarketplaceCredentialWorkflowBoundary -WorkflowText $marketplaceWorkflowText.Replace(
+            'deployment: false',
+            'deployment: true')
+    } "deployment: false"
     Assert-ThrowsMatch "dynamic marketplace credential checkout rejected" {
         Assert-MarketplaceCredentialWorkflowBoundary -WorkflowText $marketplaceWorkflowText.Replace(
             'ref: ${{ github.sha }}',
@@ -5046,9 +5055,14 @@ function Invoke-SelfTest {
     } "exact main ref"
     Assert-ThrowsMatch "wrong CurseForge diagnostics environment rejected" {
         Assert-CurseForgeDiagnosticsWorkflowBoundary -WorkflowText $diagnosticsWorkflowText.Replace(
-            'environment: marketplace-manual',
-            'environment: marketplace-release')
+            'name: marketplace-manual',
+            'name: marketplace-release')
     } "environment marketplace-manual"
+    Assert-ThrowsMatch "manual CurseForge diagnostics must not create deployments" {
+        Assert-CurseForgeDiagnosticsWorkflowBoundary -WorkflowText $diagnosticsWorkflowText.Replace(
+            'deployment: false',
+            'deployment: true')
+    } "deployment: false"
     Assert-ThrowsMatch "dynamic CurseForge diagnostics checkout rejected" {
         Assert-CurseForgeDiagnosticsWorkflowBoundary -WorkflowText $diagnosticsWorkflowText.Replace(
             'ref: ${{ github.sha }}',

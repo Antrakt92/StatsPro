@@ -21,7 +21,9 @@ permissions:
 jobs:
   files:
     if: ${{ github.ref == 'refs/heads/main' }}
-    environment: marketplace-manual
+    environment:
+      name: marketplace-manual
+      deployment: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

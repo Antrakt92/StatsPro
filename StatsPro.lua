@@ -4997,13 +4997,17 @@ SAFE_NUM.secretFormatter = SAFE_NUM.secretFormatterFrame:CreateFontString(
     nil, "OVERLAY", "GameFontNormal")
 
 function SAFE_NUM.RecoverSecretFormatter()
-    if SAFE_NUM.secretFormatter or SAFE_NUM.secretFormatterRecoveryAttempted then return end
-    -- Never reuse the retired region. Allocate at most one replacement per
-    -- session to recover from a transient client error without leaking regions.
-    SAFE_NUM.secretFormatterRecoveryAttempted = true
+    local attempts = SAFE_NUM.secretFormatterRecoveryAttempts or 0
+    if SAFE_NUM.secretFormatter or SAFE_NUM.secretFormatterReplacementCreated or attempts >= 2 then return end
+    -- Let the next combat exit retry a failed allocation. After that, keep the
+    -- fallback for this session. A retired region is never reused or replaced twice.
+    SAFE_NUM.secretFormatterRecoveryAttempts = attempts + 1
     local owner = SAFE_NUM.secretFormatterFrame
     local ok, formatter = pcall(owner.CreateFontString, owner, nil, "OVERLAY", "GameFontNormal")
-    if ok then SAFE_NUM.secretFormatter = formatter end
+    if ok and formatter then
+        SAFE_NUM.secretFormatter = formatter
+        SAFE_NUM.secretFormatterReplacementCreated = true
+    end
 end
 
 function SAFE_NUM.IsRenderableNumberValue(value)

@@ -1815,6 +1815,81 @@ do
 end
 print(flavor .. " committed Settings recovery regressions passed")
 
+for _, permanentFailure in ipairs({ false, true }) do
+    local protectedHaste, combat, restricted, failFormat = {}, false, false, false
+    local useIntegerFallback = true
+    ---@type {CreateFontString: function}?
+    local scratchOwner
+    local function readHaste() return restricted and protectedHaste or 12.5 end
+    local env, addon, test = loadStatsPro("enUS", {
+        unitClassToken = "MAGE", specIndex = 1, specID = 64,
+        statsProDB = {
+            showOffensive = true, showHaste = true, showMeleeHaste = true,
+            showCrit = false, showMastery = false, showVersatility = false,
+            showRating = false, showPercentage = true, showTertiary = false, showDefensive = false,
+        },
+        inCombatLockdown = function() return combat end,
+        getHaste = readHaste,
+        foreverAPIs = { GetMeleeHaste = readHaste },
+        issecretvalue = function(value) return rawequal(value, protectedHaste) end,
+        setFormattedText = function(holder, format)
+            scratchOwner = holder:GetParent()
+            if failFormat then error("transient protected formatter failure") end
+            return string.format(format, 24.6)
+        end,
+        roundToNearestString = function()
+            if useIntegerFallback then return "25" end
+        end,
+    })
+    local function displayedValue(text)
+        assert(addon:RunUpdateStatsSafe())
+        local hud = test.panelVisualState()
+        return (hud.mainRatingText .. hud.mainValueText):find(text, 1, true) ~= nil
+    end
+    local function enterCombat()
+        combat, restricted = true, true
+        env.__fireEvent("PLAYER_REGEN_DISABLED")
+    end
+    local function leaveCombat()
+        combat, restricted = false, false
+        env.__fireEvent("PLAYER_REGEN_ENABLED")
+    end
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local clean = forever and "12.50%" or "12.5%"
+    local decimal = forever and "24.60%" or "24.6%"
+    assert(displayedValue(clean), "a clean Haste value seeds the display fallback")
+    enterCombat()
+    failFormat = true
+    assert(displayedValue("25%"), "a failed scratch formatter falls back to native integer text")
+    useIntegerFallback = false
+    assert(displayedValue(clean), "a missing native fallback preserves the last clean Haste value")
+    useIntegerFallback, failFormat = true, false
+
+    local owner = assert(scratchOwner, "the native formatter captures its scratch frame")
+    local createFontString, allocations = owner.CreateFontString, 0
+    owner.CreateFontString = function(...)
+        allocations = allocations + 1
+        if permanentFailure or allocations == 1 then error("scratch allocation unavailable") end
+        return createFontString(...)
+    end
+    leaveCombat()
+    enterCombat()
+    assert(allocations == 1 and displayedValue("25%"), "one failed allocation keeps the temporary fallback")
+    leaveCombat()
+    enterCombat()
+    assert(allocations == 2, "the next combat exit retries the failed scratch allocation once")
+    assert(displayedValue(permanentFailure and "25%" or decimal), "recovery restores native decimal Haste when available")
+
+    failFormat = true
+    assert(displayedValue("25%"), "a failing replacement can also be retired")
+    for _ = 1, 4 do
+        leaveCombat()
+        enterCombat()
+        assert(displayedValue("25%") and allocations == 2,
+            "combat transitions cannot allocate unbounded replacement scratch regions")
+    end
+end
+print(flavor .. " protected decimal formatter allocation recovery passed")
 
 -- The scaled protected-number formatters recover after combat without retrying
 -- a failing native call on every HUD update.

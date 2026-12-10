@@ -24445,10 +24445,23 @@ do
     end
     latin["ё"] = "е"
 
-    -- ASCII case folding alone cannot find Cyrillic labels typed in uppercase.
-    -- Keep CJK and other characters intact while folding the supported alphabets.
+    local decomposed = { ["е\204\136"] = "е", ["и\204\134"] = "й" }
+    for mark, letters in pairs({
+        ["\204\128"] = "aeiou", ["\204\129"] = "aeiou",
+        ["\204\130"] = "aeiou", ["\204\131"] = "ano",
+        ["\204\136"] = "aeiou", ["\204\167"] = "c",
+    }) do
+        for letter in letters:gmatch(".") do decomposed[letter .. mark] = letter end
+    end
+
+    -- Fold the same letters whether pasted as one code point or with a
+    -- combining accent, while leaving other scripts and marks intact.
     function addon.settingsUI.StatsSearchKey(value)
-        return (addon.fontRuntime.asciiLower(value):gsub("[\194-\244][\128-\191]+", latin))
+        local key = addon.fontRuntime.asciiLower(value):gsub("[\194-\244][\128-\191]+", latin)
+        if key:find("\204", 1, true) then
+            key = key:gsub("[a-z\194-\244][\128-\191]*\204[\128-\191]", decomposed)
+        end
+        return key
     end
 end
 

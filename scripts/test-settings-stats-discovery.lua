@@ -143,4 +143,22 @@ for _, forever in ipairs({ false, true }) do
     end
 end
 
+for _, forever in ipairs({ false, true }) do
+    local env, addon = fixtures.loadStatsPro("frFR", { forever = forever })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local input = env.StatsProStatsSearch
+    local haste = forever and env.StatsProForeverMeleeHaste or env.StatsProHasteCheck
+    query(input, "Hâte")
+    assert(haste:IsShown(), "search finds the composed French stat label")
+    query(input, "HA\204\130TE")
+    assert(haste:IsShown(), "pasted decomposed text finds the same French stat label")
+
+    local normalize = addon.settingsUI.StatsSearchKey
+    assert(normalize("ВКЛЮЧЕ\204\136ННЫИ\204\134") == normalize("ВКЛЮЧЁННЫЙ"),
+        "decomposed Cyrillic matches the same composed spelling")
+    assert(normalize("急速") == "急速" and normalize("Й") ~= normalize("И")
+        and normalize("B\204\131") == "b\204\131", "unmapped text remains distinct")
+end
+
 print("Stats search and enabled-only regressions passed for Retail and Forever")

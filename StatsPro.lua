@@ -10128,6 +10128,16 @@ function addon.durabilityRuntime.ReadSlot(slot)
         return "invalid", nil, nil, runtime.ReadPendingSlotItemID(slot)
     end
     local itemID, emptySlot = runtime.GetCleanEquippedItemID(slot)
+    if emptySlot and runtime.knownDurableItemIDs[slot] then
+        -- Remember the previous item until its durability pair also clears.
+        -- A cold positive pair with no known identity remains readable.
+        return "empty"
+    end
+    if itemID and runtime.CanHaveDurability(slot, itemID) == false then
+        -- Slot durability can still describe the previous item after its identity changes.
+        runtime.knownDurableItemIDs[slot] = nil
+        return "empty"
+    end
     if itemID or emptySlot then runtime.knownDurableItemIDs[slot] = itemID end
     return "readable", (current / maximum) * 100, current < maximum
 end

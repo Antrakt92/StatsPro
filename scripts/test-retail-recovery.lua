@@ -750,12 +750,31 @@ do
     state = test.durabilityState()
     assert(state.durabilityComplete and state.durabilityValue == 65 and state.repairCost == 400,
         "newly readable replacement contributes its own durability and repair cost")
+    equippedID = nil
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, false)
+    assert(addon:RunUpdateStatsSafe(), "empty current identity can precede durability updates")
+    state = test.durabilityState()
+    assert(state.durabilityComplete and state.durabilityValue == 80
+        and state.repairCostComplete and state.repairCost == 100,
+        "removing known gear excludes its still-readable durability and repair cost")
+    env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+    assert(addon:RunUpdateStatsSafe())
+    state = test.durabilityState()
+    assert(state.durabilityValue == 80 and state.repairCost == 100,
+        "another scan cannot resurrect the unequipped item")
+    equippedID = 100
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, true)
+    assert(addon:RunUpdateStatsSafe())
+    state = test.durabilityState()
+    assert(state.durabilityComplete and state.durabilityValue == 65 and state.repairCost == 400,
+        "re-equipping a confirmed durable item restores its contribution")
     equippedID = nonDurableID
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, true)
     assert(addon:RunUpdateStatsSafe(), "replacement identity can appear before durability updates")
     state = test.durabilityState()
-    assert(state.durabilityComplete and state.durabilityValue == 65 and state.repairCost == 400,
-        "readable durability still takes precedence while inventory metadata catches up")
+    assert(state.durabilityComplete and state.durabilityValue == 80
+        and state.repairCostComplete and state.repairCost == 100,
+        "confirmed non-durable gear excludes the previous item's still-readable durability and repair cost")
     current, maximum = 0, 0
     env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
     assert(addon:RunUpdateStatsSafe(), "replacement slot renders safely")

@@ -75,13 +75,25 @@ for _, forever in ipairs({ false, true }) do
     check(scroll:GetVerticalScroll() == bottom - 24,
         "a disappearing HUD row clamps Layout to the new bottom without losing the offset")
     local nativeSetScroll = scroll.SetVerticalScroll
-    scroll.SetVerticalScroll = function(frame) nativeSetScroll(frame, 0) end
-    check(addon.settingsUI.RefreshActiveScroll() == false and context.scrollRestorePending[2],
-        "a late native range keeps the requested offset pending")
-    scroll.SetVerticalScroll = nativeSetScroll
+    scroll:SetVerticalScroll(bottom - 35)
+    local clamp, writes = true, 0
+    scroll.SetVerticalScroll = function(frame, offset)
+        writes = writes + 1
+        nativeSetScroll(frame, clamp and 0 or offset)
+    end
+    addon.settingsUI.RefreshActiveScroll()
+    clamp = false
+    scroll:SetVerticalScroll(bottom - 40)
+    fire(scroll, "OnVerticalScroll")
     fire(scroll, "OnScrollRangeChanged")
-    check(scroll:GetVerticalScroll() == bottom - 24 and not context.scrollRestorePending[2],
-        "a settled native range restores the pending offset")
+    check(scroll:GetVerticalScroll() == bottom - 40 and context.scrollOffsets[2] == bottom - 40,
+        "a wheel position takes precedence over an earlier native clamp")
+    writes = 0
+    addon.hudPresets.RefreshUI()
+    addon.appearancePresets.RefreshUI()
+    addon.settingsUI.RefreshActiveScroll()
+    check(writes == 0 and scroll:GetVerticalScroll() == bottom - 40,
+        "hidden tabs and unchanged geometry do not write the active scroll offset")
 
     local caption = env.StatsProDisplayModeDropdownText
     local captionPoint = caption.points[1]

@@ -20753,45 +20753,55 @@ function addon.settingsUI.CreatePresetDisclosure(parent, name, titleKey)
     return ui
 end
 
+function addon.settingsUI.ReflowTab(resize)
+    local context = addon.settingsUI.context
+    local visible = context and context.frame:IsVisible()
+    if visible then addon.settingsUI.SaveActiveScroll() end
+    local wasRestoring = context and context.restoringScroll
+    if context then context.restoringScroll = true end
+    local ok, failure = pcall(resize)
+    if context then context.restoringScroll = wasRestoring end
+    if not ok then error(failure, 0) end
+    if visible and addon.settingsUI.RefreshActiveScroll() == false then
+        addon.settingsDesign.RequestResponsiveFrameResize()
+    end
+end
+
 function addon.settingsUI.LayoutPresetDisclosure(ui, lowerBody, hasSession, warningVisible)
-    addon.settingsUI.SaveActiveScroll()
-    local navigation = addon.settingsUI.context
-    local wasRestoring = navigation and navigation.restoringScroll
-    if navigation then navigation.restoringScroll = true end
-    ui.hasSession = hasSession
-    local expanded = ui.expanded or hasSession
-    ui.chevron:SetText(expanded and "-" or "+")
-    addon.settingsDesign.SetListRowSelected(ui.disclosure, expanded)
-    addon.settingsDesign.SetControlBlocked(ui.disclosure, "dependency", hasSession,
-        "message", "Apply or cancel the preview first.")
-    local y = ui.compactBodyTop
-    ui.apply:ClearAllPoints()
-    ui.apply:SetPoint("TOPRIGHT", ui.ownerTab, "TOPRIGHT", -12, y)
-    ui.cancel:ClearAllPoints()
-    ui.cancel:SetPoint("TOPRIGHT", ui.ownerTab, "TOPRIGHT", -140, y)
-    if hasSession then y = y - 36 end
-    ui.warningY = y
-    ui.warning:ClearAllPoints()
-    ui.warning:SetPoint("TOPLEFT", ui.ownerTab, "TOPLEFT", 12, y)
-    if hasSession and warningVisible then y = y - 42 end
-    ui.choiceBody:ClearAllPoints()
-    ui.choiceBody:SetPoint("TOPLEFT", ui.ownerTab, "TOPLEFT", 0, y)
-    if expanded then
-        ui.choiceBody:Show()
-        y = y - ui.choiceBody.contentHeight - 8
-    else
-        ui.choiceBody:Hide()
-    end
-    ui.bodyTop = y
-    lowerBody:ClearAllPoints()
-    lowerBody:SetPoint("TOPLEFT", ui.ownerTab, "TOPLEFT", 0, y)
-    lowerBody:SetPoint("TOPRIGHT", ui.ownerTab, "TOPRIGHT", 0, y)
-    if lowerBody.contentHeight then
-        ui.ownerTab.contentHeight = math.abs(y) + lowerBody.contentHeight
-        ui.ownerTab:SetHeight(ui.ownerTab.contentHeight)
-    end
-    if navigation then navigation.restoringScroll = wasRestoring end
-    addon.settingsUI.RefreshActiveScroll()
+    addon.settingsUI.ReflowTab(function()
+        ui.hasSession = hasSession
+        local expanded = ui.expanded or hasSession
+        ui.chevron:SetText(expanded and "-" or "+")
+        addon.settingsDesign.SetListRowSelected(ui.disclosure, expanded)
+        addon.settingsDesign.SetControlBlocked(ui.disclosure, "dependency", hasSession,
+            "message", "Apply or cancel the preview first.")
+        local y = ui.compactBodyTop
+        ui.apply:ClearAllPoints()
+        ui.apply:SetPoint("TOPRIGHT", ui.ownerTab, "TOPRIGHT", -12, y)
+        ui.cancel:ClearAllPoints()
+        ui.cancel:SetPoint("TOPRIGHT", ui.ownerTab, "TOPRIGHT", -140, y)
+        if hasSession then y = y - 36 end
+        ui.warningY = y
+        ui.warning:ClearAllPoints()
+        ui.warning:SetPoint("TOPLEFT", ui.ownerTab, "TOPLEFT", 12, y)
+        if hasSession and warningVisible then y = y - 42 end
+        ui.choiceBody:ClearAllPoints()
+        ui.choiceBody:SetPoint("TOPLEFT", ui.ownerTab, "TOPLEFT", 0, y)
+        if expanded then
+            ui.choiceBody:Show()
+            y = y - ui.choiceBody.contentHeight - 8
+        else
+            ui.choiceBody:Hide()
+        end
+        ui.bodyTop = y
+        lowerBody:ClearAllPoints()
+        lowerBody:SetPoint("TOPLEFT", ui.ownerTab, "TOPLEFT", 0, y)
+        lowerBody:SetPoint("TOPRIGHT", ui.ownerTab, "TOPRIGHT", 0, y)
+        if lowerBody.contentHeight then
+            ui.ownerTab.contentHeight = math.abs(y) + lowerBody.contentHeight
+            ui.ownerTab:SetHeight(ui.ownerTab.contentHeight)
+        end
+    end)
 end
 
 function addon.settingsUI.SaveActiveScroll()
@@ -20825,17 +20835,24 @@ function addon.settingsUI.RefreshActiveScroll()
     local wasRestoring = context.restoringScroll
     context.restoringScroll = true
     local refreshed, applied = pcall(function()
-        context.scrollChild:SetHeight(tab.contentHeight)
+        if context.scrollChild:GetHeight() ~= tab.contentHeight then
+            context.scrollChild:SetHeight(tab.contentHeight)
+        end
+        local current = context.scrollFrame:GetVerticalScroll()
+        if not context.scrollRestorePending[index]
+            and SAFE_NUM.IsCleanFiniteNumber(current) and current == target then return current end
         context.scrollFrame:SetVerticalScroll(target)
         return context.scrollFrame:GetVerticalScroll()
     end)
     context.restoringScroll = wasRestoring
-    if not refreshed or not SAFE_NUM.IsCleanFiniteNumber(applied) or math.abs(applied - target) > 0.5 then
+    if not refreshed or not SAFE_NUM.IsCleanFiniteNumber(applied) then
         context.scrollRestorePending[index] = true
         return false
     end
     context.scrollRestorePending[index] = nil
-    context.scrollOffsets[index] = target
+    -- The native scrollbar may clamp to its current range. A valid clamp is
+    -- the new position, so it must not leave a stale restore waiting.
+    context.scrollOffsets[index] = applied
     return true
 end
 
@@ -22901,20 +22918,11 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         local editorHeight = editorTop + editor:GetHeight()
         local height = 20 + setup:GetHeight() + editorHeight + lowerHeight
         if tab.contentHeight == height then return end
-        local active = context.frame.activeTabIndex == 2 and tab:IsVisible()
-        if active then self.settingsUI.SaveActiveScroll() end
-        local wasRestoring = context.restoringScroll
-        context.restoringScroll = true
-        local resized, failure = pcall(function()
+        self.settingsUI.ReflowTab(function()
             editorContainer:SetHeight(editorHeight)
             tab:SetHeight(height)
+            tab.contentHeight = height
         end)
-        context.restoringScroll = wasRestoring
-        if not resized then error(failure, 0) end
-        tab.contentHeight = height
-        if active and self.settingsUI.RefreshActiveScroll() == false then
-            self.settingsDesign.RequestResponsiveFrameResize()
-        end
     end
     function route.refresh(mode)
         local split = mode == "split"
@@ -24691,15 +24699,12 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
         if not found then y = firstY - 24 end
         local height = filtered and (-y + 16) or originalHeight
         if body.contentHeight ~= height then
-            self.settingsUI.SaveActiveScroll()
-            local wasRestoring = context.restoringScroll
-            context.restoringScroll = true
-            body.contentHeight = height
-            body:SetHeight(height)
-            context.statsTab.contentHeight = math.abs(setup.bodyTop or setup.compactBodyTop) + height
-            context.statsTab:SetHeight(context.statsTab.contentHeight)
-            context.restoringScroll = wasRestoring
-            self.settingsUI.RefreshActiveScroll()
+            self.settingsUI.ReflowTab(function()
+                body.contentHeight = height
+                body:SetHeight(height)
+                context.statsTab.contentHeight = math.abs(setup.bodyTop or setup.compactBodyTop) + height
+                context.statsTab:SetHeight(context.statsTab.contentHeight)
+            end)
         end
     end
 

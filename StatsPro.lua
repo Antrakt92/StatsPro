@@ -16565,12 +16565,17 @@ function addon.settingsDesign.CreateShellButton(parent, name, roleName, textRole
     end
     local text = button:CreateFontString(nil, "OVERLAY")
     addon.settingsDesign.ApplyTextRole(text, textRole or "button")
-    text:SetPoint("LEFT", addon.settingsDesign.tokens.spacing.sm, 0)
-    text:SetPoint("RIGHT", -addon.settingsDesign.tokens.spacing.sm, 0)
+    if useTextureSurface then
+        -- Keep the alignment caption independent of the native button text state.
+        text:SetPoint("CENTER", button, "CENTER", 0, 0)
+    else
+        text:SetPoint("LEFT", addon.settingsDesign.tokens.spacing.sm, 0)
+        text:SetPoint("RIGHT", -addon.settingsDesign.tokens.spacing.sm, 0)
+        button:SetFontString(text)
+    end
     text:SetJustifyH("CENTER")
     text:SetWordWrap(false)
     text:SetMaxLines(1)
-    button:SetFontString(text)
     button.statsProText = text
     button.statsProButtonRole = roleName or "field"
     button:SetScript("OnEnter", addon.settingsDesign.OnButtonEnter)
@@ -22453,12 +22458,12 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end
 
     local function action(key, label, x, y, w, callback, surface, skipHistory)
-        -- Alignment controls are hidden and shown inside the scrolling editor.
-        -- Anchor their background to the full button instead of sizing a backdrop.
+        local alignment = key:sub(1, 5) == "align"
         local button = style.CreateShellButton(surface or editor, "StatsProLayoutEditor" .. key,
-            key == "apply" and "primary" or "field", nil, key:sub(1, 5) == "align")
+            key == "apply" and "primary" or "field", nil, alignment)
         routeWheel(button)
         button:SetSize(w, 25)
+        if alignment then button.statsProText:SetWidth(w - 2 * style.tokens.spacing.xs) end
         button:SetPoint("TOPLEFT", x, y)
         button:SetScript("OnClick", function(control)
             if not style.IsControlEnabled(control) or not writable() or drag or cellDrag then return end
@@ -22472,7 +22477,9 @@ function addon.hudLayout.BuildEditor(context, cursor)
             elseif before then remember(before) end
             refresh()
         end)
-        PushLocalizedLabel(function() button:SetText(L(label)) end)
+        PushLocalizedLabel(function()
+            if alignment then button.statsProText:SetText(L(label)) else button:SetText(L(label)) end
+        end)
         buttons[key] = button
     end
     action("alignLeft", "Left", 0, 0, alignWidth, function() draft[model.alignmentField[alignmentColumn]] = "LEFT" end)

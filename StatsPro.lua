@@ -16235,8 +16235,6 @@ function addon.settingsDesign.RefreshMutationControls()
 end
 
 function addon.settingsDesign.SetControlEnabled(control, enabled, reasonKey)
-    if not control then return end
-    control.statsProDisabledReasonKey = enabled and nil or reasonKey
     addon.settingsDesign.SetControlBlocked(
         control, "dependency", not enabled, "requires", reasonKey)
 end

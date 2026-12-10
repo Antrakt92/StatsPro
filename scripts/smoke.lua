@@ -26277,7 +26277,7 @@ do
     eq("config.control_design.disabled_checkbox_native_checkmark_desaturated",
         env.StatsProCritCheck.statsProDisabledCheckedTexture.desaturated, true)
     eq("config.control_design.disabled_reason",
-        env.StatsProCritCheck.statsProDisabledReasonKey, "Show Offensive Stats")
+        env.StatsProCritCheck.statsProControlBlockers.dependency.key, "Show Offensive Stats")
     local critSwatch = exists("config.control_design.disabled_swatch",
         env.StatsProCritCheck.statsProSwatch)
     eq("config.control_design.swatch_hit_width", critSwatch:GetWidth(), 24)

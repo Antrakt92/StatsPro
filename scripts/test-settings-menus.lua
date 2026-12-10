@@ -128,6 +128,11 @@ for _, forever in ipairs({ false, true }) do
     env.__fireEvent('PLAYER_ENTERING_WORLD')
     addon:OpenConfigMenu()
     local slider, window = env.StatsProRefreshSlider, addon.settingsUI.frame
+    window.SwitchToTab(2)
+    check(slider:IsVisible() and not env.StatsProLayoutAdvanced,
+        "Layout shows Refresh Rate immediately without an Advanced button")
+    check(test.cachedUpdateInterval() == 0.5, "opening Layout keeps the default refresh interval")
+    window.SwitchToTab(1)
     local after = env.C_Timer.After
     local function tick(elapsed)
         for _, frame in pairs(env.__frames) do

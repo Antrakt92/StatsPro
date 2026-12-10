@@ -15228,7 +15228,7 @@ do
         eq(prefix .. ".swatch_count", counts.swatch, 18)
         eq(prefix .. ".slider_count", counts.slider, 7)
         eq(prefix .. ".dropdown_count", counts.dropdown, 6)
-        eq(prefix .. ".button_count", counts.button, 38)
+        eq(prefix .. ".button_count", counts.button, 37)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
         for _, name in ipairs({ "undo", "reset", "apply", "cancel", "preview", "mainPanel", "panel",
                 "categories", "boardUndo", "alignLeft", "alignCenter", "alignRight" }) do

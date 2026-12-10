@@ -22816,11 +22816,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         "Match Value Color to Stat", "matchValueColorToStat", cd.padX, cd.y)
     CursorAdvance(cd, 22)
 
-    local advanced = style.CreateShellButton(layoutTab, "StatsProLayoutAdvanced", "field")
-    advanced:SetPoint("TOPLEFT", cd.padX, cd.y)
-    advanced:SetSize(168, 25)
-    CursorAdvance(cd, 25)
-    local refreshSlider, refreshLabel = CreateConfigSlider(layoutTab, "StatsProRefreshSlider",
+    CreateConfigSlider(layoutTab, "StatsProRefreshSlider",
         "Refresh Rate (sec):", "updateInterval", cd,
         0.1, 1.0, 0.05, "0.1s", "1.0s", "%.2f",
         function()
@@ -22839,24 +22835,6 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         tab:SetHeight(tab.contentHeight)
         if tab:IsVisible() then self.settingsUI.RefreshActiveScroll() end
     end
-    local fullHeight = lowerHeight
-    local function refreshAdvanced()
-        local expanded = advanced.statsProExpanded == true
-        advanced:SetText(L("Advanced") .. (expanded and "  -" or "  +"))
-        if expanded then
-            refreshSlider:Show()
-            refreshLabel:Show()
-        else
-            refreshSlider:Hide()
-            refreshLabel:Hide()
-        end
-        lowerHeight = expanded and fullHeight or fullHeight - 52
-        resizeLayoutTab()
-    end
-    advanced:SetScript("OnClick", function()
-        advanced.statsProExpanded = not advanced.statsProExpanded
-        refreshAdvanced()
-    end)
     function route.refresh(mode)
         local split = mode == "split"
         local showCategories = split and route.showCategories == true
@@ -22878,10 +22856,9 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         end
     end
     PushLocalizedLabel(function() route.refresh(route:Get("displayMode")) end)
-    PushLocalizedLabel(refreshAdvanced)
     editor:HookScript("OnSizeChanged", resizeLayoutTab)
     route.refresh(route:Get("displayMode"))
-    refreshAdvanced()
+    resizeLayoutTab()
 end
 
 -- Optional account preference; invalid entries never become font paths or writes.

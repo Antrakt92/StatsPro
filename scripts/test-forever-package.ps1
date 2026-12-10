@@ -4,6 +4,19 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'saved-variables-contract.ps1')
 . (Join-Path $PSScriptRoot 'marketplace-version-contract.ps1')
 . (Join-Path $PSScriptRoot 'third-party-contract.ps1')
+. (Join-Path $PSScriptRoot 'release-tag-contract.ps1')
+
+function Resolve-ForeverPackageFileSystemPath {
+    param([string]$Path)
+
+    $provider = $null
+    $drive = $null
+    $providerPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+        $Path, [ref]$provider, [ref]$drive)
+    if ($provider.Name -ne 'FileSystem') { throw 'Forever package paths must use the filesystem provider.' }
+    return [System.IO.Path]::GetFullPath($providerPath)
+}
+
 function Get-ForeverPackageMap {
     $map = [ordered]@{
         'StatsPro.toc' = 'StatsPro_Forever.toc'
@@ -69,14 +82,18 @@ function Get-ForeverSourceVersion {
     $text = [System.IO.File]::ReadAllText((Join-Path $Root 'StatsPro_Forever.toc'))
     $versions = [regex]::Matches($text, '(?m)^## Version:\s*((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))\s*$')
     if ($versions.Count -ne 1 -or [regex]::Matches($text, '(?m)^## Version:').Count -ne 1) { throw 'Forever TOC version is missing, noncanonical or ambiguous' }
-    return $versions[0].Groups[1].Value
+    $version = $versions[0].Groups[1].Value
+    Assert-StatsProReleaseVersion -Value $version
+    return $version
 }
 function Assert-ForeverArchive {
     param([string]$Path, [string]$Root)
+    $Root = Resolve-ForeverPackageFileSystemPath $Root
+    $Path = Resolve-ForeverPackageFileSystemPath $Path
     Assert-StatsProThirdPartyMaterials -Root $Root
     $version = Get-ForeverSourceVersion $Root
     $map = Get-ForeverPackageMap
-    $zip = [System.IO.Compression.ZipFile]::OpenRead([System.IO.Path]::GetFullPath($Path))
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
     try {
         $expected = @($map.Keys | ForEach-Object { "StatsPro/$_" })
         $names = @($zip.Entries.FullName)
@@ -149,6 +166,19 @@ if ($SelfTest) {
         $first = Join-Path $fixture 'first/StatsPro-v1.17.21-Forever-beta.zip'
         $second = Join-Path $fixture 'second/StatsPro-v1.17.21-Forever-beta.zip'
         if ((Get-FileHash -LiteralPath $first).Hash -cne (Get-FileHash -LiteralPath $second).Hash) { throw 'Forever archive ordering depends on the current culture' }
+        # A PowerShell location change does not change .NET's process directory.
+        $relativeSource = Split-Path -Leaf $fixture
+        Push-Location -LiteralPath $tempBase
+        try {
+            $relativeOutput = Join-Path $relativeSource '[relative-output]'
+            $relativeArchive = Join-Path $relativeOutput 'StatsPro-v1.17.21-Forever-beta.zip'
+            & (Join-Path $PSScriptRoot 'build-forever-package.ps1') -SourceRoot $relativeSource -OutputRoot $relativeOutput
+            & $PSCommandPath -ArchivePath $relativeArchive -SourceRoot $relativeSource
+            if ((Get-FileHash -LiteralPath $first).Hash -cne (Get-FileHash -LiteralPath $relativeArchive).Hash) {
+                throw 'Relative Forever build paths produced a different archive'
+            }
+        }
+        finally { Pop-Location }
         [System.IO.File]::WriteAllText((Join-Path $fixture 'StatsPro.toc'), "## Version: 1.17.22`n")
         & (Join-Path $PSScriptRoot 'build-forever-package.ps1') -SourceRoot $fixture -OutputRoot (Join-Path $fixture 'retail-only-update')
         $afterRetail = Join-Path $fixture 'retail-only-update/StatsPro-v1.17.21-Forever-beta.zip'
@@ -158,7 +188,7 @@ if ($SelfTest) {
         & (Join-Path $PSScriptRoot 'build-forever-package.ps1') -SourceRoot $fixture -OutputRoot $stableOutput
         Assert-ForeverArchive (Join-Path $stableOutput 'StatsPro-v1.17.21-Forever.zip') $fixture
         [IO.File]::WriteAllText((Join-Path $fixture 'StatsPro_Forever.toc'), $toc)
-        foreach ($badVersion in @('01.17.21', '1.17.21-beta', ('1.17.21' + "`n## Version: 1.17.21"))) {
+        foreach ($badVersion in @('01.17.21', '1.17.21-beta', '1.2147483648.21', ('1.17.21' + "`n## Version: 1.17.21"))) {
             [System.IO.File]::WriteAllText((Join-Path $fixture 'StatsPro_Forever.toc'), $toc.Replace('1.17.21', $badVersion))
             $rejected = $false
             try { Get-ForeverSourceVersion $fixture | Out-Null } catch { $rejected = $true }

@@ -4,10 +4,10 @@ $ErrorActionPreference = 'Stop'
 $buildSourceRoot = $SourceRoot
 $buildOutputRoot = $OutputRoot
 . (Join-Path $PSScriptRoot 'test-forever-package.ps1') -LibraryOnly
-$SourceRoot = [System.IO.Path]::GetFullPath($buildSourceRoot)
+$SourceRoot = Resolve-ForeverPackageFileSystemPath $buildSourceRoot
 $OutputRoot = $buildOutputRoot
 if (-not $OutputRoot) { $OutputRoot = Join-Path $SourceRoot '.release/forever-beta' }
-$OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
+$OutputRoot = Resolve-ForeverPackageFileSystemPath $OutputRoot
 $version = Get-ForeverSourceVersion $SourceRoot
 Assert-StatsProThirdPartyMaterials -Root $SourceRoot
 $map = Get-ForeverPackageMap

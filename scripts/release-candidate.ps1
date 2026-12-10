@@ -231,8 +231,8 @@ function Read-ReleaseCandidate {
     foreach ($property in $fileProperties) {
         Assert-ExactPropertySet -Value $candidate.files.$property -Expected @('name', 'size', 'sha256') -Description "Release candidate $property"
         Assert-Sha256 -Value ([string]$candidate.files.$property.sha256) -Description "Release candidate $property SHA-256"
-        $size = 0L
-        if (-not [long]::TryParse([string]$candidate.files.$property.size, [ref]$size) -or $size -le 0) {
+        $size = $candidate.files.$property.size
+        if (($size -isnot [int] -and $size -isnot [long]) -or $size -le 0) {
             throw "Release candidate $property size must be a positive integer."
         }
     }
@@ -687,6 +687,18 @@ function Invoke-SelfTest {
         Assert-ThrowsMatch "wrong candidate digest rejected" {
             [void](Read-ReleaseCandidate -Path $candidate -ExpectedSha256 ('f' * 64) -RepositoryName 'owner/repo' -Tag $tag -CommitSha $commit -RunId $runId -RunAttempt $runAttempt -ProjectVersion $projectVersion)
         } "candidate SHA-256"
+
+        $originalCandidate = [System.IO.File]::ReadAllText($candidate)
+        $sizeFixture = ConvertFrom-JsonCompat $originalCandidate
+        foreach ($invalidSize in @(([string]$sizeFixture.files.archive.size), 1.5, $true, 0, -1)) {
+            $sizeFixture.files.archive.size = $invalidSize
+            Write-Utf8NoBom -Path $candidate -Text (($sizeFixture | ConvertTo-Json -Depth 6 -Compress) + "`n")
+            Assert-ThrowsMatch "invalid candidate archive size rejected" {
+                [void](Read-ReleaseCandidate -Path $candidate -ExpectedSha256 (Get-ValidatedLowercaseFileSha256 -Path $candidate) -RepositoryName 'owner/repo' -Tag $tag -CommitSha $commit -RunId $runId -RunAttempt $runAttempt -ProjectVersion $projectVersion)
+            } "size must be a positive integer"
+        }
+        Write-Utf8NoBom -Path $candidate -Text $originalCandidate
+
         $originalArchive = [System.IO.File]::ReadAllBytes($archive)
         [System.IO.File]::AppendAllText($archive, 'tampered')
         Assert-ThrowsMatch "tampered archive rejected" {

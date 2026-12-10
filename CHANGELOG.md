@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.30.0 - 10-Dec-2026 — Split HUD editor and Settings
+
+### HUD layout and Settings
+
+- Edit Main and Side panels together in Split mode. Drag rows within a panel or move them directly between panels. Select a label, rating, or value to align that column independently on the active panel.
+- Double-click a stat label to rename it. Clear the name to restore the default. Custom labels follow their rows and carry over in profile exports.
+- Use Fine positioning for individual cells, categories, and spacing. The editor keeps Apply and Cancel visible while you scroll, and its values line up with the live HUD.
+- Search the Stats tab by name or abbreviation, including names with accents, or filter to enabled stats. The Settings header shows when a profile is shared. Refresh Rate is directly accessible, and appearance changes preview on the HUD.
+- Keep Settings and its dropdowns within smaller game windows.
+
+### Reliability
+
+- Retain the last complete durability reading while replacement gear settles. Retry conflicting equipment reads before updating durability or repair estimates.
+- Recover the live combat display after a temporary failure to initialize the protected stat formatter.
+- Keep font favorites usable when multiple paths refer to the same face, including lists saved by earlier versions. Retry Antrakt Fonts activation if the game temporarily withholds its state.
+- Finish `/ss selftest` on time when combat state is intermittent, distinguish unsettled gear from a clean reading, and reopen the saved report through Settings if the copy window was deferred.
+- Reject invalid reset commands without opening a confirmation for a different reset.
+
+### Downloads and packaging
+
+- Clarified installation and client-specific downloads on GitHub. Added a build-status badge, and kept read-only marketplace checks separate from deployments.
+- Strengthened archive validation so the reported manifest matches the actual ZIP. Compare manifests before writing, and protect the reference manifest and verified archive from accidental overwrite.
+
 ## 1.29.6 - 10-Dec-2026 — Archon target refresh
 
 - Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.

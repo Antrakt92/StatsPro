@@ -384,14 +384,47 @@ function Assert-StatsProPackageManifestMatches {
     }
 }
 
-function Save-StatsProPackageManifest {
-    param([string[]]$ManifestLines, [string]$Path)
+function Assert-StatsProPackageManifestDestination {
+    param([string]$Path, [string]$ArchivePath, [string]$PackageRoot)
 
-    $parent = Split-Path -Parent $Path
-    if (-not [string]::IsNullOrWhiteSpace($parent) -and -not (Test-Path -LiteralPath $parent)) {
-        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    if ([string]::IsNullOrWhiteSpace($Path)) { return }
+
+    $provider = $null
+    $drive = $null
+    $providerPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+        $Path, [ref]$provider, [ref]$drive)
+    if ($provider.Name -ne 'FileSystem') {
+        throw 'Package manifest output must be a filesystem path.'
     }
-    $ManifestLines | Set-Content -LiteralPath $Path -Encoding UTF8
+
+    $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $separator = [System.IO.Path]::DirectorySeparatorChar
+    $destination = [System.IO.Path]::GetFullPath($providerPath).TrimEnd($separator)
+    $package = [System.IO.Path]::GetFullPath($PackageRoot).TrimEnd($separator)
+    if ($destination.Equals($package, $comparison) -or $destination.StartsWith($package + $separator, $comparison)) {
+        throw 'Package manifest output must be outside the package tree.'
+    }
+    if ($destination.Equals([System.IO.Path]::GetFullPath($ArchivePath), $comparison)) {
+        throw 'Package manifest output must not overwrite the package archive.'
+    }
+}
+
+function Update-StatsProPackageManifest {
+    param([string[]]$ManifestLines, [string]$Path, [string]$ExpectedManifestPath)
+
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedManifestPath)) {
+        Assert-StatsProPackageManifestMatches -Actual $ManifestLines -ExpectedManifestPath $ExpectedManifestPath
+        Write-Host "StatsPro package manifest matches $ExpectedManifestPath."
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($Path)) {
+        $parent = Split-Path -Parent $Path
+        if (-not [string]::IsNullOrWhiteSpace($parent) -and -not (Test-Path -LiteralPath $parent)) {
+            New-Item -ItemType Directory -Path $parent -Force | Out-Null
+        }
+        $ManifestLines | Set-Content -LiteralPath $Path -Encoding UTF8
+        Write-Host "StatsPro package manifest saved to $Path."
+    }
 }
 
 function Assert-StatsProInGameSolicitationBoundary {
@@ -643,13 +676,30 @@ steps:
 
         $manifest = Join-Path $tempDir "manifest.tsv"
         $manifestLines = @(Get-StatsProPackageManifestLines -Root $packageRoot)
-        Save-StatsProPackageManifest -ManifestLines $manifestLines -Path $manifest
-        Assert-StatsProPackageManifestMatches -Actual $manifestLines -ExpectedManifestPath $manifest
+        Update-StatsProPackageManifest -ManifestLines $manifestLines -Path $manifest
+        Update-StatsProPackageManifest -ManifestLines $manifestLines -Path $manifest -ExpectedManifestPath $manifest
 
         $fixtureZip = Join-Path $tempDir "package-tree.zip"
         [System.IO.Compression.ZipFile]::CreateFromDirectory($packageRoot, $fixtureZip,
             [System.IO.Compression.CompressionLevel]::Optimal, $true)
         Assert-StatsProArchiveMatchesPackageManifest -ArchivePath $fixtureZip -ManifestLines $manifestLines
+        Push-Location -LiteralPath $tempDir
+        try {
+            foreach ($path in @($packageRoot, 'StatsPro/sub/../manifest.tsv', (Join-Path $packageRoot 'manifest.tsv'))) {
+                Assert-ThrowsMatch "package tree cannot receive manifest output" {
+                    Assert-StatsProPackageManifestDestination -Path $path -ArchivePath $fixtureZip -PackageRoot $packageRoot
+                } "outside the package tree"
+            }
+            $archivePaths = @($fixtureZip, 'intermediate/../package-tree.zip')
+            if ($IsWindows) { $archivePaths += 'PACKAGE-TREE.ZIP' }
+            foreach ($path in $archivePaths) {
+                Assert-ThrowsMatch "package archive cannot receive manifest output" {
+                    Assert-StatsProPackageManifestDestination -Path $path -ArchivePath $fixtureZip -PackageRoot $packageRoot
+                } "overwrite the package archive"
+            }
+            Assert-StatsProPackageManifestDestination -Path 'StatsPro-logs/manifest.tsv' -ArchivePath $fixtureZip -PackageRoot $packageRoot
+        }
+        finally { Pop-Location }
         $otherPackageRoot = Join-Path $tempDir "unrelated-tree"
         [void][System.IO.Directory]::CreateDirectory($otherPackageRoot)
         [System.IO.File]::WriteAllText((Join-Path $otherPackageRoot 'notes.txt'), 'unrelated package')
@@ -668,6 +718,17 @@ steps:
         Assert-ThrowsMatch "manifest mismatch rejected" {
             Assert-StatsProPackageManifestMatches -Actual $changedLines -ExpectedManifestPath $manifest
         } "not repeatable"
+        Assert-ThrowsMatch "manifest mismatch rejected before overwriting baseline" {
+            Update-StatsProPackageManifest -ManifestLines $changedLines -Path $manifest -ExpectedManifestPath $manifest
+        } "not repeatable"
+        Assert-StatsProPackageManifestMatches -Actual $manifestLines -ExpectedManifestPath $manifest
+        $newManifest = Join-Path $tempDir "new-manifest.tsv"
+        Assert-ThrowsMatch "manifest mismatch rejected before writing new manifest" {
+            Update-StatsProPackageManifest -ManifestLines $changedLines -Path $newManifest -ExpectedManifestPath $manifest
+        } "not repeatable"
+        if (Test-Path -LiteralPath $newManifest) { throw 'Failed comparison wrote an output manifest.' }
+        Update-StatsProPackageManifest -ManifestLines $manifestLines -Path $newManifest -ExpectedManifestPath $manifest
+        Assert-StatsProPackageManifestMatches -Actual $manifestLines -ExpectedManifestPath $newManifest
         Assert-ThrowsMatch "modified package bytes rejected" {
             Assert-StatsProArchiveMatchesPackageManifest -ArchivePath $fixtureZip -ManifestLines $changedLines
         } "differs from the archive"
@@ -775,6 +836,8 @@ Assert-StatsProExactVersionInputs `
     -PackagerProjectVersion $PackagerProjectVersion `
     -RequireExact:$RequireExactPackagerProjectVersion.IsPresent
 $resolvedArchivePath = Resolve-StatsProArchivePath -Value $ArchivePath -Root $ReleaseRoot
+$resolvedPackageRoot = (Resolve-Path -LiteralPath $PackageRoot).Path
+Assert-StatsProPackageManifestDestination -Path $ManifestPath -ArchivePath $resolvedArchivePath -PackageRoot $resolvedPackageRoot
 $resolvedTag = Resolve-StatsProExpectedTag -Value $ExpectedTag -Root $resolvedSourceRoot
 $resolvedPackagerProjectVersion = Resolve-StatsProPackagerProjectVersion -Value $PackagerProjectVersion -Root $resolvedSourceRoot
 Assert-StatsProPackagerProjectVersionPolicy `
@@ -791,18 +854,8 @@ Invoke-StatsProPackageArtifactCheck `
     -CheckToolLocks:$EnforceToolLocks.IsPresent `
     -RequireExactPackagerProjectVersion:$RequireExactPackagerProjectVersion.IsPresent
 
-$resolvedPackageRoot = (Resolve-Path -LiteralPath $PackageRoot).Path
 $manifestLines = @(Get-StatsProPackageManifestLines -Root $resolvedPackageRoot)
 Assert-StatsProArchiveMatchesPackageManifest -ArchivePath $resolvedArchivePath -ManifestLines $manifestLines
 Assert-StatsProInGameSolicitationBoundary -Root $resolvedPackageRoot
 
-if (-not [string]::IsNullOrWhiteSpace($ManifestPath) -or -not [string]::IsNullOrWhiteSpace($CompareManifestPath)) {
-    if (-not [string]::IsNullOrWhiteSpace($ManifestPath)) {
-        Save-StatsProPackageManifest -ManifestLines $manifestLines -Path $ManifestPath
-        Write-Host "StatsPro package manifest saved to $ManifestPath."
-    }
-    if (-not [string]::IsNullOrWhiteSpace($CompareManifestPath)) {
-        Assert-StatsProPackageManifestMatches -Actual $manifestLines -ExpectedManifestPath $CompareManifestPath
-        Write-Host "StatsPro package manifest matches $CompareManifestPath."
-    }
-}
+Update-StatsProPackageManifest -ManifestLines $manifestLines -Path $ManifestPath -ExpectedManifestPath $CompareManifestPath

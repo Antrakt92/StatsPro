@@ -2210,7 +2210,7 @@ local LABELS_BY_LOCALE = {
         ["Simplified Chinese text"] = "Simplified Chinese text",
         ["Traditional Chinese text"] = "Traditional Chinese text",
         ["text for the selected language"] = "text for the selected language",
-        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage.",
+        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r The selected font may not display %s.",
         -- Launcher description:
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window.",
     },
@@ -2341,7 +2341,7 @@ local LABELS_BY_LOCALE = {
         ["Simplified Chinese text"] = "текст на упрощённом китайском",
         ["Traditional Chinese text"] = "текст на традиционном китайском",
         ["text for the selected language"] = "текст выбранного языка",
-        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r Шрифт может некорректно отображать %s. Выберите шрифт SharedMedia с нужным покрытием.",
+        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r Выбранный шрифт может не отображать %s.",
         -- Launcher description:
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "HUD характеристик и экипировки: уровень предметов, прочность, стоимость ремонта и цели характеристик Archon. Нажмите ниже, чтобы открыть окно настроек.",
     },
@@ -2465,7 +2465,7 @@ local LABELS_BY_LOCALE = {
         ["Simplified Chinese text"] = "vereinfachtes Chinesisch",
         ["Traditional Chinese text"] = "traditionelles Chinesisch",
         ["text for the selected language"] = "Text der ausgewählten Sprache",
-        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r Die Schrift stellt %s möglicherweise nicht korrekt dar. Wähle eine SharedMedia-Schrift mit passender Zeichenabdeckung.",
+        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r Die gewählte Schrift kann %s möglicherweise nicht anzeigen.",
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "HUD für Werte und Ausrüstung: Gegenstandsstufe, Haltbarkeit, Reparaturkosten und Archon-Stat-Ziele. Klicke unten, um die vollständigen Einstellungen zu öffnen.",
     },
 
@@ -2587,7 +2587,7 @@ local LABELS_BY_LOCALE = {
         ["Simplified Chinese text"] = "le chinois simplifié",
         ["Traditional Chinese text"] = "le chinois traditionnel",
         ["text for the selected language"] = "le texte de la langue sélectionnée",
-        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r La police sélectionnée peut ne pas afficher correctement %s. Choisissez une police SharedMedia avec une couverture adaptée.",
+        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r La police choisie peut mal afficher %s.",
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "HUD de caractéristiques et d'équipement : niveau d'objet, durabilité, coût de réparation et objectifs de caractéristiques Archon. Cliquez ci-dessous pour ouvrir la fenêtre de paramètres complète.",
     },
 
@@ -2709,7 +2709,7 @@ local LABELS_BY_LOCALE = {
         ["Simplified Chinese text"] = "chino simplificado",
         ["Traditional Chinese text"] = "chino tradicional",
         ["text for the selected language"] = "texto del idioma seleccionado",
-        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r La fuente seleccionada puede no mostrar correctamente %s. Elige una fuente SharedMedia con la cobertura adecuada.",
+        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r La fuente elegida podría no mostrar %s.",
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "HUD de estadísticas y equipo: nivel de objeto, durabilidad, coste de reparación y objetivos de estadísticas de Archon. Haz clic abajo para abrir la ventana de ajustes.",
     },
 
@@ -2857,7 +2857,7 @@ local LABELS_BY_LOCALE = {
         ["Simplified Chinese text"] = "cinese semplificato",
         ["Traditional Chinese text"] = "cinese tradizionale",
         ["text for the selected language"] = "testo della lingua selezionata",
-        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r Il font selezionato potrebbe non visualizzare correttamente %s. Scegli un font SharedMedia con copertura adeguata.",
+        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r Il font scelto potrebbe non mostrare %s.",
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "HUD di statistiche ed equipaggiamento: livello oggetto, durabilità, costo di riparazione e obiettivi statistiche Archon. Clicca sotto per aprire le impostazioni complete.",
     },
 
@@ -2979,7 +2979,7 @@ local LABELS_BY_LOCALE = {
         ["Simplified Chinese text"] = "chinês simplificado",
         ["Traditional Chinese text"] = "chinês tradicional",
         ["text for the selected language"] = "texto do idioma selecionado",
-        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r A fonte selecionada pode não exibir corretamente %s. Escolha uma fonte SharedMedia com cobertura adequada.",
+        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r A fonte escolhida pode não exibir %s.",
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "HUD de atributos e equipamento: nível de item, durabilidade, custo de reparo e metas de atributos do Archon. Clique abaixo para abrir a janela de configurações.",
     },
 
@@ -3102,7 +3102,7 @@ local LABELS_BY_LOCALE = {
         ["Simplified Chinese text"] = "중국어 간체",
         ["Traditional Chinese text"] = "중국어 번체",
         ["text for the selected language"] = "선택한 언어의 텍스트",
-        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r 선택한 글꼴이 %s을(를) 올바르게 표시하지 못할 수 있습니다. SharedMedia에서 적합한 글꼴을 선택하세요.",
+        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r 선택한 글꼴이 %s을(를) 표시하지 못할 수 있습니다.",
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "능력치·장비 HUD: 아이템 레벨, 내구도, 수리 비용, Archon 능력치 목표. 아래를 눌러 전체 설정 창을 엽니다.",
     },
 
@@ -3224,7 +3224,7 @@ local LABELS_BY_LOCALE = {
         ["Simplified Chinese text"] = "简体中文",
         ["Traditional Chinese text"] = "繁体中文",
         ["text for the selected language"] = "所选语言的文本",
-        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r 所选字体可能无法正确显示%s。请从 SharedMedia 选择覆盖完整的字体。",
+        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r 所选字体可能无法显示%s。",
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "属性与装备 HUD：装等、耐久度、修理费用及 Archon 属性目标。点击下方打开完整设置窗口。",
     },
 
@@ -3346,7 +3346,7 @@ local LABELS_BY_LOCALE = {
         ["Simplified Chinese text"] = "簡體中文",
         ["Traditional Chinese text"] = "繁體中文",
         ["text for the selected language"] = "所選語言的文字",
-        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r 所選字型可能無法正確顯示%s。請從 SharedMedia 選擇涵蓋完整的字型。",
+        ["|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."] = "|cffffaa44!|r 所選字型可能無法顯示%s。",
         ["Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."] = "屬性與裝備 HUD：裝等、耐久度、修理費用及 Archon 屬性目標。點擊下方開啟完整設定視窗。",
     },
 }
@@ -3998,6 +3998,26 @@ do
     end
     for locale, value in pairs(sharedAvailabilityLabels) do
         LABELS_BY_LOCALE[locale][sharedKey] = value
+    end
+end
+
+do
+    local keys = { "By specialization", "By character", "Entire account", "Copy or share", "Hide copy and share" }
+    local translations = {
+        ruRU = { "По специализациям", "По персонажам", "Весь аккаунт", "Копирование и общий доступ", "Скрыть копирование и общий доступ" },
+        deDE = { "Pro Spezialisierung", "Pro Charakter", "Ganzer Account", "Kopieren oder teilen", "Kopieren und Teilen ausblenden" },
+        frFR = { "Par spécialisation", "Par personnage", "Tout le compte", "Copier ou partager", "Masquer la copie et le partage" },
+        esES = { "Por especialización", "Por personaje", "Toda la cuenta", "Copiar o compartir", "Ocultar copia y uso compartido" },
+        itIT = { "Per specializzazione", "Per personaggio", "Intero account", "Copia o condividi", "Nascondi copia e condivisione" },
+        ptBR = { "Por especialização", "Por personagem", "Toda a conta", "Copiar ou compartilhar", "Ocultar cópia e compartilhamento" },
+        koKR = { "전문화별", "캐릭터별", "계정 전체", "복사 또는 공유", "복사 및 공유 숨기기" },
+        zhCN = { "按专精", "按角色", "整个账号", "复制或共享", "隐藏复制和共享" },
+        zhTW = { "依專精", "依角色", "整個帳號", "複製或共用", "隱藏複製與共用" },
+    }
+    translations.enUS = keys
+    translations.esMX = translations.esES
+    for locale, labels in pairs(translations) do
+        for index, key in ipairs(keys) do LABELS_BY_LOCALE[locale][key] = labels[index] end
     end
 end
 
@@ -14993,7 +15013,7 @@ end
 -- is at call time — assignment happens before any helper is invoked from OpenConfigMenu.
 local PushLocalizedLabel
 
-local function CreateCheckbox(parent, name, label, dbKey, x, y, onChange, textWidth)
+local function CreateCheckbox(parent, name, label, dbKey, x, y, onChange, textWidth, draft)
     local cb = CreateFrame("CheckButton", name, parent, "UICheckButtonTemplate")
     if addon.__statsproSmoke == true then
         cb.statsProDBKey = dbKey
@@ -15008,13 +15028,23 @@ local function CreateCheckbox(parent, name, label, dbKey, x, y, onChange, textWi
     text:SetJustifyH("LEFT")
     text:SetWordWrap(false)
     text:SetMaxLines(1)
-    cb:SetChecked(GetBoolDB(dbKey))
+    local function readChecked()
+        if draft then return draft:Get(dbKey) == true end
+        return GetBoolDB(dbKey)
+    end
+    cb:SetChecked(readChecked())
     addon.settingsDesign.StyleCheckbox(cb, text)
     cb:SetScript("OnClick", function(self)
         -- BeforeManualEdit may synchronously cancel an Appearance preset preview,
         -- whose refreshers restore every checkbox from the committed baseline.
         -- Preserve the state the user actually clicked before that restore runs.
         local requestedChecked = self:GetChecked() == true
+        if draft then
+            draft:Set(dbKey, requestedChecked)
+            self:SetChecked(readChecked())
+            addon.settingsDesign.RefreshControl(self)
+            return
+        end
         if not addon.appearancePresets.BeforeManualEdit(dbKey) then
             self:SetChecked(GetBoolDB(dbKey))
             addon.settingsDesign.RefreshControl(self)
@@ -15049,7 +15079,7 @@ local function CreateCheckbox(parent, name, label, dbKey, x, y, onChange, textWi
         addon.settingsDesign.RefreshControl(self)
     end)
     PushRefresher(function()
-        cb:SetChecked(GetBoolDB(dbKey))
+        cb:SetChecked(readChecked())
         addon.settingsDesign.RefreshControl(cb)
     end)
     return cb, text
@@ -16911,7 +16941,7 @@ local function CreateConfigSlider(parent, name, labelText, dbKey, cd, minVal, ma
     end)
 
     cd.y = sliderY - 50
-    return slider
+    return slider, lbl
 end
 
 function addon.presetRuntime.ValuesEqual(left, right, seen)
@@ -18399,6 +18429,7 @@ function addon.profileUI.BuildOperationUI(manager)
             or "Make this specialization independent...")
     local transferButton = createAction(
         "StatsProProfileTransferButton", "Export / import profile...", "primary")
+    local sharingButton = createAction("StatsProProfileSharingButton")
     local advancedButton = createAction(
         "StatsProProfileAdvancedButton", "Advanced...")
     local resetButton = createAction(
@@ -18417,7 +18448,11 @@ function addon.profileUI.BuildOperationUI(manager)
     local recoverButton = createAction(
         "StatsProProfileRecoverButton", "Recover saved settings...")
 
-    ui.advancedShown = false
+    ui.sharingShown, ui.advancedShown = false, false
+    sharingButton:SetScript("OnClick", function()
+        ui.sharingShown = not ui.sharingShown
+        ui.LayoutActionButtons(ui.currentModel)
+    end)
     function ui.SetAdvancedShown(shown)
         ui.advancedShown = shown == true
         advancedButton:SetText(L(ui.advancedShown and "Hide advanced" or "Advanced..."))
@@ -18426,6 +18461,7 @@ function addon.profileUI.BuildOperationUI(manager)
         end
     end
     function ui.ResetOperationPane()
+        ui.sharingShown = false
         ui.SetAdvancedShown(false)
         actionScroll:SetVerticalScroll(0)
         ui.operationStatusKind = nil
@@ -18574,6 +18610,7 @@ function addon.profileUI.BuildOperationUI(manager)
         useFor = useForButton,
         stopSharing = stopSharingButton,
         transfer = transferButton,
+        sharing = sharingButton,
         advanced = advancedButton,
         reset = resetButton,
         forget = forgetButton,
@@ -18590,14 +18627,17 @@ function addon.profileUI.BuildOperationUI(manager)
             and (addon.forever.enabled and "Return to character settings..." or "Return to specialization settings...")
             or (hasSavedAccountWide and "Use account-wide settings..."
                 or "Use these settings everywhere...")))
-        local ordered = { accountWideButton }
+        sharingButton:SetText(L(ui.sharingShown and "Hide copy and share" or "Copy or share"))
+        local ordered = { accountWideButton, transferButton }
         if not accountWide then
-            ordered[#ordered + 1] = copyButton
-            ordered[#ordered + 1] = useSameButton
-            ordered[#ordered + 1] = useForButton
-            ordered[#ordered + 1] = stopSharingButton
+            ordered[#ordered + 1] = sharingButton
+            if ui.sharingShown then
+                ordered[#ordered + 1] = copyButton
+                ordered[#ordered + 1] = useSameButton
+                ordered[#ordered + 1] = useForButton
+                ordered[#ordered + 1] = stopSharingButton
+            end
         end
-        ordered[#ordered + 1] = transferButton
         ordered[#ordered + 1] = advancedButton
         if ui.advancedShown then
             ordered[#ordered + 1] = resetButton
@@ -18623,6 +18663,9 @@ function addon.profileUI.BuildOperationUI(manager)
             y = y - 28
         end
         actionChild:SetHeight(math.max(1, -y + 8))
+        local offset = actionScroll:GetVerticalScroll()
+        local maxOffset = math.max(0, actionChild:GetHeight() - actionScroll:GetHeight())
+        if offset > maxOffset then actionScroll:SetVerticalScroll(maxOffset) end
     end
     ui.LayoutActionButtons(ui.currentModel)
     function ui.ApplyOperationPaneWidth(managerWidth)
@@ -19801,6 +19844,16 @@ function addon.profileUI.BuildSettingsUI(owner)
     profileButton:SetSize(geometry.profileFieldWidth, geometry.minHitTarget)
     profileButton.statsProText:SetJustifyH("LEFT")
     profileButton:EnableMouse(true)
+    local scope = header:CreateFontString("StatsProProfileScope", "OVERLAY")
+    addon.settingsDesign.ApplyTextRole(scope, "controlMetadata")
+    local textInset = addon.settingsDesign.tokens.spacing.sm
+    scope:SetPoint("LEFT", profileButton, "LEFT", textInset, -7)
+    scope:SetPoint("RIGHT", profileButton, "RIGHT", -textInset, -7)
+    scope:SetJustifyH("LEFT")
+    scope:SetWordWrap(false)
+    scope:SetMaxLines(1)
+    if addon.__statsproSmoke then profileButton.statsProScopeText = scope end
+    local nameOffset = 0
 
     local manageButton = addon.settingsDesign.CreateShellButton(
         header, "StatsProManageProfilesButton", "field")
@@ -20008,6 +20061,7 @@ function addon.profileUI.BuildSettingsUI(owner)
         ui.refreshCount = ui.refreshCount + 1
 
         local warning = false
+        local scopeLabel
         if model.readOnly then
             profileButton:SetText(L(model.mode == "corrupt"
                 and "Corrupted data - profiles are read-only. Use /ss wipe to reset."
@@ -20020,12 +20074,23 @@ function addon.profileUI.BuildSettingsUI(owner)
             warning = true
         elseif model.accountWideEnabled then
             profileButton:SetText(L("Account-wide settings"))
+            scopeLabel = L("Entire account")
         elseif model.activeGUID and model.activeSpecID then
             profileButton:SetText(ui.FormatSpecName(model.activeSpecID, model.activeSpecName)
                 .. " - " .. (model.activeDisplayName or L("Character")))
+            scopeLabel = L(addon.forever.enabled and "By character" or "By specialization")
         else
             profileButton:SetText(L("Account default profile"))
         end
+        local nextOffset = scopeLabel and 5 or 0
+        if nextOffset ~= nameOffset then
+            nameOffset = nextOffset
+            local name = profileButton.statsProText
+            name:ClearAllPoints()
+            name:SetPoint("LEFT", textInset, nameOffset)
+            name:SetPoint("RIGHT", -textInset, nameOffset)
+        end
+        scope:SetText(scopeLabel or "")
         addon.settingsDesign.RefreshOwnedControlTooltip(profileButton)
         addon.settingsDesign.SetRegionColor(
             profileButton.statsProText, warning and "warning" or "textPrimary")
@@ -20224,6 +20289,34 @@ function addon.settingsUI.dropdownMenu.Initialize(dropdown, build)
     UIDropDownMenu_Initialize(dropdown, function() build(UIDropDownMenu_AddButton) end)
 end
 
+function addon.settingsUI.dropdownMenu.ShowLayoutIcon(row, mode)
+    if not row.layoutIcon and mode then
+        row.layoutIcon = {}
+        for index = 1, 4 do
+            local line = row:CreateTexture(nil, "ARTWORK")
+            line:SetColorTexture(0.52, 0.73, 0.9, 0.9)
+            row.layoutIcon[index] = line
+        end
+    end
+    if row.layoutIcon then
+        for index, line in ipairs(row.layoutIcon) do
+            if mode then
+                local split = mode == "split"
+                local x = 14 + (split and index > 2 and 11 or 0)
+                local y = split and ((index - 1) % 2 * -5 + 2)
+                    or (mode == "sectioned" and ({ 6, 3, -3, -6 })[index] or (7.5 - index * 3))
+                line:ClearAllPoints()
+                line:SetPoint("LEFT", row, "LEFT", x, y)
+                line:SetSize(split and 8 or 19, 1)
+                line:Show()
+            else
+                line:Hide()
+            end
+        end
+    end
+    row.text:SetPoint("LEFT", mode and 42 or 12, 0)
+end
+
 function addon.settingsUI.dropdownMenu.Hide(self)
     local menu = self.settingsUI.dropdownMenu
     if menu.frame and menu.frame:IsShown() then menu.frame:Hide() end
@@ -20357,6 +20450,7 @@ function addon.settingsUI.dropdownMenu.Show(self, dropdown)
         row.statsProHovered = false
         row.text:SetFontObject(info.fontObject or labelFont)
         row.text:SetText(info.text)
+        menu.ShowLayoutIcon(row, info.layoutMode)
         self.settingsDesign.SetListRowSelected(row, info.checked == true)
         self.settingsDesign.SetTextureSurfaceBorder(row.statsProMenuSurface,
             info.checked and "accentMuted" or "transparent")
@@ -20443,6 +20537,7 @@ function addon.settingsUI.CreateSimpleDropdownRow(parent, rows, frameName, label
             info.text = addon.settingsUI.FormatSimpleDropdownOptionText(opt)
             info.value = opt.value
             info.checked = current ~= nil and current.value == opt.value
+            info.layoutMode = opt.layoutMode
             info.func = function()
                 local selected = ResolveOption(opt.value, GetOptions())
                 if missingCaption and not selected then
@@ -20838,6 +20933,7 @@ function addon.settingsUI.BuildShell(self)
 
     local function SwitchToTab(idx)
         if not tabContents[idx] then return end
+        if idx == 2 and addon.hudPresets.session and not addon.hudPresets.CancelPreview(true) then return end
         self.settingsUI.SaveActiveScroll()
         local navigation = self.settingsUI.context
         local wasRestoring = navigation and navigation.restoringScroll
@@ -20853,6 +20949,7 @@ function addon.settingsUI.BuildShell(self)
             end
         end
         if navigation then navigation.restoringScroll = wasRestoring end
+        if idx == 2 and addon.hudLayout.RefreshPreview then addon.hudLayout.RefreshPreview() end
         if self.settingsUI.RefreshActiveScroll() == false then
             self.settingsDesign.RequestResponsiveFrameResize()
         end
@@ -20928,8 +21025,8 @@ function addon.hudLayout.GetDrop(rows, x, y, width, rowHeight, pitch)
     return rows[index].id, y - (index - 1) * pitch >= rowHeight / 2, index
 end
 
-function addon.hudLayout.NewHUDPreview(parent)
-    local frame = CreateFrame("Frame", "StatsProLayoutHUDPreview", parent)
+function addon.hudLayout.NewHUDPreview(parent, name)
+    local frame = CreateFrame("Frame", name or "StatsProLayoutHUDPreview", parent)
     frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, -8)
     local panel = setmetatable({
         frame = frame, lastLineCount = -1,
@@ -20952,9 +21049,33 @@ function addon.hudLayout.NewHUDPreview(parent)
     return panel
 end
 
-function addon.hudLayout.BuildEditor(context, cursor)
+addon.hudLayout.routingKeys = {
+    "displayMode", "splitSectionHeaders", "splitCharacter", "splitItemLevel", "splitOffensive",
+    "splitTertiary", "splitDefensive", "splitDurability", "splitRepairCost",
+}
+
+do
+    local strings = {
+        enUS = { "Align: %s", "One panel", "One panel, grouped", "Two panels", "Choose categories for the side panel above.", "Group categories", "Lock HUD position", "No visible stats" },
+        deDE = { "Ausrichten: %s", "Ein Panel", "Ein Panel, gruppiert", "Zwei Panels", "Wähle oben Kategorien für das Seitenpanel.", "Kategorien gruppieren", "HUD-Position sperren", "Keine sichtbaren Werte" },
+        esES = { "Alinear: %s", "Un panel", "Un panel, agrupado", "Dos paneles", "Elige arriba las categorías del panel lateral.", "Agrupar categorías", "Bloquear posición del HUD", "Sin estadísticas visibles" },
+        frFR = { "Aligner : %s", "Un panneau", "Un panneau, groupé", "Deux panneaux", "Choisissez les catégories du panneau latéral ci-dessus.", "Grouper les catégories", "Verrouiller la position du HUD", "Aucune statistique visible" },
+        itIT = { "Allinea: %s", "Un pannello", "Un pannello, raggruppato", "Due pannelli", "Scegli sopra le categorie del pannello laterale.", "Raggruppa categorie", "Blocca posizione HUD", "Nessuna statistica visibile" },
+        koKR = { "정렬: %s", "패널 하나", "패널 하나, 유형별", "패널 두 개", "위에서 보조 패널에 표시할 유형을 선택하세요.", "유형별로 묶기", "HUD 위치 잠금", "표시할 능력치 없음" },
+        ptBR = { "Alinhar: %s", "Um painel", "Um painel, agrupado", "Dois painéis", "Escolha acima as categorias do painel lateral.", "Agrupar categorias", "Bloquear posição do HUD", "Sem atributos visíveis" },
+        ruRU = { "Выравнивание: %s", "Одна панель", "Одна панель с группами", "Две панели", "Выберите выше категории для боковой панели.", "Группировать категории", "Закрепить позицию HUD", "Нет видимых статов" },
+        zhCN = { "对齐：%s", "单面板", "单面板，按类别分组", "双面板", "在上方选择侧面板的类别。", "按类别分组", "锁定 HUD 位置", "没有可见属性" },
+        zhTW = { "對齊：%s", "單面板", "單面板，依類別分組", "雙面板", "在上方選擇側面板的類別。", "依類別分組", "鎖定 HUD 位置", "沒有顯示的屬性" },
+    }
+    strings.esMX = strings.esES
+    for locale, entries in pairs(strings) do
+        for index, key in ipairs(strings.enUS) do LABELS_BY_LOCALE[locale][key] = entries[index] end
+    end
+end
+
+function addon.hudLayout.BuildEditor(context, cursor, setup)
     local model, style = addon.hudLayout, addon.settingsDesign
-    local parent = context.layoutTab
+    local parent = context.layoutEditorParent
     CursorSection(cursor, "HUD Layout Editor")
     local editor = CreateFrame("Frame", "StatsProLayoutEditor", parent)
     local width = context.scrollChildWidth - 2 * cursor.padX
@@ -20967,11 +21088,12 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local pool, buttons, owner, activation, baseline = {}, {}, nil, nil, nil
     local draft, otherDraft, keepSide = model.Default(), model.Default(), false
     local side, selected, drag, rows, cells, pitch, rowHeight = false, nil, nil, {}, {}, 24, 24
-    local editorState = {}
+    local editorState = { routing = {}, committed = {} }
+    local route = context.layoutDraft
     local positions, sliders = {}, {}
     local previewBlocks
     local undo, otherUndo = {}, {}
-    local gapGesture, previewOnly, hudPreview
+    local gapGesture, previewOnly, hudPreview, secondPreview
     local fit = 1
     local alignmentColumn = "l"
     local hiddenCaption = {}
@@ -21004,10 +21126,11 @@ function addon.hudLayout.BuildEditor(context, cursor)
         text:SetJustifyH("LEFT")
         return text
     end
-    local alignmentLabel = caption("metadata", 0, -6, width - 266)
+    local alignmentLabel = caption("metadata", 244, -35, width - 244)
+    alignmentLabel:SetMaxLines(1)
     local help = caption("metadata", 0, -59, width)
     help:SetMaxLines(2)
-    local empty = caption("metadata", 12, -gridTop - 16, maxGridWidth - 24)
+    local empty = caption("metadata", 12, -16, maxGridWidth - 24, grid)
     local edges = {}
     local function addGridEdge(start, finish, x, y, vertical)
         local line = grid:CreateTexture(nil, "ARTWORK")
@@ -21079,7 +21202,21 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end
 
     local function writable()
-        return editor:IsVisible() and addon.profileRuntime.ReadCombatState() == false
+        return editor:IsVisible() and not addon.hudPresets.session
+            and addon.profileRuntime.ReadCombatState() == false
+    end
+
+    function editorState.routingChanged()
+        for _, key in ipairs(model.routingKeys) do
+            if editorState.routing[key] ~= editorState.committed[key] then return true end
+        end
+        return false
+    end
+
+    function editorState.restoreRouting()
+        for _, key in ipairs(model.routingKeys) do
+            editorState.routing[key] = editorState.committed[key]
+        end
     end
 
     local function syncOwner()
@@ -21088,10 +21225,20 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local stored, storedSide, independent = model.DecodePanels(GetDB("hudLayout"))
         if not stored then stored, storedSide = model.Default(), model.Default() end
         local fingerprint = model.EncodePanels(stored, storedSide, independent)
-        if not rawequal(current, owner) or contextActivation ~= activation or fingerprint ~= baseline then
+        local routingChanged = false
+        for _, key in ipairs(model.routingKeys) do
+            if editorState.committed[key] ~= cached[key] then routingChanged = true end
+        end
+        local contextChanged = not rawequal(current, owner) or contextActivation ~= activation
+        if contextChanged or fingerprint ~= baseline or routingChanged then
             owner, activation, baseline = current, contextActivation, fingerprint
             draft, otherDraft, keepSide = stored, storedSide, independent == true
-            selected, selectedCell, side = nil, nil, false
+            for _, key in ipairs(model.routingKeys) do editorState.committed[key] = cached[key] end
+            editorState.restoreRouting()
+            side = not contextChanged and side and cached.displayMode == "split"
+            if side then draft, otherDraft = otherDraft, draft end
+            selected, selectedCell = nil, nil
+            previewOnly = false
             alignmentColumn = "l"
             clearHistory()
             resetDrag()
@@ -21101,6 +21248,41 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end
 
     local refresh
+    function route:Get(key)
+        if owner then return editorState.routing[key] end
+        return GetDB(key)
+    end
+
+    function route:Set(key, value)
+        if not writable() or drag or cellDrag then return end
+        if syncOwner() then refresh(); return end
+        if not addon.dbRuntime.GetWritableSettings(false, key) then return end
+        if editorState.routing[key] == value then return end
+        finishGapGesture()
+        editorState.routing[key] = value
+        if key == "displayMode" then previewOnly = value == "split" end
+        refresh()
+    end
+
+    function editorState.stylePreview(preview, source)
+        if source.appliedFont and (preview.appliedFont ~= source.appliedFont
+            or preview.appliedSize ~= source.appliedSize or preview.appliedFontFlags ~= source.appliedFontFlags) then
+            local applied = true
+            for _, region in ipairs(preview:FontRegions()) do
+                if not addon.fontRuntime.setRegionFont(region, source.appliedFont,
+                    source.appliedSize, source.appliedFontFlags) then applied = false end
+            end
+            if applied then
+                preview.appliedFont, preview.appliedSize, preview.appliedFontFlags =
+                    source.appliedFont, source.appliedSize, source.appliedFontFlags
+                preview.cachedLabelW, preview.cachedRatingW, preview.cachedValueW = nil, nil, nil
+                preview.cachedLabelH, preview.cachedRatingH, preview.cachedValueH = nil, nil, nil
+            end
+        end
+        preview:ApplyTextAlpha(cached.textAlpha or 1)
+        preview.backgroundTexture:SetColorTexture(0, 0, 0, cached.panelBackgroundAlpha or 0)
+    end
+
     local outer = context.scrollFrame
     local function rememberPress(handle, x, y)
         press = { handle = handle, rowID = handle.rowID, key = handle.key, x = x, y = y }
@@ -21167,7 +21349,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local function refreshAlignment()
         local coinSelected = selectedCell and selectedCell.id == "showRepairCost" and selectedCell.key == "v"
         local column = alignmentColumn == "r" and not cached.showRating and "Values" or columnNames[alignmentColumn]
-        alignmentLabel:SetText(L(coinSelected and "Repair" or column))
+        alignmentLabel:SetText(string.format(L("Align: %s"), L(coinSelected and "Repair" or column)))
         local alignment = model.ColumnAlignment(draft, alignmentColumn)
         for key, direction in pairs({ alignLeft = "LEFT", alignCenter = "CENTER", alignRight = "RIGHT" }) do
             local button = buttons[key]
@@ -21460,17 +21642,92 @@ function addon.hudLayout.BuildEditor(context, cursor)
             and hasText(block.values[index]) == hasText(oldBlock.values[oldIndex])
     end
 
+    function editorState.presentPreview(source, mode, routing, showSections, labelStyle, measuredWidth, span, contentHeight)
+        hudPreview.frame:ClearAllPoints()
+        hudPreview.frame:SetPoint("TOPLEFT", grid, "TOPLEFT", 10, -8)
+        if secondPreview then secondPreview.frame:Hide() end
+        if editorState.previewCaptions then
+            for _, label in ipairs(editorState.previewCaptions) do label:Hide() end
+        end
+        if previewOnly and mode == "split" then
+            secondPreview = secondPreview or model.NewHUDPreview(grid, "StatsProLayoutHUDSidePreview")
+            local secondSource = side and mainPanel or defensivePanel
+            editorState.stylePreview(secondPreview, secondSource)
+            secondPreview.previewLayout = otherDraft
+            secondPreview.frame:SetScale(1)
+            local otherRows = model.CollectRows(previewBlocks, mode, routing, not side, otherDraft)
+            local otherBucket = NewRenderBucket()
+            otherBucket.cellLayout = true
+            model.BuildBucket(otherRows, showSections and labelStyle or nil, otherBucket)
+            RenderBucket(secondPreview, otherBucket)
+            local half = math.floor((maxGridWidth - 20) / 2)
+            local firstScale = math.min(source.frame:GetScale(), (half - 12) / math.max(measuredWidth, 1))
+            local secondScale = math.min(secondSource.frame:GetScale(),
+                (half - 12) / math.max(secondPreview.frame:GetWidth(), 1))
+            if not editorState.previewCaptions then
+                editorState.previewCaptions = {
+                    caption("metadata", 10, -5, half - 12, grid),
+                    caption("metadata", half + 20, -5, half - 12, grid),
+                }
+                for _, label in ipairs(editorState.previewCaptions) do label:SetMaxLines(2) end
+            end
+            local mainVisible = (not side and hudPreview.frame:IsShown()) or (side and secondPreview.frame:IsShown())
+            local sideVisible = (side and hudPreview.frame:IsShown()) or (not side and secondPreview.frame:IsShown())
+            editorState.previewCaptions[1]:SetText(L("Main Panel") .. (mainVisible and "" or "\n" .. L("No visible stats")))
+            editorState.previewCaptions[2]:SetText(L("Side Panel") .. (sideVisible and "" or "\n" .. L("No visible stats")))
+            for _, label in ipairs(editorState.previewCaptions) do label:Show() end
+            hudPreview.frame:SetPoint("TOPLEFT", grid, "TOPLEFT", side and half + 20 or 10, -25)
+            secondPreview.frame:ClearAllPoints()
+            secondPreview.frame:SetPoint("TOPLEFT", grid, "TOPLEFT", side and 10 or half + 20, -25)
+            hudPreview.frame:SetScale(firstScale)
+            secondPreview.frame:SetScale(secondScale)
+            span = maxGridWidth
+            contentHeight = math.max(hudPreview.frame:IsShown() and hudPreview.frame:GetHeight() * firstScale or 0,
+                secondPreview.frame:IsShown() and secondPreview.frame:GetHeight() * secondScale or 0) + 33
+        elseif previewOnly and hudPreview:IsShown() then
+            local scale = math.min(source.frame:GetScale(), (maxGridWidth - 20) / math.max(measuredWidth, 1))
+            hudPreview.frame:SetScale(scale)
+            span = measuredWidth * scale + 20
+            contentHeight = hudPreview.frame:GetHeight() * scale + 20
+        else
+            hudPreview.frame:Hide()
+        end
+        return span, contentHeight
+    end
+
+    function editorState.refreshRoutingControls(mode)
+        if route.refresh then route.refresh(mode) end
+    end
+
+    function editorState.refreshEditorSize(height)
+        if not gapGesture then
+            local top = previewOnly and 32 or gridTop
+            local editorHeight = top + height + (previewOnly and 0 or footerGap + footerHeight)
+            if grid:GetHeight() ~= height then grid:SetHeight(height) end
+            if editorState.gridTop ~= top then
+                grid:SetPoint("TOPLEFT", 0, -top)
+                editorState.gridTop = top
+            end
+            if editor:GetHeight() ~= editorHeight then editor:SetHeight(editorHeight) end
+        end
+        for _, region in ipairs({ buttons.alignLeft, buttons.alignCenter, buttons.alignRight,
+                alignmentLabel, footer }) do
+            if previewOnly then region:Hide() else region:Show() end
+        end
+    end
+
     refresh = function(blocks)
         if not editor:IsVisible() then return end
         if blocks then previewBlocks = blocks end
         syncOwner()
-        local mode = cached.displayMode or "flat"
+        local routing = editorState.routing
+        local mode = routing.displayMode or "flat"
         editorState.selectPanel(mode == "split" and side)
         previewBlocks = previewBlocks or BuildRenderBlocks()
         local labelStyle = NormalizeLabelStyle(cached.labelStyle)
-        local grouped = model.GroupsRows(mode, cached)
-        local showSections = model.ShowSections(mode, cached, labelStyle)
-        local nextRows = model.CollectRows(previewBlocks, mode, cached, side, draft)
+        local grouped = model.GroupsRows(mode, routing)
+        local showSections = model.ShowSections(mode, routing, labelStyle)
+        local nextRows = model.CollectRows(previewBlocks, mode, routing, side, draft)
         local dualNumbers = not addon.forever.enabled and IsDualColMode()
         local hasRatingColumn = not addon.forever.enabled and (cached.showRating or not cached.showPercentage)
         if drag or cellDrag then
@@ -21509,20 +21766,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         end
         hudPreview = hudPreview or model.NewHUDPreview(grid)
         local source = side and defensivePanel or mainPanel
-        if source.appliedFont and (hudPreview.appliedFont ~= source.appliedFont
-            or hudPreview.appliedSize ~= source.appliedSize or hudPreview.appliedFontFlags ~= source.appliedFontFlags) then
-            local applied = true
-            for _, region in ipairs(hudPreview:FontRegions()) do
-                if not addon.fontRuntime.setRegionFont(region, source.appliedFont,
-                    source.appliedSize, source.appliedFontFlags) then applied = false end
-            end
-            if applied then
-                hudPreview.appliedFont, hudPreview.appliedSize, hudPreview.appliedFontFlags =
-                    source.appliedFont, source.appliedSize, source.appliedFontFlags
-                hudPreview.cachedLabelW, hudPreview.cachedRatingW, hudPreview.cachedValueW = nil, nil, nil
-                hudPreview.cachedLabelH, hudPreview.cachedRatingH, hudPreview.cachedValueH = nil, nil, nil
-            end
-        end
+        editorState.stylePreview(hudPreview, source)
         -- Labels hidden on the HUD still identify draggable values in the grid.
         -- Reserve their space outside the measured HUD bounds used for cell moves.
         local captionWidth, captions = 0, nil
@@ -21557,8 +21801,6 @@ function addon.hudLayout.BuildEditor(context, cursor)
         hudPreview.editGeometry, hudPreview.editPositions = nil, nil
         hudPreview.frame:SetScale(1)
         hudPreview.frame:SetAlpha(previewOnly and 1 or 0)
-        hudPreview:ApplyTextAlpha(cached.textAlpha or 1)
-        hudPreview.backgroundTexture:SetColorTexture(0, 0, 0, cached.panelBackgroundAlpha or 0)
         local bucket = NewRenderBucket()
         bucket.cellLayout = true
         model.BuildBucket(rows, showSections and labelStyle or nil, bucket)
@@ -21576,25 +21818,17 @@ function addon.hudLayout.BuildEditor(context, cursor)
         rowHeight = math.max(22, sampleSize + 6)
         pitch = rowHeight + draft.rowGap
         local contentHeight = #cells > 0 and (#cells - 1) * pitch + rowHeight or 0
-        if previewOnly and hudPreview:IsShown() then
-            local scale = math.min(source.frame:GetScale(), (maxGridWidth - 20) / math.max(measuredWidth, 1))
-            hudPreview.frame:SetScale(scale)
-            span = measuredWidth * scale + 20
-            contentHeight = hudPreview.frame:GetHeight() * scale + 20
-        else
-            hudPreview.frame:Hide()
-        end
+        span, contentHeight = editorState.presentPreview(
+            source, mode, routing, showSections, labelStyle, measuredWidth, span, contentHeight)
         restingGridWidth = math.min(maxGridWidth, math.ceil(span))
         setGridWidth(restingGridWidth)
         for _, line in ipairs(edges) do
             if previewOnly or #cells == 0 then line:Hide() else line:Show() end
         end
-        local height = math.max(40, contentHeight)
+        local emptySide = mode == "split" and side and #rows == 0 and not previewOnly
+        local height = math.max(emptySide and 66 or 40, contentHeight)
         -- Keep a spacing slider in place while its thumb is under the pointer.
-        if not gapGesture and grid:GetHeight() ~= height then
-            grid:SetHeight(height)
-            editor:SetHeight(gridTop + height + footerGap + footerHeight)
-        end
+        editorState.refreshEditorSize(height)
         wipe(positions)
         for index, row in ipairs(cells) do
             if row.id then positions[row.id] = index end
@@ -21668,7 +21902,10 @@ function addon.hudLayout.BuildEditor(context, cursor)
         if selectedCell and not positions[selectedCell.id] then selectedCell = nil end
         highlightCells()
         help:SetText(previewOnly and "" or L("Drag a cell to move it. Drag the left grip to reorder rows."))
-        empty:SetText(#rows == 0 and L("No visible stats in this panel.") or "")
+        local emptyKey = mode == "split" and side and "Choose categories for the side panel above."
+            or "No visible stats in this panel."
+        empty:SetText(#rows == 0 and (not previewOnly or mode ~= "split") and L(emptyKey) or "")
+        if emptySide then buttons.categories:Show() else buttons.categories:Hide() end
         buttons.preview:SetText(L(previewOnly and "Edit Grid" or "HUD Preview"))
         for key, slider in pairs(sliders) do
             slider.sync(draft[key])
@@ -21678,11 +21915,18 @@ function addon.hudLayout.BuildEditor(context, cursor)
             alignmentColumn = "l"
         end
         refreshAlignment()
-        buttons.panel:SetText(L(side and "Side Panel" or "Main Panel"))
-        if mode == "split" then buttons.panel:Show() else buttons.panel:Hide() end
-        local dirty = editorState.encodeDrafts() ~= baseline
+        for _, key in ipairs({ "mainPanel", "panel" }) do
+            local button = buttons[key]
+            local selectedPanel = (key == "panel") == side
+            button.statsProButtonRole = selectedPanel and "primary" or "field"
+            style.RefreshShellButton(button)
+            if mode == "split" and not previewOnly then button:Show() else button:Hide() end
+        end
+        editorState.refreshRoutingControls(mode)
+        local dirty = editorState.encodeDrafts() ~= baseline or editorState.routingChanged()
         style.SetControlBlocked(buttons.undo, "dependency", #undo == 0)
         style.SetControlBlocked(buttons.apply, "dependency", not dirty, "message", "No layout changes to apply.")
+        style.SetControlBlocked(buttons.cancel, "dependency", not dirty)
     end
 
     local function action(key, label, x, y, w, callback, surface, skipHistory)
@@ -21710,8 +21954,14 @@ function addon.hudLayout.BuildEditor(context, cursor)
         previewOnly = not previewOnly
     end, nil, true)
 
-    action("panel", "Main Panel", width - 258, 0, 112, function()
-        editorState.selectPanel(not side)
+    action("mainPanel", "Main Panel", 0, 0, 108, function()
+        editorState.selectPanel(false)
+    end, nil, true)
+    action("panel", "Side Panel", 114, 0, 108, function()
+        editorState.selectPanel(true)
+    end, nil, true)
+    action("categories", "Side Panel Contains", 12, -gridTop - 35, 185, function()
+        outer:SetVerticalScroll(0)
     end, nil, true)
     ---@param key "rowGap"|"columnGap"
     local function spacingControl(key, title, x, max)
@@ -21790,31 +22040,52 @@ function addon.hudLayout.BuildEditor(context, cursor)
         draft = model.Default()
         selected, selectedCell = nil, nil
     end, footer)
-    action("apply", "Apply", width - 104, -45, 104, function()
+    action("cancel", "Cancel", width - 218, -29, 104, function()
+        draft, otherDraft, keepSide = model.DecodePanels(baseline)
+        if side then draft, otherDraft = otherDraft, draft end
+        editorState.restoreRouting()
+        selected, selectedCell, previewOnly = nil, nil, false
+        clearHistory()
+    end, setup, true)
+    action("apply", "Apply", width - 104, -29, 104, function()
+        if not addon.hudPresets.BeforeManualEdit("displayMode") or syncOwner() then return end
         local db = addon.dbRuntime.GetWritableSettings(true, "hudLayout")
         if not rawequal(db, owner) or not db then return end
         local encoded = editorState.encodeDrafts()
         local validated, _, independent = model.DecodePanels(encoded)
-        if encoded == baseline or not validated then return end
+        local geometryChanged = encoded ~= baseline
+        if (not geometryChanged and not editorState.routingChanged()) or not validated then return end
         local previous, oldBaseline = db.hudLayout, baseline
+        local previousRouting = {}
         local positionsBefore = addon.profileOps.CapturePositionFields(db)
-        local mainOrigin = mainPanel:CaptureLayoutOrigin()
-        local sideOrigin = defensivePanel:CaptureLayoutOrigin()
-        db.hudLayout = encoded ~= "" and encoded or nil
+        local mainOrigin = geometryChanged and mainPanel:CaptureLayoutOrigin()
+        local sideOrigin = geometryChanged and defensivePanel:CaptureLayoutOrigin()
+        if geometryChanged then db.hudLayout = encoded ~= "" and encoded or nil end
+        for _, key in ipairs(model.routingKeys) do
+            previousRouting[key] = rawget(db, key)
+            if editorState.routing[key] ~= editorState.committed[key] then db[key] = editorState.routing[key] end
+            editorState.committed[key] = editorState.routing[key]
+        end
         baseline = encoded
         local applied, reanchored = pcall(function()
             CacheSettings()
             if not addon:RunUpdateStatsSafe() then return false end
             mainPanel:PreserveLayoutOrigin(mainOrigin, db)
             defensivePanel:PreserveLayoutOrigin(sideOrigin, db)
+            addon.panelEditRuntime.Refresh()
             return true
         end)
         if not applied or not reanchored then
             db.hudLayout, baseline = previous, oldBaseline
+            for _, key in ipairs(model.routingKeys) do db[key] = previousRouting[key] end
             addon.profileOps.RestorePositionFields(db, positionsBefore)
             if mainOrigin then pcall(mainPanel.LoadPosition, mainPanel) end
             if sideOrigin then pcall(defensivePanel.LoadPosition, defensivePanel) end
-            if pcall(CacheSettings) then addon:RunUpdateStatsSafe() end
+            if pcall(CacheSettings) then
+                for _, key in ipairs(model.routingKeys) do editorState.committed[key] = cached[key] end
+                addon:RunUpdateStatsSafe()
+                pcall(addon.panelEditRuntime.Refresh)
+            end
             PrintMsg(L("Could not apply the HUD layout."))
         else
             previewOnly = false
@@ -21822,8 +22093,9 @@ function addon.hudLayout.BuildEditor(context, cursor)
             if not keepSide then otherDraft = model.Decode(encoded) end
             resetDrag()
             clearHistory()
+            addon.hudPresets.RefreshUI()
         end
-    end, footer, true)
+    end, setup, true)
     style.RegisterMutationControl(buttons.apply)
     editor:SetScript("OnShow", function() refresh(BuildRenderBlocks()) end)
     editor:SetScript("OnHide", function()
@@ -21847,71 +22119,81 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     --[[ ===== LAYOUT TAB ===== ]]
     local tab = context.layoutTab
     local layoutDropdownRows = context.layoutDropdownRows
-    local editor, editorTop = addon.hudLayout.BuildEditor(context, NewCursor(tab, 12, -8))
+    local style = self.settingsDesign
+    local setup = CreateFrame("Frame", "StatsProLayoutSetup", tab)
+    setup:SetPoint("TOPLEFT", 12, -8)
+    setup:SetWidth(context.scrollChildWidth - 24)
+    setup:SetHeight(66)
+    local route = {}
+    function route.Get(_, key) return GetDB(key) end
+    context.layoutDraft = route
+    local modeCursor = NewCursor(setup, 0, 0)
+    local displayModes = {
+        { value = "flat", label = "Flat", layoutMode = "flat" },
+        { value = "sectioned", label = "Sectioned", layoutMode = "sectioned" },
+        { value = "split", label = "Split", layoutMode = "split" },
+    }
+    local modeDropdown = self.settingsUI.CreateSimpleDropdownRow(setup, layoutDropdownRows,
+        "StatsProDisplayModeDropdown", "Display Mode:", displayModes, modeCursor,
+        function() return route:Get("displayMode") end,
+        function(value)
+            CloseDropDownMenus()
+            route:Set("displayMode", value)
+        end)
+    local summary = setup:CreateFontString(nil, "OVERLAY")
+    style.ApplyTextRole(summary, "metadata")
+    summary:SetPoint("TOPLEFT", 0, -33)
+    summary:SetWidth(setup:GetWidth() - 230)
+    summary:SetJustifyH("LEFT")
+    summary:SetWordWrap(true)
+    summary:SetMaxLines(2)
+    local categories = CreateFrame("Frame", "StatsProLayoutCategories", setup)
+    categories:SetPoint("TOPLEFT", 0, -62)
+    categories:SetSize(setup:GetWidth(), 129)
+    local categoryCursor = NewCursor(categories, 0, 0)
+    CursorSection(categoryCursor, "Side Panel Contains")
+    local splitChecks = {}
+    local groups = {
+        { "Character", "Character" }, { "Offensive", "Offensive" },
+        { "Defensive", "Defensive" }, { "Tertiary", self.forever.enabled and "Utility" or "Tertiary" },
+        { "ItemLevel", "Item Level" }, { "Durability", "Durability" }, { "RepairCost", "Repair Cost" },
+        { "SectionHeaders", "Group categories" },
+    }
+    for index, group in ipairs(groups) do
+        local x = (index - 1) % 2 * math.floor(setup:GetWidth() / 2)
+        local y = categoryCursor.y - math.floor((index - 1) / 2) * 24
+        local key = "split" .. group[1]
+        local cb = CreateCheckbox(categories, "StatsProSplit" .. group[1] .. "Check",
+            group[2], key, x, y, nil, math.floor(setup:GetWidth() / 2) - 30, route)
+        splitChecks[key] = cb
+    end
+    local editorContainer = CreateFrame("Frame", nil, tab)
+    editorContainer:SetPoint("TOPLEFT", setup, "BOTTOMLEFT", -12, -8)
+    editorContainer:SetWidth(context.scrollChildWidth)
+    editorContainer:SetHeight(1)
+    context.layoutEditorParent = editorContainer
+    local editor, editorTop = addon.hudLayout.BuildEditor(context, NewCursor(editorContainer, 12, 0), setup)
+    tab.statsProSections = tab.statsProSections or {}
+    for _, container in ipairs({ categories, editorContainer }) do
+        for _, section in ipairs(container.statsProSections or {}) do
+            tinsert(tab.statsProSections, section)
+        end
+    end
     local layoutTab = CreateFrame("Frame", nil, tab)
     layoutTab:SetPoint("TOPLEFT", editor, "BOTTOMLEFT", -12, -8)
     layoutTab:SetWidth(context.scrollChildWidth)
     local cd = NewCursor(layoutTab, 12, 0)
-    local splitBlockChecks = {}
-    local function ApplySplitBlockChecksEnabled()
-        local enabled = GetDB("displayMode") == "split"
-        for _, cb in ipairs(splitBlockChecks) do
-            SetCheckboxEnabled(cb, enabled, "Split")
-        end
-    end
 
-    -- Frame & Position section: panel-level container settings (visibility, lock, layout
-    -- mode, scale, update rate). Most-used controls; sits at top.
     CursorSection(cd, "Frame & Position")
     do
         local rowY = cd.y
-        -- WHY: master visibility toggle. Hides both panels without losing settings.
-        -- OnClick already runs CacheSettings + UpdateStats; UpdateStats checks cached.isVisible
-        -- and Hides both panels. Slash equivalents: /ss show, /ss hide, /ss toggle.
         CreateCheckbox(layoutTab, "StatsProVisibleCheck",
-            "Show Stats Panel", "isVisible", cd.padX, rowY, nil, 140)
+            "Show Stats Panel", "isVisible", cd.padX, rowY, nil, 164)
         CreateCheckbox(layoutTab, "StatsProLockCheck",
-            "Lock Frames", "isLocked", cd.padX + CONFIG_COL_OFFSET, rowY, function()
+            "Lock HUD position", "isLocked", cd.padX + CONFIG_COL_OFFSET, rowY, function()
                 addon.panelEditRuntime.Refresh()
-            end, 140)
+            end, 164)
         cd.y = rowY - 26
-
-        local DISPLAY_MODES = {
-            { value = "flat",      label = "Flat" },
-            { value = "sectioned", label = "Sectioned" },
-            { value = "split",     label = "Split" },
-        }
-        self.settingsUI.CreateSimpleDropdownRow(
-            layoutTab,
-            layoutDropdownRows,
-            "StatsProDisplayModeDropdown",
-            "Display Mode:",
-            DISPLAY_MODES,
-            cd,
-            function() return GetDB("displayMode") end,
-            function(value, opt, dropdown)
-                if not addon.hudPresets.BeforeManualEdit("displayMode") then
-                    CloseDropDownMenus()
-                    return false
-                end
-                local db = self.dbRuntime.GetWritableSettings(true)
-                if not db then
-                    CloseDropDownMenus()
-                    return false
-                end
-                db.displayMode = value
-                CacheSettings()
-                UIDropDownMenu_SetText(dropdown, L(opt.label))
-                ApplySplitBlockChecksEnabled()
-                CloseDropDownMenus()
-                addon:RunUpdateStatsSafe()
-                addon.panelEditRuntime.Refresh()
-                addon.hudPresets.RefreshUI()
-            end)
-        splitBlockChecks[#splitBlockChecks + 1] = CreateCheckbox(layoutTab,
-            "StatsProSplitSectionHeadersCheck", "Group Split panels by category",
-            "splitSectionHeaders", cd.padX, cd.y, nil, context.scrollChildWidth - 2 * cd.padX - 32)
-        CursorAdvance(cd, 24)
     end
 
     -- Scale slider — panel-level visual scale. Grouped with Frame & Position because it
@@ -21921,42 +22203,6 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         function(value)
             return pcall(SetAllPanelsScale, value)
         end)
-
-    -- Refresh rate slider — controls how often stat values recompute (seconds).
-    -- Lower = smoother but more CPU; higher = less CPU but values lag behind gear/buff swaps.
-    -- Grouped with Frame & Position (panel update rate, not a text/i18n concern).
-    CreateConfigSlider(layoutTab, "StatsProRefreshSlider", "Refresh Rate (sec):", "updateInterval", cd,
-        0.1, 1.0, 0.05, "0.1s", "1.0s", "%.2f",
-        function()
-            RunCoalesced("updateInterval", 0.05, CacheSettings)
-        end)
-
-    CursorGap(cd, 4)
-
-    CursorSection(cd, "Side Panel Contains")
-    do
-        local rowY = cd.y
-        local function AddSplitCheck(name, label, key, x, y)
-            local cb = CreateCheckbox(layoutTab, name, label, key, x, y)
-            splitBlockChecks[#splitBlockChecks + 1] = cb
-            return cb
-        end
-        AddSplitCheck("StatsProSplitCharacterCheck",  "Character",    "splitCharacter",  cd.padX,                       rowY)
-        AddSplitCheck("StatsProSplitItemLevelCheck",  "Item Level",   "splitItemLevel",  cd.padX + CONFIG_COL_OFFSET, rowY)
-        cd.y = rowY - 26
-        AddSplitCheck("StatsProSplitOffensiveCheck",  "Offensive",    "splitOffensive",  cd.padX,                       cd.y)
-        AddSplitCheck("StatsProSplitTertiaryCheck",   addon.forever.enabled and "Utility" or "Tertiary",     "splitTertiary",   cd.padX + CONFIG_COL_OFFSET, cd.y)
-        CursorAdvance(cd, 22)
-        AddSplitCheck("StatsProSplitDefensiveCheck",  "Defensive",    "splitDefensive",  cd.padX,                       cd.y)
-        AddSplitCheck("StatsProSplitDurabilityCheck", "Durability",   "splitDurability", cd.padX + CONFIG_COL_OFFSET, cd.y)
-        CursorAdvance(cd, 22)
-        AddSplitCheck("StatsProSplitRepairCheck",     "Repair Cost",  "splitRepairCost", cd.padX,                       cd.y)
-        CursorAdvance(cd, 22)
-        ApplySplitBlockChecksEnabled()
-        PushRefresher(ApplySplitBlockChecksEnabled)
-    end
-
-    CursorGap(cd, 6)
 
     -- Value Display covers rated-stat column visibility plus label presentation for all
     -- normal HUD rows.
@@ -22023,19 +22269,71 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         "Match Value Color to Stat", "matchValueColorToStat", cd.padX, cd.y)
     CursorAdvance(cd, 22)
 
+    local advanced = style.CreateShellButton(layoutTab, "StatsProLayoutAdvanced", "field")
+    advanced:SetPoint("TOPLEFT", cd.padX, cd.y)
+    advanced:SetSize(168, 25)
+    CursorAdvance(cd, 25)
+    local refreshSlider, refreshLabel = CreateConfigSlider(layoutTab, "StatsProRefreshSlider",
+        "Refresh Rate (sec):", "updateInterval", cd,
+        0.1, 1.0, 0.05, "0.1s", "1.0s", "%.2f",
+        function()
+            RunCoalesced("updateInterval", 0.05, CacheSettings)
+        end)
+
     AlignSwatchColumn(layoutDropdownRows, CONFIG_DROPDOWN_GAP)
     for _, section in ipairs(layoutTab.statsProSections or {}) do
         tinsert(tab.statsProSections, section)
     end
     local lowerHeight = CursorUsed(cd)
-    layoutTab:SetHeight(lowerHeight)
     local function resizeLayoutTab()
-        tab.contentHeight = editorTop + editor:GetHeight() + 8 + lowerHeight
+        layoutTab:SetHeight(lowerHeight)
+        editorContainer:SetHeight(editorTop + editor:GetHeight())
+        tab.contentHeight = 24 + setup:GetHeight() + editorTop + editor:GetHeight() + lowerHeight
         tab:SetHeight(tab.contentHeight)
         if tab:IsVisible() then self.settingsUI.RefreshActiveScroll() end
     end
+    local fullHeight = lowerHeight
+    local function refreshAdvanced()
+        local expanded = advanced.statsProExpanded == true
+        advanced:SetText(L("Advanced") .. (expanded and "  -" or "  +"))
+        if expanded then
+            refreshSlider:Show()
+            refreshLabel:Show()
+        else
+            refreshSlider:Hide()
+            refreshLabel:Hide()
+        end
+        lowerHeight = expanded and fullHeight or fullHeight - 52
+        resizeLayoutTab()
+    end
+    advanced:SetScript("OnClick", function()
+        advanced.statsProExpanded = not advanced.statsProExpanded
+        refreshAdvanced()
+    end)
+    function route.refresh(mode)
+        local split = mode == "split"
+        local description = split and "Two panels" or mode == "sectioned" and "One panel, grouped" or "One panel"
+        summary:SetText(L(description))
+        for _, option in ipairs(displayModes) do
+            if option.value == mode then UIDropDownMenu_SetText(modeDropdown, L(option.label)); break end
+        end
+        for key, cb in pairs(splitChecks) do
+            cb:SetChecked(route:Get(key) == true)
+            SetCheckboxEnabled(cb, split, "Split")
+            style.RefreshControl(cb)
+        end
+        if split then categories:Show() else categories:Hide() end
+        local height = split and 66 + categories:GetHeight() or 66
+        if setup:GetHeight() ~= height then
+            setup:SetHeight(height)
+            resizeLayoutTab()
+        end
+    end
+    PushLocalizedLabel(function() route.refresh(route:Get("displayMode")) end)
+    PushLocalizedLabel(refreshAdvanced)
     editor:HookScript("OnSizeChanged", resizeLayoutTab)
-    resizeLayoutTab()
+    route.refresh(route:Get("displayMode"))
+    refreshAdvanced()
 end
 
 -- Optional account preference; invalid entries never become font paths or writes.
@@ -22194,6 +22492,8 @@ function addon.settingsUI.fontPicker.RefreshCaption(self)
         picker.Populate(self, true)
         picker.SchedulePendingRetry(self, picker.retryGeneration, 1)
     end
+    local context = self.settingsUI.context
+    if context and context.refreshAppearanceSample then context.refreshAppearanceSample() end
 end
 
 function addon.settingsUI.fontPicker.Preview(self, path)
@@ -22564,7 +22864,7 @@ function addon.settingsUI.fontPicker.SchedulePendingRetry(self, generation, atte
     end)
 end
 
-function addon.settingsUI.fontPicker.Show(self)
+function addon.settingsUI.fontPicker.Show(self, anchor)
     self.settingsUI.dropdownMenu.Hide(self)
     local picker = self.settingsUI.fontPicker
     if not picker.initialized then
@@ -22580,13 +22880,26 @@ function addon.settingsUI.fontPicker.Show(self)
     self.windowLayers.Attach(self, picker.frame, 50)
     self.windowLayers.Focus(self)
     local dropdown = picker.dropdown
-    local button = _G["StatsProFontDropdownButton"] or dropdown.Button
+    local button = anchor or _G["StatsProFontDropdownButton"] or dropdown.Button
     self.settingsDesign.FitRootFrame(picker.frame)
     picker.frame:ClearAllPoints()
-    if button then
-        picker.frame:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
+    local relative = button or dropdown
+    local inset = button and 0 or 16
+    local bottom = type(relative.GetBottom) == "function" and relative:GetBottom()
+    local top = type(relative.GetTop) == "function" and relative:GetTop()
+    local viewportHeight = self.settingsDesign.ReadUIParentHeight()
+    local above = false
+    if viewportHeight and IsFiniteNumber(bottom) and IsFiniteNumber(top) then
+        local anchorScale = relative:GetEffectiveScale()
+        local roomBelow = bottom * anchorScale
+        local roomAbove = viewportHeight * UIParent:GetEffectiveScale() - top * anchorScale
+        local pickerHeight = (picker.frame:GetHeight() + 2) * picker.frame:GetEffectiveScale()
+        above = roomBelow < pickerHeight and roomAbove > roomBelow
+    end
+    if above then
+        picker.frame:SetPoint("BOTTOMLEFT", relative, "TOPLEFT", inset, 2)
     else
-        picker.frame:SetPoint("TOPLEFT", dropdown, "BOTTOMLEFT", 16, -2)
+        picker.frame:SetPoint("TOPLEFT", relative, "BOTTOMLEFT", inset, -2)
     end
 
     self.profileUI.CancelSpecialFrameRestore("StatsProConfigFrame")
@@ -22760,6 +23073,82 @@ function addon.settingsUI.localization.CommitPreview(self)
     if restoreFont then self.fontRuntime.RestoreCommittedPreviewFont() end
 end
 
+do
+    local labels = {
+        enUS = { "HUD text sample", "Text Size:", "Language applies to all characters.", "Choose a compatible font" },
+        deDE = { "HUD-Textvorschau", "Textgröße:", "Die Sprache gilt für alle Charaktere.", "Passende Schrift wählen" },
+        esES = { "Muestra de texto del HUD", "Tamaño del texto:", "El idioma se aplica a todos los personajes.", "Elegir una fuente compatible" },
+        frFR = { "Aperçu du texte du HUD", "Taille du texte :", "La langue s’applique à tous les personnages.", "Choisir une police compatible" },
+        itIT = { "Esempio di testo dell’HUD", "Dimensione del testo:", "La lingua si applica a tutti i personaggi.", "Scegli un font compatibile" },
+        koKR = { "HUD 텍스트 예시", "텍스트 크기:", "언어 설정은 모든 캐릭터에 적용됩니다.", "호환되는 글꼴 선택" },
+        ptBR = { "Amostra de texto do HUD", "Tamanho do texto:", "O idioma se aplica a todos os personagens.", "Escolher uma fonte compatível" },
+        ruRU = { "Образец текста HUD", "Размер текста:", "Язык применяется ко всем персонажам.", "Выбрать совместимый шрифт" },
+        zhCN = { "HUD 文字示例", "文字大小：", "语言设置适用于所有角色。", "选择兼容字体" },
+        zhTW = { "HUD 文字範例", "文字大小：", "語言設定適用於所有角色。", "選擇相容字型" },
+    }
+    labels.esMX = labels.esES
+    for locale, values in pairs(labels) do
+        for index, key in ipairs(labels.enUS) do LABELS_BY_LOCALE[locale][key] = values[index] end
+    end
+end
+
+function addon.settingsUI.BuildAppearanceSample(self, context, parent, cursor)
+    local caption = parent:CreateFontString(nil, "OVERLAY")
+    self.settingsDesign.ApplyTextRole(caption, "metadata")
+    caption:SetPoint("TOPLEFT", cursor.padX, cursor.y)
+    PushLocalizedLabel(function() caption:SetText(L("HUD text sample")) end)
+
+    local sample = CreateFrame("Frame", "StatsProAppearanceSample", parent)
+    sample:SetPoint("TOPLEFT", cursor.padX, cursor.y - 17)
+    sample:SetPoint("TOPRIGHT", -cursor.padX, cursor.y - 17)
+    sample:SetHeight(44)
+    local surface = self.settingsDesign.CreateTextureSurface(sample, "raised")
+    surface:SetAllPoints(sample)
+    local background = sample:CreateTexture(nil, "ARTWORK")
+    background:SetPoint("TOPLEFT", 1, -1)
+    background:SetPoint("BOTTOMRIGHT", -1, 1)
+    local text = sample:CreateFontString("StatsProAppearanceSampleText", "OVERLAY", "GameFontNormal")
+    text:SetPoint("LEFT", 8, 0)
+    text:SetPoint("RIGHT", -8, 0)
+    text:SetJustifyH("CENTER")
+    text:SetWordWrap(false)
+    text:SetMaxLines(1)
+    local runtime = self.fontRuntime
+    local fontObject = runtime.getOwnedFontObject("appearanceSample")
+    if self.__statsproSmoke == true then
+        context.frame.appearanceSample = { text = text, background = background }
+    end
+
+    local shownFont, shownSize, shownFlags
+    local function refresh()
+        -- Use only the panel's applied font metadata. Fixed example text never
+        -- reads live stats, even while the game restricts the HUD's data.
+        local font, size, flags = mainPanel.appliedFont, mainPanel.appliedSize, mainPanel.appliedFontFlags
+        if not font then return end
+        if shownFont ~= font or shownSize ~= size or shownFlags ~= flags then
+            local inherited = fontObject and runtime.setOwnedFont(fontObject, nil, font, size, flags)
+                and runtime.attachOwnedFontObject(text, fontObject)
+                and runtime.matchesAppliedFont(text, font, size, flags)
+            if not inherited and not runtime.setRegionFont(text, font, size, flags) then
+                return
+            end
+            shownFont, shownSize, shownFlags = font, size, flags
+        end
+        local colors = cached.colorStrings
+        local labelColor = colors.durability or "ffffff"
+        local valueColor = cached.useAutoColorDurability and RGBToHex(ComputeDurabilityColor(95)) or labelColor
+        text:SetText(string.format("|cff%s%s:|r %s", labelColor, L("Durability"),
+            (FmtColorPct(valueColor, 95))))
+        text:SetAlpha(cached.textAlpha or 1)
+        background:SetColorTexture(0, 0, 0, cached.panelBackgroundAlpha or 0)
+    end
+    context.refreshAppearanceSample = refresh
+    PushLocalizedLabel(refresh)
+    PushRefresher(refresh)
+    cursor.y = cursor.y - 67
+    return refresh
+end
+
 function addon.settingsUI.BuildAppearanceTab(self, context)
     --[[ ===== APPEARANCE TAB (Lua var: displayTab) ===== ]]
     local displayTab = context.displayTab
@@ -22879,6 +23268,8 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
     appearanceBody:SetPoint("TOPLEFT", displayTab, "TOPLEFT", 0, 0)
     appearanceBody:SetPoint("TOPRIGHT", displayTab, "TOPRIGHT", 0, 0)
     cd = NewCursor(appearanceBody, 12, -4)
+    local refreshSample = self.settingsUI.BuildAppearanceSample(self, context, appearanceBody, cd)
+    local updateAppearanceHeight
 
     -- Typography section: text rendering (font face + size).
     CursorSection(cd, "Typography")
@@ -22917,13 +23308,13 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         cd.y = rowY - 32
     end
 
-    -- Font Size slider — text rendering size. Naturally pairs with Font dropdown above.
+    -- Text Size slider — text rendering size. Naturally pairs with Font dropdown above.
     -- ReflowAllPanels (not UpdateStats) for the same reason as font picker: size change
     -- updates measurements and inline coin sizes from cached content. Slider fires
     -- OnValueChanged per step-tick during drag (8→9→...→32 = up to 25 events), preserving
     -- live visual preview because this control is adjusted rarely but benefits hugely
     -- from immediate feedback.
-    CreateConfigSlider(appearanceBody, "StatsProFontSlider", "Font Size:", "fontSize", cd,
+    CreateConfigSlider(appearanceBody, "StatsProFontSlider", "Text Size:", "fontSize", cd,
         8, 32, 1, "8", "32", "%d",
         function()
             local applied = self.fontRuntime.applyCommittedTextStyle(
@@ -22937,37 +23328,7 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
             return applied
         end)
 
-    -- Text Opacity slider — adjust panel text transparency. Stored as INT 25-100 in DB
-    -- (matches CreateConfigSlider's format-string contract); cached as float 0.25-1.0
-    -- for SetAlpha. Default 100 = zero behavior change for existing users.
-    CreateConfigSlider(appearanceBody, "StatsProTextAlphaSlider", "Text Opacity:", "textAlpha", cd,
-        25, 100, 5, "25%", "100%", "%d%%",
-        function(value)
-            cached.textAlpha = value / 100
-            ApplyTextAlphaToAllPanels(cached.textAlpha)
-        end)
-
     CursorGap(cd, 4)
-    CursorSection(cd, "Readability")
-    self.settingsUI.CreateSimpleDropdownRow(
-        appearanceBody,
-        displayDropdownRows,
-        "StatsProTextOutlineDropdown",
-        "Text Outline:",
-        self.readabilityConfig.textOutlineOptions,
-        cd,
-        self.readabilityConfig.getTextOutlineStyle,
-        self.readabilityConfig.selectTextOutlineStyle)
-
-    CreateConfigSlider(appearanceBody, "StatsProPanelBackgroundSlider", "Panel Background:", "panelBackgroundAlpha", cd,
-        0, 80, 5, "0%", "80%", "%d%%",
-        self.readabilityConfig.changePanelBackgroundAlpha)
-
-    CursorGap(cd, 4)
-
-    -- Localization section. Always shown — useful even on enUS for screenshot-locale
-    -- picks (中文 / 한국어). Placed at bottom: typically set once on install and
-    -- never revisited.
     CursorSection(cd, "Localization")
     do
         local rowY = cd.y
@@ -23086,6 +23447,11 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
 
         -- 24 + cd.gap (6) = 30 effective; matches Display Mode dropdown row pattern.
         CursorAdvance(cd, 24)
+        local languageScope = appearanceBody:CreateFontString(nil, "OVERLAY")
+        self.settingsDesign.ApplyTextRole(languageScope, "metadata")
+        languageScope:SetPoint("TOPLEFT", cd.padX, cd.y)
+        PushLocalizedLabel(function() languageScope:SetText(L("Language applies to all characters.")) end)
+        CursorAdvance(cd, 14)
 
         local langWarn = appearanceBody:CreateFontString(nil, "OVERLAY")
         addon.settingsDesign.StyleWarning(appearanceBody, langWarn)
@@ -23100,12 +23466,23 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         langWarn:SetText("")
         if self.__statsproSmoke == true then ownerFrame.languageWarning = langWarn end
 
+        local chooseFont = self.settingsDesign.CreateShellButton(
+            appearanceBody, "StatsProChooseCompatibleFont", "field")
+        chooseFont:SetPoint("TOPLEFT", cd.padX, cd.y - langWarnHeight - 10)
+        chooseFont:SetSize(250, 26)
+        PushLocalizedLabel(function() chooseFont:SetText(L("Choose a compatible font")) end)
+        chooseFont:SetScript("OnClick", function()
+            self.settingsUI.fontPicker.Show(self, chooseFont)
+        end)
+        chooseFont:Hide()
+
         context.refreshLanguageWarning = function()
             local active = ResolveActiveLocale()
             local req    = LOCALE_GLYPH_REQ[active] or GLYPH_LATIN
             if FontSupports(self.fontRuntime.preferredPath(), req, active) then
                 langWarn:SetText("")
                 addon.settingsDesign.SetWarningVisible(langWarn, false)
+                chooseFont:Hide()
             else
                 local requirementLabel = L(
                     addon.fontRuntime.GlyphRequirementLabelKey(req))
@@ -23113,6 +23490,10 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
                     "|cffffaa44!|r The selected font may not render %s correctly. Pick a SharedMedia font with proper coverage."
                 ), requirementLabel))
                 addon.settingsDesign.SetWarningVisible(langWarn, true)
+                chooseFont:Show()
+            end
+            if updateAppearanceHeight then
+                updateAppearanceHeight(chooseFont:IsShown() and langWarnHeight + 42 or 0)
             end
         end
 
@@ -23124,11 +23505,6 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
             context.refreshLanguageWarning()
         end
         PushLocalizedLabel(RefreshLanguageControls)
-        -- WHY fixed two-line reservation: localized warnings wrap inside the padded
-        -- scroll content. Avoid GetStringHeight arithmetic because the measurement can
-        -- become secret-tainted when the active text contains restricted glyph data.
-        CursorAdvance(cd, langWarnHeight)
-
         -- Reset button: re-syncs both dropdown SetText and warning state.
         PushRefresher(RefreshLanguageControls)
 
@@ -23138,6 +23514,54 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
             dropdownX_base = cd.padX, dropdownY = rowY + CONFIG_DROPDOWN_Y_OFFSET, dropdownParent = appearanceBody,
         })
     end
+
+    -- Keep language reachable above the less frequent readability controls.
+    -- The latter move together when the compatibility warning opens or closes.
+    local readability = CreateFrame("Frame", nil, appearanceBody)
+    readability:SetWidth(scrollChildWidth)
+    local readabilityCursor = NewCursor(readability, 12, -4)
+    CursorSection(readabilityCursor, "Readability")
+    self.settingsUI.CreateSimpleDropdownRow(
+        readability,
+        displayDropdownRows,
+        "StatsProTextOutlineDropdown",
+        "Text Outline:",
+        self.readabilityConfig.textOutlineOptions,
+        readabilityCursor,
+        self.readabilityConfig.getTextOutlineStyle,
+        function(value, opt, dropdown)
+            local accepted = self.readabilityConfig.selectTextOutlineStyle(value, opt, dropdown)
+            if accepted then refreshSample() end
+            return accepted
+        end)
+
+    CreateConfigSlider(readability, "StatsProTextAlphaSlider", "Text Opacity:", "textAlpha", readabilityCursor,
+        25, 100, 5, "25%", "100%", "%d%%",
+        function(value)
+            cached.textAlpha = value / 100
+            ApplyTextAlphaToAllPanels(cached.textAlpha)
+            refreshSample()
+        end)
+    CreateConfigSlider(readability, "StatsProPanelBackgroundSlider", "Panel Background:", "panelBackgroundAlpha", readabilityCursor,
+        0, 80, 5, "0%", "80%", "%d%%",
+        function(value)
+            self.readabilityConfig.changePanelBackgroundAlpha(value)
+            refreshSample()
+        end)
+    local readabilityHeight = CursorUsed(readabilityCursor)
+    readability:SetHeight(readabilityHeight)
+    local presetUI = self.appearancePresets.ui
+    updateAppearanceHeight = function(warningHeight)
+        local bodyTop = cd.y - warningHeight
+        local bodyHeight = -bodyTop + readabilityHeight
+        if appearanceBody.contentHeight == bodyHeight then return end
+        readability:ClearAllPoints()
+        readability:SetPoint("TOPLEFT", 0, bodyTop)
+        appearanceBody.contentHeight = bodyHeight
+        appearanceBody:SetHeight(bodyHeight)
+        if presetUI.refreshLayout then self.appearancePresets.RefreshUI() end
+    end
+    context.refreshLanguageWarning()
 
     -- Keep the interactive fields independent of previewed label metrics so a
     -- font/language hover cannot move the menu underneath the pointer.
@@ -23153,17 +23577,16 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
     end
     AlignSwatchColumn(displayDropdownRows, CONFIG_DROPDOWN_GAP, fixedLabelWidth)
 
-    appearanceBody.contentHeight = CursorUsed(cd)
-    appearanceBody:SetHeight(appearanceBody.contentHeight)
     -- SYNC: shell/localization verification reads the tab-level section registry.
     -- The movable body owns these surfaces visually, but the tab remains their logical
     -- settings section owner.
-    for _, section in ipairs(appearanceBody.statsProSections or {}) do
-        displayTab.statsProSections = displayTab.statsProSections or {}
-        tinsert(displayTab.statsProSections, section)
+    for _, group in ipairs({ appearanceBody, readability }) do
+        for _, section in ipairs(group.statsProSections or {}) do
+            displayTab.statsProSections = displayTab.statsProSections or {}
+            tinsert(displayTab.statsProSections, section)
+        end
     end
     do
-        local presetUI = self.appearancePresets.ui
         if not presetUI then error("StatsPro appearance preset layout is incomplete") end
         presetUI.lowerBody = appearanceBody
         presetUI.refreshLayout = function(hasSession, warningVisible)
@@ -23414,8 +23837,8 @@ addon.settingsUI.dependentStatGroups = {
     },
 }
 
-function addon.settingsUI.BuildDependentStatGroup(self, parent, cursor, definition)
-    CursorSection(cursor, definition.section)
+function addon.settingsUI.BuildDependentStatGroup(self, parent, cursor, definition, discovery)
+    local group = discovery.begin(definition.section, definition.masterKey)
     local rowY = cursor.y
     local subControls = {}
     local function ApplySubControlsEnabled(masterOn)
@@ -23424,10 +23847,10 @@ function addon.settingsUI.BuildDependentStatGroup(self, parent, cursor, definiti
         end
     end
 
-    CreateCheckbox(parent, definition.masterName, definition.masterLabel,
+    group.master = CreateCheckbox(parent, definition.masterName, definition.masterLabel,
         definition.masterKey, cursor.padX, rowY,
         function(checked) ApplySubControlsEnabled(checked) end)
-    CreateCheckbox(parent, definition.hideZeroName, "Hide Zero Values",
+    group.hideZero = CreateCheckbox(parent, definition.hideZeroName, "Hide Zero Values",
         definition.hideZeroKey, cursor.padX + CONFIG_COL_OFFSET, rowY)
     cursor.y = rowY - 26
 
@@ -23440,6 +23863,7 @@ function addon.settingsUI.BuildDependentStatGroup(self, parent, cursor, definiti
             label, entry.key, entry.color,
             cursor.padX + (entry.column - 1) * CONFIG_COL_OFFSET,
             cursor.y - entry.row * rowPitch)
+        discovery.add(group, control, label, entry.key)
         self.settingsDesign.AttachStatDescription(control, label,
             self.settingsUI.retailStatDescriptions[entry.key], function(add)
                 self.settingsDesign.AddRetailStatDetails(entry.key, add)
@@ -23458,6 +23882,263 @@ function addon.settingsUI.BuildDependentStatGroup(self, parent, cursor, definiti
     PushRefresher(function()
         ApplySubControlsEnabled(GetBoolDB(definition.masterKey))
     end)
+end
+
+do
+    local translations = {
+        enUS = { "Search stats", "Only enabled", "No matching stats", "Clear filters" },
+        deDE = { "Werte suchen", "Nur aktivierte", "Keine passenden Werte", "Filter löschen" },
+        esES = { "Buscar estadísticas", "Solo activadas", "No hay estadísticas coincidentes", "Borrar filtros" },
+        frFR = { "Rechercher une statistique", "Activées uniquement", "Aucune statistique correspondante", "Effacer les filtres" },
+        itIT = { "Cerca statistiche", "Solo attive", "Nessuna statistica corrispondente", "Cancella filtri" },
+        koKR = { "능력치 검색", "활성 항목만", "일치하는 능력치 없음", "필터 지우기" },
+        ptBR = { "Pesquisar atributos", "Só ativados", "Nenhum atributo encontrado", "Limpar filtros" },
+        ruRU = { "Поиск характеристик", "Только включённые", "Характеристики не найдены", "Сбросить фильтры" },
+        zhCN = { "搜索属性", "仅已启用", "没有匹配的属性", "清除筛选" },
+        zhTW = { "搜尋屬性", "僅已啟用", "沒有符合的屬性", "清除篩選" },
+    }
+    translations.esMX = translations.esES
+    for locale, entries in pairs(translations) do
+        for index, key in ipairs(translations.enUS) do
+            LABELS_BY_LOCALE[locale][key] = entries[index]
+        end
+    end
+end
+
+do
+    local latin = {
+        ["à"]="a", ["á"]="a", ["â"]="a", ["ã"]="a", ["ä"]="a",
+        ["À"]="a", ["Á"]="a", ["Â"]="a", ["Ã"]="a", ["Ä"]="a",
+        ["è"]="e", ["é"]="e", ["ê"]="e", ["ë"]="e",
+        ["È"]="e", ["É"]="e", ["Ê"]="e", ["Ë"]="e",
+        ["ì"]="i", ["í"]="i", ["î"]="i", ["ï"]="i",
+        ["Ì"]="i", ["Í"]="i", ["Î"]="i", ["Ï"]="i",
+        ["ò"]="o", ["ó"]="o", ["ô"]="o", ["õ"]="o", ["ö"]="o",
+        ["Ò"]="o", ["Ó"]="o", ["Ô"]="o", ["Õ"]="o", ["Ö"]="o",
+        ["ù"]="u", ["ú"]="u", ["û"]="u", ["ü"]="u",
+        ["Ù"]="u", ["Ú"]="u", ["Û"]="u", ["Ü"]="u",
+        ["Ç"]="c", ["ç"]="c", ["Ñ"]="n", ["ñ"]="n",
+        ["Æ"]="ae", ["æ"]="ae", ["Œ"]="oe", ["œ"]="oe", ["ß"]="ss", ["ẞ"]="ss",
+    }
+    local uppercase = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
+    local lowercase = "абвгдеежзийклмнопрстуфхцчшщъыьэюя"
+    for index = 1, #uppercase, 2 do
+        latin[uppercase:sub(index, index + 1)] = lowercase:sub(index, index + 1)
+    end
+    latin["ё"] = "е"
+
+    -- ASCII case folding alone cannot find Cyrillic labels typed in uppercase.
+    -- Keep CJK and other characters intact while folding the supported alphabets.
+    function addon.settingsUI.StatsSearchKey(value)
+        return (addon.fontRuntime.asciiLower(value):gsub("[\194-\244][\128-\191]+", latin))
+    end
+end
+
+function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
+    local body, style = cursor.parent, self.settingsDesign
+    local groups = {}
+    local pad, top = cursor.padX, cursor.y
+    local fieldWidth = math.floor((context.scrollChildWidth - 2 * pad) * 0.53)
+    local surface = CreateFrame("Frame", nil, body)
+    surface:SetPoint("TOPLEFT", pad, top)
+    surface:SetSize(fieldWidth, 26)
+    style.CreateTextureSurface(surface, "raised"):SetAllPoints(surface)
+    local input = CreateFrame("EditBox", "StatsProStatsSearch", surface)
+    input:SetPoint("TOPLEFT", 9, -1)
+    input:SetPoint("BOTTOMRIGHT", -28, 1)
+    if input.SetAutoFocus then input:SetAutoFocus(false) end
+    if input.SetMaxLetters then input:SetMaxLetters(80) end
+    input:EnableMouse(true)
+    RegisterConfigFont(input, 11, nil, "transferInput")
+    input:SetText("")
+    local hint = surface:CreateFontString(nil, "OVERLAY")
+    style.ApplyTextRole(hint, "controlMetadata")
+    hint:SetPoint("LEFT", 9, 0)
+    hint:SetPoint("RIGHT", -28, 0)
+    hint:SetJustifyH("LEFT")
+    hint:SetWordWrap(false)
+    hint:SetMaxLines(1)
+    PushLocalizedLabel(function() hint:SetText(L("Search stats")) end)
+    local clear = CreateFrame("Button", "StatsProStatsSearchClear", surface)
+    style.StyleCloseButton(clear)
+    clear:SetPoint("RIGHT", -2, 0)
+    clear:SetSize(22, 22)
+    style.AttachTooltip(clear, function() return L("Clear filters") end)
+    local enabledName = "StatsProStatsOnlyEnabled"
+    local enabled = CreateFrame("CheckButton", enabledName, body, "UICheckButtonTemplate")
+    enabled:SetPoint("TOPLEFT", pad + fieldWidth + 18, top)
+    local enabledText = _G[enabledName .. "Text"]
+    enabledText:SetWidth(context.scrollChildWidth - 2 * pad - fieldWidth - 48)
+    enabledText:SetJustifyH("LEFT")
+    enabledText:SetWordWrap(false)
+    enabledText:SetMaxLines(1)
+    style.StyleCheckbox(enabled, enabledText, true)
+    PushLocalizedLabel(function() enabledText:SetText(L("Only enabled")) end)
+    CursorAdvance(cursor, 28)
+    local firstY = cursor.y
+    local empty = CreateFrame("Frame", "StatsProStatsNoMatches", body)
+    empty:SetPoint("TOPLEFT", pad, firstY)
+    empty:SetPoint("TOPRIGHT", -pad, firstY)
+    empty:SetHeight(22)
+    local emptyText = empty:CreateFontString(nil, "OVERLAY")
+    style.ApplyTextRole(emptyText, "controlMetadata")
+    emptyText:SetAllPoints(empty)
+    emptyText:SetJustifyH("LEFT")
+    PushLocalizedLabel(function() emptyText:SetText(L("No matching stats")) end)
+
+    local api = {}
+    function api.begin(label, masterKey)
+        local origin = cursor.y
+        CursorSection(cursor, label)
+        local group = { label = label, masterKey = masterKey, origin = origin, rows = {},
+            header = body.statsProSections[#body.statsProSections].surface }
+        groups[#groups + 1] = group
+        return group
+    end
+    function api.add(group, control, label, key, fullWidth, follows)
+        local _, relative, anchor, x, y = control:GetPoint()
+        -- FrameXML expands the shorthand anchor; the offline fixture keeps it.
+        if type(relative) == "number" then x, y = relative, anchor end
+        group.rows[#group.rows + 1] = {
+            control = control, label = label, key = key, x = x, y = y,
+            fullWidth = fullWidth, follows = follows,
+        }
+    end
+
+    local function show(frame, visible)
+        if not frame then return end
+        if visible then frame:Show() else frame:Hide() end
+    end
+    local function position(frame, x, y, header)
+        if not frame then return end
+        frame:ClearAllPoints()
+        if header then
+            frame:SetPoint("TOPLEFT", body, "TOPLEFT", x, y)
+            frame:SetPoint("TOPRIGHT", body, "TOPRIGHT", -pad, y)
+        else
+            frame:SetPoint("TOPLEFT", x, y)
+        end
+    end
+    local originalHeight, lastKey, lastEnabled
+    local aliases = { showCrit = "Critical Strike", showVersatility = "Versatility" }
+    local function matches(words, label)
+        local index = self.settingsUI.StatsSearchKey
+        local translated = index(L(label))
+        local english = index(label)
+        for _, word in ipairs(words) do
+            if not translated:find(word, 1, true) and not english:find(word, 1, true) then return false end
+        end
+        return true
+    end
+    local function update(force)
+        if not originalHeight then return end
+        local raw = input:GetText()
+        if addon.dbRuntime.IsCleanType(raw, "nil") then raw = "" end
+        if not addon.dbRuntime.IsCleanType(raw, "string") then return end
+        local query = self.settingsUI.StatsSearchKey(raw:match("^%s*(.-)%s*$"))
+        local only = enabled:GetChecked() == true
+        local filtered = only or query ~= ""
+        show(hint, raw == "" and not input:HasFocus())
+        show(clear, only or raw ~= "")
+        if not force and lastKey == query and lastEnabled == only then return end
+        lastKey, lastEnabled = query, only
+        local words = {}
+        for word in query:gmatch("%S+") do words[#words + 1] = word end
+        local y, found = firstY, false
+        for _, group in ipairs(groups) do
+            local masterOn = not group.masterKey or GetBoolDB(group.masterKey)
+            local sectionHit = filtered and matches(words, group.label)
+            local visibleRows, visibleKeys = {}, {}
+            for _, row in ipairs(group.rows) do
+                local rowEnabled = not only or (masterOn and GetBoolDB(row.key)
+                    and (not row.follows or GetBoolDB(row.follows)))
+                local rowHit = not filtered or (rowEnabled and (sectionHit or matches(words, row.label)
+                    or (aliases[row.key] and matches(words, aliases[row.key])) or visibleKeys[row.follows]))
+                if rowHit then
+                    visibleRows[#visibleRows + 1] = row
+                    visibleKeys[row.key] = true
+                end
+                show(row.control, rowHit)
+                show(row.control.statsProSwatch, rowHit)
+            end
+            local visible = #visibleRows > 0
+            show(group.header, visible)
+            show(group.master, visible)
+            show(group.hideZero, visible)
+            if not filtered then
+                position(group.header, pad, group.origin + 4, true)
+                position(group.master, pad, group.origin - 30)
+                position(group.hideZero, pad + CONFIG_COL_OFFSET, group.origin - 30)
+                for _, row in ipairs(visibleRows) do position(row.control, row.x, row.y) end
+            elseif visible then
+                found = true
+                position(group.header, pad, y + 4, true)
+                y = y - 30
+                if group.master then
+                    position(group.master, pad, y)
+                    position(group.hideZero, pad + CONFIG_COL_OFFSET, y)
+                    y = y - 26
+                end
+                local column = 0
+                for _, row in ipairs(visibleRows) do
+                    local wide = row.fullWidth or query ~= ""
+                    if wide and column == 1 then
+                        column, y = 0, y - 28
+                    end
+                    position(row.control, pad + column * CONFIG_COL_OFFSET, y)
+                    if wide or column == 1 then column, y = 0, y - 28 else column = 1 end
+                end
+                if column == 1 then y = y - 28 end
+                y = y - 8
+            end
+        end
+        show(empty, filtered and not found)
+        if not found then y = firstY - 24 end
+        local height = filtered and (-y + 16) or originalHeight
+        if body.contentHeight ~= height then
+            self.settingsUI.SaveActiveScroll()
+            local wasRestoring = context.restoringScroll
+            context.restoringScroll = true
+            body.contentHeight = height
+            body:SetHeight(height)
+            context.statsTab.contentHeight = math.abs(setup.bodyTop or setup.compactBodyTop) + height
+            context.statsTab:SetHeight(context.statsTab.contentHeight)
+            context.restoringScroll = wasRestoring
+            self.settingsUI.RefreshActiveScroll()
+        end
+    end
+
+    function api.finish(height)
+        originalHeight = height
+        input:SetScript("OnTextChanged", function() update(false) end)
+        input:SetScript("OnEditFocusGained", function() update(false) end)
+        input:SetScript("OnEditFocusLost", function() update(false) end)
+        input:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)
+        input:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
+        enabled:SetScript("OnClick", function()
+            style.RefreshControl(enabled)
+            update(false)
+        end)
+        clear:SetScript("OnClick", function()
+            enabled:SetChecked(false)
+            style.RefreshControl(enabled)
+            input:SetText("")
+            update(false)
+        end)
+        body:SetScript("OnHide", function() input:ClearFocus() end)
+        for _, group in ipairs(groups) do
+            local function afterClick()
+                if enabled:GetChecked() then update(true) end
+            end
+            if group.master then group.master:HookScript("OnClick", afterClick) end
+            for _, row in ipairs(group.rows) do row.control:HookScript("OnClick", afterClick) end
+        end
+        PushRefresher(function()
+            if lastEnabled then update(true) end
+        end)
+        PushLocalizedLabel(function() update(true) end)
+    end
+    return api
 end
 
 function addon.settingsUI.BuildStatsTab(self, context)
@@ -23498,22 +24179,25 @@ function addon.settingsUI.BuildStatsTab(self, context)
     end
 
     cs = NewCursor(statsBody, 12, -4)
+    local discovery = self.settingsUI.BuildStatsDiscovery(self, context, cs, setupUI)
 
     -- Character-sheet rows. Inline color swatches per row drive label color +
     -- matchValueColorToStat coloring.
     if not addon.forever.enabled then
-    CursorSection(cs, "Character")
+    local group = discovery.begin("Character")
     do
         local rowY = cs.y
         local leftRows, rightRows = {}, {}
         local control, sw, txt
         control, sw, txt = CreateCheckboxColor(statsBody, "StatsProMainStatCheck",
             "Show Main Stat", "showMainStat", "mainStat", cs.padX,                       rowY)
+        discovery.add(group, control, "Show Main Stat", "showMainStat")
         self.settingsDesign.AttachStatDescription(control, "Show Main Stat", self.settingsUI.retailStatDescriptions.showMainStat,
             function(add) self.settingsDesign.AddRetailStatDetails("showMainStat", add) end)
         leftRows[#leftRows + 1]   = { text = txt, swatch = sw }
         control, sw, txt = CreateCheckboxColor(statsBody, "StatsProStaminaCheck",
             "Stamina",   "showStamina",  "stamina",  cs.padX + CONFIG_COL_OFFSET, rowY)
+        discovery.add(group, control, "Stamina", "showStamina")
         self.settingsDesign.AttachStatDescription(control, "Stamina", self.settingsUI.retailStatDescriptions.showStamina,
             function(add) self.settingsDesign.AddRetailStatDetails("showStamina", add) end)
         rightRows[#rightRows + 1] = { text = txt, swatch = sw }
@@ -23525,17 +24209,17 @@ function addon.settingsUI.BuildStatsTab(self, context)
     CursorGap(cs, 6)
 
     self.settingsUI.BuildDependentStatGroup(
-        self, statsBody, cs, self.settingsUI.dependentStatGroups[1])
+        self, statsBody, cs, self.settingsUI.dependentStatGroups[1], discovery)
 
     CursorGap(cs, 6)
 
     self.settingsUI.BuildDependentStatGroup(
-        self, statsBody, cs, self.settingsUI.dependentStatGroups[2])
+        self, statsBody, cs, self.settingsUI.dependentStatGroups[2], discovery)
 
     CursorGap(cs, 6)
 
     self.settingsUI.BuildDependentStatGroup(
-        self, statsBody, cs, self.settingsUI.dependentStatGroups[3])
+        self, statsBody, cs, self.settingsUI.dependentStatGroups[3], discovery)
 
     CursorGap(cs, 6)
 
@@ -23553,14 +24237,15 @@ function addon.settingsUI.BuildStatsTab(self, context)
                     SetCheckboxEnabled(control, GetBoolDB(master), masterLabel)
                 end
             end
-            CursorSection(cs, ({ character = "Character", offensive = "Offensive Stats",
-                defensive = "Defensive Stats", utility = "Utility" })[group])
+            local statsGroup = discovery.begin(({ character = "Character", offensive = "Offensive Stats",
+                defensive = "Defensive Stats", utility = "Utility" })[group], master)
             if group ~= "character" then
-                CreateCheckbox(statsBody, "StatsProForever" .. group .. "Master",
+                statsGroup.master = CreateCheckbox(statsBody, "StatsProForever" .. group .. "Master",
                     masterLabel, master, cs.padX, cs.y, RefreshDependencies)
-                subControls[#subControls + 1] = CreateCheckbox(statsBody, "StatsProForever" .. group .. "HideZero",
+                statsGroup.hideZero = CreateCheckbox(statsBody, "StatsProForever" .. group .. "HideZero",
                     "Hide Zero Values", ({ offensive = "hideZeroOffensive", defensive = "hideZeroDefensive",
                         utility = "hideZeroTertiary" })[group], cs.padX + CONFIG_COL_OFFSET, cs.y)
+                subControls[#subControls + 1] = statsGroup.hideZero
                 CursorAdvance(cs, 26)
             end
             local colorColumns = { {}, {} }
@@ -23575,6 +24260,7 @@ function addon.settingsUI.BuildStatsTab(self, context)
                 local control, swatch, text = CreateCheckboxColor(statsBody, "StatsProForever" .. definition.key,
                     definition.label, definition.showKey, definition.colorKey,
                     cs.padX + column * CONFIG_COL_OFFSET, cs.y, nil, fullWidth and 360 or nil)
+                discovery.add(statsGroup, control, definition.label, definition.showKey, fullWidth)
                 self.settingsDesign.AttachStatDescription(control, definition.label,
                     self.forever.settingsStatDescriptionKeys[definition.key], function(add)
                         self.settingsDesign.AddForeverStatDetails(definition, group, add)
@@ -23600,7 +24286,7 @@ function addon.settingsUI.BuildStatsTab(self, context)
             CursorGap(cs, 6)
         end
     end
-    CursorSection(cs, "Gear")
+    local gear = discovery.begin("Gear")
     do
         local rowY = cs.y
         local leftRows, rightRows = {}, {}
@@ -23609,6 +24295,7 @@ function addon.settingsUI.BuildStatsTab(self, context)
         itemLevel, sw, txt = CreateCheckboxColor(statsBody, "StatsProItemLevelCheck",
             "Show Item Level", "showItemLevel", "itemLevel", cs.padX, rowY,
             function(checked) if checked then addon.itemLevelRuntime.MarkDirty() end end)
+        discovery.add(gear, itemLevel, "Show Item Level", "showItemLevel")
         if addon.forever.enabled then
             self.settingsDesign.AttachStatDescription(itemLevel, "Show Item Level", nil, function(add)
                 local ok, overall, equipped = pcall(GetAverageItemLevel)
@@ -23623,31 +24310,36 @@ function addon.settingsUI.BuildStatsTab(self, context)
         -- Durability swatch is the override color used when Auto Color is OFF.
         -- WHY: also mark dirty so re-enabling after a long off period gets fresh values
         -- on the next tick, not whatever was cached when last enabled.
-        _, sw, txt = CreateCheckboxColor(statsBody, "StatsProDurabilityCheck", "Show Durability",  "showDurability", "durability", cs.padX + (#leftRows > 0 and CONFIG_COL_OFFSET or 0), rowY,
+        local durability
+        durability, sw, txt = CreateCheckboxColor(statsBody, "StatsProDurabilityCheck", "Show Durability",  "showDurability", "durability", cs.padX + (#leftRows > 0 and CONFIG_COL_OFFSET or 0), rowY,
             function() addon.durabilityRuntime.MarkDirty() end)
+        discovery.add(gear, durability, "Show Durability", "showDurability")
         rightRows[#rightRows + 1] = { text = txt, swatch = sw }
         AlignSwatchColumn(leftRows)
         AlignSwatchColumn(rightRows)
         cs.y = rowY - 26
         local repairCheckbox = CreateCheckbox(statsBody, "StatsProRepairCostCheck", "Show Repair Cost", "showRepairCost", cs.padX, cs.y,
             function() addon.durabilityRuntime.MarkDirty() end)
+        discovery.add(gear, repairCheckbox, "Show Repair Cost", "showRepairCost", true)
         self.settingsDesign.AttachTooltip(repairCheckbox, function()
             local title, detail = self.settingsDesign.DisabledControlTooltip(repairCheckbox)
             if title then return title, detail end
             return L("Show Repair Cost"), L("Estimated repair cost for equipped gear.")
         end)
         CursorAdvance(cs, 22)
-        CreateCheckbox(statsBody, "StatsProAutoColorCheck",
+        local autoColor = CreateCheckbox(statsBody, "StatsProAutoColorCheck",
             "Auto Color by Threshold", "useAutoColorDurability", cs.padX, cs.y)
+        discovery.add(gear, autoColor, "Auto Color by Threshold", "useAutoColorDurability", true, "showDurability")
         CursorAdvance(cs, 22)
         -- WHY: onChange forces recompute via dirty flag; otherwise display stays stale
         -- until the next equipment event (which may be far off).
         -- WHY: this is a full-width row with no right-column peer. The normal 200px
         -- checkbox bound truncates longer translations; 400px still fits the 450px
         -- scroll child after the 12px row padding and 22px checkbox chrome.
-        CreateCheckbox(statsBody, "StatsProWorstDurCheck",
+        local useWorst = CreateCheckbox(statsBody, "StatsProWorstDurCheck",
             "Use Worst Slot (instead of average)", "useWorstDurability", cs.padX, cs.y,
             function() addon.durabilityRuntime.MarkDirty() end, 400)
+        discovery.add(gear, useWorst, "Use Worst Slot (instead of average)", "useWorstDurability", true, "showDurability")
         CursorAdvance(cs, 22)
     end
 
@@ -23660,6 +24352,7 @@ function addon.settingsUI.BuildStatsTab(self, context)
     statsTab.contentHeight = math.abs(setupUI.bodyTop or setupUI.compactBodyTop)
         + statsBody.contentHeight
     statsTab:SetHeight(statsTab.contentHeight)
+    discovery.finish(statsBody.contentHeight)
     self.hudPresets.RegisterView(setupUI)
 end
 

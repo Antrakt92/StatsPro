@@ -237,7 +237,12 @@ for _, forever in ipairs({ false, true }) do
                 end
                 if alternative then
                     local expected = alternative.info.value
+                    if name == 'StatsProDisplayModeDropdown' then addon.settingsUI.frame.SwitchToTab(2) end
                     fire(alternative, 'OnClick')
+                    if name == 'StatsProDisplayModeDropdown' then
+                        check(test.getDB('displayMode') ~= expected, 'mode selection stays in the layout draft')
+                        fire(env.StatsProLayoutEditorapply, 'OnClick')
+                    end
                     check(test.getDB(settingKeys[name]) == expected, name .. ' commits its own option')
                     check(not menu.frame:IsShown(), 'simple selection closes popup')
                 else menu.Hide(addon) end
@@ -1044,6 +1049,7 @@ for _, forever in ipairs({ false, true }) do
     end
     local createFrame = env.CreateFrame
     local previewLabel, hiddenCaptionSample
+    local editorCaptions = {}
     env.CreateFrame = function(frameType, name, ...)
         local frame = createFrame(frameType, name, ...)
         if name == "StatsProLayoutEditor" then
@@ -1054,6 +1060,13 @@ for _, forever in ipairs({ false, true }) do
                     hiddenCaptionSample = region
                     mockCellWidth(region)
                 end
+                return region
+            end
+        elseif name == "StatsProLayoutEditorGrid" then
+            local makeText = frame.CreateFontString
+            frame.CreateFontString = function(owner, ...)
+                local region = makeText(owner, ...)
+                editorCaptions[#editorCaptions + 1] = region
                 return region
             end
         elseif name == "StatsProLayoutHUDPreview" then
@@ -1477,7 +1490,15 @@ for _, forever in ipairs({ false, true }) do
         "Defaults restores the original HUD after Apply")
     check(grid:GetWidth() < compactSpan + 32, "resetting the layout also compacts its grid")
 
+    local context = addon.settingsUI.context
+    context.switchToTab(1)
+    check(addon.hudPresets.StartPreview(forever and "physical" or "dps") and addon.hudPresets.session,
+        "Quick Setup previews a different layout")
+    context.switchToTab(2)
+    check(not addon.hudPresets.session and db.displayMode == "flat",
+        "entering Layout ends the preset preview and restores the active layout")
     db.isVisible, db.splitItemLevel = false, true
+    test.cacheSettings()
     local displayMenu = addon.settingsUI.dropdownMenu
     displayMenu.Show(addon, env.StatsProDisplayModeDropdown)
     for _, button in ipairs(displayMenu.buttons) do
@@ -1486,11 +1507,43 @@ for _, forever in ipairs({ false, true }) do
             break
         end
     end
-    check(addon:RunUpdateStatsSafe() and env.StatsProLayoutEditorpanel:IsShown()
-        and not test.panelVisualState().mainShown, "a hidden HUD still refreshes the open split editor")
+    check(addon:RunUpdateStatsSafe() and env.StatsProLayoutHUDPreview:IsShown()
+        and env.StatsProLayoutHUDSidePreview:IsShown()
+        and not test.panelVisualState().mainShown, "choosing Split previews both panels even when the real HUD is hidden")
+    fire(env.StatsProLayoutEditorpreview, "OnClick")
+    check(env.StatsProLayoutEditorpanel:IsShown(), "Edit Grid restores the panel selectors")
     check(first.rowID == "showStamina", "split preview starts with the main panel")
     fire(env.StatsProLayoutEditorpanel, "OnClick")
     check(first.rowID == "showItemLevel", "split preview can show the side panel")
+    check(db.displayMode == "flat", "selecting Split leaves the saved HUD mode unchanged")
+    fire(env.StatsProLayoutEditorpreview, "OnClick")
+    check(env.StatsProLayoutHUDPreview:IsShown() and env.StatsProLayoutHUDSidePreview:IsShown(),
+        "the Split preview renders both panels together")
+    fire(env.StatsProLayoutEditorpreview, "OnClick")
+    local category = env.StatsProSplitItemLevelCheck
+    category:SetChecked(false)
+    fire(category, "OnClick")
+    check(db.splitItemLevel == true and not first:IsShown(), "category edits affect only the selected draft")
+    fire(env.StatsProLayoutEditorcancel, "OnClick")
+    check(db.displayMode == "flat" and db.splitItemLevel == true
+        and not env.StatsProLayoutEditorpanel:IsShown()
+        and not env.StatsProLayoutEditorapply:IsEnabled(), "Cancel restores mode, categories and both editor panels")
+    displayMenu.Show(addon, env.StatsProDisplayModeDropdown)
+    for _, button in ipairs(displayMenu.buttons) do
+        if button.info and button.info.value == "split" then fire(button, "OnClick"); break end
+    end
+    local function applyWithRenderFailure()
+        local update = addon.RunUpdateStatsSafe
+        addon.RunUpdateStatsSafe = function() return false end
+        fire(env.StatsProLayoutEditorapply, "OnClick")
+        addon.RunUpdateStatsSafe = update
+    end
+    applyWithRenderFailure()
+    check(db.displayMode == "flat" and env.StatsProLayoutEditorapply:IsEnabled(),
+        "a failed apply restores the saved mode and retains the draft")
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    check(db.displayMode == "split" and not env.StatsProLayoutEditorapply:IsEnabled(),
+        "Apply commits the mode and clears the draft")
     db.isVisible = true
     test.cacheSettings()
     check(addon:RunUpdateStatsSafe(), "enabling the HUD refreshes both render paths")
@@ -1504,10 +1557,7 @@ for _, forever in ipairs({ false, true }) do
     check((db.hudLayout or "") == "" and not env.StatsProLayoutEditorapply:IsEnabled(),
         "a new profile context invalidates an older draft even if both share a profile")
     rowGap:SetValue(2)
-    local run = addon.RunUpdateStatsSafe
-    addon.RunUpdateStatsSafe = function() return false end
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    addon.RunUpdateStatsSafe = run
+    applyWithRenderFailure()
     check((db.hudLayout or "") == "" and env.StatsProLayoutEditorapply:IsEnabled(),
         "an unsuccessful render preserves the saved layout and the draft")
     fire(undo, "OnClick")
@@ -1534,6 +1584,8 @@ for _, forever in ipairs({ false, true }) do
     check(sections and sections:IsEnabled(), "Split offers category headings")
     sections:SetChecked(true)
     fire(sections, "OnClick")
+    check(db.splitSectionHeaders ~= true, "section headings stay in the draft until Apply")
+    fire(env.StatsProLayoutEditorapply, "OnClick")
     local grouped = test.panelVisualState()
     check(db.splitSectionHeaders == true and grouped.mainLabelText:find("Character", 1, true)
         and grouped.sideLabelText:find("Gear", 1, true)
@@ -1637,6 +1689,7 @@ for _, forever in ipairs({ false, true }) do
         "re-enabling the hidden row keeps both the category position and the original order within it")
     sections:SetChecked(false)
     fire(sections, "OnClick")
+    fire(env.StatsProLayoutEditorapply, "OnClick")
     check(first.rowID == "showItemLevel" and test.panelVisualState().sideLabelText == split.sideLabelText,
         "disabling category headings restores the plain list")
     db.displayMode = "flat"
@@ -1769,6 +1822,19 @@ for _, forever in ipairs({ false, true }) do
         and not previewLabel:GetText():find("Ausdauer", 1, true)
         and test.panelVisualState().mainFrameWidth == compactHudWidth,
         "HUD Preview stays compact and does not display editor-only captions")
+    env.StatsProDB.account.forceLocale = "enUS"
+    db.showStamina, db.showItemLevel = false, false
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe() and not env.StatsProLayoutHUDPreview:IsShown(),
+        "single-panel preview reflects a HUD with all its rows disabled")
+    local foundEmptyMessage = false
+    for _, caption in ipairs(editorCaptions) do
+        if caption:IsShown() and caption:GetText() == "No visible stats in this panel." then
+            foundEmptyMessage = caption:GetParent() == grid and select(3, caption:GetPoint()) == -16
+            break
+        end
+    end
+    check(foundEmptyMessage, "an empty single-panel preview explains why the HUD has no rows")
 end
 
 print('Settings menus: ' .. checks .. ' checks passed')

@@ -296,4 +296,79 @@ for _, forever in ipairs({ false, true }) do
     assert(manager:GetScale() == 1 and dialog:GetScale() == 1, "both windows return to normal scale")
 end
 
-print("Retail and Forever profile transfer positions, fonts and dialog sizing passed")
+local function sameTree(left, right)
+    if type(left) ~= "table" or type(right) ~= "table" then return left == right end
+    for key, value in pairs(left) do
+        if not sameTree(value, right[key]) then return false end
+    end
+    for key in pairs(right) do
+        if left[key] == nil then return false end
+    end
+    return true
+end
+
+for _, settings in ipairs({
+    { locale = "enUS", scope = "By specialization", account = "Entire account" },
+    { locale = "ruRU", forever = true, scope = "По персонажам", account = "Весь аккаунт" },
+    { locale = "zhCN", scope = "按专精", account = "整个账号" },
+}) do
+    local env, addon = fixtures.loadStatsPro(settings.locale, {
+        forever = settings.forever, uiParentWidth = 500, uiParentHeight = 260,
+        unitGUID = function() return "Player-1-Profile-Scope" end,
+        unitFullName = function() return "Персонаж", "服务器" end,
+        getSpecialization = function() return 1 end, specID = 73,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+
+    local header = env.StatsProActiveProfileButton
+    local scope = header.statsProScopeText
+    assert(scope:GetText() == settings.scope, "scope is visible in the selected language")
+    assert(header:GetText():find("Персонаж-服务器", 1, true), "full native names remain in the header")
+    local name = header.statsProText
+    assert(name.points[1][3] > 0 and scope.points[1][5] < 0, "scope and name occupy separate lines")
+
+    local function click(frame)
+        assert(frame:IsVisible() and frame:IsEnabled())
+        frame.scripts.OnClick(frame, "LeftButton")
+    end
+    local before = addon.dbRuntime.CloneSerializable(env.StatsProDB)
+    click(env.StatsProManageProfilesButton)
+    local account = env.StatsProProfileAccountWideButton
+    local transfer = env.StatsProProfileTransferButton
+    local sharing = env.StatsProProfileSharingButton
+    local copy = env.StatsProProfileCopyFromButton
+    local advanced = env.StatsProProfileAdvancedButton
+    assert(account.points[1][3] > transfer.points[1][3]
+        and transfer.points[1][3] > sharing.points[1][3],
+        "scope and transfer come before optional sharing commands")
+    assert(not copy:IsShown(), "copy and share actions start folded")
+    click(sharing)
+    assert(copy:IsShown() and copy.points[1][3] < sharing.points[1][3], "copy opens inside its group")
+    click(advanced)
+    assert(env.StatsProProfileResetButton:IsShown(), "advanced tools still open independently")
+    click(sharing)
+    assert(not copy:IsShown(), "copy and share fold again")
+    click(sharing)
+    addon.profileUI.HideManager()
+    click(env.StatsProManageProfilesButton)
+    assert(not copy:IsShown() and not env.StatsProProfileResetButton:IsShown(),
+        "reopening the manager starts both groups folded")
+    assert(sameTree(before, env.StatsProDB), "profile navigation does not change saved settings")
+
+    local model = addon.profileUI.BuildViewModel(false)
+    assert(addon.profileOps.EnableAccountWide(model.activeProfileID))
+    addon.profileUI.RefreshSafe()
+    assert(scope:GetText() == settings.account and not sharing:IsShown(),
+        "account scope takes precedence and removes per-profile sharing actions")
+    assert(addon.profileOps.DisableAccountWide())
+    addon.profileUI.RefreshSafe()
+    assert(scope:GetText() == settings.scope and sharing:IsShown(),
+        "returning to individual settings restores scope and available actions")
+    addon.profileRuntime.pendingResolution = true
+    addon.profileUI.RefreshSafe()
+    assert(scope:GetText() == "" and name.points[1][3] == 0,
+        "profile context warnings get the full header without a stale scope")
+end
+
+print("Retail and Forever profile transfer, scope, fonts and dialog sizing passed")

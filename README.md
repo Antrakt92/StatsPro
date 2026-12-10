@@ -81,7 +81,7 @@ available if you prefer.
 
 Outside combat, you can also right-click the HUD to open Settings.
 To choose another setup later, expand **Quick Setup**
-at the top of the **Stats** tab or adjust individual rows yourself.
+at the top of the **Stats** tab. Use the search field to find a stat or **Only enabled** to review what the HUD can display.
 
 ### Shared fonts
 
@@ -203,15 +203,19 @@ off disables its individual controls while keeping your selections.
 - **Sectioned:** rows grouped under category headings.
 - **Split:** two independently movable panels, with selected groups on each.
 
-Open **Layout → HUD Layout Editor** to arrange your visible stats. Drag the
-left grip to reorder a row. The line shows where it will land. Drag a cell to
-move it within the grid. Click a stat label or value, then use **Left**,
-**Center**, or **Right** to align its column.
+Open **Layout** and choose a **Display Mode** at the top. **Split** opens a
+preview of both panels. Under **Side Panel Contains**, select the categories
+that belong on the side. The preview updates as you make changes.
 
-Use the gap sliders to adjust spacing and **HUD Preview** to check the result.
-In **Split**, use the panel button to switch between your two lists. **Undo**
-steps back through your draft. **Reset Layout** restores the defaults in the
-draft. Click **Apply** to save changes, or close Settings to discard them.
+Choose **Edit Grid** to arrange your visible stats. In Split, choose **Main
+Panel** or **Side Panel**. Drag the left grip to reorder rows or drag a cell to
+move it within the grid. Select a label, rating, or value to align that column
+with **Left**, **Center**, or **Right**. Adjust spacing with the gap sliders.
+
+**Undo** steps back through edits to the selected grid. **Reset Layout** restores
+that grid's defaults. Click **Apply** at the top to save the mode, category
+assignments and grid edits together. **Cancel** or closing Settings discards
+that draft.
 
 Panels resize to fit their rows, with rating and percentage columns aligned.
 Fresh and reset panels have a transparent background; add a darker backing in
@@ -275,6 +279,10 @@ profiles. Role-template assignment is hidden in Forever.
 </details>
 
 ### Appearance themes
+
+Use the live text sample on **Appearance** to check the font, text size,
+outline and background. A font coverage warning offers a shortcut to compatible
+fonts for the selected language. Language applies to the whole account.
 
 Adjust fonts, colors and scale yourself, or expand **Appearance Presets** to
 preview **Default**, **Classic**, **Clean Dark**, **Midnight**, **Monochrome** or

@@ -5608,8 +5608,10 @@ do
     assertDeepEqual("panel.edit.lock_roundtrip", editEnv.StatsProDB, beforeLock)
 
     local settings = activeSettings(editEnv)
+    editEnv.StatsProConfigFrame.SwitchToTab(2)
     selectDropdownValue("panel.edit.display_mode_split",
         editEnv.StatsProDisplayModeDropdown, "split")
+    editEnv.StatsProLayoutEditorapply:GetScript("OnClick")(editEnv.StatsProLayoutEditorapply)
     settings.splitCharacter = false
     settings.splitItemLevel = false
     settings.splitOffensive = false
@@ -5626,6 +5628,7 @@ do
 
     selectDropdownValue("panel.edit.display_mode_flat",
         editEnv.StatsProDisplayModeDropdown, "flat")
+    editEnv.StatsProLayoutEditorapply:GetScript("OnClick")(editEnv.StatsProLayoutEditorapply)
     settings.splitItemLevel = true
     settings.splitDefensive = true
     settings.splitDurability = true
@@ -15220,13 +15223,14 @@ do
                 control.width >= 24 and control.height >= 24,
                 "localized control is smaller than 24x24px")
         end
-        eq(prefix .. ".checkbox_count", counts.checkbox, 41)
+        eq(prefix .. ".checkbox_count", counts.checkbox, 42)
         eq(prefix .. ".swatch_count", counts.swatch, 18)
         eq(prefix .. ".slider_count", counts.slider, 7)
         eq(prefix .. ".dropdown_count", counts.dropdown, 6)
-        eq(prefix .. ".button_count", counts.button, 31)
+        eq(prefix .. ".button_count", counts.button, 37)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
-        for _, name in ipairs({ "undo", "reset", "apply", "preview", "panel", "alignLeft", "alignCenter", "alignRight" }) do
+        for _, name in ipairs({ "undo", "reset", "apply", "cancel", "preview", "mainPanel", "panel",
+                "categories", "alignLeft", "alignCenter", "alignRight" }) do
             local control = localeEnv["StatsProLayoutEditor" .. name]
             check(prefix .. ".layout_label_fit." .. name,
                 control.statsProText:GetStringWidth() <= control:GetWidth() - 12,
@@ -15848,7 +15852,9 @@ do
             env.StatsProDB, languageHoverBefore)
     end
 
+    env.StatsProConfigFrame.SwitchToTab(2)
     selectDropdownValue("config.dropdown_display_mode_split_writes_db", env.StatsProDisplayModeDropdown, "split")
+    env.StatsProLayoutEditorapply:GetScript("OnClick")(env.StatsProLayoutEditorapply)
     eq("config.dropdown_display_mode_split_writes_db.value", activeSettings(env).displayMode, "split")
     eq("config.dropdown_display_mode_split_writes_db.no_flat_write",
         rawget(env.StatsProDB, "displayMode"), flatDisplayBefore)
@@ -25460,7 +25466,7 @@ do
     eq("profiles.ui.ops.selector_assigned", state.selectedAssignedProfileID, "p2")
     local actionCount = 0
     for _ in pairs(state.actions) do actionCount = actionCount + 1 end
-    eq("profiles.ui.ops.action_count", actionCount, 14)
+    eq("profiles.ui.ops.action_count", actionCount, 15)
     eq("profiles.ui.ops.copy_enabled", state.actions.copy.enabled, true)
     eq("profiles.ui.ops.use_same_enabled", state.actions.useSame.enabled, true)
     eq("profiles.ui.ops.use_for_enabled", state.actions.useFor.enabled, true)
@@ -26111,7 +26117,7 @@ do
             control.height >= 24 and control.width >= 24,
             "interactive control is smaller than 24x24px")
     end
-    eq("config.control_design.checkbox_count", counts.checkbox, 41)
+    eq("config.control_design.checkbox_count", counts.checkbox, 42)
     eq("config.control_design.swatch_count", counts.swatch, 18)
     eq("config.control_design.slider_count", counts.slider, 7)
     eq("config.control_design.dropdown_trigger_count", counts.dropdown, 6)

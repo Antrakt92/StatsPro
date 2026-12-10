@@ -2029,7 +2029,7 @@ function addon.durabilityRuntime.ScheduleRetry(kind, pending)
         local shouldRetry
         if kind == "durability" then
             shouldRetry = (cached.showDurability or cached.showRepairCost)
-                and cached.durabilityComplete == false and canRecover
+                and (cached.durabilityComplete == false or runtime.hasIdentityConflict) and canRecover
         else
             shouldRetry = cached.showRepairCost and cached.repairCostComplete == false
                 and canRecover
@@ -10131,12 +10131,12 @@ function addon.durabilityRuntime.ReadSlot(slot)
     if emptySlot and runtime.knownDurableItemIDs[slot] then
         -- Remember the previous item until its durability pair also clears.
         -- A cold positive pair with no known identity remains readable.
-        return "empty"
+        return "empty", nil, nil, nil, true
     end
     if itemID and runtime.CanHaveDurability(slot, itemID) == false then
         -- Slot durability can still describe the previous item after its identity changes.
         runtime.knownDurableItemIDs[slot] = nil
-        return "empty"
+        return "empty", nil, nil, nil, true
     end
     if itemID or emptySlot then runtime.knownDurableItemIDs[slot] = itemID end
     return "readable", (current / maximum) * 100, current < maximum
@@ -10165,12 +10165,16 @@ local function ScanDurabilityAndCost()
     local durabilityIncomplete = false
     local repairCostPending, repairCostRetryable, repairCostRestricted = false, false, false
     local runtime = addon.durabilityRuntime
+    runtime.hasIdentityConflict = false
     local pendingItemSlots, pendingRepairItemSlots = {}, {}
     runtime.pendingItemSlots = pendingItemSlots
     runtime.pendingRepairItemSlots = pendingRepairItemSlots
     for slot = DURABILITY_SCAN.slotMin, DURABILITY_SCAN.slotMax do
         if not DURABILITY_SCAN.skipSlots[slot] then
-            local state, pct, damaged, itemID = addon.durabilityRuntime.ReadSlot(slot)
+            local state, pct, damaged, itemID, identityConflict = addon.durabilityRuntime.ReadSlot(slot)
+            -- The excluded pair never affects the totals. Recheck because either
+            -- slot identity or durability can arrive first after an equipment event.
+            if identityConflict then runtime.hasIdentityConflict = true end
             if state == "readable" then
                 sum = sum + pct
                 count = count + 1
@@ -10247,7 +10251,8 @@ local function RefreshDurabilityCache()
     -- a vendor, gear swap, or combat transition. Restricted combat reads keep the
     -- last complete aggregate and rely on PLAYER_REGEN_ENABLED instead of polling.
     local durabilityRetryPending = (cached.showDurability or cached.showRepairCost)
-        and not durabilityComplete and (inCombat == false or runtime.postCombatRecovery)
+        and (not durabilityComplete or runtime.hasIdentityConflict)
+        and (inCombat == false or runtime.postCombatRecovery)
     -- The auction can close before tooltip fields become readable again.
     local recoveringAuction = runtime.postAuctionRecovery and inCombat == false
     local repairRetryPending = repairCostPending
@@ -14328,7 +14333,7 @@ local EVENT_HANDLERS = {
         cached.repairCostCombat = nil
         local gear = addon.durabilityRuntime
         if not gear.postCombatRecovery and (cached.showDurability or cached.showRepairCost)
-                and (durabilityDirty or (cached.showDurability and not cached.durabilityComplete)
+                and (durabilityDirty or gear.hasIdentityConflict or (cached.showDurability and not cached.durabilityComplete)
                     or (cached.showRepairCost and not cached.repairCostComplete)) then
             -- The event can precede the first readable gear sample. Let the
             -- normal retry budget span that handoff until the snapshot settles.

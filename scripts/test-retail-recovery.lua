@@ -608,9 +608,10 @@ end
 do
     local slot = forever and 18 or 17
     local equippedID, current, maximum = 1337, 40, 100
-    local identityUnavailable, durabilityUnavailable = false, false
+    local identityUnavailable, durabilityUnavailable, inCombat = false, false, false
     local env, addon, test = loadStatsPro("enUS", {
         statsProDB = { showDurability = true, showRepairCost = true, useWorstDurability = false },
+        inCombatLockdown = function() return inCombat end,
         getInventoryItemDurability = function(index)
             if index == 1 then return 80, 100 end
             if index == slot then
@@ -781,6 +782,46 @@ do
     state = test.durabilityState()
     assert(state.durabilityComplete and state.durabilityValue == 80 and state.repairCost == 100,
         "a different cached item with no durability does not inherit the old identity")
+
+    current, maximum = 40, 100
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, true)
+    assert(addon:RunUpdateStatsSafe())
+    state = test.durabilityState()
+    assert(state.durabilityValue == 80 and state.repairCost == 100 and state.durabilityRetryScheduled,
+        "a new durability pair and old non-durable identity queue verification without counting the pair")
+    equippedID = 100
+    for _ = 1, limit * 3 do
+        if not test.durabilityState().durabilityRetryScheduled then break end
+        assert(env.__flushNextTimer() and addon:RunUpdateStatsSafe())
+    end
+    state = test.durabilityState()
+    assert(state.durabilityComplete and state.durabilityValue == 60 and state.repairCost == 400
+        and not state.durabilityRetryScheduled,
+        "a delayed durable item identity restores both totals without another event")
+
+    equippedID = nonDurableID
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, true)
+    assert(addon:RunUpdateStatsSafe())
+    for _ = 1, limit * 3 do
+        if not test.durabilityState().durabilityRetryScheduled then break end
+        assert(env.__flushNextTimer() and addon:RunUpdateStatsSafe())
+    end
+    state = test.durabilityState()
+    assert(state.durabilityRetryAttempt == limit and not state.durabilityRetryScheduled and not state.dirty
+        and state.durabilityValue == 80 and state.repairCost == 100,
+        "a frozen contradictory pair consumes only the normal durability budget and never enters the totals")
+
+    inCombat = true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, true)
+    assert(addon:RunUpdateStatsSafe() and not test.durabilityState().durabilityRetryScheduled,
+        "combat does not start conflict polling")
+    equippedID, inCombat = 100, false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    assert(test.durabilityState().dirty and addon:RunUpdateStatsSafe())
+    state = test.durabilityState()
+    assert(state.durabilityComplete and state.durabilityValue == 60 and state.repairCost == 400,
+        "combat exit reopens a scan for an outstanding identity conflict")
 end
 print(flavor .. " equipped durability completeness regressions passed")
 

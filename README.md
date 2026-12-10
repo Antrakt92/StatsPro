@@ -176,7 +176,7 @@ mounts. Normal speed is about 100%; the value remains meaningful while stationar
 
 ### Forever
 
-Choose from **46 optional rows**:
+Choose which stats to show on the HUD.
 
 - All five attributes: Strength, Agility, Stamina, Intellect and Spirit.
 - Separate melee, ranged and spell crit, hit and haste; melee and ranged attack

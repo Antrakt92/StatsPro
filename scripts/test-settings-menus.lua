@@ -2070,4 +2070,32 @@ for _, forever in ipairs({ false, true }) do
         "enlarging the viewport restores full-size Settings and menu")
 end
 
+for _, forever in ipairs({ false, true }) do
+    local env, addon = fixtures.loadStatsPro("ruRU", {
+        forever = forever, unitGUID = function() return "Player-SlashScope" end,
+        specIndex = 1, specID = 64,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    check(env.SLASH_STATSPRO1 == "/ss" and env.SLASH_STATSPRO2 == "/statspro",
+        "both aliases use the StatsPro slash handler")
+    local command = env.SlashCmdList.STATSPRO
+    for _, input in ipairs({ "reset al", " ReSeT   All   extra ", "reset profile", "wipe now" }) do
+        command(input)
+        local message = env.__prints[#env.__prints]
+        check(not env.__lastStaticPopup and not addon.resetRuntime.pending and not addon.wipeRuntime.pending
+            and message and message:find("Команды:", 1, true) and message:find("/ss reset all", 1, true),
+            "an unknown reset or wipe scope prints localized help without opening a confirmation")
+    end
+    for _, sample in ipairs({
+        { " \tReSet  ", "STATSPRO_RESET_ACTIVE_PROFILE" },
+        { " \treset \t ALL  ", "STATSPRO_WIPE_ALL_DATA" },
+        { "  WiPe  ", "STATSPRO_WIPE_ALL_DATA" },
+    }) do
+        command(sample[1])
+        check(env.__lastStaticPopup and env.__lastStaticPopup.key == sample[2],
+            "supported reset commands retain their confirmation after case and whitespace normalization")
+        env.__cancelStaticPopup()
+    end
+end
+
 print('Settings menus: ' .. checks .. ' checks passed')

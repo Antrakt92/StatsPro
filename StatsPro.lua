@@ -27310,13 +27310,9 @@ SlashCmdList["STATSPRO"] = function(msg)
         if SetVisible(newState) then
             PrintMsg(L(newState and "Stats panel shown" or "Stats panel hidden"))
         end
-    elseif arg == "reset" then
-        if rest == "all" then
-            addon.wipeRuntime.Request()
-        else
-            ResetToDefaults()
-        end
-    elseif arg == "wipe" then
+    elseif arg == "reset" and rest == "" then
+        ResetToDefaults()
+    elseif (arg == "wipe" and rest == "") or (arg == "reset" and rest == "all") then
         addon.wipeRuntime.Request()
     elseif arg == "import" then
         addon.legacyImport.Request()
@@ -27344,7 +27340,7 @@ SlashCmdList["STATSPRO"] = function(msg)
         else
             addon.selfTest.Toggle()
         end
-    elseif arg == "help" or arg == "?" then
+    elseif arg == "help" or arg == "?" or arg == "reset" or arg == "wipe" then
         local helpText = L("Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help")
         if addon.forever.enabled then
             helpText = helpText:gsub("/statspro import", "/statspro import (SwiftStats)")

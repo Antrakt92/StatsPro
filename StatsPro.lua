@@ -11807,6 +11807,14 @@ end
 -- API returns). String comparisons (==, ~=) on secrets error. Use lineCount (always a
 -- real number) for empty-check, and SetText every call instead of deduping by text.
 -- FontString:SetText accepts secrets — that's how Blizzard's own UI renders them.
+function addon.hudLayout.RatingPayloadColumn()
+    if (addon.forever.enabled and not (cached.showRating and cached.showPercentage))
+        or (cached.showRating == false and cached.showPercentage) then
+        return "v"
+    end
+    return "r"
+end
+
 function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, repairLabelStr, targetRows, repairIndex, cellBucket)
     local hasRows = lineCount and lineCount > 0
     local hasRepair = repairStr and repairStr ~= ""
@@ -11824,8 +11832,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     local rowGap = layout and layout.rowGap or 0
     local model = addon.hudLayout
     local align = model.ColumnAlignment(layout, "l")
-    local ratingKey = ((addon.forever.enabled and not (cached.showRating and cached.showPercentage))
-        or (cached.showRating == false and cached.showPercentage)) and "v" or "r"
+    local ratingKey = model.RatingPayloadColumn()
     local ratingAlign, valueAlign = model.ColumnAlignment(layout, ratingKey), model.ColumnAlignment(layout, "v")
     local lastAlign = self.lastLayoutAlign
     if lastAlign == nil then lastAlign = "RIGHT" end
@@ -21420,6 +21427,7 @@ function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, ac
 
     function board.Refresh(mainRows, sideRows, mainLayout, sideLayout, grouped, selectedCell)
         local layouts = { mainLayout, sideLayout }
+        local ratingPayloadIsValue = model.RatingPayloadColumn() == "v"
         local maxRows = math.max(1, #mainRows, #sideRows)
         local height = top + rowHeight * maxRows + 3
         local changed = board.grouped ~= grouped
@@ -21447,8 +21455,10 @@ function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, ac
                     row.divider:Hide()
                 end
                 if i then
-                    row.rating:SetText(b.ratings[i])
-                    row.value:SetText(b.values[i])
+                    local rating, value = b.ratings[i], b.values[i]
+                    if ratingPayloadIsValue then rating, value = "", rating end
+                    row.rating:SetText(rating)
+                    row.value:SetText(value)
                 else
                     row.rating:SetText("")
                     row.value:SetText(b.repairStr)
@@ -21483,7 +21493,8 @@ function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, ac
                     row.value:ClearAllPoints()
                     row.value:SetPoint("RIGHT", -5, 0)
                     row.value:SetWidth(math.max(1, valueWidth))
-                    row.value:SetJustifyH(model.ColumnAlignment(layout, "v"))
+                    row.value:SetJustifyH(row.rowID == "showRepairCost" and "RIGHT"
+                        or model.ColumnAlignment(layout, "v"))
                     row.valueStart = half - 5 - valueWidth
                     row.ratingStart = row.valueStart - gap - ratingWidth
                 end

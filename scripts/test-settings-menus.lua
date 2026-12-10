@@ -1987,4 +1987,49 @@ for _, forever in ipairs({ false, true }) do
     check(foundEmptyMessage, "an empty single-panel preview explains why the HUD has no rows")
 end
 
+for _, forever in ipairs({ false, true }) do
+    local x, y = 0, 0
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever,
+        getCursorPosition = function() return x, y end,
+        foreverAPIs = { UnitStat = function(_, id) return 20, 20 + id end },
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    db.displayMode, db.showRating, db.showPercentage = "split", false, true
+    db.showStamina, db.showRepairCost, db.splitRepairCost = true, true, false
+    db.showMainStat, db.showItemLevel, db.showDurability = false, false, false
+    db.showOffensive, db.showTertiary, db.showDefensive = false, false, false
+    if forever then
+        db.showStrength, db.showAgility, db.showIntellect, db.showSpirit = false, false, false, false
+    end
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "sample the visible Split rows")
+    addon:OpenConfigMenu()
+    local context = addon.settingsUI.context
+    context.switchToTab(2)
+    local grid = env.StatsProLayoutEditorGrid
+    context.scrollFrame.GetTop = function() return 200 end
+    context.scrollFrame.GetHeight = function() return 200 end
+    grid.GetEffectiveScale = function() return 1 end
+    grid.GetLeft = function() return 0 end
+    grid.GetTop = function() return 200 end
+    local stat, repair = env.StatsProSplitBoardMainRow1, env.StatsProSplitBoardMainRow2
+    check(stat.rowID == "showStamina" and repair.rowID == "showRepairCost",
+        "the main board has a stat and a repair row")
+    check(stat.rating:GetText() == "" and stat.value:GetText() ~= "" and stat.value.justifyH == "LEFT",
+        "percentage-only content uses the Values alignment in the Split board")
+    check(repair.value.justifyH == "RIGHT", "the repair amount matches its fixed right-aligned HUD column")
+    x, y = stat.valueStart + 2, 165
+    fire(stat, "OnClick")
+    fire(env.StatsProLayoutEditoralignCenter, "OnClick")
+    check(stat.value.justifyH == "CENTER" and repair.value.justifyH == "RIGHT",
+        "aligning a stat's numeric content leaves the repair amount in place")
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    local layout = assert(addon.hudLayout.DecodePanels(db.hudLayout))
+    local regions = test.panelFontState().mainFontRegions
+    check(layout.valueAlign == "CENTER" and regions[2].justifyH == "CENTER" and regions[4].justifyH == "RIGHT",
+        "Split applies the same numeric alignment to the live HUD")
+end
+
 print('Settings menus: ' .. checks .. ' checks passed')

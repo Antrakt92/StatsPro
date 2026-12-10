@@ -22920,20 +22920,30 @@ function addon.settingsUI.BuildLayoutTab(self, context)
 end
 
 -- Optional account preference; invalid entries never become font paths or writes.
-function addon.settingsUI.fontPicker.Favorites(self)
-    local stored = self.dbRuntime.GetAccount().fontFavorites
+function addon.settingsUI.fontPicker.ReadFavoritePaths(self, stored)
     local result = {}
     if not self.dbRuntime.IsCleanTable(stored) then return result end
     local count = 0
     for path, value in pairs(stored) do
         count = count + 1
-        if count > 512 then return {} end
+        -- Earlier versions could write one extra path when aliases occupied
+        -- multiple entries. Read it so the next edit can repair the list.
+        if count > self.settingsUI.fontPicker.maxFavorites + 1 then return nil end
         if self.dbRuntime.IsCleanType(path, "string") and #path <= 1024
             and self.dbRuntime.IsCleanType(value, "boolean") and value == true then
-            result[addon.sharedFonts.Identity(path)] = true
+            local key = addon.sharedFonts.Identity(path)
+            if key and (not result[key] or path < result[key]) then result[key] = path end
         end
     end
     return result
+end
+
+addon.settingsUI.fontPicker.maxFavorites = 512
+
+function addon.settingsUI.fontPicker.Favorites(self)
+    local paths = self.settingsUI.fontPicker.ReadFavoritePaths(self, self.dbRuntime.GetAccount().fontFavorites) or {}
+    for key in pairs(paths) do paths[key] = true end
+    return paths
 end
 
 function addon.settingsUI.fontPicker.ToggleFavorite(self, path)
@@ -22947,33 +22957,26 @@ function addon.settingsUI.fontPicker.ToggleFavorite(self, path)
         if SameFontPath(font.path, path) then offered = true; break end
     end
     if not offered then return false end
-    local favorites = self.settingsUI.fontPicker.Favorites(self)
+    local picker = self.settingsUI.fontPicker
+    local favorites = picker.ReadFavoritePaths(self, account.fontFavorites)
     local key = addon.sharedFonts.Identity(path)
-    if not key then return false end
+    if not favorites or not key then return false end
     if favorites[key] then
         favorites[key] = nil
     else
-        local count = 0
-        for _ in pairs(favorites) do count = count + 1 end
-        if count >= 512 then return false end
-        favorites[key] = true
+        favorites[key] = FontPathKey(path)
     end
-    -- Persist an actual path; normalize owned aliases only in the read view.
+    -- Store one actual path per identity, including unavailable favorites.
     local stored = {}
-    if self.dbRuntime.IsCleanTable(account.fontFavorites) then
-        local count = 0
-        for oldPath, value in pairs(account.fontFavorites) do
-            count = count + 1
-            if count > 512 then return false end
-            if self.dbRuntime.IsCleanType(oldPath, "string") and #oldPath <= 1024
-                and self.dbRuntime.IsCleanType(value, "boolean") and value == true
-                and addon.sharedFonts.Identity(oldPath) ~= key then stored[oldPath] = true end
-        end
+    local count = 0
+    for _, favoritePath in pairs(favorites) do
+        count = count + 1
+        if count > picker.maxFavorites then return false end
+        stored[favoritePath] = true
     end
-    if favorites[key] then stored[FontPathKey(path)] = true end
     account.fontFavorites = stored
-    self.settingsUI.fontPicker.cachedFontsList = nil
-    self.settingsUI.fontPicker.Populate(self, false)
+    picker.cachedFontsList = nil
+    picker.Populate(self, false)
     return true
 end
 

@@ -8,6 +8,11 @@ local function fire(control, event)
     if control.scripts[event] then control.scripts[event](control) end
     for _, hook in ipairs(control.hooks[event] or {}) do hook(control) end
 end
+local function countEntries(values)
+    local count = 0
+    for _ in pairs(values) do count = count + 1 end
+    return count
+end
 for _, forever in ipairs({ false, true }) do
     local combat = false
     local opts = { forever = forever, bundledFonts = true,
@@ -107,6 +112,49 @@ for _, forever in ipairs({ false, true }) do
     language('enUS')
     check(reloadedPicker.BuildFontsList(reloaded)[1].name == 'Bangers',
         'language switch retains favorites')
+
+    local existing = {}
+    for i = 1, 510 do existing['Fonts\\Test' .. i .. '.ttf'] = true end
+    existing['Fonts\\Test1.TTF'] = true
+    existing['Fonts\\Test2.TTF'] = true
+    local favoriteKey = reloaded.sharedFonts.Identity(latinOnly.path)
+    local favoritePath = latinOnly.path:lower():gsub('/', '\\')
+    local account = reloadedEnv.StatsProDB.account
+    account.fontFavorites = existing
+    check(countEntries(existing) == 512 and countEntries(reloadedPicker.Favorites(reloaded)) == 510,
+        'legacy stored aliases count once in the picker')
+    check(reloadedPicker.ToggleFavorite(reloaded, latinOnly.path), 'capacity is based on unique favorites')
+    check(countEntries(account.fontFavorites) == 511 and reloadedPicker.Favorites(reloaded)[favoriteKey],
+        'adding a favorite at the legacy alias limit leaves all stars available')
+    check(reloadedPicker.Favorites(reloaded)[reloaded.sharedFonts.Identity('Fonts\\Test510.ttf')]
+        and account.fontFavorites['Fonts\\Test510.ttf'], 'an unavailable saved font keeps its stored path')
+
+    -- Older clients could already have written a 513th path in this case.
+    existing[favoritePath] = true
+    account.fontFavorites = existing
+    local overflowEnv, overflowAddon = fixtures.loadStatsPro('enUS', {
+        forever = forever, bundledFonts = true,
+        isKnownFontFile = opts.isKnownFontFile, statsProDB = reloadedEnv.StatsProDB,
+    })
+    overflowEnv.__fireEvent('PLAYER_ENTERING_WORLD')
+    overflowAddon:OpenConfigMenu()
+    local overflowPicker = overflowAddon.settingsUI.fontPicker
+    overflowPicker.Show(overflowAddon)
+    check(countEntries(existing) == 513 and overflowPicker.Favorites(overflowAddon)[favoriteKey],
+        'reload reads favorites saved beyond the old physical entry limit')
+    check(overflowPicker.ToggleFavorite(overflowAddon, latinOnly.path)
+        and not overflowPicker.Favorites(overflowAddon)[favoriteKey]
+        and countEntries(overflowEnv.StatsProDB.account.fontFavorites) == 510,
+        'unstarring repairs an old oversized list')
+    check(overflowPicker.ToggleFavorite(overflowAddon, latinOnly.path)
+        and overflowPicker.Favorites(overflowAddon)[favoriteKey], 'the repaired list accepts new changes')
+    for i = 1, 2 do existing['Fonts\\Test' .. i .. '.TTF'] = nil end
+    existing[favoritePath] = nil
+    existing['Fonts\\Test511.ttf'], existing['Fonts\\Test512.ttf'] = true, true
+    overflowEnv.StatsProDB.account.fontFavorites = existing
+    check(countEntries(existing) == 512 and not overflowPicker.ToggleFavorite(overflowAddon, latinOnly.path)
+        and overflowEnv.StatsProDB.account.fontFavorites == existing,
+        'a genuinely full list rejects a new star without writing')
 
     reloadedPicker.Hide(reloaded)
     opts.statsProDB = reloadedEnv.StatsProDB

@@ -232,5 +232,23 @@ try {
     Invoke-ForeverReleaseMode $context Publish
     Invoke-ForeverReleaseMode $context Verify
     Assert-Test (-not $script:remote.prerelease -and $script:remote.immutable) 'Forever stable publication remains separate and immutable'
+    foreach ($mutation in @(
+        @{ Field = 'draft'; Value = 'false' },
+        @{ Field = 'prerelease'; Value = 'false' },
+        @{ Field = 'immutable'; Value = 'true' }
+    )) {
+        $malformed = $script:remote.PSObject.Copy()
+        $malformed.($mutation.Field) = $mutation.Value
+        Assert-Rejected {
+            Assert-ForeverRelease $context $malformed -Phase asset-upload-started -Published $true -AssetCount 1
+        } "non-boolean $($mutation.Field) is rejected"
+    }
+    $malformed = $script:remote.PSObject.Copy()
+    $asset = $malformed.assets[0].PSObject.Copy()
+    $asset.size = [string]$asset.size
+    $malformed.assets = @($asset)
+    Assert-Rejected {
+        Assert-ForeverRelease $context $malformed -Phase asset-upload-started -Published $true -AssetCount 1
+    } 'string asset size is rejected'
     Write-Host "Forever release manager self-test: PASS ($checks checks)."
 } finally { Remove-Item -LiteralPath $fixture -Force }

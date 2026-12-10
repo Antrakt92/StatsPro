@@ -85,19 +85,23 @@ function Get-ForeverReleaseTitle {
 function Assert-ForeverRelease {
     param([object]$Context, [object]$Release, [string]$Phase, [bool]$Published = $false, [int]$AssetCount = 0)
     if ($null -eq $Release -or $Release.tag_name -cne $Context.Tag -or $Release.name -cne (Get-ForeverReleaseTitle $Context) -or
-        $Release.prerelease -ne $Context.IsPrerelease -or $Release.draft -ne (-not $Published) -or
+        $Release.prerelease -isnot [bool] -or $Release.prerelease -ne $Context.IsPrerelease -or
+        $Release.draft -isnot [bool] -or $Release.draft -ne (-not $Published) -or
         $Release.body -cne (Get-ForeverReleaseBody -Context $Context -Phase $Phase)) {
         throw 'Forever release identity, phase, notes, run ownership or prerelease state mismatch.'
     }
     if (@($Release.assets).Count -ne $AssetCount) { throw 'Forever release must contain exactly the expected asset set.' }
     if ($AssetCount -eq 1) {
         $asset = @($Release.assets)[0]
-        if ($asset.name -cne $Context.ArchiveName -or $asset.size -ne $Context.ArchiveSize -or $asset.state -cne 'uploaded') {
+        if ($asset.name -cne $Context.ArchiveName -or $asset.state -cne 'uploaded' -or
+            ($asset.size -isnot [int] -and $asset.size -isnot [long]) -or $asset.size -ne $Context.ArchiveSize) {
             throw 'Forever release asset name, size or upload state mismatch.'
         }
         if ($asset.digest -and $asset.digest -cne "sha256:$($Context.ArchiveSha256)") { throw 'Forever release asset digest mismatch.' }
     }
-    if ($Published -and $Release.immutable -ne $true) { throw 'Published Forever release is not immutable.' }
+    if ($Published -and ($Release.immutable -isnot [bool] -or -not $Release.immutable)) {
+        throw 'Published Forever release is not immutable.'
+    }
 }
 
 function Invoke-ForeverBodyMutation {

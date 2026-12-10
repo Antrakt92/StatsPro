@@ -1783,14 +1783,28 @@ function Get-GitHubReleaseByTag {
     if ($result.ExitCode -ne 0) {
         throw "Could not list release markers for $ExpectedTag`: $($result.Output -join ' ')"
     }
-    $paginated = ConvertFrom-JsonCompat ((Get-NativeStandardOutput -Result $result) -join "`n")
+    $json = (Get-NativeStandardOutput -Result $result) -join "`n"
+    try {
+        # Keep outer singleton pages and nested empty arrays intact in PowerShell 5.1.
+        $inventory = ConvertFrom-JsonCompat ('{"pages":' + $json + '}')
+    }
+    catch {
+        throw 'GitHub release inventory contains invalid JSON.'
+    }
+    $pages = $inventory.pages
+    if ($inventory.PSObject.Properties.Name.Count -ne 1 -or $pages -isnot [array] -or $pages.Count -eq 0) {
+        throw 'Malformed GitHub release inventory: expected paginated arrays.'
+    }
     $releases = @()
-    foreach ($page in @($paginated)) {
-        if ($page -is [System.Array]) {
-            $releases += @($page)
-        }
-        elseif ($null -ne $page) {
-            $releases += $page
+    foreach ($page in $pages) {
+        if ($page -isnot [array]) { throw 'Malformed GitHub release inventory page.' }
+        foreach ($release in $page) {
+            if ($null -eq $release -or $release.tag_name -isnot [string] -or
+                [string]::IsNullOrWhiteSpace($release.tag_name) -or $release.draft -isnot [bool] -or
+                ($release.id -isnot [int] -and $release.id -isnot [long]) -or $release.id -le 0) {
+                throw 'Malformed GitHub release inventory record.'
+            }
+            $releases += $release
         }
     }
     return Select-GitHubReleaseByTag -Releases $releases -ExpectedTag $ExpectedTag
@@ -1985,7 +1999,12 @@ function Assert-ReleaseCoreState {
     if (-not [System.StringComparer]::Ordinal.Equals([string]$Release.tag_name, $ExpectedTag)) {
         throw "Release marker tag is '$($Release.tag_name)', expected '$ExpectedTag'."
     }
-    if ([bool]$Release.prerelease) {
+    foreach ($field in @('draft', 'prerelease', 'immutable')) {
+        if ($Release.$field -isnot [bool]) {
+            throw "Release $ExpectedTag field '$field' must be a boolean."
+        }
+    }
+    if ($Release.prerelease) {
         throw "Release $ExpectedTag must not be a prerelease."
     }
 }
@@ -2209,7 +2228,11 @@ function Assert-ReleaseAssetSubsetMatchesLocalFiles {
             throw "Draft asset $name is in state '$($asset.state)', expected 'uploaded'."
         }
         $expectedSize = (Get-Item -LiteralPath $path).Length
-        if ([long]$asset.size -ne $expectedSize) {
+        $size = $asset.size
+        if (($size -isnot [int] -and $size -isnot [long]) -or $size -le 0) {
+            throw "Draft asset $name size must be a positive integer."
+        }
+        if ($size -ne $expectedSize) {
             throw "Draft asset $name size is $($asset.size), expected $expectedSize."
         }
         $expectedDigest = "sha256:$(Get-LowercaseFileSha256 -Path $path)"
@@ -2268,7 +2291,11 @@ function Assert-DraftAssetsMatchLocalFiles {
             throw "Draft asset $name is in state '$($asset.state)', expected 'uploaded'."
         }
         $expectedSize = (Get-Item -LiteralPath $path).Length
-        if ([long]$asset.size -ne $expectedSize) {
+        $size = $asset.size
+        if (($size -isnot [int] -and $size -isnot [long]) -or $size -le 0) {
+            throw "Draft asset $name size must be a positive integer."
+        }
+        if ($size -ne $expectedSize) {
             throw "Draft asset $name size is $($asset.size), expected $expectedSize."
         }
         $expectedDigest = "sha256:$(Get-LowercaseFileSha256 -Path $path)"
@@ -4005,6 +4032,17 @@ function Invoke-SelfTest {
     Assert-DraftRelease -Release $draftEmpty -ExpectedTag $tag -ExpectedAssets @()
     Assert-DraftRelease -Release $draftReady -ExpectedTag $tag -ExpectedAssets (Get-ExpectedReleaseAssetNames -ExpectedTag $tag)
     Assert-PublishedImmutableRelease -Release $published -ExpectedTag $tag
+    foreach ($mutation in @(
+        @{ Field = 'draft'; Value = 0 },
+        @{ Field = 'prerelease'; Value = 0 },
+        @{ Field = 'immutable'; Value = 'false' }
+    )) {
+        $malformed = $published.PSObject.Copy()
+        $malformed.($mutation.Field) = $mutation.Value
+        Assert-ThrowsMatch "non-boolean $($mutation.Field) rejected" {
+            Assert-PublishedImmutableRelease -Release $malformed -ExpectedTag $tag
+        } "must be a boolean"
+    }
     $script:ReleaseFlavorContract = [pscustomobject]@{ IncludeForever = $true }
     try {
         Assert-ThrowsMatch 'joint release rejects missing Forever asset' {
@@ -4132,7 +4170,7 @@ function Invoke-SelfTest {
         $listCalls.Add(($Arguments -join " ")) | Out-Null
         return @{
             ExitCode = 0
-            Output = @('[[{"tag_name":"v1.2.3","draft":true,"prerelease":false,"immutable":false,"assets":[]}],[]]')
+            Output = @('[[{"id":42,"tag_name":"v1.2.3","draft":true,"prerelease":false,"immutable":false,"assets":[]}]]')
         }
     }
     if ($null -eq $listedDraft -or -not $listedDraft.draft) {
@@ -4146,10 +4184,21 @@ function Invoke-SelfTest {
             param([string[]]$Arguments)
             return @{
                 ExitCode = 0
-                Output = @('[[{"tag_name":"v1.2.3"},{"tag_name":"v1.2.3"}]]')
+                Output = @('[[{"id":42,"tag_name":"v1.2.3","draft":true}],[{"id":43,"tag_name":"v1.2.3","draft":false}]]')
             }
         })
     } "multiple"
+    $emptyRelease = Get-GitHubReleaseByTag -Repository "owner/repo" -ExpectedTag $tag -Deadline $selfTestDeadline -RunGh {
+        return @{ ExitCode = 0; Output = @('[[]]') }
+    }
+    if ($null -ne $emptyRelease) { throw 'A valid empty release page should report no existing release.' }
+    foreach ($inventoryJson in @('', '{}', 'null', '[]', '[{}]', '[[null]]', '[[{"id":42,"tag_name":"v1.2.3","draft":"true"}]]')) {
+        Assert-ThrowsMatch "malformed release inventory rejected" {
+            [void](Get-GitHubReleaseByTag -Repository "owner/repo" -ExpectedTag $tag -Deadline $selfTestDeadline -RunGh {
+                return @{ ExitCode = 0; Output = @($inventoryJson) }
+            })
+        } "GitHub release inventory"
+    }
 
     Assert-RemoteTagCommit -Repository "owner/repo" -ExpectedTag $tag -ExpectedCommitSha $commit -Deadline $selfTestDeadline -ResolveTagCommit {
         param([string]$Repository, [string]$ExpectedTag)
@@ -4574,6 +4623,13 @@ function Invoke-SelfTest {
             )
         }
         Assert-DraftAssetsMatchLocalFiles -Release $draftWithDigests -ExpectedTag $tag -ArchivePath $archivePath -ReleaseJsonPath $releaseJsonPath
+        $malformed = $draftWithDigests.PSObject.Copy()
+        $asset = $draftWithDigests.assets[0].PSObject.Copy()
+        $asset.size = [string]$asset.size
+        $malformed.assets = @($asset, $draftWithDigests.assets[1])
+        Assert-ThrowsMatch "string draft asset size rejected" {
+            Assert-DraftAssetsMatchLocalFiles -Release $malformed -ExpectedTag $tag -ArchivePath $archivePath -ReleaseJsonPath $releaseJsonPath
+        } "size must be a positive integer"
         $foreverFixture = Join-Path (Split-Path -Parent $archivePath) "StatsPro-$tag-Forever-beta.zip"
         [System.IO.File]::WriteAllText($foreverFixture, 'Forever asset fixture')
         $script:ReleaseFlavorContract = [pscustomobject]@{ IncludeForever = $true }
@@ -4653,6 +4709,7 @@ function Invoke-SelfTest {
         foreach ($mutation in @(
             [pscustomobject]@{ Field = 'state'; Value = 'new'; Pattern = 'state' },
             [pscustomobject]@{ Field = 'size'; Value = 999; Pattern = 'size' },
+            [pscustomobject]@{ Field = 'size'; Value = [string]$draftWithDigests.assets[1].size; Pattern = 'size must be a positive integer' },
             [pscustomobject]@{ Field = 'digest'; Value = "sha256:$('0' * 64)"; Pattern = 'digest' }
         )) {
             $badAsset = $draftWithDigests.assets[1].PSObject.Copy()

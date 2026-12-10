@@ -24961,6 +24961,7 @@ function addon:OpenConfigMenu()
             settingsFrame:Show()
             self.settingsUI.RefreshActiveScroll()
             self.profileUI.RefreshSafe()
+            self.selfTest.OnSettingsOpened()
         end
         return
     end
@@ -25017,6 +25018,7 @@ function addon:OpenConfigMenu()
         self.settingsUI.context = nil
         error(buildFailure, 0)
     end
+    self.selfTest.OnSettingsOpened()
 end
 
 function addon:ShowConfigMenu()
@@ -26341,6 +26343,7 @@ addon.selfTest = {
     truncated = false,
     recovered = false,
     deferredWindow = false,
+    copyNeedsSettings = false,
     ticker = nil,
     tickerGen = 0,
     env = nil,
@@ -26424,11 +26427,11 @@ function addon.selfTest.ProbeDurability()
     local incomplete = false
     for slot = DURABILITY_SCAN.slotMin, DURABILITY_SCAN.slotMax do
         if not DURABILITY_SCAN.skipSlots[slot] then
-            local state, pct = addon.durabilityRuntime.ReadSlot(slot)
+            local state, pct, _, _, identityConflict = addon.durabilityRuntime.ReadSlot(slot)
             if state == "restricted" then return 1, nil end
             if state == "readable" then
                 count, sum, worst = count + 1, sum + pct, math.min(worst, pct)
-            elseif state ~= "empty" then
+            elseif state ~= "empty" or identityConflict then
                 incomplete = true
             end
         end
@@ -26443,6 +26446,7 @@ function addon.selfTest.ProbeRepair()
     local inCombat = addon.profileRuntime.ReadCombatState()
     if inCombat == nil or cached.repairCostCombat ~= inCombat then return 2, nil end
     if cached.repairCostRestricted then return 1, nil end
+    if addon.durabilityRuntime.hasIdentityConflict then return 2, nil end
     if cached.repairCostComplete == true and IsCleanNonNegativeNumber(cached.repairCost) then
         return 0, cached.repairCost
     end
@@ -26671,6 +26675,7 @@ function addon.selfTest.Reset()
     addon.selfTest.truncated = false
     addon.selfTest.recovered = false
     addon.selfTest.deferredWindow = false
+    addon.selfTest.copyNeedsSettings = false
     addon.selfTest.windowRetryToken = nil
     addon.selfTest.windowTickRetry = nil
     addon.selfTest.env = nil
@@ -27214,6 +27219,15 @@ function addon.selfTest.ShowStaticPopup()
     return ok and popup ~= nil
 end
 
+function addon.selfTest.OnSettingsOpened()
+    local guided = addon.selfTest
+    if guided.copyNeedsSettings and guided.state == "done" then
+        local _, reason = guided.ShowWindow()
+        -- An unreadable combat state can settle without another combat event.
+        if reason == "combat" then guided.ScheduleDeferredWindow(0.1) end
+    end
+end
+
 function addon.selfTest.ShowWindow()
     if addon.selfTest.ReadCombat() ~= false then
         addon.selfTest.deferredWindow = true
@@ -27234,6 +27248,7 @@ function addon.selfTest.ShowWindow()
     if type(profileUI) == "table" and type(profileUI.ShowSelfTestExport) == "function" then
         local ok, shown = pcall(profileUI.ShowSelfTestExport, payload, addon.selfTest.WindowSummary())
         if ok and shown then
+            addon.selfTest.copyNeedsSettings = false
             PrintMsg("selftest: copy window opened. Select the text, then press Ctrl+C.")
             return true
         end
@@ -27244,11 +27259,13 @@ function addon.selfTest.ShowWindow()
     end
     addon.selfTest.pendingText = payload
     if addon.selfTest.ShowStaticPopup() then
+        addon.selfTest.copyNeedsSettings = false
         PrintMsg("selftest: copy window opened. Select the text, then press Ctrl+C.")
         return true
     end
     addon.selfTest.pendingText = nil
-    PrintMsg("selftest: copy window unavailable. Open Settings once, then finish a new run.")
+    addon.selfTest.copyNeedsSettings = true
+    PrintMsg("selftest: copy window unavailable. Open Settings to copy the saved report.")
     return false
 end
 

@@ -90,6 +90,57 @@ for _, forever in ipairs({ false, true }) do
 end
 
 for _, forever in ipairs({ false, true }) do
+    local slot = forever and 18 or 17
+    local equippedID, damagedWear = 1001, 40
+    local restricted, protectedWear = false, {}
+    local env, addon = loadStatsPro(forever, {
+        statsProDB = { showDurability = true, showRepairCost = true },
+        issecretvalue = function(value) return rawequal(value, protectedWear) end,
+        getInventoryItemDurability = function(index)
+            if index == 1 then return restricted and protectedWear or 80, 100 end
+            if index == slot and damagedWear then return damagedWear, 100 end
+        end,
+        getTooltipInventoryItem = function(_, index) return { repairCost = index == slot and 300 or 100 } end,
+    })
+    env.GetInventoryItemID = function(_, index)
+        if index == slot then return equippedID end
+    end
+    env.Enum = { InventoryType = { IndexHoldableType = 23, IndexRelicType = 28 } }
+    env.C_Item = {
+        IsItemDataCachedByID = function() return true end,
+        GetItemInventoryTypeByID = function(id)
+            if id == 1002 then return forever and 28 or 23 end
+        end,
+    }
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, true)
+    assert(addon:RunUpdateStatsSafe())
+    env.SlashCmdList.STATSPRO("selftest")
+    local function expectGearSample(expected, message)
+        assert(env.__fireTickers(1) > 0)
+        local samples = addon.selfTest.samples
+        local rows = assert(samples[#samples]).rows
+        assert(rows.durability.s == expected and rows.repair.s == expected, message)
+    end
+    expectGearSample(0, "settled equipment totals are clean in the self-test")
+
+    equippedID = 1002
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, true)
+    assert(addon:RunUpdateStatsSafe())
+    expectGearSample(2, "a contradictory equipment identity leaves both diagnostic totals unknown")
+
+    restricted = true
+    env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+    assert(addon:RunUpdateStatsSafe())
+    expectGearSample(1, "a conflicting equipment identity does not mask a restricted reading")
+
+    restricted, damagedWear = false, nil
+    env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+    assert(addon:RunUpdateStatsSafe())
+    expectGearSample(0, "the self-test reports clean totals after both equipment readings settle")
+    env.SlashCmdList.STATSPRO("selftest")
+end
+
+for _, forever in ipairs({ false, true }) do
     local combat = false
     local env, addon = loadStatsPro(forever, {
         locale = forever and "ruRU" or "enUS",
@@ -329,6 +380,60 @@ for _, forever in ipairs({ false, true }) do
     ui.CloseOperationDialog()
     assert(not ui.transferState and not env.StatsProProfileOperationDialog:IsShown(),
         "the report still closes explicitly")
+end
+
+for _, scenario in ipairs({
+    { forever = false }, { forever = true },
+    { forever = false, unreadableAtOpen = true },
+    { forever = true, unreadableAtOpen = true },
+}) do
+    local combat, combatReadable = false, true
+    local env, addon = loadStatsPro(scenario.forever, {
+        inCombatLockdown = function()
+            if combatReadable then return combat end
+        end,
+    })
+    local showPopup = env.StaticPopup_Show
+    env.StaticPopup_Show = function(which, ...)
+        -- Blizzard can reject a popup when no dialog slot is available.
+        if which == "STATSPRO_SELFTEST_COPY" then return nil end
+        return showPopup(which, ...)
+    end
+
+    env.SlashCmdList.STATSPRO("selftest")
+    local guided = addon.selfTest
+    env.__fireTickers(guided.oocTarget)
+    combat = true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    env.__fireTickers(4)
+    combat = false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    env.__fireTickers(guided.recoveryNeeded)
+    local report = assert(guided.report)
+    local savedReport = assert(env.StatsProSelfTest.report)
+    local payload = assert(guided.BuildPayload())
+    assert(guided.state == "done" and not env.StatsProConfigFrame,
+        "a rejected popup keeps the completed report before Settings exists")
+
+    combatReadable = not scenario.unreadableAtOpen
+    addon:OpenConfigMenu()
+    local ui = addon.profileUI
+    local dialog = assert(env.StatsProProfileOperationDialog)
+    if scenario.unreadableAtOpen then
+        assert(guided.deferredWindow and not dialog:IsShown(),
+            "unreadable combat state cannot open the report immediately")
+        combatReadable = true
+        env.__flushTimers(1)
+    end
+    assert(dialog:IsShown() and ui.transferState.kind == "selftest"
+        and ui.transferEditBox:GetText() == payload,
+        "opening Settings presents the retained report without a new run")
+    assert(rawequal(guided.report, report) and rawequal(env.StatsProSelfTest.report, savedReport),
+        "copy handoff preserves the existing runtime and saved report")
+    ui.CloseOperationDialog()
+    addon:OpenConfigMenu()
+    addon:OpenConfigMenu()
+    assert(not dialog:IsShown(), "reopening Settings cannot reopen an already presented report")
 end
 
 for _, forever in ipairs({ false, true }) do

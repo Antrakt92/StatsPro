@@ -21,7 +21,6 @@ jobs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
       archive_sha256: ${{ steps.candidate.outputs.archive_sha256 }}
       candidate_sha256: ${{ steps.candidate.outputs.candidate_sha256 }}
-      archive_name: ${{ steps.candidate.outputs.archive_name }}
       run_attempt: ${{ github.run_attempt }}
     steps:
       - name: Use canonical source line endings
@@ -63,7 +62,6 @@ jobs:
           ./scripts/build-forever-package.ps1 -OutputRoot .release/forever-candidate
           $archive = Join-Path .release/forever-candidate $contract.ArchiveName
           $candidate = New-StatsProForeverReleaseCandidate -Contract $contract -Repository $env:GITHUB_REPOSITORY -RunId $env:GITHUB_RUN_ID -RunAttempt $env:GITHUB_RUN_ATTEMPT -ArchivePath $archive -CandidatePath .release/forever-candidate/candidate.json
-          "archive_name=$($contract.ArchiveName)" >> $env:GITHUB_OUTPUT
           "archive_sha256=$($candidate.ArchiveSha256)" >> $env:GITHUB_OUTPUT
           "candidate_sha256=$($candidate.CandidateSha256)" >> $env:GITHUB_OUTPUT
       - name: Upload exact candidate
@@ -111,7 +109,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
           WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
-          ARCHIVE_NAME: ${{ needs.package.outputs.archive_name }}
           ARCHIVE_SHA256: ${{ needs.package.outputs.archive_sha256 }}
           CANDIDATE_SHA256: ${{ needs.package.outputs.candidate_sha256 }}
           PACKAGE_ATTEMPT: ${{ needs.package.outputs.run_attempt }}

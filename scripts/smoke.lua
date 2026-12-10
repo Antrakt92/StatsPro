@@ -26400,7 +26400,7 @@ do
             trigger:IsMouseEnabled(), true)
     end
     eq("config.control_design.dropdown_text_reclaims_arrow_space",
-        env.StatsProDisplayModeDropdownText:GetWidth(), tokens.geometry.dropdownWidth - 16)
+        env.StatsProDisplayModeDropdownText:GetWidth(), tokens.geometry.layoutModeWidth - 16)
     eq("config.control_design.dropdown_full_box_anchor_count",
         #dropdownTrigger.points, 2)
     eq("config.control_design.dropdown_full_box_top_anchor",
@@ -26425,7 +26425,7 @@ do
     eq("config.control_design.dropdown_hover_state",
         dropdownTrigger.statsProControlState, "hover")
     eq("config.control_design.dropdown_width",
-        env.StatsProDisplayModeDropdown.dropdownWidth, 180)
+        env.StatsProDisplayModeDropdown.dropdownWidth, tokens.geometry.layoutModeWidth)
     eq("config.control_design.dropdown_justify",
         env.StatsProDisplayModeDropdown.dropdownJustify, "LEFT")
     assertColor("config.control_design.dropdown_hover_border",

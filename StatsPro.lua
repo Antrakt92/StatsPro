@@ -4887,7 +4887,7 @@ end
 -- through to the English key; both paths remain O(1).
 do
     local keys = {
-        "HUD Layout Editor", "Drag a cell to move it. Drag the left grip to reorder rows.",
+        "HUD Layout Editor", "Drag cells to move. Drag grips to reorder.",
         "No visible stats in this panel.", "Row gap: %d", "Column gap: %d",
         "Left", "Right", "Main Panel", "Side Panel",
         "Reset Layout", "Values", "Undo",
@@ -4896,15 +4896,15 @@ do
         "Rating",
     }
     local strings = {
-        ruRU = "Редактор HUD|Тяните за ячейку, чтобы сдвинуть её. Левая ручка меняет порядок строк.|В этой панели нет видимых характеристик.|Между строками: %d|Между столбцами: %d|Влево|Вправо|Главная панель|Боковая панель|Сбросить|Значения|Отменить|Нет изменений для применения.|Не удалось применить макет HUD.|Предпросмотр HUD|Редактор сетки|Потяните, чтобы изменить интервал между строками.|Потяните, чтобы изменить интервал между столбцами.|Рейтинг",
-        deDE = "HUD-Layouteditor|Ziehe eine Zelle zum Verschieben oder den linken Griff zum Sortieren.|Keine sichtbaren Werte in diesem Bereich.|Zeilenabstand: %d|Spaltenabstand: %d|Links|Rechts|Hauptbereich|Seitenbereich|Zurücksetzen|Werte|Rückgängig|Keine Layoutänderungen.|Das HUD-Layout konnte nicht angewendet werden.|HUD-Vorschau|Raster bearbeiten|Ziehen, um den Zeilenabstand zu ändern.|Ziehen, um den Spaltenabstand zu ändern.|Wertung",
-        frFR = "Éditeur du HUD|Déplacez une cellule en la faisant glisser. La poignée gauche trie les lignes.|Aucune caractéristique visible ici.|Lignes : %d|Colonnes : %d|Gauche|Droite|Principal|Latéral|Réinitialiser|Valeurs|Annuler|Aucune modification à appliquer.|Impossible d’appliquer la disposition du HUD.|Aperçu du HUD|Modifier la grille|Faites glisser pour espacer les lignes.|Faites glisser pour espacer les colonnes.|Score",
-        esES = "Editor del HUD|Arrastra una celda para moverla o el tirador izquierdo para ordenar filas.|No hay estadísticas visibles en este panel.|Filas: %d|Columnas: %d|Izquierda|Derecha|Panel principal|Panel lateral|Restablecer|Valores|Deshacer|No hay cambios que aplicar.|No se pudo aplicar el diseño del HUD.|Vista del HUD|Editar cuadrícula|Arrastra para cambiar el espacio entre filas.|Arrastra para cambiar el espacio entre columnas.|Índice",
-        itIT = "Editor del HUD|Trascina una cella per spostarla o la maniglia a sinistra per riordinare.|Nessuna statistica visibile in questo pannello.|Righe: %d|Colonne: %d|Sinistra|Destra|Principale|Laterale|Ripristina|Valori|Annulla|Nessuna modifica da applicare.|Impossibile applicare la disposizione del HUD.|Anteprima HUD|Modifica griglia|Trascina per cambiare la distanza tra le righe.|Trascina per cambiare la distanza tra le colonne.|Indice",
-        ptBR = "Editor do HUD|Arraste uma célula para movê-la ou a alça esquerda para reordenar.|Não há atributos visíveis neste painel.|Linhas: %d|Colunas: %d|Esquerda|Direita|Painel principal|Painel lateral|Restaurar|Valores|Desfazer|Sem alterações para aplicar.|Não foi possível aplicar o layout do HUD.|Prévia do HUD|Editar grade|Arraste para mudar o espaço entre linhas.|Arraste para mudar o espaço entre colunas.|Índice",
-        koKR = "HUD 배치 편집기|셀을 끌어 옮기고 왼쪽 손잡이를 끌어 행을 정렬합니다.|이 패널에 표시되는 능력치가 없습니다.|행 간격: %d|열 간격: %d|왼쪽|오른쪽|기본 패널|보조 패널|초기화|수치|실행 취소|적용할 변경 사항이 없습니다.|HUD 배치를 적용할 수 없습니다.|HUD 미리보기|격자 편집|끌어서 행 간격을 조정합니다.|끌어서 열 간격을 조정합니다.|평점",
-        zhCN = "HUD 布局编辑器|拖动单元格可移动，拖动左侧手柄可调整行顺序。|此面板没有可见属性。|行间距：%d|列间距：%d|左对齐|右对齐|主面板|侧面板|恢复默认|数值|撤销|没有可应用的布局更改。|无法应用 HUD 布局。|HUD 预览|编辑网格|拖动可调整行间距。|拖动可调整列间距。|等级",
-        zhTW = "HUD 版面編輯器|拖曳儲存格可移動，拖曳左側把手可調整列順序。|此面板沒有可見屬性。|列間距：%d|欄間距：%d|靠左|靠右|主面板|側面板|恢復預設|數值|復原|沒有可套用的版面變更。|無法套用 HUD 版面。|HUD 預覽|編輯格線|拖曳可調整列間距。|拖曳可調整欄間距。|等級",
+        ruRU = "Редактор HUD|Ячейку можно сдвинуть, строку — перетащить за ручку.|В этой панели нет видимых характеристик.|Между строками: %d|Между столбцами: %d|Влево|Вправо|Главная панель|Боковая панель|Сбросить|Значения|Отменить|Нет изменений для применения.|Не удалось применить макет HUD.|Предпросмотр HUD|Редактор сетки|Потяните, чтобы изменить интервал между строками.|Потяните, чтобы изменить интервал между столбцами.|Рейтинг",
+        deDE = "HUD-Layouteditor|Ziehe Zellen oder ziehe am Griff zum Sortieren.|Keine sichtbaren Werte in diesem Bereich.|Zeilenabstand: %d|Spaltenabstand: %d|Links|Rechts|Hauptbereich|Seitenbereich|Zurücksetzen|Werte|Rückgängig|Keine Layoutänderungen.|Das HUD-Layout konnte nicht angewendet werden.|HUD-Vorschau|Raster bearbeiten|Ziehen, um den Zeilenabstand zu ändern.|Ziehen, um den Spaltenabstand zu ändern.|Wertung",
+        frFR = "Éditeur du HUD|Glissez les cellules ou tirez la poignée pour trier.|Aucune caractéristique visible ici.|Lignes : %d|Colonnes : %d|Gauche|Droite|Principal|Latéral|Réinitialiser|Valeurs|Annuler|Aucune modification à appliquer.|Impossible d’appliquer la disposition du HUD.|Aperçu du HUD|Modifier la grille|Faites glisser pour espacer les lignes.|Faites glisser pour espacer les colonnes.|Score",
+        esES = "Editor del HUD|Arrastra celdas o usa el asa para reordenar.|No hay estadísticas visibles en este panel.|Filas: %d|Columnas: %d|Izquierda|Derecha|Panel principal|Panel lateral|Restablecer|Valores|Deshacer|No hay cambios que aplicar.|No se pudo aplicar el diseño del HUD.|Vista del HUD|Editar cuadrícula|Arrastra para cambiar el espacio entre filas.|Arrastra para cambiar el espacio entre columnas.|Índice",
+        itIT = "Editor del HUD|Trascina le celle o usa la maniglia per ordinarle.|Nessuna statistica visibile in questo pannello.|Righe: %d|Colonne: %d|Sinistra|Destra|Principale|Laterale|Ripristina|Valori|Annulla|Nessuna modifica da applicare.|Impossibile applicare la disposizione del HUD.|Anteprima HUD|Modifica griglia|Trascina per cambiare la distanza tra le righe.|Trascina per cambiare la distanza tra le colonne.|Indice",
+        ptBR = "Editor do HUD|Arraste células ou use a alça para reordenar.|Não há atributos visíveis neste painel.|Linhas: %d|Colunas: %d|Esquerda|Direita|Painel principal|Painel lateral|Restaurar|Valores|Desfazer|Sem alterações para aplicar.|Não foi possível aplicar o layout do HUD.|Prévia do HUD|Editar grade|Arraste para mudar o espaço entre linhas.|Arraste para mudar o espaço entre colunas.|Índice",
+        koKR = "HUD 배치 편집기|셀을 끌어 이동하고 손잡이로 순서를 바꾸세요.|이 패널에 표시되는 능력치가 없습니다.|행 간격: %d|열 간격: %d|왼쪽|오른쪽|기본 패널|보조 패널|초기화|수치|실행 취소|적용할 변경 사항이 없습니다.|HUD 배치를 적용할 수 없습니다.|HUD 미리보기|격자 편집|끌어서 행 간격을 조정합니다.|끌어서 열 간격을 조정합니다.|평점",
+        zhCN = "HUD 布局编辑器|拖动单元格可移动，拖动把手可排序。|此面板没有可见属性。|行间距：%d|列间距：%d|左对齐|右对齐|主面板|侧面板|恢复默认|数值|撤销|没有可应用的布局更改。|无法应用 HUD 布局。|HUD 预览|编辑网格|拖动可调整行间距。|拖动可调整列间距。|等级",
+        zhTW = "HUD 版面編輯器|拖曳儲存格可移動，拖曳把手可排序。|此面板沒有可見屬性。|列間距：%d|欄間距：%d|靠左|靠右|主面板|側面板|恢復預設|數值|復原|沒有可套用的版面變更。|無法套用 HUD 版面。|HUD 預覽|編輯格線|拖曳可調整列間距。|拖曳可調整欄間距。|等級",
     }
     strings.esMX = strings.esES
     LABELS_BY_LOCALE.enUS.Center = "Center"
@@ -15698,7 +15698,7 @@ addon.settingsDesign = {
             checkboxColorLabelMaxWidth = 146,
             swatchSize = 24, swatchWellWidth = 16, swatchWellHeight = 12,
             sliderHeight = 24, sliderWidth = 420, sliderTrackHeight = 4,
-            dropdownWidth = 180, dropdownLabelMaxWidth = 210,
+            dropdownWidth = 180, layoutModeWidth = 136, dropdownLabelMaxWidth = 210,
             actionWidth = 292, actionHeight = 26,
             listRowHeight = 26, fontRowHeight = 24, warningHeight = 40,
         },
@@ -16308,7 +16308,7 @@ function addon.settingsDesign.HideNativeButtonTextures(button)
 end
 
 ---@param nameText? boolean
-function addon.settingsDesign.StyleDropdown(dropdown, label, nameText)
+function addon.settingsDesign.StyleDropdown(dropdown, label, nameText, fieldWidth)
     local geometry = addon.settingsDesign.tokens.geometry
     local name = dropdown:GetName()
     local button = dropdown.Button or (name and _G[name .. "Button"])
@@ -16327,7 +16327,7 @@ function addon.settingsDesign.StyleDropdown(dropdown, label, nameText)
     text.statsProFontPreviewIndependent = true
     text.statsProNameText = nameText
     addon.settingsDesign.ApplyTextRole(text, "body")
-    text:SetWidth(geometry.dropdownWidth - 16)
+    text:SetWidth((fieldWidth or geometry.dropdownWidth) - 16)
     text:SetJustifyH("LEFT")
     text:SetWordWrap(false)
     text:SetMaxLines(1)
@@ -20596,7 +20596,7 @@ function addon.settingsUI.dropdownMenu.Show(self, dropdown)
 end
 
 function addon.settingsUI.CreateSimpleDropdownRow(parent, rows, frameName, labelKey,
-        options, cursor, getValue, onSelect, missingCaption)
+        options, cursor, getValue, onSelect, missingCaption, fieldWidth)
     local rowY = cursor.y
 
     local label = parent:CreateFontString(nil, "OVERLAY")
@@ -20605,9 +20605,9 @@ function addon.settingsUI.CreateSimpleDropdownRow(parent, rows, frameName, label
     local dropdown = CreateFrame("Frame", frameName, parent, "UIDropDownMenuTemplate")
     -- Placeholder anchor; AlignSwatchColumn re-anchors after every row is built.
     dropdown:SetPoint("TOPLEFT", cursor.padX + 100, rowY + CONFIG_DROPDOWN_Y_OFFSET)
-    UIDropDownMenu_SetWidth(dropdown, addon.settingsDesign.tokens.geometry.dropdownWidth)
+    UIDropDownMenu_SetWidth(dropdown, fieldWidth or addon.settingsDesign.tokens.geometry.dropdownWidth)
     UIDropDownMenu_JustifyText(dropdown, "LEFT")
-    addon.settingsDesign.StyleDropdown(dropdown, label)
+    addon.settingsDesign.StyleDropdown(dropdown, label, nil, fieldWidth)
 
     local function GetOptions()
         if type(options) == "function" then return options() end
@@ -20654,13 +20654,15 @@ function addon.settingsUI.CreateSimpleDropdownRow(parent, rows, frameName, label
 
     PushLocalizedLabel(RefreshDropdownText)
     PushRefresher(RefreshDropdownText)
-    tinsert(rows, {
-        text = label, dropdown = dropdown,
-        maxTextWidth = addon.settingsDesign.tokens.geometry.dropdownLabelMaxWidth,
-        dropdownX_base = cursor.padX,
-        dropdownY = rowY + CONFIG_DROPDOWN_Y_OFFSET,
-        dropdownParent = parent,
-    })
+    if rows then
+        tinsert(rows, {
+            text = label, dropdown = dropdown,
+            maxTextWidth = addon.settingsDesign.tokens.geometry.dropdownLabelMaxWidth,
+            dropdownX_base = cursor.padX,
+            dropdownY = rowY + CONFIG_DROPDOWN_Y_OFFSET,
+            dropdownParent = parent,
+        })
+    end
     cursor.y = rowY - 30
     return dropdown, label
 end
@@ -21173,10 +21175,10 @@ addon.hudLayout.routingKeys = {
 do
     local strings = {
         enUS = { "Align: %s", "One panel", "One panel, grouped", "Two panels", "Choose categories for the side panel above.", "Group categories", "Lock HUD position", "No visible stats", "Drag rows within or between panels.", "Fine positioning", "Drag rows. Double-click a name to edit it.", "Enter a valid stat name." },
-        deDE = { "Ausrichten: %s", "Ein Panel", "Ein Panel, gruppiert", "Zwei Panels", "Wähle oben Kategorien für das Seitenpanel.", "Kategorien gruppieren", "HUD-Position sperren", "Keine sichtbaren Werte", "Ziehe Zeilen innerhalb eines Panels oder ins andere Panel.", "Feinpositionierung", "Ziehe Zeilen. Doppelklick ändert den Namen.", "Gib einen gültigen Namen ein." },
+        deDE = { "Ausrichten: %s", "Ein Panel", "Ein Panel, gruppiert", "Zwei Panels", "Wähle oben Kategorien für das Seitenpanel.", "Kategorien gruppieren", "HUD-Position sperren", "Keine sichtbaren Werte", "Ziehe Zeilen innerhalb eines Panels oder ins andere Panel.", "Feinjustierung", "Ziehe Zeilen. Doppelklick ändert den Namen.", "Gib einen gültigen Namen ein." },
         esES = { "Alinear: %s", "Un panel", "Un panel, agrupado", "Dos paneles", "Elige arriba las categorías del panel lateral.", "Agrupar categorías", "Bloquear posición del HUD", "Sin estadísticas visibles", "Arrastra filas dentro de un panel o entre ambos.", "Ajuste preciso", "Arrastra filas. Haz doble clic en un nombre para editarlo.", "Introduce un nombre válido." },
-        frFR = { "Aligner : %s", "Un panneau", "Un panneau, groupé", "Deux panneaux", "Choisissez les catégories du panneau latéral ci-dessus.", "Grouper les catégories", "Verrouiller la position du HUD", "Aucune statistique visible", "Glissez les lignes dans un panneau ou entre les deux.", "Positionnement précis", "Glissez les lignes. Double-cliquez sur un nom pour le modifier.", "Saisissez un nom valide." },
-        itIT = { "Allinea: %s", "Un pannello", "Un pannello, raggruppato", "Due pannelli", "Scegli sopra le categorie del pannello laterale.", "Raggruppa categorie", "Blocca posizione HUD", "Nessuna statistica visibile", "Trascina le righe nello stesso pannello o tra i due.", "Posizionamento preciso", "Trascina le righe. Fai doppio clic sul nome per modificarlo.", "Inserisci un nome valido." },
+        frFR = { "Aligner : %s", "Un panneau", "Un panneau, groupé", "Deux panneaux", "Choisissez les catégories du panneau latéral ci-dessus.", "Grouper les catégories", "Verrouiller la position du HUD", "Aucune statistique visible", "Glissez les lignes dans un panneau ou entre les deux.", "Réglage précis", "Glissez les lignes. Double-cliquez sur un nom pour le modifier.", "Saisissez un nom valide." },
+        itIT = { "Allinea: %s", "Un pannello", "Un pannello, raggruppato", "Due pannelli", "Scegli sopra le categorie del pannello laterale.", "Raggruppa categorie", "Blocca posizione HUD", "Nessuna statistica visibile", "Trascina le righe nello stesso pannello o tra i due.", "Regolazione fine", "Trascina le righe. Fai doppio clic sul nome per modificarlo.", "Inserisci un nome valido." },
         koKR = { "정렬: %s", "패널 하나", "패널 하나, 유형별", "패널 두 개", "위에서 보조 패널에 표시할 유형을 선택하세요.", "유형별로 묶기", "HUD 위치 잠금", "표시할 능력치 없음", "같은 패널이나 다른 패널로 행을 끌어 옮기세요.", "세부 배치", "행을 끌거나 이름을 두 번 클릭해 편집하세요.", "올바른 이름을 입력하세요." },
         ptBR = { "Alinhar: %s", "Um painel", "Um painel, agrupado", "Dois painéis", "Escolha acima as categorias do painel lateral.", "Agrupar categorias", "Bloquear posição do HUD", "Sem atributos visíveis", "Arraste linhas dentro de um painel ou entre os dois.", "Posição exata", "Arraste as linhas. Dê dois cliques no nome para editar.", "Digite um nome válido." },
         ruRU = { "Выравнивание: %s", "Одна панель", "Одна панель с группами", "Две панели", "Выберите выше категории для боковой панели.", "Группировать категории", "Закрепить позицию HUD", "Нет видимых статов", "Перетаскивайте строки внутри панели или между панелями.", "Точная настройка", "Перетаскивайте строки. Двойной щелчок меняет название.", "Введите допустимое название." },
@@ -21484,12 +21486,14 @@ function addon.hudLayout.BuildEditor(context, cursor)
     local model, style = addon.hudLayout, addon.settingsDesign
     local parent = context.layoutEditorParent
     CursorSection(cursor, "HUD Layout Editor")
+    cursor.y = cursor.y + 4
     local editor = CreateFrame("Frame", "StatsProLayoutEditor", parent)
     local width = context.scrollChildWidth - 2 * cursor.padX
     local maxGridWidth = width
     local gridPadding = 12
     local labelWidth = math.floor(maxGridWidth * 0.56)
-    local gridTop, footerGap, footerHeight = 88, 8, 77
+    local gridTop, splitGridTop, footerGap, footerHeight = 60, 87, 8, 77
+    local alignWidth, alignStep = 68, 72
     editor:SetSize(width, gridTop + 40 + footerGap + footerHeight)
     editor:SetPoint("TOPLEFT", cursor.padX, cursor.y)
     local pool, buttons, owner, activation, baseline = {}, {}, nil, nil, nil
@@ -21534,9 +21538,9 @@ function addon.hudLayout.BuildEditor(context, cursor)
         text:SetJustifyH("LEFT")
         return text
     end
-    local alignmentLabel = caption("metadata", 244, -35, width - 244)
+    local alignmentLabel = caption("metadata", 0, -30, 146)
     alignmentLabel:SetMaxLines(1)
-    local help = caption("metadata", 0, -59, width)
+    local help = caption("metadata", 150, -30, width - 150)
     local boardHelp = caption("metadata", 0, -30, width)
     boardHelp:SetMaxLines(2)
     help:SetMaxLines(2)
@@ -22197,11 +22201,27 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end
 
     function editorState.refreshEditorSize(height)
+        local fineSplit = editorState.mode == "split" and not previewOnly
+        if editorState.fineSplit ~= fineSplit then
+            editorState.fineSplit = fineSplit
+            local alignmentY = fineSplit and -27 or 0
+            for index, key in ipairs({ "alignLeft", "alignCenter", "alignRight" }) do
+                local button = buttons[key]
+                button:ClearAllPoints()
+                button:SetPoint("TOPLEFT", (index - 1) * alignStep, alignmentY)
+            end
+            alignmentLabel:ClearAllPoints()
+            alignmentLabel:SetPoint("TOPLEFT", 0, alignmentY - 30)
+            help:ClearAllPoints()
+            help:SetPoint("TOPLEFT", 150, alignmentY - 30)
+        end
         if not gapGesture then
-            local top = previewOnly and (editorState.mode == "split" and 57 or 32) or gridTop
+            local top = previewOnly and (editorState.mode == "split" and 54 or 29)
+                or (fineSplit and splitGridTop or gridTop)
             local editorHeight = top + height + (previewOnly and 0 or footerGap + footerHeight)
             if grid:GetHeight() ~= height then grid:SetHeight(height) end
             if editorState.gridTop ~= top then
+                grid:ClearAllPoints()
                 grid:SetPoint("TOPLEFT", 0, -top)
                 editorState.gridTop = top
             end
@@ -22399,7 +22419,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         end
         if selectedCell and not positions[selectedCell.id] then selectedCell = nil end
         highlightCells()
-        help:SetText(previewOnly and "" or L("Drag a cell to move it. Drag the left grip to reorder rows."))
+        help:SetText(previewOnly and "" or L("Drag cells to move. Drag grips to reorder."))
         local emptyKey = mode == "split" and side and "Choose categories for the side panel above."
             or "No visible stats in this panel."
         empty:SetText(#rows == 0 and (not previewOnly or mode ~= "split") and L(emptyKey) or "")
@@ -22455,15 +22475,15 @@ function addon.hudLayout.BuildEditor(context, cursor)
         PushLocalizedLabel(function() button:SetText(L(label)) end)
         buttons[key] = button
     end
-    action("alignLeft", "Left", 0, -29, 76, function() draft[model.alignmentField[alignmentColumn]] = "LEFT" end)
-    action("alignCenter", "Center", 80, -29, 76, function() draft[model.alignmentField[alignmentColumn]] = "CENTER" end)
-    action("alignRight", "Right", 160, -29, 76, function() draft[model.alignmentField[alignmentColumn]] = "RIGHT" end)
-    action("preview", "HUD Preview", width - 138, 0, 138, function()
+    action("alignLeft", "Left", 0, 0, alignWidth, function() draft[model.alignmentField[alignmentColumn]] = "LEFT" end)
+    action("alignCenter", "Center", alignStep, 0, alignWidth, function() draft[model.alignmentField[alignmentColumn]] = "CENTER" end)
+    action("alignRight", "Right", 2 * alignStep, 0, alignWidth, function() draft[model.alignmentField[alignmentColumn]] = "RIGHT" end)
+    action("preview", "HUD Preview", width - 130, 0, 130, function()
         previewOnly = not previewOnly
         selected, selectedCell = nil, nil
     end, nil, true)
 
-    action("boardUndo", "Undo", 0, 0, 80, function()
+    action("boardUndo", "Undo", width - 210, 0, 74, function()
         local previous = table.remove(boardUndo)
         if not previous then return end
         local main, secondary = model.DecodePanels(previous)
@@ -22477,7 +22497,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
     action("panel", "Side Panel", 114, 0, 108, function()
         editorState.selectPanel(true)
     end, nil, true)
-    action("categories", "Side Panel Contains", 12, -gridTop - 35, 185, function()
+    action("categories", "Side Panel Contains", 12, -splitGridTop - 35, 185, function()
         outer:SetVerticalScroll(0)
     end, nil, true)
     ---@param key "rowGap"|"columnGap"
@@ -22642,7 +22662,8 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     local setup = CreateFrame("Frame", "StatsProLayoutSetup", tab)
     setup:SetPoint("TOPLEFT", 12, -8)
     setup:SetWidth(context.scrollChildWidth - 24)
-    setup:SetHeight(52)
+    local modeRowHeight = 33
+    setup:SetHeight(modeRowHeight)
     local route = {}
     function route.Get(_, key) return GetDB(key) end
     context.layoutDraft = route
@@ -22652,22 +22673,29 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         { value = "sectioned", label = "Sectioned", layoutMode = "sectioned" },
         { value = "split", label = "Split", layoutMode = "split" },
     }
-    local modeDropdown = self.settingsUI.CreateSimpleDropdownRow(setup, layoutDropdownRows,
+    local modeDropdown, modeLabel = self.settingsUI.CreateSimpleDropdownRow(setup, nil,
         "StatsProDisplayModeDropdown", "Display Mode:", displayModes, modeCursor,
         function() return route:Get("displayMode") end,
         function(value)
             CloseDropDownMenus()
             route:Set("displayMode", value)
-        end)
-    local summary = setup:CreateFontString(nil, "OVERLAY")
+        end, nil, style.tokens.geometry.layoutModeWidth)
+    modeDropdown:ClearAllPoints()
+    modeDropdown:SetPoint("TOPLEFT", 123, CONFIG_DROPDOWN_Y_OFFSET)
+    modeLabel:ClearAllPoints()
+    modeLabel:SetPoint("RIGHT", modeDropdown.statsProTrigger, "LEFT", -14, 0)
+    modeLabel:SetWidth(125)
+    modeLabel:SetJustifyH("LEFT")
+    local summary = setup:CreateFontString("StatsProDisplayModeSummary", "OVERLAY")
+    if self.__statsproSmoke == true then modeDropdown.statsProModeSummary = summary end
     style.ApplyTextRole(summary, "metadata")
-    summary:SetPoint("TOPLEFT", 0, -33)
-    summary:SetWidth(setup:GetWidth())
+    summary:SetPoint("LEFT", modeDropdown.statsProTrigger, "RIGHT", 10, 0)
+    summary:SetPoint("RIGHT", setup, "RIGHT", 0, 0)
     summary:SetJustifyH("LEFT")
     summary:SetWordWrap(true)
     summary:SetMaxLines(2)
     local categories = CreateFrame("Frame", "StatsProLayoutCategories", setup)
-    categories:SetPoint("TOPLEFT", 0, -48)
+    categories:SetPoint("TOPLEFT", 0, -modeRowHeight)
     categories:SetSize(setup:GetWidth(), 129)
     local categoryCursor = NewCursor(categories, 0, 0)
     CursorSection(categoryCursor, "Side Panel Contains")
@@ -22687,7 +22715,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         splitChecks[key] = cb
     end
     local editorContainer = CreateFrame("Frame", nil, tab)
-    editorContainer:SetPoint("TOPLEFT", setup, "BOTTOMLEFT", -12, -8)
+    editorContainer:SetPoint("TOPLEFT", setup, "BOTTOMLEFT", -12, -4)
     editorContainer:SetWidth(context.scrollChildWidth)
     editorContainer:SetHeight(1)
     context.layoutEditorParent = editorContainer
@@ -22807,7 +22835,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     local function resizeLayoutTab()
         layoutTab:SetHeight(lowerHeight)
         editorContainer:SetHeight(editorTop + editor:GetHeight())
-        tab.contentHeight = 24 + setup:GetHeight() + editorTop + editor:GetHeight() + lowerHeight
+        tab.contentHeight = 20 + setup:GetHeight() + editorTop + editor:GetHeight() + lowerHeight
         tab:SetHeight(tab.contentHeight)
         if tab:IsVisible() then self.settingsUI.RefreshActiveScroll() end
     end
@@ -22843,7 +22871,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
             style.RefreshControl(cb)
         end
         if showCategories then categories:Show() else categories:Hide() end
-        local height = showCategories and 52 + categories:GetHeight() or 52
+        local height = modeRowHeight + (showCategories and categories:GetHeight() or 0)
         if setup:GetHeight() ~= height then
             setup:SetHeight(height)
             resizeLayoutTab()

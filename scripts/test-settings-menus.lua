@@ -1089,6 +1089,15 @@ for _, forever in ipairs({ false, true }) do
     local outer = addon.settingsUI.context.scrollFrame
     local footer = env.StatsProLayoutActions
     local geometry = addon.settingsDesign.tokens.geometry
+    local modeField = env.StatsProDisplayModeDropdown
+    local summary = modeField.statsProModeSummary
+    local alignButton, previewButton = env.StatsProLayoutEditoralignLeft, env.StatsProLayoutEditorpreview
+    check(modeField.dropdownWidth == geometry.layoutModeWidth
+        and env.StatsProLayoutSetup:GetHeight() == 33
+        and select(2, summary:GetPoint()) == modeField.statsProTrigger
+        and select(3, summary:GetPoint()) == "RIGHT", "display mode and its description share one compact row")
+    check(select(3, alignButton:GetPoint()) == select(3, previewButton:GetPoint())
+        and select(3, grid:GetPoint()) == -60, "alignment and preview share one row above the grid")
     local function bottomInset() return outer.points[2][3] end
     check(footer:IsVisible() and footer:GetParent() == addon.settingsUI.frame
         and env.StatsProLayoutEditorapply:GetParent() == footer

@@ -1221,6 +1221,15 @@ for _, forever in ipairs({ false, true }) do
     local rightX = labelLeft()
     local alignLeft, alignRight = env.StatsProLayoutEditoralignLeft, env.StatsProLayoutEditoralignRight
     check(alignRight.statsProButtonRole == "primary", "the current label alignment is highlighted")
+    for _, button in ipairs({ alignLeft, env.StatsProLayoutEditoralignCenter, alignRight }) do
+        local surface = button.statsProButtonSurface
+        check(surface and surface.allPointsTarget == button and #surface.statsProBorders == 4,
+            "alignment background and four borders span the button")
+        fire(button, "OnEnter")
+        check(surface.statsProColorRole == "hover", "alignment hover recolors its anchored fill")
+        fire(button, "OnLeave")
+        check(surface.statsProColorRole == "raised", "leaving restores the full alignment background")
+    end
     fire(env.StatsProLayoutEditoralignCenter, "OnClick")
     check(firstLabel.justifyH == "CENTER" and select(1, firstLabel:GetPoint()) == "CENTER",
         "Center places labels in the middle of their own column")

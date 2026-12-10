@@ -16505,10 +16505,15 @@ function addon.settingsDesign.RefreshShellButton(button)
         state = "normal"
     end
     local style = role[state]
-    local bg = addon.settingsDesign.Color(style.bg)
-    local border = addon.settingsDesign.Color(style.border)
-    button:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
-    button:SetBackdropBorderColor(border[1], border[2], border[3], border[4])
+    if button.statsProButtonSurface then
+        addon.settingsDesign.SetTextureSurfaceColor(button.statsProButtonSurface, style.bg)
+        addon.settingsDesign.SetTextureSurfaceBorder(button.statsProButtonSurface, style.border)
+    else
+        local bg = addon.settingsDesign.Color(style.bg)
+        local border = addon.settingsDesign.Color(style.border)
+        button:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
+        button:SetBackdropBorderColor(border[1], border[2], border[3], border[4])
+    end
     if button.statsProText then
         addon.settingsDesign.SetRegionColor(button.statsProText, style.text)
     end
@@ -16549,9 +16554,15 @@ function addon.settingsDesign.OnButtonHide(button)
     addon.settingsDesign.RefreshShellButton(button)
 end
 
-function addon.settingsDesign.CreateShellButton(parent, name, roleName, textRole)
-    local button = CreateFrame("Button", name, parent, "BackdropTemplate")
-    addon.settingsDesign.ApplySurface(button, "raised")
+function addon.settingsDesign.CreateShellButton(parent, name, roleName, textRole, useTextureSurface)
+    local button = CreateFrame("Button", name, parent, not useTextureSurface and "BackdropTemplate" or nil)
+    if useTextureSurface then
+        local surface = addon.settingsDesign.CreateTextureSurface(button, "raised")
+        surface:SetAllPoints(button)
+        button.statsProButtonSurface = surface
+    else
+        addon.settingsDesign.ApplySurface(button, "raised")
+    end
     local text = button:CreateFontString(nil, "OVERLAY")
     addon.settingsDesign.ApplyTextRole(text, textRole or "button")
     text:SetPoint("LEFT", addon.settingsDesign.tokens.spacing.sm, 0)
@@ -22422,8 +22433,10 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end
 
     local function action(key, label, x, y, w, callback, surface, skipHistory)
+        -- Alignment controls are hidden and shown inside the scrolling editor.
+        -- Anchor their background to the full button instead of sizing a backdrop.
         local button = style.CreateShellButton(surface or editor, "StatsProLayoutEditor" .. key,
-            key == "apply" and "primary" or "field")
+            key == "apply" and "primary" or "field", nil, key:sub(1, 5) == "align")
         routeWheel(button)
         button:SetSize(w, 25)
         button:SetPoint("TOPLEFT", x, y)

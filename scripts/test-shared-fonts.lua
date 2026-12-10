@@ -585,7 +585,8 @@ end
 for _,forever in ipairs({false,true}) do
     for _,case in ipairs({'reload','enable-error','enable-ignored','save-error','missing-save',
         'missing-enable','modern-invalid','combat','unknown-combat','addon-list','unknown-list','missing',
-        'unsafe-guid','legacy','combat-during-query','save-disables','save-combat','reload-error','missing-reload'}) do
+        'unsafe-guid','legacy','combat-during-query','save-disables','save-combat',
+        'unreadable-after-enable','unreadable-after-save','reload-error','missing-reload'}) do
         local combat=false
         local env,host,test=fixtures.loadStatsPro('enUS',{
             forever=forever,testSharedFontsNotice=true,statsProDB={fontSize=14},
@@ -594,7 +595,7 @@ for _,forever in ipairs({false,true}) do
         env.__fireEvent('PLAYER_ENTERING_WORLD');env.__flushTimers(.6)
         local before=clone(test.profileState().settings)
         local enabled,enableCalls,saveCalls,loadCalls,reloadCalls=0,0,0,0,0
-        local armed=false
+        local armed,unreadable=false,false
         rawset(env,'UnitGUID',function() return case=='unsafe-guid' and {} or 'Player-EnableFontFixture' end)
         rawset(env.C_AddOns,'DoesAddOnExist',function() return case~='missing' end)
         rawset(env.C_AddOns,'IsAddOnLoaded',function() return false,false end)
@@ -603,10 +604,12 @@ for _,forever in ipairs({false,true}) do
             enableCalls=enableCalls+1
             if case=='enable-error' then error('enable failed') end
             if case~='enable-ignored' then enabled=2 end
+            if case=='unreadable-after-enable' then unreadable=true end
         end
         local function state(name,guid)
             check(name=='AntraktFonts' and guid=='Player-EnableFontFixture','enable result is checked for the same character')
             if armed and case=='combat-during-query' then combat=true end
+            if unreadable then return nil end
             return enabled
         end
         rawset(env.C_AddOns,'GetAddOnEnableState',state)
@@ -617,6 +620,7 @@ for _,forever in ipairs({false,true}) do
             if case=='save-error' and saveCalls==1 then error('save failed') end
             if case=='save-disables' then enabled=0 end
             if case=='save-combat' then combat=true end
+            if case=='unreadable-after-save' and saveCalls==1 then unreadable=true end
         end)
         rawset(env.C_AddOns,'LoadAddOn',function() loadCalls=loadCalls+1;error('ordinary collection requires reload') end)
         rawset(env,'ReloadUI',function()
@@ -686,6 +690,18 @@ for _,forever in ipairs({false,true}) do
             combat=false;notice.copy.scripts.OnClick()
             check(enableCalls==1 and saveCalls==2 and reloadCalls==1 and loadCalls==0,
                 'explicit retry saves again and reloads without enabling twice')
+        elseif case=='unreadable-after-enable' or case=='unreadable-after-save' then
+            local initialSaves=case=='unreadable-after-save' and 1 or 0
+            check(enabled==2 and saveCalls==initialSaves and reloadCalls==0,
+                'an unreadable enable state blocks save or reload until it can be verified')
+            unreadable=false
+            host.sharedFonts.Refresh()
+            host.sharedFonts.UpdateGuidance()
+            check(notice.action=='reload' and notice.copy:IsShown(),
+                'a recovered enabled state offers retry for the original activation')
+            notice.copy.scripts.OnClick()
+            check(enableCalls==1 and saveCalls==initialSaves+1 and reloadCalls==1,
+                'recovery never enables the package twice')
         elseif case=='save-disables' or case=='save-combat' or case=='reload-error' then
             check(saveCalls==1 and loadCalls==0 and reloadCalls==0,'state changed during saving or reload failure never produces a successful reload')
         else

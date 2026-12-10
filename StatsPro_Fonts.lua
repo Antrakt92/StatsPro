@@ -108,16 +108,21 @@ function shared.EnableProvider()
     local enabled = query(method('EnableAddOn'), 'AntraktFonts', guid)
     local after = currentEnableState()
     shared.Refresh()
-    if not enabled or (after ~= 1 and after ~= 2) then
+    if not enabled or after == 0 then
         shared.actionResult = 'failed'
         return 'failed'
     end
-    if not actionSafe() or not query(save) then
+    -- A missing readback can recover on the next explicit activation attempt.
+    if after == nil or not actionSafe() or not query(save) then
         shared.actionResult = 'save-required'
         return 'failed'
     end
     -- This explicit enable click also activates the ordinary addon by reloading.
     after = currentEnableState()
+    if after == nil then
+        shared.actionResult = 'save-required'
+        return 'failed'
+    end
     shared.actionResult = (after == 1 or after == 2) and 'reload-required' or 'failed'
     if shared.actionResult == 'reload-required' and requestReload() then return 'reload-requested' end
     return shared.actionResult

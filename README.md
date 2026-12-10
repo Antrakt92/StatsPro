@@ -204,19 +204,20 @@ off disables its individual controls while keeping your selections.
 - **Sectioned:** rows grouped under category headings.
 - **Split:** two independently movable panels, with selected groups on each.
 
-Open **Layout** and choose a **Display Mode** at the top. **Split** opens a
-preview of both panels. Under **Side Panel Contains**, select the categories
-that belong on the side. The preview updates as you make changes.
+Open **Layout** and choose a **Display Mode** at the top. In **Split**, drag a
+stat row to reorder it or move it directly to the other panel. Under **Side Panel
+Contains**, change the placement of a whole category. Drag individual rows again
+to make exceptions.
 
-Choose **Edit Grid** to arrange your visible stats. In Split, choose **Main
-Panel** or **Side Panel**. Drag the left grip to reorder rows or drag a cell to
-move it within the grid. Select a label, rating, or value to align that column
-with **Left**, **Center**, or **Right**. Adjust spacing with the gap sliders.
+Choose **Fine positioning** in Split to adjust either panel's cells, alignment,
+and gaps. In Flat or Sectioned, the grid is already open. Drag its left grip to
+reorder rows or drag a cell to move it. Select a label, rating, or value to align
+that column with **Left**, **Center**, or **Right**.
 
-**Undo** steps back through edits to the selected grid. **Reset Layout** restores
-that grid's defaults. **Apply** and **Cancel** stay at the bottom while you
-scroll. Apply saves the mode, category assignments and grid edits together.
-Cancel or closing Settings discards that draft.
+**Undo** reverses recent row moves in the two-panel view or edits to the active
+grid in Fine positioning. **Reset Layout** restores the active grid's defaults.
+**Apply** and **Cancel** stay visible while you scroll. Apply saves the mode,
+placements and grid edits together. Cancel or closing Settings discards the draft.
 
 Panels resize to fit their rows, with rating and percentage columns aligned.
 Fresh and reset panels have a transparent background; add a darker backing in

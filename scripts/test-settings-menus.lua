@@ -1338,15 +1338,19 @@ for _, forever in ipairs({ false, true }) do
     check(not marker:IsShown(), "completing a drag clears the insertion line")
     check(first.rowID == "showItemLevel", "dragging the second row by its left grip reorders the preview")
     check(firstLabel.justifyH == "CENTER", "reordering at the left grip preserves column alignment")
-    local getOuterHeight = outer.GetHeight
-    outer.GetHeight = function() return grid:GetHeight() end
+    local function replaceViewportHeight(readHeight)
+        local previous = outer.GetHeight
+        outer.GetHeight = readHeight
+        return previous
+    end
+    local getOuterHeight = replaceViewportHeight(function() return grid:GetHeight() end)
     x, y = grid:GetWidth() - 5, 200 - second:GetHeight() * 1.75
     beginDrag(first)
     check(marker:IsShown() and marker:GetHeight() == 2, "the right edge also shows a row insertion line")
     fire(first, "OnDragStop")
     check(first.rowID == "showStamina" and firstLabel.justifyH == "CENTER",
         "reordering at the right edge preserves column alignment")
-    outer.GetHeight = getOuterHeight
+    replaceViewportHeight(getOuterHeight)
     fire(env.StatsProLayoutEditorundo, "OnClick")
     check(first.rowID == "showItemLevel", "Undo restores the order after an edge drop")
     clickCell(env.StatsProLayoutEditorRow1L)
@@ -1521,9 +1525,23 @@ for _, forever in ipairs({ false, true }) do
             break
         end
     end
-    check(addon:RunUpdateStatsSafe() and env.StatsProLayoutHUDPreview:IsShown()
-        and env.StatsProLayoutHUDSidePreview:IsShown()
+    check(addon:RunUpdateStatsSafe() and env.StatsProSplitBoardMain:IsVisible()
+        and env.StatsProSplitBoardSide:IsVisible()
         and not test.panelVisualState().mainShown, "choosing Split previews both panels even when the real HUD is hidden")
+    local mainRow, sideRow = env.StatsProSplitBoardMainRow1, env.StatsProSplitBoardSideRow1
+    local previousViewportHeight = replaceViewportHeight(function() return 200 end)
+    check(mainRow.rowID == "showStamina" and sideRow.rowID == "showItemLevel",
+        "both Split panels display their own rows")
+    x, y = 30, 165
+    beginDrag(mainRow)
+    x, y = 320, 162
+    fire(mainRow, "OnDragStop")
+    check(not mainRow:IsShown() and sideRow.rowID == "showItemLevel"
+        and env.StatsProSplitBoardSideRow2.rowID == "showStamina" and db.displayMode == "flat",
+        "dragging directly across panels orders the row without applying the draft")
+    fire(env.StatsProLayoutEditorboardUndo, "OnClick")
+    check(mainRow:IsVisible() and mainRow.rowID == "showStamina" and not env.StatsProSplitBoardSideRow2:IsShown(),
+        "Undo restores both panels after a cross-panel move")
     fire(env.StatsProLayoutEditorpreview, "OnClick")
     check(env.StatsProLayoutEditorpanel:IsShown(), "Edit Grid restores the panel selectors")
     check(first.rowID == "showStamina", "split preview starts with the main panel")
@@ -1531,8 +1549,8 @@ for _, forever in ipairs({ false, true }) do
     check(first.rowID == "showItemLevel", "split preview can show the side panel")
     check(db.displayMode == "flat", "selecting Split leaves the saved HUD mode unchanged")
     fire(env.StatsProLayoutEditorpreview, "OnClick")
-    check(env.StatsProLayoutHUDPreview:IsShown() and env.StatsProLayoutHUDSidePreview:IsShown(),
-        "the Split preview renders both panels together")
+    check(env.StatsProSplitBoardMain:IsVisible() and env.StatsProSplitBoardSide:IsVisible(),
+        "the Split editor renders both panels together")
     fire(env.StatsProLayoutEditorpreview, "OnClick")
     local category = env.StatsProSplitItemLevelCheck
     category:SetChecked(false)
@@ -1558,6 +1576,43 @@ for _, forever in ipairs({ false, true }) do
     fire(env.StatsProLayoutEditorapply, "OnClick")
     check(db.displayMode == "split" and not env.StatsProLayoutEditorapply:IsEnabled(),
         "Apply commits the mode and clears the draft")
+    x, y = 30, 165
+    beginDrag(mainRow)
+    x, y = 320, 162
+    fire(mainRow, "OnDragStop")
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    local savedMain, savedSide = model.DecodePanels(db.hudLayout)
+    check(savedMain and savedSide.assigned.showStamina and savedSide.order[2] == "showStamina"
+        and env.StatsProSplitBoard:IsVisible(), "Apply saves a row assignment and stays in the two-panel view")
+    local currentBlocks = test.buildRenderBlocks()
+    local routedMain, routedSide = test.routeRenderBlocks(currentBlocks, "split", db, "full", savedMain, savedSide)
+    check(#routedMain.layoutIDs == 0 and routedSide.layoutIDs[1] == "showItemLevel"
+        and routedSide.layoutIDs[2] == "showStamina", "the HUD uses the saved panel and order exactly once")
+    local flatBucket = test.routeRenderBlocks(currentBlocks, "flat", db, "full", savedMain, savedSide)
+    local flatRows = model.CollectRows(currentBlocks, "flat", db, false, savedMain, savedSide)
+    check(#flatBucket.labels == 2 and flatRows[1].id == "showStamina" and flatRows[2].id == "showItemLevel",
+        "per-row panel assignments apply only to Split")
+    check(not model.DecodePanels("R:0:6:~showStamina;R:0:6:~showStamina")
+        and not model.DecodePanels(";R:0:6:~showStamina,showStamina")
+        and not model.DecodePanels(";R:0:6:~showInvalid"), "conflicting and malformed assignments fail closed")
+    local transferCode = assert(addon.profileTransfer.Serialize("Split", db, { layout = true }))
+    local imported = assert(addon.profileTransfer.BuildImportedSettings({},
+        assert(addon.profileTransfer.Parse(transferCode)), { layout = true }))
+    check(imported.hudLayout == db.hudLayout, "layout export preserves cross-panel moves")
+    x, y = 320, 200 - 24 - 23 - 9
+    beginDrag(env.StatsProSplitBoardSideRow2)
+    x, y = 30, 165
+    fire(env.StatsProSplitBoardSideRow2, "OnDragStop")
+    check(mainRow:IsVisible() and mainRow.rowID == "showStamina",
+        "a row can be transferred back into an empty panel")
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    local _, returnedSide = model.DecodePanels(db.hudLayout)
+    check(not returnedSide.assigned, "moving the row back to its category default clears the override")
+    db.hudLayout = nil
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "clear the dedicated cross-panel fixture")
+    replaceViewportHeight(previousViewportHeight)
+    if env.StatsProSplitBoard:IsVisible() then fire(env.StatsProLayoutEditorpreview, "OnClick") end
     db.isVisible = true
     test.cacheSettings()
     check(addon:RunUpdateStatsSafe(), "enabling the HUD refreshes both render paths")
@@ -1714,6 +1769,8 @@ for _, forever in ipairs({ false, true }) do
     test.cacheSettings()
     check(addon:RunUpdateStatsSafe() and test.panelVisualState().sideLabelAlign == "RIGHT",
         "switching back to Split restores Side")
+    check(env.StatsProSplitBoard:IsVisible(), "the two-panel editor is the default when entering Split")
+    fire(env.StatsProLayoutEditorpreview, "OnClick")
     check(rowGap:GetValue() == 1, "switching back restores the Main draft")
     fire(env.StatsProLayoutEditorreset, "OnClick")
     fire(undo, "OnClick")

@@ -401,11 +401,13 @@ local function ReadManaRegenMP5(index, sample)
 end
 
 local regenCombatHint
+local lastRegenCombatState
 
 function F.NoteRegenCombatTransition(inCombat)
     -- Bridge event/API ordering briefly, even if the native expiry timer is rejected.
     local hint = { inCombat = inCombat }
     regenCombatHint = hint
+    lastRegenCombatState = inCombat
     F.regenCombatTickRetry = addon.ArmTickerFallback(1, function()
         if regenCombatHint == hint then regenCombatHint = nil end
     end)
@@ -420,6 +422,10 @@ local function ReadRegenCombatState()
             inCombat = regenCombatHint.inCombat
         end
     end
+    -- Keep selecting the last known rate while the combat API is unreadable.
+    -- A new event or a clean API sample supersedes that selection.
+    if inCombat == nil then return lastRegenCombatState end
+    lastRegenCombatState = inCombat
     return inCombat
 end
 

@@ -709,6 +709,66 @@ do
     expectRates("7.00", "35.00", "30.00", "a late native callback cannot replay a ticker expiry")
 end
 do
+    local protectedCombat, combat = {}, false
+    local health, mana, crit, form = 3, 1, 5, nil
+    local regenEnv, _, regenTest = fixtures.loadStatsPro("enUS", {
+        forever = true,
+        unitClassToken = "DRUID", classID = 11,
+        unitGUID = function() return "Player-ForeverRegenMode" end,
+        statsProDB = { showTertiary = false },
+        inCombatLockdown = function() return combat end,
+        issecretvalue = function(value) return rawequal(value, protectedCombat) end,
+        foreverAPIs = {
+            GetManaRegen = function() return 6, mana end,
+            GetHealthRegen = function() return 7, health end,
+            GetCritChance = function() return crit end,
+            GetShapeshiftFormID = function() return form end,
+        },
+    })
+    regenEnv.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings = regenTest.profileState().settings
+    settings.showTertiary, settings.hideZeroTertiary = true, true
+    settings.showHealthRegen, settings.showHealthRegenHP5 = true, true
+    settings.showManaRegenMP5, settings.showCastingManaRegenMP5 = true, false
+    settings.showOffensive, settings.showMeleeCrit = true, true
+    regenTest.cacheSettings()
+    local function expectRates(hp, hp5, mp5, phase)
+        local utility = regenTest.buildRenderBlocks()[3]
+        check(hasStat(utility, "Health Regen / sec", hp)
+            and hasStat(utility, "Health Regen / 5 sec", hp5)
+            and hasStat(utility, "Mana Regen / 5 sec", mp5),
+            phase)
+    end
+    local function expectHiddenRates(phase)
+        local labels = regenTest.buildRenderBlocks()[3].labels
+        check(not table.concat(labels):find("Regen", 1, true), phase)
+    end
+    combat = nil
+    expectHiddenRates("a cold unreadable combat mode cannot select a regen rate")
+    combat = false
+    expectRates("7.00", "35.00", "30.00", "clean mode selects resting regen")
+    combat, health, mana = true, nil, nil
+    regenEnv.__fireEvent("PLAYER_REGEN_DISABLED")
+    expectHiddenRates("confirmed combat without a readable rate cannot borrow resting data")
+    health, mana = 3, 1
+    expectRates("3.00", "15.00", "5.00", "clean combat mode selects active regen")
+    combat, health, mana, crit, form = protectedCombat, 4, 2, 8, 1
+    regenEnv.__fireEvent("UPDATE_SHAPESHIFT_FORM")
+    expectRates("4.00", "20.00", "10.00", "unreadable combat state keeps sampling the last known combat mode")
+    check(hasStat(regenTest.buildRenderBlocks()[2], "Melee Crit", "8.00%"),
+        "unreadable combat state does not freeze unrelated live stats")
+    health, mana = 0, 0
+    tickHUD(regenEnv, 0.5)
+    tickHUD(regenEnv, 0.5)
+    expectHiddenRates("real zero regen still hides after the normal confirmation window")
+    combat = nil
+    regenEnv.__fireEvent("PLAYER_REGEN_ENABLED")
+    regenEnv.__flushTimers(1)
+    expectRates("7.00", "35.00", "30.00", "the exit event keeps selecting resting regen after its hint expires")
+    combat, health, mana = true, 5, 3
+    expectRates("5.00", "25.00", "15.00", "a fresh readable mode overrides the previous event")
+end
+do
     local readable, dead, inCombat, rejectHaste = false, false, false, false
     local haste, power = 25, 84
     local crit, noHit = 7, false

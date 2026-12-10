@@ -8289,7 +8289,6 @@ addon.profileOps.referenceCountKeys = {
 
 function addon.profileOps.CaptureReferenceCounts(root, profileID)
     local counts = addon.profileOps.CountReferences(root, profileID)
-    if not counts then return nil end
     local snapshot = {}
     for _, key in ipairs(addon.profileOps.referenceCountKeys) do
         snapshot[key] = counts[key]
@@ -8300,7 +8299,6 @@ end
 function addon.profileOps.ReferenceCountsMatch(root, profileID, expected)
     if type(expected) ~= "table" then return false end
     local counts = addon.profileOps.CountReferences(root, profileID)
-    if not counts then return false end
     for _, key in ipairs(addon.profileOps.referenceCountKeys) do
         if counts[key] ~= expected[key] then return false end
     end

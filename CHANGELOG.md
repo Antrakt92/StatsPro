@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.29.6 - 10-Dec-2026 — Archon target refresh
+
+- Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.
+
 ## 1.29.5 - 09-Dec-2026 — HUD categories and profile fixes
 
 - Sectioned mode keeps each category together after rearranging stats in Flat mode. The Layout editor follows the same order as the HUD.

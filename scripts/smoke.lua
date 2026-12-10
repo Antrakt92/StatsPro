@@ -992,6 +992,7 @@ local function makeEnv(locale, opts)
     env.GetAddOnMetadata = env.C_AddOns.GetAddOnMetadata
     env.InCombatLockdown = opts.inCombatLockdown or function() return false end
     env.GetCursorPosition = opts.getCursorPosition or function() return 0, 0 end
+    env.GetTime = opts.getTime or function() return 0 end
     env.__nativeDropdownOpens = 0
     env.CloseDropDownMenus = function()
         env.__closedDropdowns = env.__closedDropdowns + 1

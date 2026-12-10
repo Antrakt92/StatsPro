@@ -1011,13 +1011,14 @@ do
 end
 
 for _, forever in ipairs({ false, true }) do
-    local x, y, combat = 200, 190, false
+    local x, y, combat, time = 200, 190, false, 0
     local haste, hasteRating = 0, 0
     local env, addon, test = fixtures.loadStatsPro("enUS", {
         forever = forever,
         statsProDB = { point = "TOPRIGHT", relativePoint = "TOPRIGHT", xOfs = -160, yOfs = -100 },
         inCombatLockdown = function() return combat end,
         getCursorPosition = function() return x, y end,
+        getTime = function() return time end,
         getHaste = function() return haste end,
         getCombatRating = function() return hasteRating end,
         getAverageItemLevel = function() return 30, 28 end,
@@ -1530,8 +1531,17 @@ for _, forever in ipairs({ false, true }) do
         and not test.panelVisualState().mainShown, "choosing Split previews both panels even when the real HUD is hidden")
     local mainRow, sideRow = env.StatsProSplitBoardMainRow1, env.StatsProSplitBoardSideRow1
     local previousViewportHeight = replaceViewportHeight(function() return 200 end)
-    check(mainRow.rowID == "showStamina" and sideRow.rowID == "showItemLevel",
-        "both Split panels display their own rows")
+    check(mainRow.rowID == "showStamina" and sideRow.rowID == "showItemLevel"
+        and not env.StatsProLayoutCategories:IsVisible() and not alignLeft:IsVisible(),
+        "the two-panel editor starts with both panels and a quiet toolbar")
+    x, y = 30, 165
+    fire(mainRow, "OnClick")
+    check(alignLeft:IsVisible(), "clicking a row's label reveals alignment in the board")
+    fire(alignLeft, "OnClick")
+    check(mainRow.label.justifyH == "LEFT" and db.displayMode == "flat",
+        "the board aligns the selected column in the draft")
+    fire(env.StatsProLayoutEditorboardUndo, "OnClick")
+    check(mainRow.label.justifyH == "RIGHT", "the board can undo column alignment")
     x, y = 30, 165
     beginDrag(mainRow)
     x, y = 320, 162
@@ -1543,7 +1553,8 @@ for _, forever in ipairs({ false, true }) do
     check(mainRow:IsVisible() and mainRow.rowID == "showStamina" and not env.StatsProSplitBoardSideRow2:IsShown(),
         "Undo restores both panels after a cross-panel move")
     fire(env.StatsProLayoutEditorpreview, "OnClick")
-    check(env.StatsProLayoutEditorpanel:IsShown(), "Edit Grid restores the panel selectors")
+    check(env.StatsProLayoutEditorpanel:IsShown() and env.StatsProLayoutCategories:IsVisible(),
+        "Fine positioning shows the panel selectors and category controls")
     check(first.rowID == "showStamina", "split preview starts with the main panel")
     fire(env.StatsProLayoutEditorpanel, "OnClick")
     check(first.rowID == "showItemLevel", "split preview can show the side panel")
@@ -1577,24 +1588,55 @@ for _, forever in ipairs({ false, true }) do
     check(db.displayMode == "split" and not env.StatsProLayoutEditorapply:IsEnabled(),
         "Apply commits the mode and clears the draft")
     x, y = 30, 165
+    fire(mainRow, "OnClick")
+    time = time + 0.5
+    fire(mainRow, "OnClick")
+    check(not env.StatsProSplitName, "two separated clicks do not open the editor")
+    time = time + 0.5
+    local function renameStamina()
+        fire(mainRow, "OnClick")
+        fire(mainRow, "OnClick")
+        return assert(env.StatsProSplitName)
+    end
+    local input = renameStamina()
+    check(input:IsVisible() and input:HasFocus() and input:GetText() == "Stamina",
+        "a double click opens the inline label editor with the previous name")
+    input:SetText("|cff000000unsafe")
+    fire(input, "OnEnterPressed")
+    check(input:IsVisible() and not env.StatsProLayoutEditorapply:IsEnabled(),
+        "markup cannot become a persisted HUD label")
+    fire(input, "OnEscapePressed")
+    check(not input:IsVisible(), "Escape dismisses the inline edit")
+    input = renameStamina()
+    local customName = "Вын, 5% ^;~"
+    input:SetText(customName)
+    fire(input, "OnEnterPressed")
+    check(not input:IsVisible() and env.StatsProLayoutEditorapply:IsEnabled()
+        and mainRow.label:GetText():find(customName, 1, true), "Enter updates the draft label on the board")
+    x, y = 30, 165
     beginDrag(mainRow)
     x, y = 320, 162
     fire(mainRow, "OnDragStop")
     fire(env.StatsProLayoutEditorapply, "OnClick")
     local savedMain, savedSide = model.DecodePanels(db.hudLayout)
     check(savedMain and savedSide.assigned.showStamina and savedSide.order[2] == "showStamina"
-        and env.StatsProSplitBoard:IsVisible(), "Apply saves a row assignment and stays in the two-panel view")
+        and savedMain.names.showStamina == customName and env.StatsProSplitBoard:IsVisible(),
+        "Apply saves the name with the cross-panel assignment and stays in the board")
     local currentBlocks = test.buildRenderBlocks()
     local routedMain, routedSide = test.routeRenderBlocks(currentBlocks, "split", db, "full", savedMain, savedSide)
     check(#routedMain.layoutIDs == 0 and routedSide.layoutIDs[1] == "showItemLevel"
-        and routedSide.layoutIDs[2] == "showStamina", "the HUD uses the saved panel and order exactly once")
+        and routedSide.layoutIDs[2] == "showStamina" and routedSide.labels[2]:find(customName, 1, true),
+        "the HUD uses the stored name, panel and order exactly once")
     local flatBucket = test.routeRenderBlocks(currentBlocks, "flat", db, "full", savedMain, savedSide)
     local flatRows = model.CollectRows(currentBlocks, "flat", db, false, savedMain, savedSide)
-    check(#flatBucket.labels == 2 and flatRows[1].id == "showStamina" and flatRows[2].id == "showItemLevel",
+    check(#flatBucket.labels == 2 and flatRows[1].id == "showStamina" and flatRows[2].id == "showItemLevel"
+        and flatBucket.labels[1]:find(customName, 1, true),
         "per-row panel assignments apply only to Split")
     check(not model.DecodePanels("R:0:6:~showStamina;R:0:6:~showStamina")
         and not model.DecodePanels(";R:0:6:~showStamina,showStamina")
-        and not model.DecodePanels(";R:0:6:~showInvalid"), "conflicting and malformed assignments fail closed")
+        and not model.DecodePanels(";R:0:6:~showInvalid")
+        and not model.DecodePanels("R:0:6:^showStamina.%7Cunsafe;")
+        and not model.DecodePanels("R:0:6:^showStamina.%00;"), "invalid placements and labels fail closed")
     local transferCode = assert(addon.profileTransfer.Serialize("Split", db, { layout = true }))
     local imported = assert(addon.profileTransfer.BuildImportedSettings({},
         assert(addon.profileTransfer.Parse(transferCode)), { layout = true }))
@@ -1608,6 +1650,13 @@ for _, forever in ipairs({ false, true }) do
     fire(env.StatsProLayoutEditorapply, "OnClick")
     local _, returnedSide = model.DecodePanels(db.hudLayout)
     check(not returnedSide.assigned, "moving the row back to its category default clears the override")
+    input = renameStamina()
+    input:SetText("")
+    fire(input, "OnEnterPressed")
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    local defaultName = model.DecodePanels(db.hudLayout)
+    check(not defaultName.names and mainRow.label:GetText():find("Stamina", 1, true),
+        "clearing a custom name restores the original label")
     db.hudLayout = nil
     test.cacheSettings()
     check(addon:RunUpdateStatsSafe(), "clear the dedicated cross-panel fixture")

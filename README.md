@@ -205,12 +205,13 @@ off disables its individual controls while keeping your selections.
 - **Split:** two independently movable panels, with selected groups on each.
 
 Open **Layout** and choose a **Display Mode** at the top. In **Split**, drag a
-stat row to reorder it or move it directly to the other panel. Under **Side Panel
-Contains**, change the placement of a whole category. Drag individual rows again
-to make exceptions.
+stat row to reorder it or move it directly to the other panel. Click a name,
+rating, or value to align that column on the selected panel. Double-click a name
+to edit it, then press Enter. Clear the name and press Enter to restore the
+default label. Custom names travel with their stats.
 
-Choose **Fine positioning** in Split to adjust either panel's cells, alignment,
-and gaps. In Flat or Sectioned, the grid is already open. Drag its left grip to
+Open **Fine positioning** in Split for individual cell positions, gaps, and
+category placement. In Flat or Sectioned, the grid is already open. Drag its left grip to
 reorder rows or drag a cell to move it. Select a label, rating, or value to align
 that column with **Left**, **Center**, or **Right**.
 

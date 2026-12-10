@@ -457,6 +457,7 @@ local ADDON_VERSION = addon.ResolveAddonVersion("@project-version@",
 ============================================================ ]]
 addon.hudLayout = {
     maxRows = 64,
+    maxNameLength = 28,
     maxPanelBytes = 9500,
     maxRowGap = 16,
     maxColumnGap = 32,
@@ -481,6 +482,7 @@ addon.hudLayout = {
 ---@field valueOffset number?
 ---@field order string[]
 ---@field assigned table<string, boolean>?
+---@field names table<string, string>?
 ---@field cells table<string, table<string, { x: number, y: number, grid: boolean? }>>?
 
 function addon.hudLayout.ColumnAlignment(layout, key)
@@ -500,11 +502,34 @@ function addon.hudLayout.Default()
         labelOffset = 0, ratingOffset = 0, valueOffset = 0, order = {}, cells = {} }
 end
 
+function addon.hudLayout.EscapeName(name)
+    return (name:gsub("[%%,;^~]", function(char) return string.format("%%%02X", char:byte()) end))
+end
+
 ---@return StatsProHUDLayout?
 function addon.hudLayout.Decode(value)
     local model = addon.hudLayout
     if issecretvalue(value) or type(value) ~= "string" or #value > model.maxPanelBytes then return nil end
     if value == "" then return model.Default() end
+    local names
+    local nameSeparator = value:find("^", 1, true)
+    if nameSeparator then
+        local list = value:sub(nameSeparator + 1)
+        value = value:sub(1, nameSeparator - 1)
+        names = {}
+        local count, bytes = 0, 0
+        for token in list:gmatch("[^,]+") do
+            local id, encoded = token:match("^(show[%a][%w]*)%.(.+)$")
+            if not id or #id > 32 or (model.ids and not model.ids[id]) or names[id] then return nil end
+            local name = (encoded:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end))
+            if not addon.profileOps.NormalizeNameShape(name, model.maxNameLength)
+                or name ~= name:match("^ *(.-) *$") or encoded ~= model.EscapeName(name) then return nil end
+            count, bytes = count + 1, bytes + #token
+            if count > model.maxRows then return nil end
+            names[id] = name
+        end
+        if count == 0 or bytes + count - 1 ~= #list then return nil end
+    end
     local assigned
     local assignmentSeparator = value:find("~", 1, true)
     if assignmentSeparator then
@@ -573,7 +598,7 @@ function addon.hudLayout.Decode(value)
     end
     return { align = model.alignment[align], ratingAlign = model.alignment[ratingAlign],
         valueAlign = model.alignment[valueAlign], rowGap = rowGap, columnGap = columnGap,
-        labelOffset = labelOffset, ratingOffset = ratingOffset, valueOffset = valueOffset, order = order, cells = cells, assigned = assigned }
+        labelOffset = labelOffset, ratingOffset = ratingOffset, valueOffset = valueOffset, order = order, cells = cells, assigned = assigned, names = names }
 end
 
 function addon.hudLayout.Encode(layout)
@@ -584,7 +609,8 @@ function addon.hudLayout.Encode(layout)
     local alignedNumbers = ratingAlign ~= "RIGHT" or valueAlign ~= "LEFT"
     if layout.align == "RIGHT" and not alignedNumbers and layout.rowGap == 0
         and layout.columnGap == addon.hudLayout.defaultColumnGap and #layout.order == 0
-        and not moved and not next(layout.cells or {}) and not next(layout.assigned or {}) then return "" end
+        and not moved and not next(layout.cells or {}) and not next(layout.assigned or {})
+        and not next(layout.names or {}) then return "" end
     local base = string.format("%s:%d:%d:%s", layout.align:sub(1, 1),
         layout.rowGap, layout.columnGap, table.concat(layout.order, ","))
     if moved then base = base .. string.format(":%d,%d,%d", labelOffset, ratingOffset, valueOffset) end
@@ -605,6 +631,12 @@ function addon.hudLayout.Encode(layout)
         table.sort(ids)
         base = base .. "~" .. table.concat(ids, ",")
     end
+    if layout.names and next(layout.names) then
+        local names = {}
+        for id, name in pairs(layout.names) do names[#names + 1] = id .. "." .. model.EscapeName(name) end
+        table.sort(names)
+        base = base .. "^" .. table.concat(names, ",")
+    end
     return base
 end
 
@@ -621,6 +653,8 @@ function addon.hudLayout.DecodePanels(value)
     for id in pairs(main.assigned or {}) do
         if side.assigned and side.assigned[id] then return nil end
     end
+    if separator and side.names then return nil end
+    side.names = nil
     return main, side, separator ~= nil
 end
 
@@ -632,7 +666,8 @@ function addon.hudLayout.EncodePanels(main, side, independent)
 end
 
 function addon.hudLayout.HasCustomRows(layout)
-    return layout and (#layout.order > 0 or next(layout.cells or {}) ~= nil or next(layout.assigned or {}) ~= nil)
+    return layout and (#layout.order > 0 or next(layout.cells or {}) ~= nil or next(layout.assigned or {}) ~= nil
+        or next(layout.names or {}) ~= nil)
 end
 
 local defaults = {
@@ -13727,12 +13762,14 @@ function addon.hudLayout.CollectRows(blocks, mode, splitSelection, wantSide, lay
     local rows, ranks = {}, {}
     local own = mode == "split" and layout.assigned
     local other = mode == "split" and otherLayout and otherLayout.assigned
+    local namingLayout = wantSide and otherLayout or layout
+    local names = namingLayout.names
     for index, id in ipairs(layout.order) do ranks[id] = index end
     for _, block in ipairs(blocks) do
         local defaultHere = (mode == "split" and splitSelection[block.splitKey] == true) == wantSide
         local function add(id, index)
             if (own and own[id]) or (defaultHere and not (other and other[id])) then
-                rows[#rows + 1] = { id = id, block = block, index = index,
+                rows[#rows + 1] = { id = id, block = block, index = index, customName = names and names[id],
                     rank = ranks[id] or (#layout.order + #rows + 1) }
             end
         end
@@ -13744,6 +13781,23 @@ function addon.hudLayout.CollectRows(blocks, mode, splitSelection, wantSide, lay
     end
     if addon.hudLayout.GroupsRows(mode, splitSelection) then return addon.hudLayout.GroupRows(rows) end
     return rows
+end
+
+function addon.hudLayout.RowLabel(row, fallback)
+    local block, index = row.block, row.index
+    local label
+    if index then label = block.labels[index] else label = block.repairLabelStr end
+    if issecretvalue(label) then return label end
+    if row.customName and type(label) == "string" and label ~= "" then
+        local prefix = label:match("^(|c%x%x%x%x%x%x%x%x)")
+        local name = row.customName
+        if not name:match(":$") then name = name .. ":" end
+        return prefix and (prefix .. name .. "|r") or name
+    end
+    if fallback and (type(label) ~= "string" or label == "") then
+        return row.customName or L(addon.hudLayout.ids[row.id])
+    end
+    return label
 end
 
 function addon.hudLayout.BuildBucket(rows, sectionStyle, bucket, offsets)
@@ -13765,12 +13819,12 @@ function addon.hudLayout.BuildBucket(rows, sectionStyle, bucket, offsets)
             lastSection = block.sectionKey
         end
         if index then
-            PushRow(bucket.labels, bucket.ratings, bucket.values, block.labels[index],
+            PushRow(bucket.labels, bucket.ratings, bucket.values, addon.hudLayout.RowLabel(row),
                 block.ratings[index], block.values[index])
             bucket.targetRows[#bucket.labels] = block.targetRows and block.targetRows[index] or false
             bucket.layoutIDs[#bucket.labels] = row.id
         else
-            bucket.repairStr, bucket.repairLabelStr = block.repairStr, block.repairLabelStr
+            bucket.repairStr, bucket.repairLabelStr = block.repairStr, addon.hudLayout.RowLabel(row)
             if position < #rows then
                 -- A nonbreaking space reserves one real line without inserting the coin
                 -- string into the stat columns or giving it a stat tooltip.
@@ -21107,16 +21161,16 @@ addon.hudLayout.routingKeys = {
 
 do
     local strings = {
-        enUS = { "Align: %s", "One panel", "One panel, grouped", "Two panels", "Choose categories for the side panel above.", "Group categories", "Lock HUD position", "No visible stats", "Drag rows within or between panels.", "Fine positioning" },
-        deDE = { "Ausrichten: %s", "Ein Panel", "Ein Panel, gruppiert", "Zwei Panels", "Wähle oben Kategorien für das Seitenpanel.", "Kategorien gruppieren", "HUD-Position sperren", "Keine sichtbaren Werte", "Ziehe Zeilen innerhalb eines Panels oder ins andere Panel.", "Feinpositionierung" },
-        esES = { "Alinear: %s", "Un panel", "Un panel, agrupado", "Dos paneles", "Elige arriba las categorías del panel lateral.", "Agrupar categorías", "Bloquear posición del HUD", "Sin estadísticas visibles", "Arrastra filas dentro de un panel o entre ambos.", "Ajuste preciso" },
-        frFR = { "Aligner : %s", "Un panneau", "Un panneau, groupé", "Deux panneaux", "Choisissez les catégories du panneau latéral ci-dessus.", "Grouper les catégories", "Verrouiller la position du HUD", "Aucune statistique visible", "Glissez les lignes dans un panneau ou entre les deux.", "Positionnement précis" },
-        itIT = { "Allinea: %s", "Un pannello", "Un pannello, raggruppato", "Due pannelli", "Scegli sopra le categorie del pannello laterale.", "Raggruppa categorie", "Blocca posizione HUD", "Nessuna statistica visibile", "Trascina le righe nello stesso pannello o tra i due.", "Posizionamento preciso" },
-        koKR = { "정렬: %s", "패널 하나", "패널 하나, 유형별", "패널 두 개", "위에서 보조 패널에 표시할 유형을 선택하세요.", "유형별로 묶기", "HUD 위치 잠금", "표시할 능력치 없음", "같은 패널이나 다른 패널로 행을 끌어 옮기세요.", "세부 배치" },
-        ptBR = { "Alinhar: %s", "Um painel", "Um painel, agrupado", "Dois painéis", "Escolha acima as categorias do painel lateral.", "Agrupar categorias", "Bloquear posição do HUD", "Sem atributos visíveis", "Arraste linhas dentro de um painel ou entre os dois.", "Posição exata" },
-        ruRU = { "Выравнивание: %s", "Одна панель", "Одна панель с группами", "Две панели", "Выберите выше категории для боковой панели.", "Группировать категории", "Закрепить позицию HUD", "Нет видимых статов", "Перетаскивайте строки внутри панели или между панелями.", "Точная настройка" },
-        zhCN = { "对齐：%s", "单面板", "单面板，按类别分组", "双面板", "在上方选择侧面板的类别。", "按类别分组", "锁定 HUD 位置", "没有可见属性", "拖动行可在面板内排序或移到另一面板。", "精细定位" },
-        zhTW = { "對齊：%s", "單面板", "單面板，依類別分組", "雙面板", "在上方選擇側面板的類別。", "依類別分組", "鎖定 HUD 位置", "沒有顯示的屬性", "拖曳列可在面板內排序或移到另一面板。", "精細定位" },
+        enUS = { "Align: %s", "One panel", "One panel, grouped", "Two panels", "Choose categories for the side panel above.", "Group categories", "Lock HUD position", "No visible stats", "Drag rows within or between panels.", "Fine positioning", "Drag rows. Double-click a name to edit it.", "Enter a valid stat name." },
+        deDE = { "Ausrichten: %s", "Ein Panel", "Ein Panel, gruppiert", "Zwei Panels", "Wähle oben Kategorien für das Seitenpanel.", "Kategorien gruppieren", "HUD-Position sperren", "Keine sichtbaren Werte", "Ziehe Zeilen innerhalb eines Panels oder ins andere Panel.", "Feinpositionierung", "Ziehe Zeilen. Doppelklick ändert den Namen.", "Gib einen gültigen Namen ein." },
+        esES = { "Alinear: %s", "Un panel", "Un panel, agrupado", "Dos paneles", "Elige arriba las categorías del panel lateral.", "Agrupar categorías", "Bloquear posición del HUD", "Sin estadísticas visibles", "Arrastra filas dentro de un panel o entre ambos.", "Ajuste preciso", "Arrastra filas. Haz doble clic en un nombre para editarlo.", "Introduce un nombre válido." },
+        frFR = { "Aligner : %s", "Un panneau", "Un panneau, groupé", "Deux panneaux", "Choisissez les catégories du panneau latéral ci-dessus.", "Grouper les catégories", "Verrouiller la position du HUD", "Aucune statistique visible", "Glissez les lignes dans un panneau ou entre les deux.", "Positionnement précis", "Glissez les lignes. Double-cliquez sur un nom pour le modifier.", "Saisissez un nom valide." },
+        itIT = { "Allinea: %s", "Un pannello", "Un pannello, raggruppato", "Due pannelli", "Scegli sopra le categorie del pannello laterale.", "Raggruppa categorie", "Blocca posizione HUD", "Nessuna statistica visibile", "Trascina le righe nello stesso pannello o tra i due.", "Posizionamento preciso", "Trascina le righe. Fai doppio clic sul nome per modificarlo.", "Inserisci un nome valido." },
+        koKR = { "정렬: %s", "패널 하나", "패널 하나, 유형별", "패널 두 개", "위에서 보조 패널에 표시할 유형을 선택하세요.", "유형별로 묶기", "HUD 위치 잠금", "표시할 능력치 없음", "같은 패널이나 다른 패널로 행을 끌어 옮기세요.", "세부 배치", "행을 끌거나 이름을 두 번 클릭해 편집하세요.", "올바른 이름을 입력하세요." },
+        ptBR = { "Alinhar: %s", "Um painel", "Um painel, agrupado", "Dois painéis", "Escolha acima as categorias do painel lateral.", "Agrupar categorias", "Bloquear posição do HUD", "Sem atributos visíveis", "Arraste linhas dentro de um painel ou entre os dois.", "Posição exata", "Arraste as linhas. Dê dois cliques no nome para editar.", "Digite um nome válido." },
+        ruRU = { "Выравнивание: %s", "Одна панель", "Одна панель с группами", "Две панели", "Выберите выше категории для боковой панели.", "Группировать категории", "Закрепить позицию HUD", "Нет видимых статов", "Перетаскивайте строки внутри панели или между панелями.", "Точная настройка", "Перетаскивайте строки. Двойной щелчок меняет название.", "Введите допустимое название." },
+        zhCN = { "对齐：%s", "单面板", "单面板，按类别分组", "双面板", "在上方选择侧面板的类别。", "按类别分组", "锁定 HUD 位置", "没有可见属性", "拖动行可在面板内排序或移到另一面板。", "精细定位", "拖动行可移动，双击名称可编辑。", "请输入有效的名称。" },
+        zhTW = { "對齊：%s", "單面板", "單面板，依類別分組", "雙面板", "在上方選擇側面板的類別。", "依類別分組", "鎖定 HUD 位置", "沒有顯示的屬性", "拖曳列可在面板內排序或移到另一面板。", "精細定位", "拖曳列可移動，雙擊名稱可編輯。", "請輸入有效的名稱。" },
     }
     strings.esMX = strings.esES
     for locale, entries in pairs(strings) do
@@ -21126,7 +21180,7 @@ end
 
 -- Side-by-side controls use individual rows so long captions and their values
 -- remain aligned independently of the live HUD's multiline rendering.
-function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, move)
+function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, actions)
     local model = addon.hudLayout
     local board = CreateFrame("Frame", "StatsProSplitBoard", grid)
     board:SetAllPoints(grid)
@@ -21134,6 +21188,9 @@ function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, mo
     local half = math.floor((width - 14) / 2)
     local rowHeight, top = 23, 24
     local panels, pressed = {}, nil
+    local input, editing
+    ---@type { id: string, time: number }?
+    local lastClick
     ---@type { side: integer, id: string }?
     local gesture
     local markerLayer = CreateFrame("Frame", nil, board)
@@ -21146,12 +21203,21 @@ function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, mo
     marker:Hide()
 
     local function clearDrag()
-        pressed, gesture = nil, nil
+        pressed, gesture, lastClick = nil, nil, nil
         board:SetScript("OnUpdate", nil)
         marker:Hide()
     end
-    board:SetScript("OnHide", clearDrag)
-    board.CancelDrag = clearDrag
+    local function closeName()
+        if not editing then return end
+        editing = nil
+        input:ClearFocus()
+        input:Hide()
+    end
+    function board.CancelDrag()
+        clearDrag()
+        closeName()
+    end
+    board:SetScript("OnHide", board.CancelDrag)
 
     local function destination(elapsed)
         local source = gesture
@@ -21209,6 +21275,38 @@ function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, mo
         addon.settingsDesign.ApplyTextRole(label, "body")
         return label
     end
+    local function editName(row)
+        if editing and editing.id == row.rowID then return end
+        if not input then
+            input = CreateFrame("EditBox", "StatsProSplitName", board)
+            input:SetFrameLevel(board:GetFrameLevel() + 6)
+            if input.SetAutoFocus then input:SetAutoFocus(false) end
+            input:EnableMouse(true)
+            if input.SetTextInsets then input:SetTextInsets(7, 7, 0, 0) end
+            RegisterConfigFont(input, 11, nil, "transferInput")
+            wheel(input)
+            addon.settingsDesign.CreateTextureSurface(input, "raised"):SetAllPoints(input)
+            input:SetScript("OnEscapePressed", closeName)
+            input:SetScript("OnEditFocusLost", closeName)
+            input:SetScript("OnEnterPressed", function(self)
+                if not editing or not writable() then closeName(); return end
+                local id, raw = editing.id, self:GetText()
+                if addon.dbRuntime.IsCleanType(raw, "string") and raw == editing.initial then
+                    closeName()
+                elseif actions.rename(id, raw) then
+                    closeName()
+                end
+            end)
+        end
+        editing = { row = row, id = row.rowID, initial = row.editName or "" }
+        input:ClearAllPoints()
+        input:SetAllPoints(row)
+        input:SetText(editing.initial)
+        input:Show()
+        input:SetFocus()
+        input:HighlightText()
+    end
+
     local function newRow(panel, side, index)
         local row = CreateFrame("Button", panel:GetName() .. "Row" .. index, panel)
         row:SetSize(half, rowHeight)
@@ -21218,7 +21316,9 @@ function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, mo
         local backdrop = row:CreateTexture(nil, "BACKGROUND")
         backdrop:SetAllPoints(row)
         backdrop:SetColorTexture(0.12, 0.18, 0.25, index % 2 == 0 and 0.54 or 0.38)
-        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        row:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
+        local hover = row:GetHighlightTexture()
+        hover:SetVertexColor(0.25, 0.46, 0.65, 0.24)
         local divider = row:CreateTexture(nil, "ARTWORK")
         divider:SetPoint("TOPLEFT")
         divider:SetPoint("TOPRIGHT")
@@ -21226,6 +21326,32 @@ function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, mo
         divider:SetColorTexture(0.35, 0.53, 0.7, 0.8)
         row.divider = divider
         row.label, row.rating, row.value = text(row, "LEFT"), text(row, "RIGHT"), text(row, "RIGHT")
+        local selected = row:CreateTexture(nil, "ARTWORK")
+        selected:SetAllPoints(row)
+        selected:SetColorTexture(0.24, 0.49, 0.69, 0.28)
+        selected:Hide()
+        row.selection = selected
+        row:SetScript("OnClick", function(self)
+            if not writable() or not self.rowID then return end
+            local x = point()
+            local offset = x and x - panel.x or 0
+            local column = offset >= self.valueStart and "v" or offset >= self.ratingStart and "r" or "l"
+            local now = GetTime()
+            local previous = lastClick
+            lastClick = nil
+            if not actions.select(side, self.rowID, column) or column ~= "l" then return end
+            if previous and previous.id == self.rowID and now >= previous.time and now - previous.time <= 0.35 then
+                editName(self)
+            else
+                lastClick = { id = self.rowID, time = now }
+            end
+        end)
+        row:SetScript("OnDoubleClick", function(self, button)
+            if button ~= "LeftButton" or not writable() or not self.rowID then return end
+            local x = point()
+            if x and x - panel.x >= self.ratingStart then return end
+            if actions.select(side, self.rowID, "l") then editName(self) end
+        end)
         row:SetScript("OnMouseDown", function(self, button)
             if button == "LeftButton" and writable() and self.rowID then pressed = { self, self.rowID } end
         end)
@@ -21234,6 +21360,8 @@ function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, mo
         end)
         row:SetScript("OnDragStart", function(self)
             if not writable() or not pressed or pressed[1] ~= self or pressed[2] ~= self.rowID then return end
+            closeName()
+            lastClick = nil
             gesture, pressed = { side = side, id = self.rowID }, nil
             board:SetScript("OnUpdate", drawDrop)
             drawDrop()
@@ -21243,7 +21371,7 @@ function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, mo
             local source = gesture
             local targetSide, target, after = destination()
             clearDrag()
-            if targetSide and writable() then move(source.side, targetSide, source.id, target and target.id, after) end
+            if targetSide and writable() then actions.move(source.side, targetSide, source.id, target and target.id, after) end
         end)
         return row
     end
@@ -21262,7 +21390,7 @@ function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, mo
         panels[side] = panel
     end
 
-    function board.Refresh(mainRows, sideRows, mainLayout, sideLayout, grouped)
+    function board.Refresh(mainRows, sideRows, mainLayout, sideLayout, grouped, selectedCell)
         local layouts = { mainLayout, sideLayout }
         local maxRows = math.max(1, #mainRows, #sideRows)
         local height = top + rowHeight * maxRows + 3
@@ -21290,17 +21418,18 @@ function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, mo
                 else
                     row.divider:Hide()
                 end
-                local caption
                 if i then
-                    caption = b.labels[i]
                     row.rating:SetText(b.ratings[i])
                     row.value:SetText(b.values[i])
                 else
-                    caption = b.repairLabelStr
                     row.rating:SetText("")
                     row.value:SetText(b.repairStr)
                 end
-                row.label:SetText(model.HasCellText(caption) and caption or L(model.ids[item.id]))
+                local label = model.RowLabel(item, true)
+                row.label:SetText(label)
+                row.editName = item.customName or (not issecretvalue(label) and label
+                    :gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub(":$", "") or L(model.ids[item.id]))
+                if selectedCell and selectedCell.id == item.id then row.selection:Show() else row.selection:Hide() end
                 row.ratingWidth = MeasuredOrCached(row.rating, row.ratingWidth, "GetUnboundedStringWidth", 0)
                 row.valueWidth = MeasuredOrCached(row.value, row.valueWidth, "GetUnboundedStringWidth", 0)
                 ratingWidth = math.max(ratingWidth, row.ratingWidth or 0)
@@ -21327,10 +21456,13 @@ function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, mo
                     row.value:SetPoint("RIGHT", -5, 0)
                     row.value:SetWidth(math.max(1, valueWidth))
                     row.value:SetJustifyH(model.ColumnAlignment(layout, "v"))
+                    row.valueStart = half - 5 - valueWidth
+                    row.ratingStart = row.valueStart - gap - ratingWidth
                 end
             end
         end
         if changed then clearDrag() end
+        if editing and (not editing.row:IsShown() or editing.row.rowID ~= editing.id) then closeName() end
         board:Show()
         return height
     end
@@ -21938,6 +22070,50 @@ function addon.hudLayout.BuildEditor(context, cursor)
             and hasText(block.values[index]) == hasText(oldBlock.values[oldIndex])
     end
 
+    function editorState.rememberBoard(before)
+        if before == editorState.encodeDrafts() then return end
+        editorState.editedSplit = true
+        wipe(undo)
+        wipe(otherUndo)
+        boardUndo[#boardUndo + 1] = before
+        if #boardUndo > 24 then table.remove(boardUndo, 1) end
+    end
+
+    function editorState.selectBoardCell(panel, id, key)
+        if syncOwner() then refresh(); return false end
+        editorState.selectPanel(panel == 2)
+        selected = id
+        selectedCell = { id = id, key = key }
+        alignmentColumn = key
+        refresh()
+        return true
+    end
+
+    function editorState.renameBoardRow(id, raw)
+        if syncOwner() then refresh(); return false end
+        if not model.ids[id] or not addon.dbRuntime.IsCleanType(raw, "string") then return false end
+        if #raw > model.maxNameLength * 4 then PrintMsg(L("Enter a valid stat name.")); return false end
+        local name
+        if not raw:match("^ *$") then
+            name = addon.profileOps.NormalizeNameShape(raw, model.maxNameLength)
+            if not name then PrintMsg(L("Enter a valid stat name.")); return false end
+        end
+        local main = side and otherDraft or draft
+        if (main.names and main.names[id] or nil) == name then return true end
+        local before = editorState.encodeDrafts()
+        main.names = main.names or {}
+        local previousName = main.names[id]
+        main.names[id] = name
+        if not model.DecodePanels(editorState.encodeDrafts()) then
+            main.names[id] = previousName
+            PrintMsg(L("Could not apply the HUD layout."))
+            return false
+        end
+        editorState.rememberBoard(before)
+        refresh()
+        return true
+    end
+
     function editorState.moveBoardRow(sourcePanel, targetPanel, id, targetID, after)
         if syncOwner() then refresh(); return end
         local routing = editorState.routing
@@ -21973,11 +22149,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
                 target.assigned[id] = true
             end
         end
-        editorState.editedSplit = true
-        wipe(undo)
-        wipe(otherUndo)
-        boardUndo[#boardUndo + 1] = before
-        if #boardUndo > 24 then table.remove(boardUndo, 1) end
+        editorState.rememberBoard(before)
         refresh()
     end
 
@@ -21987,12 +22159,13 @@ function addon.hudLayout.BuildEditor(context, cursor)
         if previewOnly and mode == "split" then
             hudPreview.frame:Hide()
             splitBoard = splitBoard or model.BuildSplitBoard(grid, maxGridWidth, routeWheel, visiblePoint,
-                writable, editorState.moveBoardRow)
+                writable, { move = editorState.moveBoardRow, select = editorState.selectBoardCell,
+                    rename = editorState.renameBoardRow })
             local otherRows = model.CollectRows(previewBlocks, mode, routing, not side, otherDraft, draft)
             local boardHeight
             local grouped = model.GroupsRows(mode, routing)
-            if side then boardHeight = splitBoard.Refresh(otherRows, rows, otherDraft, draft, grouped)
-            else boardHeight = splitBoard.Refresh(rows, otherRows, draft, otherDraft, grouped) end
+            if side then boardHeight = splitBoard.Refresh(otherRows, rows, otherDraft, draft, grouped, selectedCell)
+            else boardHeight = splitBoard.Refresh(rows, otherRows, draft, otherDraft, grouped, selectedCell) end
             return maxGridWidth, boardHeight
         end
         if splitBoard then splitBoard:Hide() end
@@ -22008,12 +22181,13 @@ function addon.hudLayout.BuildEditor(context, cursor)
     end
 
     function editorState.refreshRoutingControls(mode)
+        route.showCategories = mode == "split" and not previewOnly
         if route.refresh then route.refresh(mode) end
     end
 
     function editorState.refreshEditorSize(height)
         if not gapGesture then
-            local top = previewOnly and (editorState.mode == "split" and 52 or 32) or gridTop
+            local top = previewOnly and (editorState.mode == "split" and 57 or 32) or gridTop
             local editorHeight = top + height + (previewOnly and 0 or footerGap + footerHeight)
             if grid:GetHeight() ~= height then grid:SetHeight(height) end
             if editorState.gridTop ~= top then
@@ -22022,10 +22196,11 @@ function addon.hudLayout.BuildEditor(context, cursor)
             end
             if editor:GetHeight() ~= editorHeight then editor:SetHeight(editorHeight) end
         end
-        for _, region in ipairs({ buttons.alignLeft, buttons.alignCenter, buttons.alignRight,
-                alignmentLabel, footer }) do
-            if previewOnly then region:Hide() else region:Show() end
+        local align = not previewOnly or (editorState.mode == "split" and selectedCell ~= nil)
+        for _, region in ipairs({ buttons.alignLeft, buttons.alignCenter, buttons.alignRight, alignmentLabel }) do
+            if align then region:Show() else region:Hide() end
         end
+        if previewOnly then footer:Hide() else footer:Show() end
     end
 
     refresh = function(blocks)
@@ -22084,7 +22259,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         local captionWidth, captions = 0, nil
         if labelStyle == "hidden" and not previewOnly and #rows > 0 then
             captions = {}
-            for index, row in ipairs(rows) do captions[index] = L(model.ids[row.id]) end
+            for index, row in ipairs(rows) do captions[index] = row.customName or L(model.ids[row.id]) end
             local sample = table.concat(captions, "\n")
             local maxCaptionWidth = math.floor(maxGridWidth * 0.4)
             local probe = hiddenCaption.probe
@@ -22178,7 +22353,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
                 labelText, ratingText, valueText = SectionHeader(row.header), "", ""
             else
                 local block, sourceIndex = row.block, row.index
-                local label = sourceIndex and block.labels[sourceIndex] or block.repairLabelStr
+                local label = model.RowLabel(row)
                 local rating = sourceIndex and displayText(block.ratings[sourceIndex]) or ""
                 local value = sourceIndex and displayText(block.values[sourceIndex]) or displayText(block.repairStr)
                 labelText = captions and ("|cff8398ad" .. captions[index] .. "|r")
@@ -22219,7 +22394,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
         empty:SetText(#rows == 0 and (not previewOnly or mode ~= "split") and L(emptyKey) or "")
         if emptySide then buttons.categories:Show() else buttons.categories:Hide() end
         local boardVisible = previewOnly and mode == "split"
-        boardHelp:SetText(boardVisible and L("Drag rows within or between panels.") or "")
+        boardHelp:SetText(boardVisible and not selectedCell and L("Drag rows. Double-click a name to edit it.") or "")
         if boardVisible and #boardUndo > 0 then buttons.boardUndo:Show() else buttons.boardUndo:Hide() end
         local previewLabel = mode == "split" and (previewOnly and "Fine positioning" or "Two panels")
             or (previewOnly and "Edit Grid" or "HUD Preview")
@@ -22227,8 +22402,8 @@ function addon.hudLayout.BuildEditor(context, cursor)
         for key, slider in pairs(sliders) do
             slider.sync(draft[key])
         end
-        if (alignmentColumn == "r" and not hasRatingColumn)
-            or (alignmentColumn == "v" and not (addon.forever.enabled or cached.showPercentage)) then
+        if not boardVisible and ((alignmentColumn == "r" and not hasRatingColumn)
+            or (alignmentColumn == "v" and not (addon.forever.enabled or cached.showPercentage))) then
             alignmentColumn = "l"
         end
         refreshAlignment()
@@ -22257,9 +22432,11 @@ function addon.hudLayout.BuildEditor(context, cursor)
             if syncOwner() then refresh(); return end
             finishGapGesture()
             if splitBoard then splitBoard.CancelDrag() end
-            local before = not skipHistory and model.Encode(draft)
+            local boardEdit = not skipHistory and previewOnly and editorState.mode == "split"
+            local before = not skipHistory and (boardEdit and editorState.encodeDrafts() or model.Encode(draft))
             callback()
-            if before then remember(before) end
+            if boardEdit then editorState.rememberBoard(before)
+            elseif before then remember(before) end
             refresh()
         end)
         PushLocalizedLabel(function() button:SetText(L(label)) end)
@@ -22270,6 +22447,7 @@ function addon.hudLayout.BuildEditor(context, cursor)
     action("alignRight", "Right", 160, -29, 76, function() draft[model.alignmentField[alignmentColumn]] = "RIGHT" end)
     action("preview", "HUD Preview", width - 138, 0, 138, function()
         previewOnly = not previewOnly
+        selected, selectedCell = nil, nil
     end, nil, true)
 
     action("boardUndo", "Undo", 0, 0, 80, function()
@@ -22640,6 +22818,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     end)
     function route.refresh(mode)
         local split = mode == "split"
+        local showCategories = split and route.showCategories == true
         local description = split and "Two panels" or mode == "sectioned" and "One panel, grouped" or "One panel"
         summary:SetText(L(description))
         for _, option in ipairs(displayModes) do
@@ -22650,8 +22829,8 @@ function addon.settingsUI.BuildLayoutTab(self, context)
             SetCheckboxEnabled(cb, split, "Split")
             style.RefreshControl(cb)
         end
-        if split then categories:Show() else categories:Hide() end
-        local height = split and 52 + categories:GetHeight() or 52
+        if showCategories then categories:Show() else categories:Hide() end
+        local height = showCategories and 52 + categories:GetHeight() or 52
         if setup:GetHeight() ~= height then
             setup:SetHeight(height)
             resizeLayoutTab()

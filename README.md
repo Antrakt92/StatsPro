@@ -5,7 +5,7 @@
 <h1 align="center">StatsPro</h1>
 
 <p align="center">
-  Character stats and gear information for Retail and Forever.
+  Customizable character stats and gear HUD for World of Warcraft.
 </p>
 
 <p align="center">
@@ -16,24 +16,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Antrakt92/StatsPro/releases"><img src="https://img.shields.io/github/v/release/Antrakt92/StatsPro?label=release&amp;color=22c55e" alt="Latest stable release"></a>
+  <a href="https://github.com/Antrakt92/StatsPro/actions/workflows/checks.yml"><img src="https://github.com/Antrakt92/StatsPro/actions/workflows/checks.yml/badge.svg?branch=main" alt="Build and package checks"></a>
   <img src="https://img.shields.io/badge/WoW-Midnight-8b5cf6" alt="WoW: Midnight">
   <img src="https://img.shields.io/badge/WoW-Forever-3b82f6" alt="WoW: Forever">
 </p>
 
-StatsPro is a customizable stats and gear HUD for **World of Warcraft Retail:
-Midnight** and the **WoW Forever**. Keep the stats you care about beside your
-action bars, with optional gear information and settings you can share across
-characters.
-
-Retail includes Crit, Haste, Mastery, Versatility and bundled Archon references.
-Forever has its own 46-row stat catalog, class-aware setups and per-character
-profiles. Archon references are available only in Retail.
-
-Retail and Forever include a compact multilingual font. Additional faces use
-the shared [Antrakt Fonts](https://www.curseforge.com/wow/addons/antrakt-fonts) collection.
-CurseForge installation requests the matching collection; StatsPro also works
-without that package.
+Keep the stats you care about beside your action bars. Drag rows into order,
+split them across two panels, and share layouts across characters.
+**Retail: Midnight** includes Archon stat references. **WoW Forever** has its
+own stat catalog and class-aware presets.
 
 <p align="center">
   <a href="#installation">Install</a>
@@ -43,26 +34,18 @@ without that package.
   · <a href="#help-feedback-and-development">Help</a>
 </p>
 
-| Layouts and fonts | Stats and gear | Profiles |
-|---|---|---|
-| Flat, Sectioned or Split layouts, fonts and appearance themes. | Optional stat, item-level, durability and repair rows; Retail-only Archon references. | Character profiles, account-wide settings and profile sharing. |
-
-![StatsPro showing character stats beside the action bars during normal play](screenshots/09-flat-in-game.jpg)
-
-*Earlier in-game capture; the current interface differs.*
-
 ## Installation
 
 Install through [CurseForge](https://www.curseforge.com/wow/addons/statspro)
 or [Wago](https://addons.wago.io/addons/statspro), choosing the build for your client.
-For a manual install, download the addon ZIP for your client and extract its
-`StatsPro` folder into your client's `Interface/AddOns` folder. On GitHub, choose
-the packaged addon ZIP under **Assets**.
+For a manual install, download the packaged addon ZIP for your client and
+extract its `StatsPro` folder into `Interface/AddOns`. On GitHub, find that ZIP
+under **Assets**.
 
-| Client | Download | Release history |
+| Client | Packaged download | Release history |
 |---|---|---|
 | Retail: Midnight | [Latest Retail release](https://github.com/Antrakt92/StatsPro/releases/latest) | [Retail changelog](CHANGELOG.md) |
-| WoW Forever | [Forever files](https://www.curseforge.com/wow/addons/statspro/files/all?page=1&pageSize=20&gameVersionTypeId=88568&showAlphaFiles=hide) | [Forever changelog](CHANGELOG-FOREVER.md) |
+| WoW Forever | [Forever files on CurseForge](https://www.curseforge.com/wow/addons/statspro/files/all?page=1&pageSize=20&gameVersionTypeId=88568&showAlphaFiles=hide) | [Forever changelog](CHANGELOG-FOREVER.md) |
 
 Retail and Forever update independently. Classic Era and other Classic branches
 are unsupported.
@@ -301,10 +284,12 @@ specialization's settings, or the active account-wide setup. Settings remembers
 your tab and scroll position during the game session.
 
 <details>
-<summary>Settings screenshots — earlier interface version</summary>
+<summary>HUD and Settings screenshots from earlier versions</summary>
 
-These screenshots show an earlier version of Settings. Some controls and labels
+These screenshots show earlier versions of the HUD and Settings. Some controls and labels
 have changed; use the instructions above for current profile and Quick Setup tools.
+
+![StatsPro showing character stats beside the action bars](screenshots/09-flat-in-game.jpg)
 
 ![Stats controls in an earlier version of Settings](screenshots/settings-overview-v1.10.2.jpg)
 

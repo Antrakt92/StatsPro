@@ -44,6 +44,7 @@ for _, client in ipairs({ { 18, 16002 }, { 1, 16001 } }) do
     local addon = {}
     setfenv(assert(loadfile(source)), env)("StatsPro", addon)
     assert(addon.forever.enabled == false)
+    setfenv(assert(loadfile("StatsPro_Layout.lua")), env)("StatsPro", addon)
     setfenv(assert(loadfile("StatsPro.lua")), env)("StatsPro", addon)
     assert(addon.profileRuntime == nil and env.StatsProDB == saved and saved.oldSetting == true
         and env.SLASH_STATSPRO1 == nil, "unsupported Forever must leave runtime and profiles untouched")

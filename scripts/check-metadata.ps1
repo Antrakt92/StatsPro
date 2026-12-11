@@ -411,6 +411,7 @@ function Get-TocRuntimeContract {
         "StatsPro_Fonts.lua",
         "StatsPro_FontsUI.lua",
         "StatsPro_ArchonTargets.lua",
+        "StatsPro_Layout.lua",
         "StatsPro.lua"
     )
     $actualRuntimeRefs = @($loadRefs | ForEach-Object { $_.RelativePath })
@@ -461,6 +462,7 @@ function New-TestRuntimeFiles {
     }
     Set-Content -LiteralPath (Join-Path $Root "StatsPro_Fonts.lua") -Value "" -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $Root "StatsPro_ArchonTargets.lua") -Value "" -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $Root "StatsPro_Layout.lua") -Value "" -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $Root "StatsPro.lua") -Value "" -Encoding UTF8
 }
 
@@ -582,13 +584,24 @@ function Invoke-SelfTest {
         "StatsPro_Fonts.lua",
         "StatsPro_FontsUI.lua",
             "StatsPro_ArchonTargets.lua",
+            "StatsPro_Layout.lua",
             "StatsPro.lua"
         )
         Set-TestToc -Root $root -Refs $validRefs
         Set-TestToc -Root $root -Refs @($validRefs | Where-Object { $_ -ne "AntraktWindowLayers.lua" })
         Assert-ThrowsMatch "missing window layer runtime rejected" {
             [void](Get-TocRuntimeContract -RepoRoot $root -TocPath (Join-Path $root "StatsPro.toc"))
-        } "exactly 10 runtime"
+        } "exactly 11 runtime"
+        Set-TestToc -Root $root -Refs @($validRefs | Where-Object { $_ -ne "StatsPro_Layout.lua" })
+        Assert-ThrowsMatch "missing Layout runtime rejected" {
+            [void](Get-TocRuntimeContract -RepoRoot $root -TocPath (Join-Path $root "StatsPro.toc"))
+        } "exactly 11 runtime"
+        $lateLayout = @($validRefs)
+        $lateLayout[-2], $lateLayout[-1] = $lateLayout[-1], $lateLayout[-2]
+        Set-TestToc -Root $root -Refs $lateLayout
+        Assert-ThrowsMatch "Retail Layout loaded after core rejected" {
+            [void](Get-TocRuntimeContract -RepoRoot $root -TocPath (Join-Path $root "StatsPro.toc"))
+        } "expected 'StatsPro_Layout\.lua'"
         $reorderedLayers = @($validRefs)
         $reorderedLayers[3], $reorderedLayers[4] = $reorderedLayers[4], $reorderedLayers[3]
         Set-TestToc -Root $root -Refs $reorderedLayers
@@ -605,7 +618,7 @@ function Invoke-SelfTest {
         $realForeverToc = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "../StatsPro_Forever.toc"))
         [IO.File]::WriteAllText($testForeverTocPath, $realForeverToc)
         Assert-RepoForeverRuntimeContract -Root $root
-        $wrongForeverOrder = [regex]::Replace($realForeverToc, 'StatsPro_Forever\.lua\r?\nStatsPro\.lua', "StatsPro.lua`nStatsPro_Forever.lua")
+        $wrongForeverOrder = [regex]::Replace($realForeverToc, 'StatsPro_Forever\.lua\r?\nStatsPro_Layout\.lua\r?\nStatsPro\.lua', "StatsPro_Layout.lua`nStatsPro.lua`nStatsPro_Forever.lua")
         if ($wrongForeverOrder -ceq $realForeverToc) { throw "Forever runtime-order fixture was not changed." }
         [IO.File]::WriteAllText($testForeverTocPath, $wrongForeverOrder)
         Assert-ThrowsMatch "Forever core loaded before its adapter rejected by metadata gate" {
@@ -614,15 +627,6 @@ function Invoke-SelfTest {
         Set-TestToc -Root $root -Refs $validRefs
         $noticeRequirements = @(Write-TestThirdPartyNotices -Root $root)
         $fontSourceRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-        foreach ($relative in Get-StatsProBundledFontFiles) {
-            $destination = Join-Path $root $relative
-            New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
-            Copy-Item -LiteralPath (Join-Path $fontSourceRoot $relative) -Destination $destination
-        }
-        $sourceNotices = [System.IO.File]::ReadAllText((Join-Path $fontSourceRoot 'THIRD-PARTY-NOTICES.md'))
-        $fontNotices = [regex]::Match($sourceNotices, '(?ms)^## Bundled fonts\s*\r?\n.*\z').Value
-        [System.IO.File]::AppendAllText((Join-Path $root 'THIRD-PARTY-NOTICES.md'), "`n" + $fontNotices)
-
         $fontManifest = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'bundled-fonts.json')) | ConvertFrom-Json
         $fontRuntime = [System.IO.File]::ReadAllText((Join-Path $fontSourceRoot 'AntraktFontCatalog.lua'))
         Assert-StatsProBundledFontCatalog -Manifest $fontManifest -SourceText $fontRuntime
@@ -634,12 +638,14 @@ function Invoke-SelfTest {
         Copy-Item -LiteralPath (Join-Path $fontSourceRoot 'scripts/shared-font-export.json') -Destination (Join-Path $root 'scripts/shared-font-export.json')
 
         $contract = Get-TocRuntimeContract -RepoRoot $root -TocPath (Join-Path $root "StatsPro.toc")
-        if ($contract.RuntimeLuaRefs.Count -ne 10) {
-            throw "expected ten runtime Lua refs, got $($contract.RuntimeLuaRefs.Count)"
+        if ($contract.RuntimeLuaRefs.Count -ne 11) {
+            throw "expected eleven runtime Lua refs, got $($contract.RuntimeLuaRefs.Count)"
         }
         $listed = & $PSCommandPath -RepoRoot $root -TocPath (Join-Path $root 'StatsPro.toc') -ListRuntimeLuaRefs
-        if (@(ConvertFrom-JsonCompat $listed).Count -ne 10) {
-            throw "metadata entry point must list ten runtime Lua refs under a literal root"
+        $listedRefs = @(ConvertFrom-JsonCompat $listed)
+        if ($listedRefs.Count -ne $validRefs.Count -or $listedRefs[-2].RelativePath -cne "StatsPro_Layout.lua" -or
+            $listedRefs[-1].RelativePath -cne "StatsPro.lua") {
+            throw "metadata entry point must list the complete runtime in load order under a literal root"
         }
         if (-not $contract.RuntimeLuaRefs[0].IsVendored) {
             throw "expected first runtime ref to be marked vendored"
@@ -849,6 +855,7 @@ GitHub issues are public.
         "StatsPro_Fonts.lua",
         "StatsPro_FontsUI.lua",
             "StatsPro_ArchonTargets.lua",
+            "StatsPro_Layout.lua",
             "StatsPro.lua"
         )
         [void](Get-TocRuntimeContract -RepoRoot $root -TocPath (Join-Path $root "StatsPro.toc"))
@@ -863,6 +870,7 @@ GitHub issues are public.
         "StatsPro_FontsUI.lua",
             "libs\CallbackHandler-1.0\CallbackHandler-1.0.lua",
             "StatsPro_ArchonTargets.lua",
+            "StatsPro_Layout.lua",
             "StatsPro.lua"
         )
         Assert-ThrowsMatch "swapped library order rejected" {
@@ -878,6 +886,7 @@ GitHub issues are public.
         "AntraktFontNotice.lua",
         "StatsPro_Fonts.lua",
         "StatsPro_FontsUI.lua",
+            "StatsPro_Layout.lua",
             "StatsPro.lua",
             "StatsPro_ArchonTargets.lua"
         )
@@ -894,11 +903,12 @@ GitHub issues are public.
         "AntraktFontNotice.lua",
         "StatsPro_Fonts.lua",
         "StatsPro_FontsUI.lua",
+            "StatsPro_Layout.lua",
             "StatsPro.lua"
         )
         Assert-ThrowsMatch "missing generated data rejected" {
             [void](Get-TocRuntimeContract -RepoRoot $root -TocPath (Join-Path $root "StatsPro.toc"))
-        } "exactly 10 runtime"
+        } "exactly 11 runtime"
 
         Set-TestToc -Root $root -Refs @(
             "libs\LibStub\LibStub.lua",
@@ -910,6 +920,7 @@ GitHub issues are public.
         "StatsPro_Fonts.lua",
         "StatsPro_FontsUI.lua",
             "StatsPro_ArchonTargets.lua",
+            "StatsPro_Layout.lua",
             "..\outside.lua"
         )
         Assert-ThrowsMatch "path traversal rejected" {
@@ -926,6 +937,7 @@ GitHub issues are public.
         "StatsPro_Fonts.lua",
         "StatsPro_FontsUI.lua",
             "StatsPro_ArchonTargets.lua",
+            "StatsPro_Layout.lua",
             "C:\Temp\StatsPro.lua"
         )
         Assert-ThrowsMatch "absolute path rejected" {
@@ -942,6 +954,7 @@ GitHub issues are public.
         "StatsPro_Fonts.lua",
         "StatsPro_FontsUI.lua",
             "StatsPro_ArchonTargets.lua",
+            "StatsPro_Layout.lua",
             "StatsPro.lua # inline comment"
         )
         Assert-ThrowsMatch "inline comments rejected" {

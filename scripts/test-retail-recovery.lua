@@ -109,6 +109,7 @@ do
     end
     local env, addon, test = loadStatsPro("enUS", {
         lsmFonts = {},
+        sharedBaseline = true,
         unitGUID = function() return "Player-1-COLD-NAME" end,
         unitFullName = function() return "Охотник", "Сервер" end,
         getSpecialization = function() return 1 end,
@@ -154,6 +155,7 @@ do
     end
     local env, addon = loadStatsPro("enUS", {
         lsmFonts = {},
+        sharedBaseline = true,
         unitGUID = function() return "Player-1-COLD-NAME-SIZE" end,
         unitFullName = function() return "Охотник", "Сервер" end,
         getSpecialization = function() return 1 end,
@@ -2240,6 +2242,7 @@ do
         return ready or size ~= 12 or not path:find("AntraktUISans.ttf", 1, true)
     end
     local env, addon = loadStatsPro("enUS", {
+        sharedBaseline = true,
         lsmFonts = {},
         unitGUID = function() return "Player-1-COLD-NAME-RETRY" end,
         unitFullName = function() return "Охотник", "Сервер" end,

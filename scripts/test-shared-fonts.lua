@@ -97,9 +97,10 @@ for _, forever in ipairs({false, true}) do
     local shared = addon.sharedFonts
     check(shared.status == 'provider-incompatible', 'a collection cannot claim the baseline identity')
     check(next(shared.activeByID) == nil, 'a baseline collision rejects the complete provider catalogue')
-    check(shared.Resolve(shared.baseline.path) == shared.baseline.path,
-        'the embedded baseline still resolves to its own file')
-    check(shared.Identity(shared.baseline.path) ~= shared.Identity(collision.path),
+    local legacy = 'Interface\\AddOns\\StatsPro\\fonts\\' .. snapshot.baseline.file
+    local canonical = 'Interface\\AddOns\\AntraktFonts\\fonts\\' .. snapshot.baseline.file
+    check(shared.Resolve(legacy) == nil, 'the baseline requires a compatible provider')
+    check(shared.Identity(legacy) ~= shared.Identity(collision.path),
         'the baseline and a conflicting provider face remain separate favorites')
 
     collision.id = snapshot.fonts[1].id
@@ -108,6 +109,32 @@ for _, forever in ipairs({false, true}) do
     shared.Refresh()
     check(shared.status == 'provider-incompatible', 'the baseline filename is reserved regardless of case')
     check(next(shared.activeByID) == nil, 'a baseline filename collision cannot add a provider face')
+    catalog.fonts = clone(snapshot.fonts)
+    catalog.baseline = clone(snapshot.baseline)
+    catalog.baseline.path, catalog.baseline.kana = canonical, true
+    shared.Refresh()
+    check(shared.Resolve(legacy) == canonical and shared.Resolve(canonical) == canonical,
+        'both saved baseline paths resolve to the provider')
+    check(shared.Identity(legacy) == shared.Identity(canonical), 'legacy baseline favorites retain their identity')
+    for _, hasProvider in ipairs({false, true}) do
+        local env, consumer, test = fixtures.loadStatsPro('enUS', {
+            forever = forever, sharedBaseline = hasProvider, statsProDB = {font = legacy},
+        })
+        env.__fireEvent('PLAYER_ENTERING_WORLD')
+        local font = test.panelFontState().mainAppliedFont
+        check(hasProvider and font == canonical or not hasProvider and font:match('^Fonts'),
+            'existing profiles render with the shared baseline or a game font')
+        check(test.profileState().settings.font == legacy, 'fallback preserves the saved baseline')
+        local account = env.StatsProDB.account
+        account.fontFavorites = {[legacy:lower()] = true}
+        check(consumer.settingsUI.fontPicker.Favorites(consumer)[consumer.sharedFonts.Identity(canonical)],
+            'favorites recognize the old baseline path even with the provider missing')
+    end
+    catalog.baseline.path = legacy
+    shared.Refresh()
+    check(shared.Resolve(legacy) == nil and shared.status == 'available',
+        'an invalid baseline must not suppress the rest of the collection')
+
 end
 for _, forever in ipairs({false,true}) do
     local timerEnv, timerHost = fixtures.loadStatsPro('enUS', {

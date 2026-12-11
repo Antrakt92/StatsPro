@@ -78,7 +78,7 @@ for _, forever in ipairs({ false, true }) do
     end
 end
 for _, forever in ipairs({ false, true }) do
-    local function own(path) return type(path) == 'string' and path:find('Interface\\AddOns\\StatsPro\\fonts\\', 1, true) == 1 end
+    local function own(path) return type(path) == 'string' and path:find('Interface\\AddOns\\AntraktFonts\\fonts\\', 1, true) == 1 end
     local env, addon, test = fixtures.loadStatsPro('enUS', {
         forever = forever, bundledFonts = true, isKnownFontFile = own,
         setFontResult = function(_, path) return own(path) end,
@@ -86,11 +86,11 @@ for _, forever in ipairs({ false, true }) do
     })
     for locale, requirement in pairs({ koKR = 'Hangul', zhCN = 'Hans', zhTW = 'Hant' }) do
         local fallback = test.findCompatibleFont('Interface\\AddOns\\StatsPro\\fonts\\Hack-Regular.ttf', requirement, locale)
-        check(fallback and own(fallback) and test.fontSupports(fallback, requirement), 'Bundled fallback works without native ' .. locale .. ' assets')
+        check(fallback and own(fallback) and test.fontSupports(fallback, requirement), 'Provider fallback works without native ' .. locale .. ' assets')
     end
     env.__fireEvent('PLAYER_ENTERING_WORLD')
     addon:OpenConfigMenu()
     selectLanguage(env, 'koKR')
-    check(test.fontSupports(test.panelFontState().mainAppliedFont, 'Hangul'), 'Sparse client language switch renders Korean from bundled assets')
+    check(test.fontSupports(test.panelFontState().mainAppliedFont, 'Hangul'), 'Sparse client language switch renders Korean from provider assets')
 end
 print('StatsPro font audit: PASS (' .. checks .. ' checks)')

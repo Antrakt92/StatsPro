@@ -365,9 +365,9 @@ local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
 
 function addon.fontRuntime.RefreshSharedCatalog(force)
     local shared = addon.sharedFonts
-    local previousProvider, previousRevision = shared.provider, shared.revision
+    local previousProvider, previousRevision, previousBaseline = shared.provider, shared.revision, shared.baseline.path
     if force or shared.provider ~= rawget(_G, "AntraktFonts") then shared.Refresh() end
-    if previousProvider ~= shared.provider or previousRevision ~= shared.revision then
+    if previousProvider ~= shared.provider or previousRevision ~= shared.revision or previousBaseline ~= shared.baseline.path then
         addon.fontRuntime.probeResults = {}
         local picker = addon.settingsUI and addon.settingsUI.fontPicker
         if picker then
@@ -464,7 +464,8 @@ addon.hudLayout = {
     defaultColumnGap = 6,
     shortSectionGap = 5,
     maxColumnOffset = 160,
-    cellColumnStep = 16,
+    cellColumnStep = 4,
+    cellEdgeRoom = 32,
     cellKeys = { "l", "r", "v" },
     alignment = { L = "LEFT", C = "CENTER", R = "RIGHT" },
     alignmentField = { l = "align", r = "ratingAlign", v = "valueAlign" },
@@ -4744,7 +4745,6 @@ function addon.fontRuntime.safeDefaultPath()
         LocaleAwareDefaultFont(),
         "Fonts\\FRIZQT__.TTF",
         "Fonts\\ARIALN.TTF",
-        addon.sharedFonts.baseline.path,
     }
     for _, entry in ipairs(BLIZZARD_SHIPPED_FONTS) do
         if not entry.locale or entry.locale == GetLocale() then
@@ -4755,7 +4755,7 @@ function addon.fontRuntime.safeDefaultPath()
         local usable = addon.fontRuntime.usablePath(candidate)
         if usable then return usable end
     end
-    return "Fonts\\FRIZQT__.TTF"
+    return addon.fontRuntime.usableCatalogPath(addon.sharedFonts.baseline.path) or "Fonts\\FRIZQT__.TTF"
 end
 
 function addon.fontRuntime.catalogName(fontPath)
@@ -4797,7 +4797,7 @@ local function FindCompatibleFont(currentFont, req, outputLocale)
             if match then return match end
         end
     end
-    -- The client-filtered media registry can omit bundled scripts. Prefer
+    -- The client-filtered media registry can omit scripts from the shared collection. Prefer
     -- broad-coverage faces before script-only display faces in this fallback.
     for _, western in ipairs({ true, false }) do
         for _, font in ipairs(addon.bundledFonts or {}) do
@@ -4887,7 +4887,7 @@ end
 -- through to the English key; both paths remain O(1).
 do
     local keys = {
-        "HUD Layout Editor", "Drag cells to move. Drag grips to reorder.",
+        "HUD Layout Editor",
         "No visible stats in this panel.", "Row gap: %d", "Column gap: %d",
         "Left", "Right", "Main Panel", "Side Panel",
         "Reset Layout", "Values", "Undo",
@@ -4896,15 +4896,15 @@ do
         "Rating",
     }
     local strings = {
-        ruRU = "Редактор HUD|Ячейку можно сдвинуть, строку — перетащить за ручку.|В этой панели нет видимых характеристик.|Между строками: %d|Между столбцами: %d|Влево|Вправо|Главная панель|Боковая панель|Сбросить|Значения|Отменить|Нет изменений для применения.|Не удалось применить макет HUD.|Предпросмотр HUD|Редактор сетки|Потяните, чтобы изменить интервал между строками.|Потяните, чтобы изменить интервал между столбцами.|Рейтинг",
-        deDE = "HUD-Layouteditor|Ziehe Zellen oder ziehe am Griff zum Sortieren.|Keine sichtbaren Werte in diesem Bereich.|Zeilenabstand: %d|Spaltenabstand: %d|Links|Rechts|Hauptbereich|Seitenbereich|Zurücksetzen|Werte|Rückgängig|Keine Layoutänderungen.|Das HUD-Layout konnte nicht angewendet werden.|HUD-Vorschau|Raster bearbeiten|Ziehen, um den Zeilenabstand zu ändern.|Ziehen, um den Spaltenabstand zu ändern.|Wertung",
-        frFR = "Éditeur du HUD|Glissez les cellules ou tirez la poignée pour trier.|Aucune caractéristique visible ici.|Lignes : %d|Colonnes : %d|Gauche|Droite|Principal|Latéral|Réinitialiser|Valeurs|Annuler|Aucune modification à appliquer.|Impossible d’appliquer la disposition du HUD.|Aperçu du HUD|Modifier la grille|Faites glisser pour espacer les lignes.|Faites glisser pour espacer les colonnes.|Score",
-        esES = "Editor del HUD|Arrastra celdas o usa el asa para reordenar.|No hay estadísticas visibles en este panel.|Filas: %d|Columnas: %d|Izquierda|Derecha|Panel principal|Panel lateral|Restablecer|Valores|Deshacer|No hay cambios que aplicar.|No se pudo aplicar el diseño del HUD.|Vista del HUD|Editar cuadrícula|Arrastra para cambiar el espacio entre filas.|Arrastra para cambiar el espacio entre columnas.|Índice",
-        itIT = "Editor del HUD|Trascina le celle o usa la maniglia per ordinarle.|Nessuna statistica visibile in questo pannello.|Righe: %d|Colonne: %d|Sinistra|Destra|Principale|Laterale|Ripristina|Valori|Annulla|Nessuna modifica da applicare.|Impossibile applicare la disposizione del HUD.|Anteprima HUD|Modifica griglia|Trascina per cambiare la distanza tra le righe.|Trascina per cambiare la distanza tra le colonne.|Indice",
-        ptBR = "Editor do HUD|Arraste células ou use a alça para reordenar.|Não há atributos visíveis neste painel.|Linhas: %d|Colunas: %d|Esquerda|Direita|Painel principal|Painel lateral|Restaurar|Valores|Desfazer|Sem alterações para aplicar.|Não foi possível aplicar o layout do HUD.|Prévia do HUD|Editar grade|Arraste para mudar o espaço entre linhas.|Arraste para mudar o espaço entre colunas.|Índice",
-        koKR = "HUD 배치 편집기|셀을 끌어 이동하고 손잡이로 순서를 바꾸세요.|이 패널에 표시되는 능력치가 없습니다.|행 간격: %d|열 간격: %d|왼쪽|오른쪽|기본 패널|보조 패널|초기화|수치|실행 취소|적용할 변경 사항이 없습니다.|HUD 배치를 적용할 수 없습니다.|HUD 미리보기|격자 편집|끌어서 행 간격을 조정합니다.|끌어서 열 간격을 조정합니다.|평점",
-        zhCN = "HUD 布局编辑器|拖动单元格可移动，拖动把手可排序。|此面板没有可见属性。|行间距：%d|列间距：%d|左对齐|右对齐|主面板|侧面板|恢复默认|数值|撤销|没有可应用的布局更改。|无法应用 HUD 布局。|HUD 预览|编辑网格|拖动可调整行间距。|拖动可调整列间距。|等级",
-        zhTW = "HUD 版面編輯器|拖曳儲存格可移動，拖曳把手可排序。|此面板沒有可見屬性。|列間距：%d|欄間距：%d|靠左|靠右|主面板|側面板|恢復預設|數值|復原|沒有可套用的版面變更。|無法套用 HUD 版面。|HUD 預覽|編輯格線|拖曳可調整列間距。|拖曳可調整欄間距。|等級",
+        ruRU = "Редактор HUD|В этой панели нет видимых характеристик.|Между строками: %d|Между столбцами: %d|Влево|Вправо|Главная панель|Боковая панель|Сбросить|Значения|Отменить|Нет изменений для применения.|Не удалось применить макет HUD.|Предпросмотр HUD|Редактор сетки|Потяните, чтобы изменить интервал между строками.|Потяните, чтобы изменить интервал между столбцами.|Рейтинг",
+        deDE = "HUD-Layouteditor|Keine sichtbaren Werte in diesem Bereich.|Zeilenabstand: %d|Spaltenabstand: %d|Links|Rechts|Hauptbereich|Seitenbereich|Zurücksetzen|Werte|Rückgängig|Keine Layoutänderungen.|Das HUD-Layout konnte nicht angewendet werden.|HUD-Vorschau|Raster bearbeiten|Ziehen, um den Zeilenabstand zu ändern.|Ziehen, um den Spaltenabstand zu ändern.|Wertung",
+        frFR = "Éditeur du HUD|Aucune caractéristique visible ici.|Lignes : %d|Colonnes : %d|Gauche|Droite|Principal|Latéral|Réinitialiser|Valeurs|Annuler|Aucune modification à appliquer.|Impossible d’appliquer la disposition du HUD.|Aperçu du HUD|Modifier la grille|Faites glisser pour espacer les lignes.|Faites glisser pour espacer les colonnes.|Score",
+        esES = "Editor del HUD|No hay estadísticas visibles en este panel.|Filas: %d|Columnas: %d|Izquierda|Derecha|Panel principal|Panel lateral|Restablecer|Valores|Deshacer|No hay cambios que aplicar.|No se pudo aplicar el diseño del HUD.|Vista del HUD|Editar cuadrícula|Arrastra para cambiar el espacio entre filas.|Arrastra para cambiar el espacio entre columnas.|Índice",
+        itIT = "Editor del HUD|Nessuna statistica visibile in questo pannello.|Righe: %d|Colonne: %d|Sinistra|Destra|Principale|Laterale|Ripristina|Valori|Annulla|Nessuna modifica da applicare.|Impossibile applicare la disposizione del HUD.|Anteprima HUD|Modifica griglia|Trascina per cambiare la distanza tra le righe.|Trascina per cambiare la distanza tra le colonne.|Indice",
+        ptBR = "Editor do HUD|Não há atributos visíveis neste painel.|Linhas: %d|Colunas: %d|Esquerda|Direita|Painel principal|Painel lateral|Restaurar|Valores|Desfazer|Sem alterações para aplicar.|Não foi possível aplicar o layout do HUD.|Prévia do HUD|Editar grade|Arraste para mudar o espaço entre linhas.|Arraste para mudar o espaço entre colunas.|Índice",
+        koKR = "HUD 배치 편집기|이 패널에 표시되는 능력치가 없습니다.|행 간격: %d|열 간격: %d|왼쪽|오른쪽|기본 패널|보조 패널|초기화|수치|실행 취소|적용할 변경 사항이 없습니다.|HUD 배치를 적용할 수 없습니다.|HUD 미리보기|격자 편집|끌어서 행 간격을 조정합니다.|끌어서 열 간격을 조정합니다.|평점",
+        zhCN = "HUD 布局编辑器|此面板没有可见属性。|行间距：%d|列间距：%d|左对齐|右对齐|主面板|侧面板|恢复默认|数值|撤销|没有可应用的布局更改。|无法应用 HUD 布局。|HUD 预览|编辑网格|拖动可调整行间距。|拖动可调整列间距。|等级",
+        zhTW = "HUD 版面編輯器|此面板沒有可見屬性。|列間距：%d|欄間距：%d|靠左|靠右|主面板|側面板|恢復預設|數值|復原|沒有可套用的版面變更。|無法套用 HUD 版面。|HUD 預覽|編輯格線|拖曳可調整列間距。|拖曳可調整欄間距。|等級",
     }
     strings.esMX = strings.esES
     LABELS_BY_LOCALE.enUS.Center = "Center"
@@ -11677,7 +11677,8 @@ function addon.hudLayout.ResolveCells(bucket, layout, geometry, measure)
             local x = box.x + offset.x
             local y, targetRow = model.CellY(offset, box, geometry, bucket.layoutIDs)
             local left = x + box.hitOffset
-            if y and left >= 0 and left + box.hitWidth <= geometry.width
+            local edgeRoom = offset.grid and model.cellEdgeRoom or 0
+            if y and left >= -edgeRoom and left + box.hitWidth <= geometry.width + edgeRoom
                 and y >= 0 and y <= math.max(geometry.repairY, model.RowY(geometry.lastRow, pitch, geometry.sectionGaps))
                 and (offset.x ~= 0 or y ~= box.y) then
                 box.dx, box.dy = offset.x, y - box.y
@@ -11722,6 +11723,19 @@ function addon.hudLayout.ResolveCells(bucket, layout, geometry, measure)
                 end
             end
         end
+    end
+    -- Only a successful explicit move may extend the panel's natural bounds.
+    local left, right = 0, geometry.width
+    for _, box in ipairs(moved) do
+        if box.dx then
+            local edge = box.x + box.hitOffset
+            left, right = math.min(left, edge), math.max(right, edge + box.hitWidth)
+        end
+    end
+    geometry.leftPad, geometry.rightPad = -left, right - geometry.width
+    geometry.width = right - left
+    if left < 0 then
+        for _, box in ipairs(occupied) do box.x = box.x - left end
     end
     return positions, occupied
 end
@@ -11806,7 +11820,7 @@ function Panel:PlaceCells(bucket, layout, geometry)
         if type(cell.meta) == "table" then cell.hitX = cell.x + cell.hitOffset end
     end
     for index = #placed + 1, #self.cellRegions do self.cellRegions[index]:Hide() end
-    return moved, positions.showRepairCost
+    return moved, positions.showRepairCost, geometry
 end
 
 -- Hide frame if no lines; otherwise apply text+height.
@@ -12066,11 +12080,11 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         + model.RowY(lineCount + (hasRepair and not repairIndex and 1 or 0), 0, sectionGaps)
     local movedTargets
     local repairWidth = self.lastRenderedRepairW or 0
-    local repairPositions
+    local repairPositions, cellGeometry
     local lastRow = (lineCount or 0) + (hasRepair and not repairIndex and 1 or 0)
     local repairRow = repairIndex or lastRow
     if cellBucket then
-        movedTargets, repairPositions = self:PlaceCells(cellBucket, layout, {
+        movedTargets, repairPositions, cellGeometry = self:PlaceCells(cellBucket, layout, {
             width = totalW, pitch = lineH, repairY = -repairRowY, sectionGaps = sectionGaps,
             repairRow = repairRow, lastRow = lastRow,
             repairLabel = repairLabelW > 0 and repairLabelW or nil, repairWidth = repairWidth,
@@ -12086,6 +12100,9 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     elseif self.cellRegions then
         for _, region in ipairs(self.cellRegions) do region:Hide() end
     end
+    local cellLeft = cellGeometry and cellGeometry.leftPad or 0
+    local cellRight = cellGeometry and cellGeometry.rightPad or 0
+    origin, totalW = origin - cellLeft, totalW + cellLeft + cellRight
     self.lastCellBucket = cellBucket
     local textAlpha = cached.textAlpha or 1
     local columnAlpha = sectionGaps and 0 or textAlpha
@@ -12105,9 +12122,9 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
 
     if hasRepair then
         local caption, coin = repairPositions and repairPositions.l, repairPositions and repairPositions.v
-        local captionX = caption and caption.dx or 0
+        local captionX = cellLeft + (caption and caption.dx or 0)
         local captionY = repairRowY - (caption and caption.dy or 0)
-        local coinX = coin and coin.dx or 0
+        local coinX = (coin and coin.dx or 0) - cellRight
         local coinY = repairRowY - (coin and coin.dy or 0)
         if self.lastRepairRowY ~= captionY or self.lastRepairCaptionX ~= captionX
             or self.lastRepairCoinX ~= coinX or self.lastRepairCoinY ~= coinY then
@@ -14600,9 +14617,9 @@ end
 function addon.fontRuntime.ResolveConfigNameFont()
     -- Names may contain scripts unrelated to the language of the Settings UI.
     local runtime = addon.fontRuntime
-    local bundled, status = runtime.usableCatalogPath(addon.sharedFonts.baseline.path)
+    local font, status = runtime.usableCatalogPath(addon.sharedFonts.baseline.path)
     if status == "pending" then runtime.MarkConfigNameFontPending() end
-    return bundled, status
+    return font, status
 end
 
 function addon.fontRuntime.ConfigFontForEntry(entry, baseFont, displayFont, nameFont)
@@ -20756,13 +20773,20 @@ end
 function addon.settingsUI.ReflowTab(resize)
     local context = addon.settingsUI.context
     local visible = context and context.frame:IsVisible()
-    if visible then addon.settingsUI.SaveActiveScroll() end
+    local atBottom
+    if context and visible then
+        addon.settingsUI.SaveActiveScroll()
+        local index = context.frame.activeTabIndex
+        local limit = context.scrollLimits[index]
+        local offset = context.scrollOffsets[index]
+        atBottom = limit and limit > 0 and offset and math.abs(limit - offset) <= 0.5
+    end
     local wasRestoring = context and context.restoringScroll
     if context then context.restoringScroll = true end
     local ok, failure = pcall(resize)
     if context then context.restoringScroll = wasRestoring end
     if not ok then error(failure, 0) end
-    if visible and addon.settingsUI.RefreshActiveScroll() == false then
+    if visible and addon.settingsUI.RefreshActiveScroll(atBottom) == false then
         addon.settingsDesign.RequestResponsiveFrameResize()
     end
 end
@@ -20815,7 +20839,7 @@ function addon.settingsUI.SaveActiveScroll()
     end
 end
 
-function addon.settingsUI.RefreshActiveScroll()
+function addon.settingsUI.RefreshActiveScroll(atBottom)
     local context = addon.settingsUI.context
     if not context or context.restoringScroll then return end
     local index = context.frame.activeTabIndex
@@ -20824,21 +20848,31 @@ function addon.settingsUI.RefreshActiveScroll()
     if not tab or not SAFE_NUM.IsCleanFiniteNumber(tab.contentHeight)
         or not SAFE_NUM.IsCleanFiniteNumber(height) then return end
     local geometry = addon.settingsDesign.tokens.geometry
-    -- The viewport is anchored to this shell; derive its settled height without
-    -- relying on a ScrollFrame range that may lag a content/size change.
+    -- Estimate only when the ScrollFrame cannot report its native range.
     local footerHeight = index == 2 and geometry.layoutActionHeight or 0
     local viewportHeight = height - geometry.scrollTop - geometry.scrollBottom - footerHeight
     if viewportHeight <= 0 then return end
-    local target = context.scrollOffsets[index] or 0
+    local savedOffset = context.scrollOffsets[index] or 0
     local maximum = math.max(0, tab.contentHeight - viewportHeight)
-    target = math.max(0, math.min(target, maximum))
     local wasRestoring = context.restoringScroll
     context.restoringScroll = true
     local refreshed, applied = pcall(function()
         if context.scrollChild:GetHeight() ~= tab.contentHeight then
             context.scrollChild:SetHeight(tab.contentHeight)
+            if context.scrollFrame.UpdateScrollChildRect then
+                context.scrollFrame:UpdateScrollChildRect()
+            end
         end
-        local current = context.scrollFrame:GetVerticalScroll()
+        local scroll = context.scrollFrame
+        if scroll.GetVerticalScrollRange then
+            local range = scroll:GetVerticalScrollRange()
+            if SAFE_NUM.IsCleanFiniteNumber(range) then
+                -- The settings template drives its slider with the floored native range.
+                maximum = math.max(0, math.floor(range))
+            end
+        end
+        local target = atBottom and maximum or math.max(0, math.min(savedOffset, maximum))
+        local current = scroll:GetVerticalScroll()
         if not context.scrollRestorePending[index]
             and SAFE_NUM.IsCleanFiniteNumber(current) and current == target then return current end
         context.scrollFrame:SetVerticalScroll(target)
@@ -20853,6 +20887,7 @@ function addon.settingsUI.RefreshActiveScroll()
     -- The native scrollbar may clamp to its current range. A valid clamp is
     -- the new position, so it must not leave a stale restore waiting.
     context.scrollOffsets[index] = applied
+    context.scrollLimits[index] = maximum
     return true
 end
 
@@ -21120,7 +21155,10 @@ function addon.settingsUI.BuildShell(self)
         self.settingsUI.SaveActiveScroll()
         local navigation = self.settingsUI.context
         local wasRestoring = navigation and navigation.restoringScroll
-        if navigation then navigation.restoringScroll = true end
+        if navigation then
+            navigation.restoringScroll = true
+            if idx ~= configFrame.activeTabIndex then navigation.scrollRestorePending[idx] = true end
+        end
         if (idx == 2) ~= layoutActions:IsShown() then
             scrollFrame:ClearAllPoints()
             scrollFrame:SetPoint("TOPLEFT", shellGeometry.scrollLeft, -shellGeometry.scrollTop)
@@ -21184,6 +21222,7 @@ function addon.settingsUI.BuildShell(self)
         frame = configFrame,
         scrollFrame = scrollFrame,
         scrollOffsets = {},
+        scrollLimits = {},
         scrollRestorePending = {},
         tabContents = tabContents,
         scrollChild = scrollChild,
@@ -21205,25 +21244,12 @@ function addon.settingsUI.BuildShell(self)
             self.settingsUI.RefreshActiveScroll()
         end
     end)
-    scrollFrame:HookScript("OnSizeChanged", self.settingsUI.RefreshActiveScroll)
+    scrollFrame:HookScript("OnSizeChanged", function() self.settingsUI.RefreshActiveScroll() end)
     return context
 end
 
-function addon.hudLayout.GetDrop(rows, x, y, width, rowHeight, pitch)
-    if x < 0 or x > width or y < 0 or #rows == 0 then return end
-    local index = math.min(#rows, math.floor(y / pitch) + 1)
-    -- Accept the blank area after the final row as an append target.
-    -- The caller limits y to the visible viewport before adding scroll offset.
-    if not rows[index].id then
-        index = index + 1
-        if not rows[index] then return end
-        return rows[index].id, false, index
-    end
-    return rows[index].id, y - (index - 1) * pitch >= rowHeight / 2, index
-end
-
-function addon.hudLayout.NewHUDPreview(parent, name)
-    local frame = CreateFrame("Frame", name or "StatsProLayoutHUDPreview", parent)
+function addon.hudLayout.NewGridMeasurement(parent, name)
+    local frame = CreateFrame("Frame", name or "StatsProLayoutMeasure", parent)
     frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, -8)
     local panel = setmetatable({
         frame = frame, lastLineCount = -1,
@@ -21253,16 +21279,16 @@ addon.hudLayout.routingKeys = {
 
 do
     local strings = {
-        enUS = { "Align: %s", "One panel", "One panel, grouped", "Two panels", "Choose categories for the side panel above.", "Group categories", "Lock HUD position", "No visible stats", "Drag rows within or between panels.", "Fine positioning", "Drag rows. Double-click a name to edit it.", "Enter a valid stat name." },
-        deDE = { "Ausrichten: %s", "Ein Panel", "Ein Panel, gruppiert", "Zwei Panels", "Wähle oben Kategorien für das Seitenpanel.", "Kategorien gruppieren", "HUD-Position sperren", "Keine sichtbaren Werte", "Ziehe Zeilen innerhalb eines Panels oder ins andere Panel.", "Feinjustierung", "Ziehe Zeilen. Doppelklick ändert den Namen.", "Gib einen gültigen Namen ein." },
-        esES = { "Alinear: %s", "Un panel", "Un panel, agrupado", "Dos paneles", "Elige arriba las categorías del panel lateral.", "Agrupar categorías", "Bloquear posición del HUD", "Sin estadísticas visibles", "Arrastra filas dentro de un panel o entre ambos.", "Ajuste preciso", "Arrastra filas. Haz doble clic en un nombre para editarlo.", "Introduce un nombre válido." },
-        frFR = { "Aligner : %s", "Un panneau", "Un panneau, groupé", "Deux panneaux", "Choisissez les catégories du panneau latéral ci-dessus.", "Grouper les catégories", "Verrouiller la position du HUD", "Aucune statistique visible", "Glissez les lignes dans un panneau ou entre les deux.", "Réglage précis", "Glissez les lignes. Double-cliquez sur un nom pour le modifier.", "Saisissez un nom valide." },
-        itIT = { "Allinea: %s", "Un pannello", "Un pannello, raggruppato", "Due pannelli", "Scegli sopra le categorie del pannello laterale.", "Raggruppa categorie", "Blocca posizione HUD", "Nessuna statistica visibile", "Trascina le righe nello stesso pannello o tra i due.", "Regolazione fine", "Trascina le righe. Fai doppio clic sul nome per modificarlo.", "Inserisci un nome valido." },
-        koKR = { "정렬: %s", "패널 하나", "패널 하나, 유형별", "패널 두 개", "위에서 보조 패널에 표시할 유형을 선택하세요.", "유형별로 묶기", "HUD 위치 잠금", "표시할 능력치 없음", "같은 패널이나 다른 패널로 행을 끌어 옮기세요.", "세부 배치", "행을 끌거나 이름을 두 번 클릭해 편집하세요.", "올바른 이름을 입력하세요." },
-        ptBR = { "Alinhar: %s", "Um painel", "Um painel, agrupado", "Dois painéis", "Escolha acima as categorias do painel lateral.", "Agrupar categorias", "Bloquear posição do HUD", "Sem atributos visíveis", "Arraste linhas dentro de um painel ou entre os dois.", "Posição exata", "Arraste as linhas. Dê dois cliques no nome para editar.", "Digite um nome válido." },
-        ruRU = { "Выравнивание: %s", "Одна панель", "Одна панель с группами", "Две панели", "Выберите выше категории для боковой панели.", "Группировать категории", "Закрепить позицию HUD", "Нет видимых статов", "Перетаскивайте строки внутри панели или между панелями.", "Точная настройка", "Перетаскивайте строки. Двойной щелчок меняет название.", "Введите допустимое название." },
-        zhCN = { "对齐：%s", "单面板", "单面板，按类别分组", "双面板", "在上方选择侧面板的类别。", "按类别分组", "锁定 HUD 位置", "没有可见属性", "拖动行可在面板内排序或移到另一面板。", "精细定位", "拖动行可移动，双击名称可编辑。", "请输入有效的名称。" },
-        zhTW = { "對齊：%s", "單面板", "單面板，依類別分組", "雙面板", "在上方選擇側面板的類別。", "依類別分組", "鎖定 HUD 位置", "沒有顯示的屬性", "拖曳列可在面板內排序或移到另一面板。", "精細定位", "拖曳列可移動，雙擊名稱可編輯。", "請輸入有效的名稱。" },
+        enUS = { "Align: %s", "One panel", "One panel, grouped", "Two panels", "Group categories", "Lock HUD position", "No visible stats", "Enter a valid stat name." },
+        deDE = { "Ausrichten: %s", "Ein Panel", "Ein Panel, gruppiert", "Zwei Panels", "Kategorien gruppieren", "HUD-Position sperren", "Keine sichtbaren Werte", "Gib einen gültigen Namen ein." },
+        esES = { "Alinear: %s", "Un panel", "Un panel, agrupado", "Dos paneles", "Agrupar categorías", "Bloquear posición del HUD", "Sin estadísticas visibles", "Introduce un nombre válido." },
+        frFR = { "Aligner : %s", "Un panneau", "Un panneau, groupé", "Deux panneaux", "Grouper les catégories", "Verrouiller la position du HUD", "Aucune statistique visible", "Saisissez un nom valide." },
+        itIT = { "Allinea: %s", "Un pannello", "Un pannello, raggruppato", "Due pannelli", "Raggruppa categorie", "Blocca posizione HUD", "Nessuna statistica visibile", "Inserisci un nome valido." },
+        koKR = { "정렬: %s", "패널 하나", "패널 하나, 유형별", "패널 두 개", "유형별로 묶기", "HUD 위치 잠금", "표시할 능력치 없음", "올바른 이름을 입력하세요." },
+        ptBR = { "Alinhar: %s", "Um painel", "Um painel, agrupado", "Dois painéis", "Agrupar categorias", "Bloquear posição do HUD", "Sem atributos visíveis", "Digite um nome válido." },
+        ruRU = { "Выравнивание: %s", "Одна панель", "Одна панель с группами", "Две панели", "Группировать категории", "Закрепить позицию HUD", "Нет видимых статов", "Введите допустимое название." },
+        zhCN = { "对齐：%s", "单面板", "单面板，按类别分组", "双面板", "按类别分组", "锁定 HUD 位置", "没有可见属性", "请输入有效的名称。" },
+        zhTW = { "對齊：%s", "單面板", "單面板，依類別分組", "雙面板", "依類別分組", "鎖定 HUD 位置", "沒有顯示的屬性", "請輸入有效的名稱。" },
     }
     strings.esMX = strings.esES
     for locale, entries in pairs(strings) do
@@ -21270,1474 +21296,16 @@ do
     end
 end
 
--- Side-by-side controls use individual rows so long captions and their values
--- remain aligned independently of the live HUD's multiline rendering.
-function addon.hudLayout.BuildSplitBoard(grid, width, wheel, point, writable, actions)
-    local model = addon.hudLayout
-    local board = CreateFrame("Frame", "StatsProSplitBoard", grid)
-    board:SetAllPoints(grid)
-    wheel(board)
-    local half = math.floor((width - 14) / 2)
-    local rowHeight, top = 23, 24
-    local panels, pressed = {}, nil
-    local input, editing
-    ---@type { id: string, time: number }?
-    local lastClick
-    ---@type { side: integer, id: string }?
-    local gesture
-    local markerLayer = CreateFrame("Frame", nil, board)
-    markerLayer:SetAllPoints(board)
-    markerLayer:SetFrameLevel(board:GetFrameLevel() + 5)
-    markerLayer:EnableMouse(false)
-    local marker = markerLayer:CreateTexture(nil, "OVERLAY")
-    marker:SetColorTexture(0.61, 0.84, 1, 0.95)
-    marker:SetHeight(2)
-    marker:Hide()
-
-    local function clearDrag()
-        pressed, gesture, lastClick = nil, nil, nil
-        board:SetScript("OnUpdate", nil)
-        marker:Hide()
-    end
-    local function closeName()
-        if not editing then return end
-        editing = nil
-        input:ClearFocus()
-        input:Hide()
-    end
-    function board.CancelDrag()
-        clearDrag()
-        closeName()
-    end
-    board:SetScript("OnHide", board.CancelDrag)
-
-    local function destination(elapsed)
-        local source = gesture
-        if not source then return end
-        local x, y = point(elapsed)
-        if not x or x < 0 or x > width or y < 0 or y > grid:GetHeight() then return end
-        local targetSide = x >= half + 7 and 2 or 1
-        local rows = panels[targetSide].rows
-        local into = (y - top) / rowHeight
-        local index = math.max(1, math.min(#rows, math.floor(into) + 1))
-        local target = rows[index]
-        local after = target ~= nil and into >= index - 0.5
-        if source.side == targetSide then
-            if not target or not model.GetMoveBounds(rows, source.id, target.id, after, board.grouped) then return end
-        elseif board.grouped and target then
-            local section
-            for _, row in ipairs(panels[source.side].rows) do
-                if row.id == source.id then section = row.block.sectionKey; break end
-            end
-            if section ~= target.block.sectionKey then
-                local first, last
-                for idx, row in ipairs(rows) do
-                    if row.block.sectionKey == section then first, last = first or idx, idx end
-                end
-                if first then
-                    index, after = index < first and first or last, index >= first
-                else
-                    -- An incoming category may be inserted only at another category's edge.
-                    local step = after and 1 or -1
-                    while rows[index + step] and rows[index + step].block.sectionKey == target.block.sectionKey do
-                        index = index + step
-                    end
-                end
-                target = rows[index]
-            end
-        end
-        local boundary = target and (index - (after and 0 or 1)) or 0
-        return targetSide, target, after, boundary
-    end
-    local function drawDrop(_, elapsed)
-        if not writable() then clearDrag(); return end
-        local targetSide, _, _, boundary = destination(elapsed)
-        if not targetSide then marker:Hide(); return end
-        marker:ClearAllPoints()
-        marker:SetPoint("TOPLEFT", board, "TOPLEFT", panels[targetSide].x, -top - boundary * rowHeight)
-        marker:SetWidth(half)
-        marker:Show()
-    end
-
-    local function text(parent, justify)
-        local label = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        label:SetMaxLines(1)
-        label:SetWordWrap(false)
-        label:SetJustifyH(justify)
-        addon.settingsDesign.ApplyTextRole(label, "body")
-        return label
-    end
-    local function editName(row)
-        if editing and editing.id == row.rowID then return end
-        if not input then
-            input = CreateFrame("EditBox", "StatsProSplitName", board)
-            input:SetFrameLevel(board:GetFrameLevel() + 6)
-            if input.SetAutoFocus then input:SetAutoFocus(false) end
-            input:EnableMouse(true)
-            if input.SetTextInsets then input:SetTextInsets(7, 7, 0, 0) end
-            RegisterConfigFont(input, 11, nil, "transferInput")
-            wheel(input)
-            addon.settingsDesign.CreateTextureSurface(input, "raised"):SetAllPoints(input)
-            input:SetScript("OnEscapePressed", closeName)
-            input:SetScript("OnEditFocusLost", closeName)
-            input:SetScript("OnEnterPressed", function(self)
-                if not editing or not writable() then closeName(); return end
-                local id, raw = editing.id, self:GetText()
-                if addon.dbRuntime.IsCleanType(raw, "string") and raw == editing.initial then
-                    closeName()
-                elseif actions.rename(id, raw) then
-                    closeName()
-                end
-            end)
-        end
-        editing = { row = row, id = row.rowID, initial = row.editName or "" }
-        input:ClearAllPoints()
-        input:SetAllPoints(row)
-        input:SetText(editing.initial)
-        input:Show()
-        input:SetFocus()
-        input:HighlightText()
-    end
-
-    local function newRow(panel, side, index)
-        local row = CreateFrame("Button", panel:GetName() .. "Row" .. index, panel)
-        row:SetSize(half, rowHeight)
-        row:SetPoint("TOPLEFT", 0, -top - (index - 1) * rowHeight)
-        row:RegisterForDrag("LeftButton")
-        wheel(row)
-        local backdrop = row:CreateTexture(nil, "BACKGROUND")
-        backdrop:SetAllPoints(row)
-        backdrop:SetColorTexture(0.12, 0.18, 0.25, index % 2 == 0 and 0.54 or 0.38)
-        row:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
-        local hover = row:GetHighlightTexture()
-        hover:SetVertexColor(0.25, 0.46, 0.65, 0.24)
-        local divider = row:CreateTexture(nil, "ARTWORK")
-        divider:SetPoint("TOPLEFT")
-        divider:SetPoint("TOPRIGHT")
-        divider:SetHeight(1)
-        divider:SetColorTexture(0.35, 0.53, 0.7, 0.8)
-        row.divider = divider
-        row.label, row.rating, row.value = text(row, "LEFT"), text(row, "RIGHT"), text(row, "RIGHT")
-        local selected = row:CreateTexture(nil, "ARTWORK")
-        selected:SetAllPoints(row)
-        selected:SetColorTexture(0.24, 0.49, 0.69, 0.28)
-        selected:Hide()
-        row.selection = selected
-        row:SetScript("OnClick", function(self)
-            if not writable() or not self.rowID then return end
-            local x = point()
-            local offset = x and x - panel.x or 0
-            local column = offset >= self.valueStart and "v" or offset >= self.ratingStart and "r" or "l"
-            local now = GetTime()
-            local previous = lastClick
-            lastClick = nil
-            if not actions.select(side, self.rowID, column) or column ~= "l" then return end
-            if previous and previous.id == self.rowID and now >= previous.time and now - previous.time <= 0.35 then
-                editName(self)
-            else
-                lastClick = { id = self.rowID, time = now }
-            end
-        end)
-        row:SetScript("OnDoubleClick", function(self, button)
-            if button ~= "LeftButton" or not writable() or not self.rowID then return end
-            local x = point()
-            if x and x - panel.x >= self.ratingStart then return end
-            if actions.select(side, self.rowID, "l") then editName(self) end
-        end)
-        row:SetScript("OnMouseDown", function(self, button)
-            if button == "LeftButton" and writable() and self.rowID then pressed = { self, self.rowID } end
-        end)
-        row:SetScript("OnMouseUp", function(self)
-            if pressed and pressed[1] == self then pressed = nil end
-        end)
-        row:SetScript("OnDragStart", function(self)
-            if not writable() or not pressed or pressed[1] ~= self or pressed[2] ~= self.rowID then return end
-            closeName()
-            lastClick = nil
-            gesture, pressed = { side = side, id = self.rowID }, nil
-            board:SetScript("OnUpdate", drawDrop)
-            drawDrop()
-        end)
-        row:SetScript("OnDragStop", function()
-            if not gesture then return end
-            local source = gesture
-            local targetSide, target, after = destination()
-            clearDrag()
-            if targetSide and writable() then actions.move(source.side, targetSide, source.id, target and target.id, after) end
-        end)
-        return row
-    end
-
-    for side, name in ipairs({ "Main", "Side" }) do
-        local panel = CreateFrame("Frame", "StatsProSplitBoard" .. name, board)
-        local x = (side - 1) * (width - half)
-        panel:SetPoint("TOPLEFT", x, 0)
-        panel:SetWidth(half)
-        panel.x, panel.rows, panel.pool = x, {}, {}
-        panel.title, panel.empty = text(panel, "LEFT"), text(panel, "LEFT")
-        panel.title:SetPoint("TOPLEFT", 3, -3)
-        panel.empty:SetPoint("TOPLEFT", 5, -top - 4)
-        panel.empty:SetWidth(half - 10)
-        wheel(panel)
-        panels[side] = panel
-    end
-
-    function board.Refresh(mainRows, sideRows, mainLayout, sideLayout, grouped, selectedCell)
-        local layouts = { mainLayout, sideLayout }
-        local ratingPayloadIsValue = model.RatingPayloadColumn() == "v"
-        local maxRows = math.max(1, #mainRows, #sideRows)
-        local height = top + rowHeight * maxRows + 3
-        local changed = board.grouped ~= grouped
-        board.grouped = grouped
-        for side, rows in ipairs({ mainRows, sideRows }) do
-            local panel = panels[side]
-            if #panel.rows ~= #rows then changed = true end
-            for index, row in ipairs(rows) do
-                if not panel.rows[index] or panel.rows[index].id ~= row.id then changed = true; break end
-            end
-            panel.rows = rows
-            local layout = layouts[side]
-            panel:SetHeight(height)
-            panel.title:SetText(L(side == 1 and "Main Panel" or "Side Panel"))
-            panel.empty:SetText(#rows == 0 and L("No visible stats") or "")
-            local ratingWidth, valueWidth = 0, 0
-            for index, item in ipairs(rows) do
-                local row = panel.pool[index] or newRow(panel, side, index)
-                panel.pool[index] = row
-                row.rowID = item.id
-                local b, i = item.block, item.index
-                if grouped and index > 1 and rows[index - 1].block.sectionKey ~= b.sectionKey then
-                    row.divider:Show()
-                else
-                    row.divider:Hide()
-                end
-                if i then
-                    local rating, value = b.ratings[i], b.values[i]
-                    if ratingPayloadIsValue then rating, value = "", rating end
-                    row.rating:SetText(rating)
-                    row.value:SetText(value)
-                else
-                    row.rating:SetText("")
-                    row.value:SetText(b.repairStr)
-                end
-                local label = model.RowLabel(item, true)
-                row.label:SetText(label)
-                row.editName = item.customName or (not issecretvalue(label) and label
-                    :gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub(":$", "") or L(model.ids[item.id]))
-                if selectedCell and selectedCell.id == item.id then row.selection:Show() else row.selection:Hide() end
-                row.ratingWidth = MeasuredOrCached(row.rating, row.ratingWidth, "GetUnboundedStringWidth", 0)
-                row.valueWidth = MeasuredOrCached(row.value, row.valueWidth, "GetUnboundedStringWidth", 0)
-                ratingWidth = math.max(ratingWidth, row.ratingWidth or 0)
-                valueWidth = math.max(valueWidth, row.valueWidth or 0)
-                row:Show()
-            end
-            ratingWidth = math.min(math.ceil(ratingWidth), math.floor(half * 0.27))
-            valueWidth = math.min(math.ceil(valueWidth), math.floor(half * 0.46))
-            local gap = ratingWidth > 0 and valueWidth > 0 and 4 or 0
-            for index, row in ipairs(panel.pool) do
-                if index > #rows then
-                    row.rowID = nil
-                    row:Hide()
-                else
-                    row.label:ClearAllPoints()
-                    row.label:SetPoint("LEFT", 5, 0)
-                    row.label:SetWidth(half - 14 - ratingWidth - gap - valueWidth)
-                    row.label:SetJustifyH(model.ColumnAlignment(layout, "l"))
-                    row.rating:ClearAllPoints()
-                    row.rating:SetPoint("RIGHT", -5 - valueWidth - gap, 0)
-                    row.rating:SetWidth(math.max(1, ratingWidth))
-                    row.rating:SetJustifyH(model.ColumnAlignment(layout, "r"))
-                    row.value:ClearAllPoints()
-                    row.value:SetPoint("RIGHT", -5, 0)
-                    row.value:SetWidth(math.max(1, valueWidth))
-                    row.value:SetJustifyH(row.rowID == "showRepairCost" and "RIGHT"
-                        or model.ColumnAlignment(layout, "v"))
-                    row.valueStart = half - 5 - valueWidth
-                    row.ratingStart = row.valueStart - gap - ratingWidth
-                end
-            end
-        end
-        if changed then clearDrag() end
-        if editing and (not editing.row:IsShown() or editing.row.rowID ~= editing.id) then closeName() end
-        board:Show()
-        return height
-    end
-    return board
-end
-
-function addon.hudLayout.BuildEditor(context, cursor)
-    local model, style = addon.hudLayout, addon.settingsDesign
-    local parent = context.layoutEditorParent
-    CursorSection(cursor, "HUD Layout Editor")
-    cursor.y = cursor.y + 4
-    local editor = CreateFrame("Frame", "StatsProLayoutEditor", parent)
-    local width = context.scrollChildWidth - 2 * cursor.padX
-    local maxGridWidth = width
-    local gridPadding = 12
-    local labelWidth = math.floor(maxGridWidth * 0.56)
-    local gridTop, splitGridTop, footerGap, footerHeight = 60, 87, 8, 77
-    local alignWidth, alignStep = 68, 72
-    editor:SetSize(width, gridTop + 40 + footerGap + footerHeight)
-    editor:SetPoint("TOPLEFT", cursor.padX, cursor.y)
-    local pool, buttons, owner, activation, baseline = {}, {}, nil, nil, nil
-    local draft, otherDraft, keepSide = model.Default(), model.Default(), false
-    local side, selected, drag, rows, cells, pitch, rowHeight = false, nil, nil, {}, {}, 24, 24
-    local editorState = { routing = {}, committed = {} }
-    local route = context.layoutDraft
-    local positions, sliders = {}, {}
-    local previewBlocks
-    local undo, otherUndo = {}, {}
-    local gapGesture, previewOnly, hudPreview, splitBoard
-    local boardUndo = {}
-    local fit = 1
-    local alignmentColumn = "l"
-    local hiddenCaption = {}
-    local columnNames = { l = "Stats", r = "Rating", v = "Values" }
-    local cellDrag, selectedCell, press
-    local grid = CreateFrame("Frame", "StatsProLayoutEditorGrid", editor)
-    local restingGridWidth = maxGridWidth
-    grid:SetSize(restingGridWidth, 40)
-    grid:SetPoint("TOPLEFT", 0, -gridTop)
-    local footer = CreateFrame("Frame", nil, editor)
-    footer:SetSize(width, footerHeight)
-    footer:SetPoint("TOPLEFT", grid, "BOTTOMLEFT", 0, -footerGap)
-    local marker = CreateFrame("Frame", "StatsProLayoutEditorDropMarker", grid)
-    marker:EnableMouse(false)
-    local markerFill = marker:CreateTexture(nil, "OVERLAY")
-    markerFill:SetAllPoints(marker)
-    markerFill:SetColorTexture(0.61, 0.84, 1, 1)
-    marker:SetSize(maxGridWidth, 2)
-    marker:Hide()
-    local guide = grid:CreateTexture(nil, "ARTWORK")
-    guide:SetColorTexture(0.35, 0.66, 0.92, 0.8)
-    guide:SetWidth(1)
-    guide:Hide()
-
-    local function caption(role, x, y, span, surface)
-        local text = (surface or editor):CreateFontString(nil, "OVERLAY")
-        style.ApplyTextRole(text, role)
-        text:SetPoint("TOPLEFT", x, y)
-        text:SetWidth(span)
-        text:SetJustifyH("LEFT")
-        return text
-    end
-    local alignmentLabel = caption("metadata", 0, -30, 146)
-    alignmentLabel:SetMaxLines(1)
-    local help = caption("metadata", 150, -30, width - 150)
-    local boardHelp = caption("metadata", 0, -30, width)
-    boardHelp:SetMaxLines(2)
-    help:SetMaxLines(2)
-    local empty = caption("metadata", 12, -16, maxGridWidth - 24, grid)
-    local edges = {}
-    local function addGridEdge(start, finish, x, y, vertical)
-        local line = grid:CreateTexture(nil, "ARTWORK")
-        line:SetColorTexture(0.32, 0.44, 0.58, 0.75)
-        line:SetPoint(start, grid, start, x, y)
-        line:SetPoint(finish, grid, finish, x, y)
-        if vertical then line:SetWidth(1) else line:SetHeight(1) end
-        edges[#edges + 1] = line
-    end
-    addGridEdge("TOPLEFT", "TOPRIGHT", 0, 1)
-    addGridEdge("TOPLEFT", "BOTTOMLEFT", -1, 0, true)
-    addGridEdge("TOPRIGHT", "BOTTOMRIGHT", 1, 0, true)
-
-    local function setGridWidth(span)
-        if grid:GetWidth() == span then return end
-        grid:SetWidth(span)
-        for _, row in ipairs(pool) do row.button:SetWidth(span) end
-    end
-
-    local function resetDrag()
-        drag, cellDrag, press = nil, nil, nil
-        marker:Hide()
-        guide:Hide()
-        editor:SetScript("OnUpdate", nil)
-        if splitBoard then splitBoard.CancelDrag() end
-    end
-
-    local function clearHistory()
-        wipe(undo)
-        wipe(otherUndo)
-        wipe(boardUndo)
-        gapGesture = nil
-        editorState.editedSplit = nil
-    end
-
-    function editorState.selectPanel(wantSide)
-        if side == wantSide then return end
-        side, selected, selectedCell = wantSide, nil, nil
-        draft, otherDraft = otherDraft, draft
-        undo, otherUndo = otherUndo, undo
-        alignmentColumn = "l"
-        resetDrag()
-    end
-
-    function editorState.encodeDrafts()
-        local mainDraft, sideDraft = draft, otherDraft
-        if side then mainDraft, sideDraft = otherDraft, draft end
-        if not keepSide and editorState.mode ~= "split" and not editorState.editedSplit then
-            return model.Encode(mainDraft)
-        end
-        local encoded = model.EncodePanels(mainDraft, sideDraft, true)
-        -- Viewing or undoing back to an untouched shared layout doesn't split it.
-        if not keepSide and encoded == baseline .. ";" .. baseline then
-            editorState.editedSplit = nil
-            return baseline
-        end
-        return encoded
-    end
-
-    local function remember(before)
-        if before == model.Encode(draft) then return end
-        wipe(boardUndo)
-        if editorState.mode == "split" then editorState.editedSplit = true end
-        undo[#undo + 1] = before
-        if #undo > 24 then table.remove(undo, 1) end
-    end
-
-    local function finishGapGesture()
-        if not gapGesture then return end
-        remember(gapGesture.before)
-        gapGesture = nil
-    end
-
-    local function writable()
-        return editor:IsVisible() and not addon.hudPresets.session
-            and addon.profileRuntime.ReadCombatState() == false
-    end
-
-    function editorState.routingChanged()
-        for _, key in ipairs(model.routingKeys) do
-            if editorState.routing[key] ~= editorState.committed[key] then return true end
-        end
-        return false
-    end
-
-    function editorState.restoreRouting()
-        for _, key in ipairs(model.routingKeys) do
-            editorState.routing[key] = editorState.committed[key]
-        end
-    end
-
-    local function syncOwner()
-        local current = addon.dbRuntime.GetActiveSettings()
-        local contextActivation = addon.profileRuntime.activationCount
-        local stored, storedSide, independent = model.DecodePanels(GetDB("hudLayout"))
-        if not stored then stored, storedSide = model.Default(), model.Default() end
-        local fingerprint = model.EncodePanels(stored, storedSide, independent)
-        local routingChanged = false
-        for _, key in ipairs(model.routingKeys) do
-            if editorState.committed[key] ~= cached[key] then routingChanged = true end
-        end
-        local contextChanged = not rawequal(current, owner) or contextActivation ~= activation
-        if contextChanged or fingerprint ~= baseline or routingChanged then
-            owner, activation, baseline = current, contextActivation, fingerprint
-            draft, otherDraft, keepSide = stored, storedSide, independent == true
-            for _, key in ipairs(model.routingKeys) do editorState.committed[key] = cached[key] end
-            editorState.restoreRouting()
-            side = not contextChanged and side and cached.displayMode == "split"
-            if side then draft, otherDraft = otherDraft, draft end
-            selected, selectedCell = nil, nil
-            if contextChanged or editorState.mode ~= cached.displayMode then
-                previewOnly = cached.displayMode == "split"
-            end
-            alignmentColumn = "l"
-            clearHistory()
-            resetDrag()
-            return true
-        end
-        return false
-    end
-
-    local refresh
-    function route:Get(key)
-        if owner then return editorState.routing[key] end
-        return GetDB(key)
-    end
-
-    function route:Set(key, value)
-        if not writable() or drag or cellDrag then return end
-        if syncOwner() then refresh(); return end
-        if not addon.dbRuntime.GetWritableSettings(false, key) then return end
-        if editorState.routing[key] == value then return end
-        finishGapGesture()
-        resetDrag()
-        editorState.routing[key] = value
-        if key == "displayMode" then
-            previewOnly = value == "split"
-        elseif key ~= "splitSectionHeaders" then
-            -- Changing a category explicitly places all its rows together again.
-            local gear = { showItemLevel = "splitItemLevel", showDurability = "splitDurability",
-                showRepairCost = "splitRepairCost" }
-            for _, layout in ipairs({ draft, otherDraft }) do
-                for id in pairs(layout.assigned or {}) do
-                    local section = model.sectionsByID[id]
-                    local category = gear[id] or ((section == "Utility" or section == "Tertiary")
-                        and "splitTertiary" or "split" .. section)
-                    if category == key then layout.assigned[id] = nil end
-                end
-            end
-            wipe(boardUndo)
-            wipe(undo)
-            wipe(otherUndo)
-        end
-        refresh()
-    end
-
-    function editorState.stylePreview(preview, source)
-        if source.appliedFont and (preview.appliedFont ~= source.appliedFont
-            or preview.appliedSize ~= source.appliedSize or preview.appliedFontFlags ~= source.appliedFontFlags) then
-            local applied = true
-            for _, region in ipairs(preview:FontRegions()) do
-                if not addon.fontRuntime.setRegionFont(region, source.appliedFont,
-                    source.appliedSize, source.appliedFontFlags) then applied = false end
-            end
-            if applied then
-                preview.appliedFont, preview.appliedSize, preview.appliedFontFlags =
-                    source.appliedFont, source.appliedSize, source.appliedFontFlags
-                preview.cachedLabelW, preview.cachedRatingW, preview.cachedValueW = nil, nil, nil
-                preview.cachedLabelH, preview.cachedRatingH, preview.cachedValueH = nil, nil, nil
-            end
-        end
-        preview:ApplyTextAlpha(cached.textAlpha or 1)
-        preview.backgroundTexture:SetColorTexture(0, 0, 0, cached.panelBackgroundAlpha or 0)
-    end
-
-    local outer = context.scrollFrame
-    local function rememberPress(handle, x, y)
-        press = { handle = handle, rowID = handle.rowID, key = handle.key, x = x, y = y }
-    end
-
-    local function takePress(handle)
-        if not press or press.handle ~= handle then return end
-        local gesture = press
-        press = nil
-        -- A live refresh may reuse this frame for another row or column while held.
-        if handle:IsVisible() and gesture.rowID == handle.rowID and gesture.key == handle.key then
-            return gesture
-        end
-    end
-
-    local function releasePress(handle, mouseButton)
-        if mouseButton == "LeftButton" and press and press.handle == handle then press = nil end
-    end
-
-    local function routeWheel(frame)
-        frame:EnableMouseWheel(true)
-        frame:SetScript("OnMouseWheel", function(_, delta)
-            local onWheel = outer:GetScript("OnMouseWheel")
-            if onWheel then
-                onWheel(outer, delta)
-            else
-                local offset, maximum = outer:GetVerticalScroll(), outer:GetVerticalScrollRange()
-                outer:SetVerticalScroll(math.max(0, math.min(maximum, offset - delta * 40)))
-            end
-        end)
-    end
-    routeWheel(editor)
-    routeWheel(grid)
-    routeWheel(footer)
-
-    local function point()
-        local x, y = GetCursorPosition()
-        local scale, left, top = grid:GetEffectiveScale(), grid:GetLeft(), grid:GetTop()
-        if not SAFE_NUM.IsCleanFiniteNumber(x) or not SAFE_NUM.IsCleanFiniteNumber(y)
-            or not SAFE_NUM.IsCleanFiniteNumber(scale) or scale <= 0
-            or not SAFE_NUM.IsCleanFiniteNumber(left) or not SAFE_NUM.IsCleanFiniteNumber(top) then return end
-        return x / scale - left, top - y / scale
-    end
-
-    local function placeCell(handle, x, y)
-        local region = handle.region
-        region:ClearAllPoints()
-        region:SetPoint(handle.anchor, handle.rowFrame, "LEFT", handle.baseX + x, -y)
-        handle:ClearAllPoints()
-        -- Keep the hit target on the grid even after the cell leaves its source
-        -- row. The visual region still follows the row as its anchor.
-        handle:SetPoint("TOPLEFT", grid, "TOPLEFT", handle.hitLeft + x, -handle.rowTop - y)
-    end
-
-    local function highlightCells()
-        for _, row in ipairs(pool) do
-            for _, handle in ipairs(row.handles) do
-                local active = selectedCell and handle.rowID == selectedCell.id and handle.key == selectedCell.key
-                if active then handle.highlight:Show() else handle.highlight:Hide() end
-            end
-        end
-    end
-
-    local function refreshAlignment()
-        local coinSelected = selectedCell and selectedCell.id == "showRepairCost" and selectedCell.key == "v"
-        local column = alignmentColumn == "r" and not cached.showRating and "Values" or columnNames[alignmentColumn]
-        alignmentLabel:SetText(string.format(L("Align: %s"), L(coinSelected and "Repair" or column)))
-        local alignment = model.ColumnAlignment(draft, alignmentColumn)
-        for key, direction in pairs({ alignLeft = "LEFT", alignCenter = "CENTER", alignRight = "RIGHT" }) do
-            local button = buttons[key]
-            button.statsProButtonRole = not coinSelected and alignment == direction and "primary" or "field"
-            style.SetControlBlocked(button, "dependency", coinSelected)
-            style.RefreshShellButton(button)
-        end
-    end
-
-    local function snapCell(handle, dx, dy)
-        local step = model.cellColumnStep * fit
-        local first = math.ceil(math.max(-model.maxColumnOffset * fit, handle.contentLeft - handle.hitLeft) / step)
-        local rightEdge = handle.hitLeft + handle.collisionWidth
-        local last = math.floor(math.min(model.maxColumnOffset * fit, handle.contentRight - rightEdge) / step)
-        if first > last then return end
-        local x = math.max(first, math.min(last, math.floor(dx / step + 0.5))) * step
-        local source = math.floor(handle.rowTop / pitch + 0.5) + 1
-        local target = math.max(1, math.min(#cells, source + math.floor(dy / pitch + 0.5)))
-        if not cells[target] or not cells[target].id then return end
-        local y = (target - source) * pitch
-        local left, top = handle.collisionLeft + x, handle.rowTop + y
-        local right = left + handle.collisionWidth
-        for _, row in ipairs(pool) do
-            for _, other in ipairs(row.handles) do
-                if other ~= handle and other:IsShown() then
-                    local otherLeft = other.collisionLeft + other.offsetX
-                    local otherTop = other.rowTop + other.offsetY
-                    if top < otherTop + rowHeight and otherTop < top + rowHeight
-                        and left < otherLeft + other.collisionWidth and otherLeft < right then return end
-                end
-            end
-        end
-        return x, y
-    end
-
-    local function makeCell(button, index, key, region)
-        local handle = CreateFrame("Button", "StatsProLayoutEditorRow" .. index .. key:upper(), grid)
-        handle.region, handle.rowFrame = region, button
-        handle:EnableMouse(true)
-        handle:SetFrameLevel(grid:GetFrameLevel() + 8)
-        handle:RegisterForDrag("LeftButton")
-        routeWheel(handle)
-        handle.highlight = handle:CreateTexture(nil, "ARTWORK")
-        handle.highlight:SetAllPoints(handle)
-        handle.highlight:SetColorTexture(0.25, 0.66, 0.96, 0.38)
-        handle.highlight:Hide()
-        local function start()
-            if not writable() or drag or cellDrag or previewOnly
-                or not handle:IsVisible() or not handle.rowID then return end
-            if syncOwner() then refresh(); return end
-            local x, y = point()
-            if not x then return end
-            selected, selectedCell = nil, { id = handle.rowID, key = handle.key }
-            if handle.rowID ~= "showRepairCost" or handle.key == "l" then alignmentColumn = handle.key end
-            highlightCells()
-            refreshAlignment()
-            rememberPress(handle, x, y)
-        end
-        handle:SetScript("OnMouseDown", function(_, mouseButton)
-            if mouseButton == "LeftButton" then start() end
-        end)
-        local function update()
-            if not cellDrag or cellDrag.handle ~= handle then return end
-            if syncOwner() then refresh(); return end
-            if not writable() then resetDrag(); refresh(); return end
-            local x, y = point()
-            if not x then return end
-            local dx, dy = snapCell(handle, cellDrag.offsetX + x - cellDrag.x, cellDrag.offsetY + y - cellDrag.y)
-            if not dx then
-                guide:Hide()
-                placeCell(handle, handle.offsetX, handle.offsetY)
-                cellDrag.dx, cellDrag.dy = handle.offsetX, handle.offsetY
-                return
-            end
-            cellDrag.dx, cellDrag.dy = dx, dy
-            placeCell(handle, dx, dy)
-            guide:ClearAllPoints()
-            guide:SetPoint("TOPLEFT", grid, "TOPLEFT", handle.baseX + dx, 0)
-            guide:SetPoint("BOTTOMLEFT", grid, "BOTTOMLEFT", handle.baseX + dx, 0)
-            guide:Show()
-        end
-        handle:SetScript("OnDragStart", function()
-            local gesture = takePress(handle)
-            if not gesture then return end
-            if not writable() or drag or cellDrag or previewOnly then return end
-            finishGapGesture()
-            cellDrag = gesture
-            cellDrag.offsetX, cellDrag.offsetY = handle.offsetX, handle.offsetY
-            cellDrag.dx, cellDrag.dy = handle.offsetX, handle.offsetY
-            cellDrag.before = model.Encode(draft)
-            editor:SetScript("OnUpdate", update)
-            update()
-        end)
-        local function finish()
-            if not cellDrag or cellDrag.handle ~= handle then return end
-            update()
-            local gesture = cellDrag
-            resetDrag()
-            if not gesture then return end
-            if gesture.dx ~= gesture.offsetX or gesture.dy ~= gesture.offsetY then
-                local id, slot = handle.rowID, handle.key
-                local offsets = draft.cells[id] or {}
-                offsets[slot] = (gesture.dx ~= 0 or gesture.dy ~= 0)
-                    and { x = math.floor(gesture.dx / fit + 0.5),
-                        y = math.floor(gesture.dy / pitch + 0.5), grid = true } or nil
-                draft.cells[id] = next(offsets) and offsets or nil
-                remember(gesture.before)
-            end
-            refresh()
-        end
-        handle:SetScript("OnDragStop", finish)
-        handle:SetScript("OnMouseUp", function(_, mouseButton)
-            if mouseButton == "LeftButton" then
-                releasePress(handle, mouseButton)
-                finish()
-            end
-        end)
-        return handle
-    end
-
-    local function positionCell(handle, row, key, box, leftPad, rowTop)
-        if not box then
-            handle.rowID = nil
-            handle:Hide()
-            return
-        end
-        local region = handle.region
-        local spec = box.spec
-        local limit = math.max(1, spec.width * fit)
-        local cellWidth = math.max(1, box.hitWidth * fit)
-        local baseLeft = leftPad + spec.x * fit
-        local anchor = spec.align
-        local baseX = baseLeft + model.AlignOffset(anchor, limit)
-        region:SetWidth(math.ceil(cellWidth) + 1)
-        region:SetJustifyH(anchor)
-        handle:SetSize(cellWidth, rowHeight)
-        handle.rowID, handle.key, handle.anchor = row.id, key, anchor
-        handle.baseX = baseX
-        handle.hitLeft = baseX - model.AlignOffset(anchor, cellWidth)
-        handle.rowTop, handle.collisionLeft, handle.collisionWidth = rowTop, handle.hitLeft, cellWidth
-        handle.contentLeft = leftPad
-        handle.contentRight = leftPad + hudPreview.editGeometry.width * fit
-        handle.offsetX = (box.dx or 0) * fit
-        local rowOffset = box.gridRow and box.gridRow - box.row
-            or math.floor((box.dy or 0) / hudPreview.editGeometry.pitch + 0.5)
-        handle.offsetY = rowOffset * pitch
-        placeCell(handle, handle.offsetX, handle.offsetY)
-        handle:Show()
-    end
-
-    local function visiblePoint(elapsed)
-        local x, y = point()
-        local span = grid:GetWidth()
-        if not x or x < 0 or x > span then return end
-        do
-            local gridTopEdge, outerTop, outerHeight = grid:GetTop(), outer:GetTop(), outer:GetHeight()
-            if SAFE_NUM.IsCleanFiniteNumber(gridTopEdge) and SAFE_NUM.IsCleanFiniteNumber(outerTop)
-                and SAFE_NUM.IsCleanFiniteNumber(outerHeight) and outerHeight > 0 then
-                local viewportY = y + outerTop - gridTopEdge
-                if viewportY >= 0 and viewportY <= outerHeight then
-                    local direction = viewportY < 18 and -1 or (viewportY > outerHeight - 18 and 1 or 0)
-                    if elapsed and direction ~= 0 then
-                        local offset = outer:GetVerticalScroll()
-                        local maximum = math.max(0, outer:GetVerticalScrollRange())
-                        outer:SetVerticalScroll(math.max(0, math.min(maximum, offset + direction * math.min(elapsed, 0.05) * 200)))
-                        x, y = point()
-                    end
-                else
-                    return
-                end
-            end
-        end
-        if not x or y < 0 or y > grid:GetHeight() then return end
-        return x, y
-    end
-
-    local function dragTarget(elapsed)
-        local x, y = visiblePoint(elapsed)
-        if not x then return end
-        local target, after, destination = model.GetDrop(cells, x, y, grid:GetWidth(), rowHeight, pitch)
-        if editorState.grouped
-            and not model.GetMoveBounds(rows, drag, target, after, true) then return end
-        return target, after, destination
-    end
-
-    local function showDrop(target, after, destination)
-        marker:Hide()
-        if not target then return end
-        local source = positions[drag]
-        local boundary = destination + (after and 1 or 0)
-        if source and (boundary == source or boundary == source + 1) then return end
-        local markerRow = destination
-        if not after and source and editorState.grouped
-            and cells[source].block.sectionKey ~= cells[destination].block.sectionKey
-            and cells[destination - 1] and cells[destination - 1].header then
-            markerRow = destination - 1
-        end
-        marker:ClearAllPoints()
-        marker:SetSize(grid:GetWidth(), 2)
-        marker:SetPoint("TOPLEFT", grid, "TOPLEFT", 0,
-            -((markerRow - 1) * pitch + (after and rowHeight or 0)))
-        marker:SetFrameLevel(grid:GetFrameLevel() + 2)
-        marker:Show()
-    end
-
-    local function makeRow(index)
-        local button = CreateFrame("Button", "StatsProLayoutEditorRow" .. index, grid)
-        routeWheel(button)
-        button:RegisterForDrag("LeftButton")
-        local fill = button:CreateTexture(nil, "BACKGROUND")
-        fill:SetAllPoints(button)
-        local seam = button:CreateTexture(nil, "ARTWORK")
-        seam:SetWidth(1)
-        seam:SetColorTexture(0.42, 0.55, 0.69, 0.48)
-        local border = button:CreateTexture(nil, "BORDER")
-        border:SetPoint("BOTTOMLEFT")
-        border:SetPoint("BOTTOMRIGHT")
-        border:SetHeight(1)
-        border:SetColorTexture(0.32, 0.44, 0.58, 0.55)
-        local grip = button:CreateTexture(nil, "ARTWORK")
-        grip:SetColorTexture(0.48, 0.68, 0.84, 0.82)
-        grip:SetSize(2, 10)
-        grip:SetPoint("LEFT", button, "LEFT", 5, 0)
-        local ink = CreateFrame("Frame", nil, button)
-        ink:SetAllPoints(button)
-        ink:EnableMouse(false)
-        ink:SetFrameLevel(button:GetFrameLevel() + 4)
-        local label = ink:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        local rating = ink:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        local value = ink:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        rating:SetJustifyH("RIGHT")
-        value:SetJustifyH("LEFT")
-        for _, text in ipairs({ label, rating, value }) do
-            text:SetMaxLines(1)
-            text:SetWordWrap(false)
-        end
-        button:SetScript("OnClick", function(self)
-            selected, selectedCell = self.rowID, nil
-            refresh()
-        end)
-        button:SetScript("OnMouseDown", function(self, mouseButton)
-            if mouseButton ~= "LeftButton" or not writable() or drag or cellDrag
-                or previewOnly or not self:IsVisible() or not self.rowID then return end
-            if syncOwner() then refresh(); return end
-            rememberPress(self)
-        end)
-        button:SetScript("OnMouseUp", releasePress)
-        button:SetScript("OnDragStart", function(self)
-            local gesture = takePress(self)
-            if not gesture or not writable() or drag or cellDrag or previewOnly then return end
-            local source = gesture.rowID
-            if syncOwner() then refresh(); return end
-            finishGapGesture()
-            if not positions[source] then return end
-            selected, selectedCell = source, nil
-            refresh()
-            drag = source
-            showDrop(dragTarget())
-            editor:SetScript("OnUpdate", function(_, elapsed)
-                if not writable() then resetDrag(); return end
-                showDrop(dragTarget(elapsed))
-            end)
-        end)
-        button:SetScript("OnDragStop", function()
-            local source = drag
-            if not source then return end
-            local target, after = dragTarget()
-            resetDrag()
-            if not target or not writable() then return end
-            if syncOwner() or selected ~= source then refresh(); return end
-            local before = model.Encode(draft)
-            model.MoveRow(draft, rows, source, target, after, editorState.grouped)
-            remember(before)
-            refresh()
-        end)
-        local handles = { makeCell(button, index, "l", label), makeCell(button, index, "r", rating),
-            makeCell(button, index, "v", value) }
-        return { button = button, ink = ink, fill = fill, seam = seam, grip = grip, label = label,
-            rating = rating, value = value, handles = handles }
-    end
-
-    local function displayText(text)
-        -- Like the HUD, the preview only passes these strings to SetText.
-        -- Geometry and drag targets are determined by the unprotected grid.
-        return type(text) == "string" and text or ""
-    end
-
-    local function sameRowCells(row, previous)
-        if row.id ~= previous.id then return false end
-        if not row.index then return true end -- The repair row is present only with a value.
-        local block, index = row.block, row.index
-        local oldBlock, oldIndex = previous.block, previous.index
-        local hasText = model.HasCellText
-        return hasText(block.labels[index]) == hasText(oldBlock.labels[oldIndex])
-            and hasText(block.ratings[index]) == hasText(oldBlock.ratings[oldIndex])
-            and hasText(block.values[index]) == hasText(oldBlock.values[oldIndex])
-    end
-
-    function editorState.rememberBoard(before)
-        if before == editorState.encodeDrafts() then return end
-        editorState.editedSplit = true
-        wipe(undo)
-        wipe(otherUndo)
-        boardUndo[#boardUndo + 1] = before
-        if #boardUndo > 24 then table.remove(boardUndo, 1) end
-    end
-
-    function editorState.selectBoardCell(panel, id, key)
-        if syncOwner() then refresh(); return false end
-        editorState.selectPanel(panel == 2)
-        selected = id
-        selectedCell = { id = id, key = key }
-        alignmentColumn = key
-        refresh()
-        return true
-    end
-
-    function editorState.renameBoardRow(id, raw)
-        if syncOwner() then refresh(); return false end
-        if not model.ids[id] or not addon.dbRuntime.IsCleanType(raw, "string") then return false end
-        if #raw > model.maxNameLength * 4 then PrintMsg(L("Enter a valid stat name.")); return false end
-        local name
-        if not raw:match("^ *$") then
-            name = addon.profileOps.NormalizeNameShape(raw, model.maxNameLength)
-            if not name then PrintMsg(L("Enter a valid stat name.")); return false end
-        end
-        local main = side and otherDraft or draft
-        if (main.names and main.names[id] or nil) == name then return true end
-        local before = editorState.encodeDrafts()
-        main.names = main.names or {}
-        local previousName = main.names[id]
-        main.names[id] = name
-        if not model.DecodePanels(editorState.encodeDrafts()) then
-            main.names[id] = previousName
-            PrintMsg(L("Could not apply the HUD layout."))
-            return false
-        end
-        editorState.rememberBoard(before)
-        refresh()
-        return true
-    end
-
-    function editorState.moveBoardRow(sourcePanel, targetPanel, id, targetID, after)
-        if syncOwner() then refresh(); return end
-        local routing = editorState.routing
-        if routing.displayMode ~= "split" then return end
-        local main, secondary = draft, otherDraft
-        if side then main, secondary = secondary, main end
-        local layouts = { main, secondary }
-        local source, target = layouts[sourcePanel], layouts[targetPanel]
-        local sourceRows = model.CollectRows(previewBlocks, "split", routing, sourcePanel == 2, source, layouts[3 - sourcePanel])
-        local moved
-        for _, row in ipairs(sourceRows) do if row.id == id then moved = row; break end end
-        if not moved then return end
-        local before = editorState.encodeDrafts()
-        local grouped = model.GroupsRows("split", routing)
-        if sourcePanel == targetPanel then
-            if not targetID or not model.MoveRow(source, sourceRows, id, targetID, after, grouped) then return end
-        else
-            local targetRows = model.CollectRows(previewBlocks, "split", routing, targetPanel == 2, target, source)
-            if targetID then
-                -- Put the synthetic source away from the destination so MoveRow
-                -- records even an insertion at either edge of a panel.
-                local position = targetRows[#targetRows].id == targetID and after and 1 or #targetRows + 1
-                table.insert(targetRows, position, moved)
-                if not model.MoveRow(target, targetRows, id, targetID, after, false) then return end
-            else
-                local present = false
-                for _, other in ipairs(target.order) do if other == id then present = true; break end end
-                if not present then target.order[#target.order + 1] = id end
-            end
-            if source.assigned then source.assigned[id] = nil end
-            if (routing[moved.block.splitKey] == true) ~= (targetPanel == 2) then
-                target.assigned = target.assigned or {}
-                target.assigned[id] = true
-            end
-        end
-        editorState.rememberBoard(before)
-        refresh()
-    end
-
-    function editorState.presentPreview(source, mode, routing, measuredWidth, span, contentHeight)
-        hudPreview.frame:ClearAllPoints()
-        hudPreview.frame:SetPoint("TOPLEFT", grid, "TOPLEFT", 10, -8)
-        if previewOnly and mode == "split" then
-            hudPreview.frame:Hide()
-            splitBoard = splitBoard or model.BuildSplitBoard(grid, maxGridWidth, routeWheel, visiblePoint,
-                writable, { move = editorState.moveBoardRow, select = editorState.selectBoardCell,
-                    rename = editorState.renameBoardRow })
-            local otherRows = model.CollectRows(previewBlocks, mode, routing, not side, otherDraft, draft)
-            local boardHeight
-            local grouped = model.GroupsRows(mode, routing)
-            if side then boardHeight = splitBoard.Refresh(otherRows, rows, otherDraft, draft, grouped, selectedCell)
-            else boardHeight = splitBoard.Refresh(rows, otherRows, draft, otherDraft, grouped, selectedCell) end
-            return maxGridWidth, boardHeight
-        end
-        if splitBoard then splitBoard:Hide() end
-        if previewOnly and hudPreview:IsShown() then
-            local scale = math.min(source.frame:GetScale(), (maxGridWidth - 20) / math.max(measuredWidth, 1))
-            hudPreview.frame:SetScale(scale)
-            span = measuredWidth * scale + 20
-            contentHeight = hudPreview.frame:GetHeight() * scale + 20
-        else
-            hudPreview.frame:Hide()
-        end
-        return span, contentHeight
-    end
-
-    function editorState.refreshRoutingControls(mode)
-        route.showCategories = mode == "split" and not previewOnly
-        if route.refresh then route.refresh(mode) end
-    end
-
-    function editorState.refreshEditorSize(height)
-        local fineSplit = editorState.mode == "split" and not previewOnly
-        if editorState.fineSplit ~= fineSplit then
-            editorState.fineSplit = fineSplit
-            local alignmentY = fineSplit and -27 or 0
-            for index, key in ipairs({ "alignLeft", "alignCenter", "alignRight" }) do
-                local button = buttons[key]
-                button:ClearAllPoints()
-                button:SetPoint("TOPLEFT", (index - 1) * alignStep, alignmentY)
-            end
-            alignmentLabel:ClearAllPoints()
-            alignmentLabel:SetPoint("TOPLEFT", 0, alignmentY - 30)
-            help:ClearAllPoints()
-            help:SetPoint("TOPLEFT", 150, alignmentY - 30)
-        end
-        if not gapGesture then
-            local top = previewOnly and (editorState.mode == "split" and 54 or 29)
-                or (fineSplit and splitGridTop or gridTop)
-            local editorHeight = top + height + (previewOnly and 0 or footerGap + footerHeight)
-            if grid:GetHeight() ~= height then grid:SetHeight(height) end
-            if editorState.gridTop ~= top then
-                grid:ClearAllPoints()
-                grid:SetPoint("TOPLEFT", 0, -top)
-                editorState.gridTop = top
-            end
-            if editor:GetHeight() ~= editorHeight then editor:SetHeight(editorHeight) end
-        end
-        local align = not previewOnly or (editorState.mode == "split" and selectedCell ~= nil)
-        for _, region in ipairs({ buttons.alignLeft, buttons.alignCenter, buttons.alignRight, alignmentLabel }) do
-            if align then region:Show() else region:Hide() end
-        end
-        if previewOnly then footer:Hide() else footer:Show() end
-    end
-
-    refresh = function(blocks)
-        if not editor:IsVisible() then return end
-        if blocks then previewBlocks = blocks end
-        syncOwner()
-        local routing = editorState.routing
-        local mode = routing.displayMode or "flat"
-        editorState.selectPanel(mode == "split" and side)
-        previewBlocks = previewBlocks or BuildRenderBlocks()
-        local labelStyle = NormalizeLabelStyle(cached.labelStyle)
-        local grouped = model.GroupsRows(mode, routing)
-        local showSections = model.ShowSections(mode, routing, labelStyle)
-        local nextRows = model.CollectRows(previewBlocks, mode, routing, side, draft, otherDraft)
-        local dualNumbers = not addon.forever.enabled and IsDualColMode()
-        local hasRatingColumn = not addon.forever.enabled and (cached.showRating or not cached.showPercentage)
-        if drag or cellDrag then
-            -- Keep ordinary value updates from moving the grid under the cursor.
-            -- A changed row or column can invalidate the saved drop coordinates.
-            local sameShape = editorState.mode == mode and editorState.labelStyle == labelStyle
-                and editorState.grouped == grouped
-                and editorState.dualNumbers == dualNumbers and editorState.hasRatingColumn == hasRatingColumn
-                and #nextRows == #rows
-            if sameShape then
-                for index, row in ipairs(nextRows) do
-                    if not sameRowCells(row, rows[index]) then
-                        sameShape = false
-                        break
-                    end
-                end
-            end
-            if sameShape then return end
-            resetDrag()
-        end
-        rows = nextRows
-        editorState.mode, editorState.labelStyle = mode, labelStyle
-        editorState.grouped = grouped
-        editorState.dualNumbers, editorState.hasRatingColumn = dualNumbers, hasRatingColumn
-        cells = rows
-        if showSections and labelStyle ~= "short" then
-            cells = {}
-            local section
-            for _, row in ipairs(rows) do
-                if row.block.sectionKey ~= section then
-                    section = row.block.sectionKey
-                    cells[#cells + 1] = { header = section }
-                end
-                cells[#cells + 1] = row
-            end
-        end
-        hudPreview = hudPreview or model.NewHUDPreview(grid)
-        local source = side and defensivePanel or mainPanel
-        editorState.stylePreview(hudPreview, source)
-        -- Labels hidden on the HUD still identify draggable values in the grid.
-        -- Reserve their space outside the measured HUD bounds used for cell moves.
-        local captionWidth, captions = 0, nil
-        if labelStyle == "hidden" and not previewOnly and #rows > 0 then
-            captions = {}
-            for index, row in ipairs(rows) do captions[index] = row.customName or L(model.ids[row.id]) end
-            local sample = table.concat(captions, "\n")
-            local maxCaptionWidth = math.floor(maxGridWidth * 0.4)
-            local probe = hiddenCaption.probe
-            if not probe then
-                probe = editor:CreateFontString("StatsProLayoutEditorHiddenCaptionProbe", "OVERLAY", "GameFontNormal")
-                probe:Hide()
-                hiddenCaption.probe = probe
-            end
-            local font, size, flags = source.appliedFont, source.appliedSize, source.appliedFontFlags
-            local fontChanged = hiddenCaption.font ~= font or hiddenCaption.size ~= size or hiddenCaption.flags ~= flags
-            if hiddenCaption.text ~= sample or fontChanged then
-                local fontReady = not fontChanged or not font or addon.fontRuntime.setRegionFont(probe, font, size, flags)
-                local measured
-                if fontReady then
-                    probe:SetText(sample)
-                    measured = MeasuredOrCached(probe, nil, "GetUnboundedStringWidth", maxCaptionWidth)
-                    hiddenCaption.text, hiddenCaption.font, hiddenCaption.size, hiddenCaption.flags =
-                        sample, font, size, flags
-                end
-                hiddenCaption.width = measured and measured > 0 and math.min(math.ceil(measured), maxCaptionWidth)
-                    or maxCaptionWidth
-            end
-            captionWidth = hiddenCaption.width
-        end
-        hudPreview.previewLayout = draft
-        hudPreview.editGeometry, hudPreview.editPositions = nil, nil
-        hudPreview.frame:SetScale(1)
-        hudPreview.frame:SetAlpha(previewOnly and 1 or 0)
-        local bucket = NewRenderBucket()
-        bucket.cellLayout = true
-        model.BuildBucket(rows, showSections and labelStyle or nil, bucket)
-        RenderBucket(hudPreview, bucket)
-        local geometry = hudPreview.editGeometry
-        local measuredWidth = geometry and hudPreview.frame:GetWidth() or 80
-        local leftPad = 28 + captionWidth
-        fit = math.min(1, (maxGridWidth - leftPad - gridPadding) / math.max(measuredWidth, 1))
-        local span = leftPad + measuredWidth * fit + gridPadding
-        local labelSpec = geometry and geometry.columns[1]
-        local seamX = captions and leftPad - 7
-            or labelSpec and labelSpec.width > 0
-            and leftPad + (labelSpec.x + labelSpec.width + draft.columnGap * 0.5) * fit
-        local sampleSize = math.max(1, math.floor((source.appliedSize or cached.fontSize or defaults.fontSize) * fit + 0.5))
-        rowHeight = math.max(22, sampleSize + 6)
-        pitch = rowHeight + draft.rowGap
-        local contentHeight = #cells > 0 and (#cells - 1) * pitch + rowHeight or 0
-        span, contentHeight = editorState.presentPreview(
-            source, mode, routing, measuredWidth, span, contentHeight)
-        restingGridWidth = math.min(maxGridWidth, math.ceil(span))
-        setGridWidth(restingGridWidth)
-        for _, line in ipairs(edges) do
-            if previewOnly or #cells == 0 then line:Hide() else line:Show() end
-        end
-        local emptySide = mode == "split" and side and #rows == 0 and not previewOnly
-        local height = math.max(emptySide and 66 or 40, contentHeight)
-        -- Keep a spacing slider in place while its thumb is under the pointer.
-        editorState.refreshEditorSize(height)
-        wipe(positions)
-        for index, row in ipairs(cells) do
-            if row.id then positions[row.id] = index end
-            local cell = pool[index] or makeRow(index)
-            pool[index] = cell
-            cell.button.rowID = row.id
-            cell.button:SetSize(restingGridWidth, rowHeight)
-            cell.button:ClearAllPoints()
-            cell.button:SetPoint("TOPLEFT", grid, "TOPLEFT", 0, -(index - 1) * pitch)
-            local r, g, b = 0.085, 0.12, 0.17
-            if row.header then r, g, b = 0.12, 0.19, 0.27
-            elseif selected == row.id then r, g, b = 0.15, 0.28, 0.41 end
-            cell.fill:SetColorTexture(r, g, b, 0.88)
-            if row.id then cell.grip:Show() else cell.grip:Hide() end
-            if row.id and seamX and seamX > 0 and seamX < restingGridWidth then
-                cell.seam:ClearAllPoints()
-                cell.seam:SetPoint("TOPLEFT", cell.button, "TOPLEFT", seamX, 0)
-                cell.seam:SetPoint("BOTTOMLEFT", cell.button, "BOTTOMLEFT", seamX, 0)
-                cell.seam:Show()
-            else
-                cell.seam:Hide()
-            end
-            local splitNumbers = row.index and dualNumbers
-            local labelText, ratingText, valueText
-            local font = mainPanel.appliedFont
-            local flags = addon.readabilityConfig.textOutlineStyleToFontFlags(cached.textOutlineStyle)
-            if type(font) == "string" and (cell.font ~= font or cell.fontSize ~= sampleSize or cell.flags ~= flags) then
-                if addon.fontRuntime.setRegionFont(cell.label, font, sampleSize, flags)
-                    and addon.fontRuntime.setRegionFont(cell.rating, font, sampleSize, flags)
-                    and addon.fontRuntime.setRegionFont(cell.value, font, sampleSize, flags) then
-                    cell.font, cell.fontSize, cell.flags = font, sampleSize, flags
-                end
-            end
-            if row.header then
-                labelText, ratingText, valueText = SectionHeader(row.header), "", ""
-            else
-                local block, sourceIndex = row.block, row.index
-                local label = model.RowLabel(row)
-                local rating = sourceIndex and displayText(block.ratings[sourceIndex]) or ""
-                local value = sourceIndex and displayText(block.values[sourceIndex]) or displayText(block.repairStr)
-                labelText = captions and ("|cff8398ad" .. captions[index] .. "|r")
-                    or displayText(label)
-                ratingText, valueText = splitNumbers and rating or "", splitNumbers and value or (rating .. value)
-            end
-            cell.label:SetText(labelText)
-            cell.rating:SetText(ratingText)
-            cell.value:SetText(valueText)
-            local rowTop = (index - 1) * pitch
-            local valueKey = row.index and not dualNumbers and hasRatingColumn and "r" or "v"
-            local boxes = hudPreview.editPositions and hudPreview.editPositions[row.id]
-            cell.label:ClearAllPoints()
-            cell.label:SetPoint("LEFT", cell.button, "LEFT", 14, 0)
-            cell.label:SetWidth(captions and captionWidth or labelWidth - 22)
-            cell.label:SetJustifyH("LEFT")
-            positionCell(cell.handles[1], row, "l", boxes and boxes.l, leftPad, rowTop)
-            positionCell(cell.handles[2], row, "r", splitNumbers and boxes and boxes.r, leftPad, rowTop)
-            positionCell(cell.handles[3], row, valueKey, boxes and boxes[valueKey], leftPad, rowTop)
-            if previewOnly then
-                cell.button:Hide()
-                for _, handle in ipairs(cell.handles) do handle:Hide() end
-            else
-                cell.button:Show()
-                cell.ink:EnableMouse(false)
-            end
-        end
-        for index = #cells + 1, #pool do
-            pool[index].button.rowID = nil
-            pool[index].button:Hide()
-            for _, handle in ipairs(pool[index].handles) do handle:Hide() end
-        end
-        if selectedCell and not positions[selectedCell.id] then selectedCell = nil end
-        highlightCells()
-        help:SetText(previewOnly and "" or L("Drag cells to move. Drag grips to reorder."))
-        local emptyKey = mode == "split" and side and "Choose categories for the side panel above."
-            or "No visible stats in this panel."
-        empty:SetText(#rows == 0 and (not previewOnly or mode ~= "split") and L(emptyKey) or "")
-        if emptySide then buttons.categories:Show() else buttons.categories:Hide() end
-        local boardVisible = previewOnly and mode == "split"
-        boardHelp:SetText(boardVisible and not selectedCell and L("Drag rows. Double-click a name to edit it.") or "")
-        if boardVisible and #boardUndo > 0 then buttons.boardUndo:Show() else buttons.boardUndo:Hide() end
-        local previewLabel = mode == "split" and (previewOnly and "Fine positioning" or "Two panels")
-            or (previewOnly and "Edit Grid" or "HUD Preview")
-        buttons.preview:SetText(L(previewLabel))
-        for key, slider in pairs(sliders) do
-            slider.sync(draft[key])
-        end
-        if not boardVisible and ((alignmentColumn == "r" and not hasRatingColumn)
-            or (alignmentColumn == "v" and not (addon.forever.enabled or cached.showPercentage))) then
-            alignmentColumn = "l"
-        end
-        refreshAlignment()
-        for _, key in ipairs({ "mainPanel", "panel" }) do
-            local button = buttons[key]
-            local selectedPanel = (key == "panel") == side
-            button.statsProButtonRole = selectedPanel and "primary" or "field"
-            style.RefreshShellButton(button)
-            if mode == "split" and not previewOnly then button:Show() else button:Hide() end
-        end
-        editorState.refreshRoutingControls(mode)
-        local dirty = editorState.encodeDrafts() ~= baseline or editorState.routingChanged()
-        style.SetControlBlocked(buttons.undo, "dependency", #undo == 0)
-        style.SetControlBlocked(buttons.apply, "dependency", not dirty, "message", "No layout changes to apply.")
-        style.SetControlBlocked(buttons.cancel, "dependency", not dirty)
-    end
-
-    local function action(key, label, x, y, w, callback, surface, skipHistory)
-        local alignment = key:sub(1, 5) == "align"
-        local button = style.CreateShellButton(surface or editor, "StatsProLayoutEditor" .. key,
-            key == "apply" and "primary" or "field", nil, alignment)
-        routeWheel(button)
-        button:SetSize(w, 25)
-        if alignment then button.statsProText:SetWidth(w - 2 * style.tokens.spacing.xs) end
-        button:SetPoint("TOPLEFT", x, y)
-        button:SetScript("OnClick", function(control)
-            if not style.IsControlEnabled(control) or not writable() or drag or cellDrag then return end
-            if syncOwner() then refresh(); return end
-            finishGapGesture()
-            if splitBoard then splitBoard.CancelDrag() end
-            local boardEdit = not skipHistory and previewOnly and editorState.mode == "split"
-            local before = not skipHistory and (boardEdit and editorState.encodeDrafts() or model.Encode(draft))
-            callback()
-            if boardEdit then editorState.rememberBoard(before)
-            elseif before then remember(before) end
-            refresh()
-        end)
-        PushLocalizedLabel(function()
-            if alignment then button.statsProText:SetText(L(label)) else button:SetText(L(label)) end
-        end)
-        buttons[key] = button
-    end
-    action("alignLeft", "Left", 0, 0, alignWidth, function() draft[model.alignmentField[alignmentColumn]] = "LEFT" end)
-    action("alignCenter", "Center", alignStep, 0, alignWidth, function() draft[model.alignmentField[alignmentColumn]] = "CENTER" end)
-    action("alignRight", "Right", 2 * alignStep, 0, alignWidth, function() draft[model.alignmentField[alignmentColumn]] = "RIGHT" end)
-    action("preview", "HUD Preview", width - 130, 0, 130, function()
-        previewOnly = not previewOnly
-        selected, selectedCell = nil, nil
-    end, nil, true)
-
-    action("boardUndo", "Undo", width - 210, 0, 74, function()
-        local previous = table.remove(boardUndo)
-        if not previous then return end
-        local main, secondary = model.DecodePanels(previous)
-        if not main or not secondary then return end
-        if side then draft, otherDraft = secondary, main else draft, otherDraft = main, secondary end
-    end, nil, true)
-
-    action("mainPanel", "Main Panel", 0, 0, 108, function()
-        editorState.selectPanel(false)
-    end, nil, true)
-    action("panel", "Side Panel", 114, 0, 108, function()
-        editorState.selectPanel(true)
-    end, nil, true)
-    action("categories", "Side Panel Contains", 12, -splitGridTop - 35, 185, function()
-        outer:SetVerticalScroll(0)
-    end, nil, true)
-    ---@param key "rowGap"|"columnGap"
-    local function spacingControl(key, title, x, max)
-        local span = math.floor((maxGridWidth - 20) / 2)
-        local label = caption("body", x, 0, span, footer)
-        local slider = CreateFrame("Slider", "StatsProLayoutEditor" .. key, footer)
-        slider:SetPoint("TOPLEFT", footer, "TOPLEFT", x, -17)
-        slider:SetSize(span, 24)
-        routeWheel(slider)
-        slider:SetOrientation("HORIZONTAL")
-        slider:EnableMouse(true)
-        slider:SetMinMaxValues(0, max)
-        slider:SetValueStep(1)
-        slider:SetObeyStepOnDrag(true)
-        local track = slider:CreateTexture(nil, "BACKGROUND")
-        track:SetPoint("LEFT", slider, "LEFT", 4, 0)
-        track:SetPoint("RIGHT", slider, "RIGHT", -4, 0)
-        track:SetHeight(3)
-        local thumb = slider:CreateTexture(nil, "ARTWORK")
-        thumb:SetColorTexture(1, 1, 1, 1)
-        thumb:SetSize(10, 16)
-        slider:SetThumbTexture(thumb)
-        slider.statsProThumb = thumb
-        slider.statsProTrack = track
-        slider.statsProLabel = label
-        style.RegisterControl(slider, "slider")
-        style.HookControl(slider)
-        style.RefreshControl(slider)
-
-        local function updateCaption()
-            label:SetText(string.format(L(title), draft[key]))
-        end
-        PushLocalizedLabel(updateCaption)
-        local syncing = false
-        sliders[key] = { sync = function(value)
-            syncing = true
-            if slider:GetValue() ~= value then slider:SetValue(value) end
-            updateCaption()
-            syncing = false
-        end }
-        slider:SetScript("OnMouseDown", function()
-            if not writable() or drag or cellDrag then return end
-            syncOwner()
-            finishGapGesture()
-            gapGesture = { key = key, before = model.Encode(draft) }
-        end)
-        slider:SetScript("OnMouseUp", function()
-            if not gapGesture or gapGesture.key ~= key then return end
-            if not syncOwner() then finishGapGesture() end
-            refresh()
-        end)
-        slider:SetScript("OnValueChanged", function(_, value)
-            if syncing then return end
-            if not writable() or drag or cellDrag then
-                sliders[key].sync(draft[key])
-                return
-            end
-            if not syncOwner() and SAFE_NUM.IsCleanFiniteNumber(value) then
-                local before = model.Encode(draft)
-                draft[key] = math.max(0, math.min(max, math.floor(value + 0.5)))
-                if not gapGesture or gapGesture.key ~= key then remember(before) end
-            end
-            refresh()
-        end)
-    end
-    spacingControl("rowGap", "Row gap: %d", 0, model.maxRowGap)
-    spacingControl("columnGap", "Column gap: %d", math.floor((maxGridWidth + 20) / 2), model.maxColumnGap)
-    action("undo", "Undo", 118, -45, 80, function()
-        local restored = undo[#undo] and model.Decode(undo[#undo])
-        if restored then
-            undo[#undo] = nil
-            draft = restored
-        end
-    end, footer, true)
-    action("reset", "Reset Layout", 0, -45, 114, function()
-        draft = model.Default()
-        selected, selectedCell = nil, nil
-    end, footer)
-    action("cancel", "Cancel", width - 206, -8, 104, function()
-        draft, otherDraft, keepSide = model.DecodePanels(baseline)
-        if side then draft, otherDraft = otherDraft, draft end
-        editorState.restoreRouting()
-        selected, selectedCell = nil, nil
-        if editorState.routing.displayMode ~= "split" then previewOnly = false end
-        clearHistory()
-    end, context.layoutActions, true)
-    action("apply", "Apply", width - 92, -8, 104, function()
-        if not addon.hudPresets.BeforeManualEdit("displayMode") or syncOwner() then return end
-        local db = addon.dbRuntime.GetWritableSettings(true, "hudLayout")
-        if not rawequal(db, owner) or not db then return end
-        local encoded = editorState.encodeDrafts()
-        local validated, _, independent = model.DecodePanels(encoded)
-        local geometryChanged = encoded ~= baseline
-        if (not geometryChanged and not editorState.routingChanged()) or not validated then return end
-        local previous, oldBaseline = db.hudLayout, baseline
-        local previousRouting = {}
-        local positionsBefore = addon.profileOps.CapturePositionFields(db)
-        local mainOrigin = geometryChanged and mainPanel:CaptureLayoutOrigin()
-        local sideOrigin = geometryChanged and defensivePanel:CaptureLayoutOrigin()
-        if geometryChanged then db.hudLayout = encoded ~= "" and encoded or nil end
-        for _, key in ipairs(model.routingKeys) do
-            previousRouting[key] = rawget(db, key)
-            if editorState.routing[key] ~= editorState.committed[key] then db[key] = editorState.routing[key] end
-            editorState.committed[key] = editorState.routing[key]
-        end
-        baseline = encoded
-        local applied, reanchored = pcall(function()
-            CacheSettings()
-            if not addon:RunUpdateStatsSafe() then return false end
-            mainPanel:PreserveLayoutOrigin(mainOrigin, db)
-            defensivePanel:PreserveLayoutOrigin(sideOrigin, db)
-            addon.panelEditRuntime.Refresh()
-            return true
-        end)
-        if not applied or not reanchored then
-            db.hudLayout, baseline = previous, oldBaseline
-            for _, key in ipairs(model.routingKeys) do db[key] = previousRouting[key] end
-            addon.profileOps.RestorePositionFields(db, positionsBefore)
-            if mainOrigin then pcall(mainPanel.LoadPosition, mainPanel) end
-            if sideOrigin then pcall(defensivePanel.LoadPosition, defensivePanel) end
-            if pcall(CacheSettings) then
-                for _, key in ipairs(model.routingKeys) do editorState.committed[key] = cached[key] end
-                addon:RunUpdateStatsSafe()
-                pcall(addon.panelEditRuntime.Refresh)
-            end
-            PrintMsg(L("Could not apply the HUD layout."))
-        else
-            if editorState.mode ~= "split" then previewOnly = false end
-            keepSide = independent
-            if not keepSide then otherDraft = model.Decode(encoded) end
-            resetDrag()
-            clearHistory()
-            addon.hudPresets.RefreshUI()
-        end
-    end, context.layoutActions, true)
-    routeWheel(context.layoutActions)
-    style.RegisterMutationControl(buttons.apply)
-    editor:SetScript("OnShow", function() refresh(BuildRenderBlocks()) end)
-    editor:SetScript("OnHide", function()
-        resetDrag()
-        finishGapGesture()
-        previewBlocks = nil
-    end)
-    context.frame:HookScript("OnHide", function()
-        owner, activation, baseline, selected, selectedCell = nil, nil, nil, nil, nil
-        draft, otherDraft, keepSide = model.Default(), model.Default(), false
-    end)
-    model.IsEditorVisible = function() return editor:IsVisible() end
-    model.RefreshPreview = refresh
-    PushRefresher(function()
-        if editor:IsVisible() then refresh(BuildRenderBlocks()) end
-    end)
-    return editor, -cursor.y
-end
+addon.InstallLayoutEditor({
+    cached = cached, mainPanel = mainPanel, defensivePanel = defensivePanel,
+    L = L, GetDB = GetDB, PrintMsg = PrintMsg,
+    SAFE_NUM = SAFE_NUM, issecretvalue = issecretvalue, MeasuredOrCached = MeasuredOrCached,
+    RegisterConfigFont = RegisterConfigFont, NormalizeLabelStyle = NormalizeLabelStyle,
+    CursorSection = CursorSection, PushLocalizedLabel = PushLocalizedLabel, PushRefresher = PushRefresher,
+    BuildRenderBlocks = BuildRenderBlocks, NewRenderBucket = NewRenderBucket, RenderBucket = RenderBucket,
+    CacheSettings = CacheSettings,
+})
+addon.InstallLayoutEditor = nil
 
 function addon.settingsUI.BuildLayoutTab(self, context)
     --[[ ===== LAYOUT TAB ===== ]]
@@ -22779,8 +21347,8 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     summary:SetJustifyH("LEFT")
     summary:SetWordWrap(true)
     summary:SetMaxLines(2)
-    local categories = CreateFrame("Frame", "StatsProLayoutCategories", setup)
-    categories:SetPoint("TOPLEFT", 0, -modeRowHeight)
+    local categories = CreateFrame("Frame", "StatsProLayoutCategories", tab)
+    categories:Hide()
     categories:SetSize(setup:GetWidth(), 129)
     local categoryCursor = NewCursor(categories, 0, 0)
     CursorSection(categoryCursor, "Side Panel Contains")
@@ -22812,6 +21380,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         end
     end
     local layoutTab = CreateFrame("Frame", nil, tab)
+    categories:SetPoint("TOPLEFT", editor, "BOTTOMLEFT", 0, -8)
     layoutTab:SetPoint("TOPLEFT", editor, "BOTTOMLEFT", -12, -8)
     layoutTab:SetWidth(context.scrollChildWidth)
     local cd = NewCursor(layoutTab, 12, 0)
@@ -22916,17 +21485,20 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     layoutTab:SetHeight(lowerHeight)
     local function resizeLayoutTab()
         local editorHeight = editorTop + editor:GetHeight()
-        local height = 20 + setup:GetHeight() + editorHeight + lowerHeight
+        local groupedHeight = categories:IsShown() and categories:GetHeight() + 8 or 0
+        local height = 20 + setup:GetHeight() + editorHeight + groupedHeight + lowerHeight
         if tab.contentHeight == height then return end
         self.settingsUI.ReflowTab(function()
             editorContainer:SetHeight(editorHeight)
+            layoutTab:ClearAllPoints()
+            layoutTab:SetPoint("TOPLEFT", groupedHeight > 0 and categories or editor, "BOTTOMLEFT", -12, -8)
             tab:SetHeight(height)
             tab.contentHeight = height
         end)
     end
     function route.refresh(mode)
         local split = mode == "split"
-        local showCategories = split and route.showCategories == true
+        local showCategories = split
         local description = split and "Two panels" or mode == "sectioned" and "One panel, grouped" or "One panel"
         summary:SetText(L(description))
         for _, option in ipairs(displayModes) do
@@ -22938,11 +21510,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
             style.RefreshControl(cb)
         end
         if showCategories then categories:Show() else categories:Hide() end
-        local height = modeRowHeight + (showCategories and categories:GetHeight() or 0)
-        if setup:GetHeight() ~= height then
-            setup:SetHeight(height)
-            resizeLayoutTab()
-        end
+        resizeLayoutTab()
     end
     PushLocalizedLabel(function() route.refresh(route:Get("displayMode")) end)
     editor:HookScript("OnSizeChanged", resizeLayoutTab)
@@ -24145,10 +22713,85 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
     end
 end
 
+do
+    local locales = { "enUS", "ruRU", "deDE", "frFR", "esES", "itIT", "ptBR", "koKR", "zhCN", "zhTW" }
+    local forever = addon.forever.enabled
+    local labels = forever and addon.forever.labels or LABELS_BY_LOCALE
+    local descriptions = forever and addon.forever.settingsStatDescriptionKeys or {}
+
+    -- Both clients use the same description keys. Keep the existing Forever
+    -- wording where a translation differs.
+    local function describe(stat, phrases, foreverOverrides)
+        local key = phrases[1]
+        descriptions[forever and stat or ("show" .. stat)] = key
+        for index, locale in ipairs(locales) do
+            labels[locale][key] = forever and foreverOverrides and foreverOverrides[locale] or phrases[index]
+        end
+        labels.esMX[key] = labels.esES[key]
+        if forever then labels.enGB[key] = key end
+    end
+
+    describe("Stamina", {
+        "Increases maximum health.",
+        "Увеличивает максимальный запас здоровья.",
+        "Erhöht die maximale Gesundheit.",
+        "Augmente le maximum de points de vie.",
+        "Aumenta la salud máxima.",
+        "Aumenta la salute massima.",
+        "Aumenta a vida máxima.",
+        "최대 생명력이 증가합니다.",
+        "提高生命值上限。",
+        "提高生命值上限。",
+    })
+    describe("Dodge", {
+        "Chance to dodge an incoming attack.",
+        "Шанс уклониться от входящей атаки.",
+        "Chance, einem eingehenden Angriff auszuweichen.",
+        "Chances d’esquiver une attaque.",
+        "Probabilidad de esquivar un ataque entrante.",
+        "Probabilità di schivare un attacco in arrivo.",
+        "Chance de esquivar de um ataque recebido.",
+        "들어오는 공격을 회피할 확률입니다.",
+        "躲闪来袭攻击的几率。",
+        "閃躲來襲攻擊的機率。",
+    }, {
+        ruRU = "Шанс уклониться от атаки.",
+        deDE = "Chance, einem Angriff auszuweichen.",
+        esES = "Probabilidad de esquivar un ataque.",
+        itIT = "Probabilità di schivare un attacco.",
+        ptBR = "Chance de esquivar de um ataque.",
+        koKR = "공격을 회피할 확률입니다.",
+        zhCN = "躲闪攻击的几率。",
+        zhTW = "閃躲攻擊的機率。",
+    })
+    describe("Parry", {
+        "Chance to parry an incoming attack.",
+        "Шанс парировать входящую атаку.",
+        "Chance, einen eingehenden Angriff zu parieren.",
+        "Chances de parer une attaque.",
+        "Probabilidad de parar un ataque entrante.",
+        "Probabilità di parare un attacco in arrivo.",
+        "Chance de aparar um ataque recebido.",
+        "들어오는 공격을 무기로 막을 확률입니다.",
+        "招架来袭攻击的几率。",
+        "招架來襲攻擊的機率。",
+    }, {
+        ruRU = "Шанс парировать атаку.",
+        deDE = "Chance, einen Angriff zu parieren.",
+        esES = "Probabilidad de parar un ataque.",
+        itIT = "Probabilità di parare un attacco.",
+        ptBR = "Chance de aparar um ataque.",
+        koKR = "공격을 무기로 막을 확률입니다.",
+        zhCN = "招架攻击的几率。",
+        zhTW = "招架攻擊的機率。",
+    })
+
+    if not forever then addon.settingsUI.retailStatDescriptions = descriptions end
+end
+
 if not addon.forever.enabled then
     local locales = { "enUS", "ruRU", "deDE", "frFR", "esES", "itIT", "ptBR", "koKR", "zhCN", "zhTW" }
-    local descriptions = {}
-    addon.settingsUI.retailStatDescriptions = descriptions
+    local descriptions = addon.settingsUI.retailStatDescriptions
 
     local function describe(setting, phrases)
         local key = phrases[1]
@@ -24170,18 +22813,6 @@ if not addon.forever.enabled then
         "현재 전문화의 주요 능력치인 힘, 민첩성, 지능 중 하나를 표시합니다.",
         "显示当前专精的主属性：力量、敏捷或智力。",
         "顯示目前專精的主要屬性：力量、敏捷或智力。",
-    })
-    describe("showStamina", {
-        "Increases maximum health.",
-        "Увеличивает максимальный запас здоровья.",
-        "Erhöht die maximale Gesundheit.",
-        "Augmente le maximum de points de vie.",
-        "Aumenta la salud máxima.",
-        "Aumenta la salute massima.",
-        "Aumenta a vida máxima.",
-        "최대 생명력이 증가합니다.",
-        "提高生命值上限。",
-        "提高生命值上限。",
     })
     describe("showCrit", {
         "Chance for attacks, spells, and heals to critically strike.",
@@ -24266,30 +22897,6 @@ if not addon.forever.enabled then
         "현재 지상 달리기 속도를 표시합니다.",
         "显示当前的地面奔跑速度。",
         "顯示目前的地面奔跑速度。",
-    })
-    describe("showDodge", {
-        "Chance to dodge an incoming attack.",
-        "Шанс уклониться от входящей атаки.",
-        "Chance, einem eingehenden Angriff auszuweichen.",
-        "Chances d’esquiver une attaque.",
-        "Probabilidad de esquivar un ataque entrante.",
-        "Probabilità di schivare un attacco in arrivo.",
-        "Chance de esquivar de um ataque recebido.",
-        "들어오는 공격을 회피할 확률입니다.",
-        "躲闪来袭攻击的几率。",
-        "閃躲來襲攻擊的機率。",
-    })
-    describe("showParry", {
-        "Chance to parry an incoming attack.",
-        "Шанс парировать входящую атаку.",
-        "Chance, einen eingehenden Angriff zu parieren.",
-        "Chances de parer une attaque.",
-        "Probabilidad de parar un ataque entrante.",
-        "Probabilità di parare un attacco in arrivo.",
-        "Chance de aparar um ataque recebido.",
-        "들어오는 공격을 무기로 막을 확률입니다.",
-        "招架来袭攻击的几率。",
-        "招架來襲攻擊的機率。",
     })
     describe("showBlock", {
         "Chance to block an incoming attack and reduce its damage.",

@@ -1354,19 +1354,6 @@ do
         "影響物理致命一擊機率、閃躲機率和護甲。",
     })
 
-    describe({ "Stamina" }, {
-        "Increases maximum health.",
-        "Увеличивает максимальный запас здоровья.",
-        "Erhöht die maximale Gesundheit.",
-        "Augmente le maximum de points de vie.",
-        "Aumenta la salud máxima.",
-        "Aumenta la salute massima.",
-        "Aumenta a vida máxima.",
-        "최대 생명력이 증가합니다.",
-        "提高生命值上限。",
-        "提高生命值上限。",
-    })
-
     describe({ "Intellect" }, {
         "Contributes to maximum mana and spell critical strike chance.",
         "Даёт максимальный запас маны и шанс критического эффекта заклинаний.",
@@ -1534,32 +1521,6 @@ do
         "적의 무기 공격에 대한 방어 능력이 향상됩니다.",
         "提高对敌方武器攻击的防御能力。",
         "提高對敵方武器攻擊的防禦能力。",
-    })
-
-    describe({ "Dodge" }, {
-        "Chance to dodge an incoming attack.",
-        "Шанс уклониться от атаки.",
-        "Chance, einem Angriff auszuweichen.",
-        "Chances d’esquiver une attaque.",
-        "Probabilidad de esquivar un ataque.",
-        "Probabilità di schivare un attacco.",
-        "Chance de esquivar de um ataque.",
-        "공격을 회피할 확률입니다.",
-        "躲闪攻击的几率。",
-        "閃躲攻擊的機率。",
-    })
-
-    describe({ "Parry" }, {
-        "Chance to parry an incoming attack.",
-        "Шанс парировать атаку.",
-        "Chance, einen Angriff zu parieren.",
-        "Chances de parer une attaque.",
-        "Probabilidad de parar un ataque.",
-        "Probabilità di parare un attacco.",
-        "Chance de aparar um ataque.",
-        "공격을 무기로 막을 확률입니다.",
-        "招架攻击的几率。",
-        "招架攻擊的機率。",
     })
 
     describe({ "Block" }, {

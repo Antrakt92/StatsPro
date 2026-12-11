@@ -5,7 +5,8 @@ local shared = { status = 'provider-unavailable', snapshot = snapshot }
 addon.sharedFonts = shared
 shared.baseline = {}
 for key, value in pairs(snapshot.baseline) do shared.baseline[key] = value end
-shared.baseline.path = 'Interface\\AddOns\\StatsPro\\fonts\\' .. shared.baseline.file
+local legacyBaselinePath = 'Interface\\AddOns\\StatsPro\\fonts\\' .. shared.baseline.file
+local providerBaselinePath = 'Interface\\AddOns\\AntraktFonts\\fonts\\' .. shared.baseline.file
 local glyphs = { 'latin', 'cyrillic', 'hans', 'hant', 'hangul', 'japanese' }
 local function clean(value, kind)
     local ok, result = pcall(function()
@@ -139,11 +140,26 @@ function shared.ReloadProvider()
     if not clean(reload, 'function') or not actionSafe() or not query(save) then return false end
     return requestReload()
 end
+local function acceptsBaseline(record)
+    if not plain(record) then return false end
+    for _, field in ipairs({ 'id', 'file', 'sha256' }) do
+        local value = rawget(record, field)
+        if not clean(value, 'string') or value ~= shared.baseline[field] then return false end
+    end
+    local path = rawget(record, 'path')
+    if not clean(path, 'string') or path ~= providerBaselinePath then return false end
+    for _, field in ipairs(glyphs) do
+        local value = rawget(record, field)
+        if not clean(value, 'boolean') or value ~= true then return false end
+    end
+    local kana = rawget(record, 'kana')
+    return clean(kana, 'boolean') and kana == true
+end
 function shared.Refresh()
     local provider = rawget(_G, 'AntraktFonts')
     shared.provider, shared.revision = provider, nil
     shared.status = clean(provider, 'nil') and shared.InstallationStatus() or 'provider-unavailable'
-    local active = {}
+    local active, baselineAvailable = {}, false
     local readOK = pcall(function()
     if provider ~= nil then
         shared.status = 'provider-incompatible'
@@ -196,7 +212,9 @@ function shared.Refresh()
                 if count > 256 or not clean(key, 'number') or key % 1 ~= 0
                     or key < 1 or key > #active then valid = false; break end
             end
-            if valid and #active > 0 then shared.status, shared.revision = 'available', catalog.catalogRevision
+            if valid and #active > 0 then
+                shared.status, shared.revision = 'available', catalog.catalogRevision
+                baselineAvailable = acceptsBaseline(rawget(catalog, 'baseline'))
             else active = {} end
         end
     end
@@ -209,7 +227,8 @@ function shared.Refresh()
         for _, alias in ipairs(record.aliases) do shared.byPath[shared.Key(alias)] = record end
     end
     shared.activeByID = {}
-    addon.bundledFonts = { shared.baseline }
+    shared.baseline.path = readOK and baselineAvailable and providerBaselinePath or nil
+    addon.bundledFonts = shared.baseline.path and { shared.baseline } or {}
     for _, record in ipairs(active) do
         shared.activeByID[record.id] = record
         shared.byID[record.id] = record
@@ -219,7 +238,9 @@ function shared.Refresh()
     for path, record in pairs(shared.byPath) do
         shared.byPath[path] = shared.activeByID[record.id] or record
     end
-    shared.byPath[shared.Key(shared.baseline.path)] = shared.baseline
+    shared.byID[shared.baseline.id] = shared.baseline
+    shared.byPath[shared.Key(legacyBaselinePath)] = shared.baseline
+    shared.byPath[shared.Key(providerBaselinePath)] = shared.baseline
     return shared.status
 end
 function shared.IsReference(path)
@@ -239,7 +260,10 @@ end
 function shared.Resolve(path)
     local record = shared.Lookup(path)
     if not record then return nil end
-    if record == shared.baseline then return shared.baseline.path, record.name end
+    if record == shared.baseline then
+        if shared.baseline.path then return shared.baseline.path, record.name end
+        return nil, record.name, shared.status == 'available' and 'asset-unavailable' or shared.status
+    end
     local available = shared.activeByID[record.id]
     if available then return available.path, available.name end
     local legacy = path

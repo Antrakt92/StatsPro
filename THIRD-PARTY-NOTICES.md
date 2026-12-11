@@ -72,20 +72,7 @@ for those derived portions.
 - License: MIT
 - Scope: derived portions only; no SwiftStats file is vendored in this repository
 
-## Bundled fonts
+## Shared fonts
 
-The core ships one baseline, Antrakt UI Sans. The optional Antrakt Fonts collection
-is distributed independently; its original fonts retain their own licenses.
-The reproducible baseline recipe is maintained in the Antrakt Fonts repository
-(`baseline/README.md`, `baseline/sources.json` and `tools/build_baseline.py`). This archive includes the complete required notices and license texts:
-
-- `fonts/AntraktUISans.ttf`
-- `fonts/NOTICE.txt`
-- `fonts/licenses/Apache-2.0.txt`
-- `fonts/licenses/Droid-NOTICE.txt`
-- `fonts/licenses/Droid-README.txt`
-- `fonts/licenses/NotoSans-OFL.txt`
-
-Antrakt UI Sans combines the reviewed Noto Sans and Apache-2.0 Droid Sans Fallback
-Legacy sources. See `fonts/NOTICE.txt` for the exact attribution, modifications and
-upstream source identities. The baseline is not an official Noto or Droid release.
+Antrakt UI Sans and its license notices are distributed with
+[Antrakt Fonts](https://github.com/Antrakt92/AntraktFonts).

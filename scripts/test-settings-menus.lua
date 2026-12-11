@@ -42,7 +42,25 @@ local function fire(control, event)
     for _, hook in ipairs(control.hooks[event] or {}) do hook(control) end
 end
 for _, forever in ipairs({ false, true }) do
-    local env, addon = fixtures.loadStatsPro("enUS", { forever = forever })
+    for _, mode in ipairs({ "flat", "sectioned", "split" }) do
+        local env, addon = fixtures.loadStatsPro("enUS", {
+            forever = forever, statsProDB = {displayMode = mode},
+        })
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        addon:OpenConfigMenu()
+        addon.settingsUI.context.switchToTab(2)
+        check(env.StatsProSplitBoard:IsVisible()
+            and env.StatsProSplitBoardSide:IsVisible() == (mode == "split"),
+            mode .. " opens a single editor with the expected number of panels")
+        check(env.StatsProLayoutEditorrowGap:IsVisible() and env.StatsProLayoutEditorcolumnGap:IsVisible()
+            and not env.StatsProLayoutEditorpreview and not env.StatsProLayoutEditorpanel,
+            "spacing controls stay on the board without a second editor or panel switcher")
+        check(env.StatsProLayoutCategories:IsVisible() == (mode == "split"),
+            "Split category options share the Layout tab")
+    end
+end
+for _, forever in ipairs({ false, true }) do
+    local env, addon = fixtures.loadStatsPro("enUS", { forever = forever, statsProDB = {fontSize = 24} })
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     addon:OpenConfigMenu()
     local context = addon.settingsUI.context
@@ -74,6 +92,14 @@ for _, forever in ipairs({ false, true }) do
     fire(editor, "OnSizeChanged")
     check(scroll:GetVerticalScroll() == bottom - 24,
         "a disappearing HUD row clamps Layout to the new bottom without losing the offset")
+    editor:SetHeight(editor:GetHeight() + 24)
+    fire(editor, "OnSizeChanged")
+    check(scroll:GetVerticalScroll() == bottom,
+        "Layout stays at the bottom when a live HUD row returns")
+    editor:SetHeight(editor:GetHeight() - 24)
+    fire(editor, "OnSizeChanged")
+    check(scroll:GetVerticalScroll() == bottom - 24,
+        "Layout stays at the bottom when that HUD row disappears again")
     local nativeSetScroll = scroll.SetVerticalScroll
     scroll:SetVerticalScroll(bottom - 35)
     local clamp, writes = true, 0
@@ -94,6 +120,22 @@ for _, forever in ipairs({ false, true }) do
     addon.settingsUI.RefreshActiveScroll()
     check(writes == 0 and scroll:GetVerticalScroll() == bottom - 40,
         "hidden tabs and unchanged geometry do not write the active scroll offset")
+
+    -- The template can reach a different bottom than the shell's height arithmetic.
+    -- The live FrameXML slider rounds the native vertical range down.
+    local nativeBottom = bottom - 24 + 9
+    scroll.GetVerticalScrollRange = function() return nativeBottom + 0.75 end
+    scroll:SetVerticalScroll(nativeBottom)
+    fire(scroll, "OnVerticalScroll")
+    addon.settingsUI.RefreshActiveScroll()
+    check(scroll:GetVerticalScroll() == nativeBottom,
+        "refresh preserves the native scrollbar bottom when shell geometry differs")
+    tab.SetHeight = nativeSetHeight
+    nativeBottom = nativeBottom + 24
+    editor:SetHeight(editor:GetHeight() + 24)
+    fire(editor, "OnSizeChanged")
+    check(scroll:GetVerticalScroll() == nativeBottom,
+        "a settled native bottom follows native range changes")
 
     local caption = env.StatsProDisplayModeDropdownText
     local captionPoint = caption.points[1]
@@ -811,7 +853,7 @@ for _, forever in ipairs({ false, true }) do
     local playerName, realm = 'Охотник', '服务器'
     local fontName, fontPath = 'Шрифт 體', 'Interface\\AddOns\\Media\\Mixed.ttf'
     local env, addon, test = fixtures.loadStatsPro('enUS', {
-        forever = forever,
+        forever = forever, sharedBaseline = true,
         statsProDB = { font = fontPath },
         lsmFonts = { { name = fontName, path = fontPath } },
         unitGUID = function() return 'Player-1-MIXED-SCRIPT' end,
@@ -829,7 +871,7 @@ for _, forever in ipairs({ false, true }) do
     local manage = env.StatsProManageProfilesButton.statsProText
     for _, region in ipairs({ header, row }) do
         check(region:GetText():find(playerName .. '-' .. realm, 1, true), 'profile text keeps mixed-script names')
-        check(region:GetFont() == baseline, 'names use a bundled font in English Settings')
+        check(region:GetFont() == baseline, 'names use the shared baseline in English Settings')
     end
     check(manage:GetFont() ~= baseline, 'ordinary Settings controls keep the English UI face')
     local function mismatches()
@@ -1077,975 +1119,251 @@ do
 end
 
 for _, forever in ipairs({ false, true }) do
-    local x, y, combat, time = 200, 190, false, 0
-    local haste, hasteRating = 0, 0
+    local x, y, combat = 5, 194, false
     local env, addon, test = fixtures.loadStatsPro("enUS", {
         forever = forever,
-        statsProDB = { point = "TOPRIGHT", relativePoint = "TOPRIGHT", xOfs = -160, yOfs = -100 },
-        inCombatLockdown = function() return combat end,
         getCursorPosition = function() return x, y end,
-        getTime = function() return time end,
-        getHaste = function() return haste end,
-        getCombatRating = function() return hasteRating end,
+        inCombatLockdown = function() return combat end,
         getAverageItemLevel = function() return 30, 28 end,
         foreverAPIs = { UnitStat = function(_, id) return 20, 20 + id end },
     })
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     local db = test.profileState().settings
-    db.isVisible, db.showStamina, db.showItemLevel = true, true, true
+    db.displayMode, db.labelStyle, db.showStamina, db.showItemLevel = "flat", "full", true, true
     db.showOffensive, db.showDefensive, db.showTertiary = false, false, false
     db.showMainStat, db.showRepairCost, db.showDurability = false, false, false
-    db.displayMode, db.labelStyle = "flat", "full"
-    if forever then
-        db.showStrength, db.showAgility, db.showIntellect, db.showSpirit = false, false, false, false
-    end
+    db.showStrength, db.showAgility, db.showIntellect, db.showSpirit = false, false, false, false
+    db.splitItemLevel = true
     test.cacheSettings()
     addon.itemLevelRuntime.MarkDirty()
-    check(addon:RunUpdateStatsSafe(), "HUD snapshot is available before opening Layout")
-    -- Real font strings measure the visible columns without counting color escapes.
-    -- Use the same representative widths for the HUD and its editor measurement panel.
-    local widths = { 100, 65, 120, 54, 100 }
-    for index, key in ipairs({ "label", "rating", "value", "repairLabel", "repair" }) do
-        test.setPanelMeasurementOverride("main", key, widths[index])
-    end
-    local function mockCellWidth(region)
-        region.GetUnboundedStringWidth = function(self)
-            local plain = (self:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-            return #plain * 7
-        end
-    end
-    local createFrame = env.CreateFrame
-    local previewLabel, hiddenCaptionSample
-    local editorCaptions = {}
-    env.CreateFrame = function(frameType, name, ...)
-        local frame = createFrame(frameType, name, ...)
-        if name == "StatsProLayoutEditor" then
-            local makeText = frame.CreateFontString
-            frame.CreateFontString = function(owner, regionName, ...)
-                local region = makeText(owner, regionName, ...)
-                if regionName == "StatsProLayoutEditorHiddenCaptionProbe" then
-                    hiddenCaptionSample = region
-                    mockCellWidth(region)
-                end
-                return region
-            end
-        elseif name == "StatsProLayoutEditorGrid" then
-            local makeText = frame.CreateFontString
-            frame.CreateFontString = function(owner, ...)
-                local region = makeText(owner, ...)
-                editorCaptions[#editorCaptions + 1] = region
-                return region
-            end
-        elseif name == "StatsProLayoutHUDPreview" then
-            local measure, index = frame.CreateFontString, 0
-            frame.CreateFontString = function(owner, ...)
-                local region = measure(owner, ...)
-                index = index + 1
-                region.statsProWidthOverride = widths[index]
-                if index == 1 then previewLabel = region end
-                if index == 6 then mockCellWidth(region) end
-                return region
-            end
-        end
-        return frame
-    end
+    check(addon:RunUpdateStatsSafe(), "sample two categories for the unified editor")
     addon:OpenConfigMenu()
-    addon.settingsUI.context.switchToTab(2)
-    local grid = env.StatsProLayoutEditorGrid
-    local outer = addon.settingsUI.context.scrollFrame
-    local footer = env.StatsProLayoutActions
-    local geometry = addon.settingsDesign.tokens.geometry
-    local modeField = env.StatsProDisplayModeDropdown
-    local summary = modeField.statsProModeSummary
-    local alignButton, previewButton = env.StatsProLayoutEditoralignLeft, env.StatsProLayoutEditorpreview
-    check(modeField.dropdownWidth == geometry.layoutModeWidth
-        and env.StatsProLayoutSetup:GetHeight() == 33
-        and select(2, summary:GetPoint()) == modeField.statsProTrigger
-        and select(3, summary:GetPoint()) == "RIGHT", "display mode and its description share one compact row")
-    check(select(3, alignButton:GetPoint()) == select(3, previewButton:GetPoint())
-        and select(3, grid:GetPoint()) == -60, "alignment and preview share one row above the grid")
-    local function bottomInset() return outer.points[2][3] end
-    check(footer:IsVisible() and footer:GetParent() == addon.settingsUI.frame
-        and env.StatsProLayoutEditorapply:GetParent() == footer
-        and env.StatsProLayoutEditorcancel:GetParent() == footer
-        and bottomInset() == geometry.scrollBottom + footer:GetHeight(),
-        "Layout actions stay outside the scroll child and reserve their own space")
-    addon.settingsUI.context.switchToTab(3)
-    check(not footer:IsVisible() and bottomInset() == geometry.scrollBottom,
-        "Appearance reclaims the Layout footer space")
-    addon.settingsUI.context.switchToTab(2)
-    check(footer:IsVisible() and bottomInset() == geometry.scrollBottom + footer:GetHeight(),
-        "returning to Layout restores the fixed action bar")
-    outer.GetTop = function() return 200 end
-    grid.GetEffectiveScale = function() return 1 end
-    grid.GetLeft = function() return 0 end
-    grid.GetTop = function() return 200 end
-    addon.hudLayout.RefreshPreview()
-    local model = addon.hudLayout
-    local untouched = assert(model.Decode(""))
-    local twoRows = { { id = "showStamina" }, { id = "showItemLevel" } }
-    check(not model.MoveRow(untouched, twoRows, "showStamina", "showItemLevel", false)
-        and #untouched.order == 0, "dropping into the original position keeps the layout clean")
-    local first, second = env.StatsProLayoutEditorRow1, env.StatsProLayoutEditorRow2
-    local firstLabel = env.StatsProLayoutEditorRow1L.region
-    local firstRating = env.StatsProLayoutEditorRow1R.region
-    local firstValue = env.StatsProLayoutEditorRow1V.region
-    check(first and second and first.rowID == "showStamina" and second.rowID == "showItemLevel",
-        tostring(forever) .. ": grid order is " .. tostring(first and first.rowID) .. ", " .. tostring(second and second.rowID))
-    local function mouseDown(control) control:GetScript("OnMouseDown")(control, "LeftButton") end
-    local function mouseUp(control) control:GetScript("OnMouseUp")(control, "LeftButton") end
-    local function beginDrag(control)
-        mouseDown(control)
-        fire(control, "OnDragStart")
-    end
-    local editor = env.StatsProLayoutEditor
-    local valueHandle = env.StatsProLayoutEditorRow1V
-    for _, held in ipairs({ valueHandle, first }) do
-        mouseDown(held)
-        db.showStamina = false
-        test.cacheSettings()
-        check(addon:RunUpdateStatsSafe() and held.rowID == "showItemLevel",
-            "live HUD refresh reuses a held handle after its stat disappears")
-        fire(held, "OnDragStart")
-        check(not editor:GetScript("OnUpdate"), "a stale press cannot start a drag on the replacement stat")
-        mouseUp(held)
-        db.showStamina = true
-        test.cacheSettings()
-        check(addon:RunUpdateStatsSafe(), "restore original HUD rows")
-    end
-    for _, held in ipairs({ valueHandle, second }) do
-        beginDrag(held)
-        local update = editor:GetScript("OnUpdate")
-        check(update and addon:RunUpdateStatsSafe() and editor:GetScript("OnUpdate") == update,
-            "a live update with the same rows keeps the active drag")
-        db.showStamina = false
-        test.cacheSettings()
-        check(addon:RunUpdateStatsSafe() and not editor:GetScript("OnUpdate")
-            and first.rowID == "showItemLevel" and not second:IsVisible(),
-            "an active drag stops when its source or drop target disappears")
-        fire(held, "OnDragStop")
-        mouseUp(held)
-        check(not env.StatsProLayoutEditorapply:IsEnabled(),
-            "releasing after a live grid change leaves the draft unchanged")
-        db.showStamina = true
-        test.cacheSettings()
-        check(addon:RunUpdateStatsSafe(), "restore original HUD rows")
-    end
-    if not forever then
-        local oldHaste, oldOffensive = db.showHaste, db.showOffensive
-        db.showHaste, db.showOffensive = true, true
-        haste, hasteRating = 12.5, 100
-        test.cacheSettings()
-        check(addon:RunUpdateStatsSafe(), "show a rated Haste row")
-        local row, rating, percent
-        for index = 1, 10 do
-            local name = "StatsProLayoutEditorRow" .. index
-            local candidate = env[name]
-            if candidate and candidate.rowID == "showHaste" then
-                row, rating, percent = candidate, env[name .. "R"], env[name .. "V"]
-                break
-            end
-        end
-        check(row and rating:IsShown() and percent:IsShown(), "Haste starts with both numeric handles")
-        beginDrag(percent)
-        local update = editor:GetScript("OnUpdate")
-        haste = 25.5
-        check(update and addon:RunUpdateStatsSafe() and editor:GetScript("OnUpdate") == update,
-            "a changed Haste value with the same cells keeps the drag")
-        haste = nil
-        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
-        check(addon:RunUpdateStatsSafe() and not editor:GetScript("OnUpdate")
-            and row.rowID == "showHaste" and rating:IsShown() and not percent:IsShown(),
-            "losing the percentage handle cancels the drag without hiding the Haste row")
-        mouseUp(percent)
-        fire(percent, "OnDragStop")
-        check(not env.StatsProLayoutEditorapply:IsEnabled(), "losing a percentage does not edit the draft")
-        haste = 18
-        check(addon:RunUpdateStatsSafe() and percent:IsShown(), "live Haste restores the percentage handle")
-        db.showHaste, db.showOffensive = oldHaste, oldOffensive
-        haste, hasteRating = 0, 0
-        test.cacheSettings()
-        check(addon:RunUpdateStatsSafe(), "restore original HUD rows")
-    end
-    local labelHandle = env.StatsProLayoutEditorRow1L
-    mouseDown(labelHandle)
-    db.labelStyle = "hidden"
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe() and not labelHandle:IsVisible(), "hiding labels retires the held cell")
-    fire(labelHandle, "OnDragStart")
-    check(not editor:GetScript("OnUpdate"), "a hidden cell cannot start dragging")
-    mouseUp(labelHandle)
-    db.labelStyle = "full"
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "restore full labels")
-    beginDrag(labelHandle)
-    check(editor:GetScript("OnUpdate"), "the label can start an active drag")
-    db.labelStyle = "hidden"
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe() and not editor:GetScript("OnUpdate") and not labelHandle:IsVisible(),
-        "hiding labels cancels an active drag without changing the visible row order")
-    mouseUp(labelHandle)
-    db.labelStyle = "full"
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "restore full labels after the canceled gesture")
-    local function labelLeft()
-        local point, parent, relativePoint, x = firstLabel:GetPoint()
-        check(parent == first and relativePoint == "LEFT", "label uses the row as its position reference")
-        return point == "RIGHT" and x - firstLabel:GetWidth() or x
-    end
-    local rightX = labelLeft()
-    local alignLeft, alignRight = env.StatsProLayoutEditoralignLeft, env.StatsProLayoutEditoralignRight
-    check(alignRight.statsProButtonRole == "primary", "the current label alignment is highlighted")
-    for index, button in ipairs({ alignLeft, env.StatsProLayoutEditoralignCenter, alignRight }) do
-        local surface, caption = button.statsProButtonSurface, button.statsProText
-        local label = ({ "Left", "Center", "Right" })[index]
-        local anchor, relative = caption:GetPoint()
-        check(not button.fontString and anchor == "CENTER" and relative == button
-            and caption:GetWidth() < button:GetWidth(), "alignment text owns a separate centered region")
-        button:SetText("")
-        check(caption:GetText() == label, "native button text state cannot clear the alignment caption")
-        check(surface and surface.allPointsTarget == button and #surface.statsProBorders == 4,
-            "alignment background and four borders span the button")
-        fire(button, "OnEnter")
-        check(surface.statsProColorRole == "hover", "alignment hover recolors its anchored fill")
-        fire(button, "OnLeave")
-        check(surface.statsProColorRole == "raised" and caption:GetText() == label,
-            "leaving restores the full background and preserves the caption")
-    end
-    fire(env.StatsProLayoutEditoralignCenter, "OnClick")
-    check(firstLabel.justifyH == "CENTER" and select(1, firstLabel:GetPoint()) == "CENTER",
-        "Center places labels in the middle of their own column")
-    check(env.StatsProLayoutEditorRow1L.hitLeft <= 68, "a narrow HUD starts near the editor grip")
-    check(grid:GetWidth() < grid:GetParent():GetWidth() - 80 and grid:GetWidth() == first:GetWidth(),
-        "the grid and its rows end near the compact HUD content")
-    fire(alignLeft, "OnClick")
-    check(firstLabel.justifyH == "LEFT" and alignLeft.statsProButtonRole == "primary",
-        "Left aligns the labels and highlights the active button")
-    fire(alignRight, "OnClick")
-    check(firstLabel.justifyH == "RIGHT" and alignRight.statsProButtonRole == "primary",
-        "Right restores the other alignment")
-    local function clickCell(handle)
-        handle:GetScript("OnMouseDown")(handle, "LeftButton")
-        handle:GetScript("OnMouseUp")(handle, "LeftButton")
-    end
-    local center = env.StatsProLayoutEditoralignCenter
-    check(not env.StatsProLayoutEditoralignColumn, "the current column caption has no separate button")
-    local startWidth = grid:GetWidth()
-    local firstValueCell = env.StatsProLayoutEditorRow1V
-    local left = firstValueCell.hitLeft
-    clickCell(firstValueCell)
-    fire(center, "OnClick")
-    local middle = firstValueCell.hitLeft
-    check(firstValue.justifyH == "CENTER" and middle > left and firstLabel.justifyH == "RIGHT",
-        "clicking a value makes Center move its text independently of captions")
-    fire(alignRight, "OnClick")
-    check(firstValueCell.hitLeft > middle and grid:GetWidth() == startWidth,
-        "Right moves the number inside the same grid width")
-    fire(alignLeft, "OnClick")
-    check(firstValueCell.hitLeft == left and grid:GetWidth() == startWidth,
-        "Left restores the original numeric position inside the same frame")
-    if not forever then
-        clickCell(env.StatsProLayoutEditorRow2R)
-        fire(center, "OnClick")
-        check(env.StatsProLayoutEditorRow2R.region.justifyH == "CENTER" and firstValue.justifyH == "LEFT",
-            "Retail rating and percentage can use separate alignments")
-    end
-    clickCell(firstValueCell)
-    fire(center, "OnClick")
-    check((db.hudLayout or "") == "", "alignment edits stay in the draft until Apply")
-    local outerWheel, forwarded = outer:GetScript("OnMouseWheel"), 0
-    outer:SetScript("OnMouseWheel", function(frame, delta)
-        check(frame == outer, "wheel is dispatched to the Settings scroll frame")
-        forwarded = forwarded + delta
-        frame:SetVerticalScroll(frame:GetVerticalScroll() - delta * 20)
-    end)
-    check(not env.StatsProLayoutEditorScroll and not env.StatsProLayoutEditorScrollBar,
-        "the editor has no nested scroller")
-    local originalScroll = outer:GetVerticalScroll()
-    for _, control in ipairs({ grid, first, editor, env.StatsProLayoutEditorRow1V,
-        env.StatsProLayoutEditorrowGap, env.StatsProLayoutEditorpreview, env.StatsProLayoutEditorapply }) do
-        check(control.mouseWheelEnabled, "wheel is available over the grid and its controls")
-        control:GetScript("OnMouseWheel")(control, -1)
-    end
-    check(forwarded == -7 and outer:GetVerticalScroll() == originalScroll + 140,
-        "wheel always moves the whole tab")
-    outer:SetScript("OnMouseWheel", nil)
-    local outerRange = originalScroll + 170
-    outer.GetVerticalScrollRange = function() return outerRange end
-    first:GetScript("OnMouseWheel")(first, -1)
-    check(outer:GetVerticalScroll() == originalScroll + 170,
-        "without a template wheel handler, routing clamps to the outer scroll range")
-    outer:SetVerticalScroll(originalScroll)
-    outer:SetScript("OnMouseWheel", outerWheel)
-    check(grid:GetHeight() == 2 * math.max(22, math.min(22, db.fontSize) + 6),
-        "a short list only occupies the height of its rows")
-    local function dragCell(handle, dx, dy, snappedX, snappedY)
-        handle:GetScript("OnMouseDown")(handle, "LeftButton")
-        fire(handle, "OnDragStart")
-        local _, _, _, x0, y0 = handle.region:GetPoint()
-        local width = grid:GetWidth()
-        x, y = x + dx, y - dy
-        editor:GetScript("OnUpdate")(editor)
-        local _, _, _, x1, y1 = handle.region:GetPoint()
-        check(grid:GetWidth() == width, "the grid does not resize while dragging")
-        if snappedX then
-            check(x1 == x0 + snappedX and y1 == y0 - snappedY, string.format("%s.%s snapped by %g,%g, expected %g,%g",
-                handle.rowID, handle.key, x1 - x0, y0 - y1, snappedX, snappedY))
-        end
-        handle:GetScript("OnMouseUp")(handle, "LeftButton")
-        fire(handle, "OnDragStop")
-        check(not editor:GetScript("OnUpdate"), "both release events leave the editor ready for the next drag")
-        return x1 - x0
-    end
-    local ratingCell = env.StatsProLayoutEditorRow2R
-    local valueCell = env.StatsProLayoutEditorRow1V
-    local labelCell = env.StatsProLayoutEditorRow1L
-    addon.hudLayout.RefreshPreview()
-    check(ratingCell:IsShown() == not forever and valueCell:IsShown() and labelCell:IsShown(),
-        "only populated cells can be grabbed")
-    local function xOffset(region) return select(4, region:GetPoint()) end
-    clickCell(labelCell)
-    fire(center, "OnClick")
-    local labelBefore, ratingBefore, valueBefore = xOffset(firstLabel), xOffset(firstRating), xOffset(firstValue)
-    if not forever then
-        dragCell(ratingCell, -72, -6, 0, 0)
-        check(xOffset(firstRating) == ratingBefore and xOffset(firstValue) == valueBefore,
-            "the editor rejects a rating that would cover its HUD label")
-    end
-    dragCell(valueCell, 18, 6, 16, 0)
-    check(xOffset(firstValue) == valueBefore + 16 and xOffset(firstLabel) == labelBefore,
-        "moving a percentage or a Forever value leaves its label in place")
-    -- Use the room inside the label column for a second independent move.
-    dragCell(labelCell, 12, 0, 16, 0)
-    check(xOffset(firstLabel) == labelBefore + 16 and xOffset(firstValue) == valueBefore + 16,
-        "moving a label leaves its value at its independently saved position")
-    check((db.hudLayout or "") == "", "cell movements edit a draft until Apply")
-    x, y = 5, 190
-    local before = test.panelVisualState()
-    beginDrag(second)
-    local marker = env.StatsProLayoutEditorDropMarker
-    check(marker:IsShown() and marker:GetWidth() == grid:GetWidth(),
-        "a valid drop shows a full-width insertion line above the row buttons")
-    fire(second, "OnDragStop")
-    check(not marker:IsShown(), "completing a drag clears the insertion line")
-    check(first.rowID == "showItemLevel", "dragging the second row by its left grip reorders the preview")
-    check(firstLabel.justifyH == "CENTER", "reordering at the left grip preserves column alignment")
-    local function replaceViewportHeight(readHeight)
-        local previous = outer.GetHeight
-        outer.GetHeight = readHeight
-        return previous
-    end
-    local getOuterHeight = replaceViewportHeight(function() return grid:GetHeight() end)
-    x, y = grid:GetWidth() - 5, 200 - second:GetHeight() * 1.75
-    beginDrag(first)
-    check(marker:IsShown() and marker:GetHeight() == 2, "the right edge also shows a row insertion line")
-    fire(first, "OnDragStop")
-    check(first.rowID == "showStamina" and firstLabel.justifyH == "CENTER",
-        "reordering at the right edge preserves column alignment")
-    replaceViewportHeight(getOuterHeight)
-    fire(env.StatsProLayoutEditorundo, "OnClick")
-    check(first.rowID == "showItemLevel", "Undo restores the order after an edge drop")
-    clickCell(env.StatsProLayoutEditorRow1L)
-    fire(alignLeft, "OnClick")
-    local rowGap, columnGap = env.StatsProLayoutEditorrowGap, env.StatsProLayoutEditorcolumnGap
-    check(rowGap:GetValue() == 0 and columnGap:GetValue() == model.defaultColumnGap,
-        "gap handles start at the stored spacing")
-    check(select(1, firstLabel:GetPoint()) == "LEFT" and labelLeft() <= rightX,
-        "the Left button aligns the selected label column")
-    fire(env.StatsProLayoutEditorpreview, "OnClick")
-    check(env.StatsProLayoutHUDPreview:IsShown() and not first:IsShown(),
-        "HUD Preview replaces grid chrome with the draft HUD")
-    check((db.hudLayout or "") == "" and test.panelVisualState().mainLabelText == before.mainLabelText,
-        "HUD Preview does not apply the draft")
-    fire(env.StatsProLayoutEditorpreview, "OnClick")
-    check(not env.StatsProLayoutHUDPreview:IsShown() and first:IsShown(), "Edit Grid restores editing")
-    local restingHeight = grid:GetHeight()
-    fire(rowGap, "OnMouseDown")
-    db.showRepairCost = true
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "a new row arrives while dragging a spacing handle")
-    check(grid:GetHeight() == restingHeight, "the spacing handle must stay under the pointer during a live refresh")
-    rowGap:SetValue(2)
-    rowGap:SetValue(4)
-    rowGap:SetValue(1)
-    fire(rowGap, "OnMouseUp")
-    check(grid:GetHeight() > restingHeight, "the grid resizes for the new row after the spacing drag")
-    db.showRepairCost = false
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "the original HUD is restored after the spacing gesture")
-    local undo = env.StatsProLayoutEditorundo
-    fire(undo, "OnClick")
-    check(rowGap:GetValue() == 0, "one Undo reverses a whole slider drag")
-    rowGap:SetValue(1)
-    columnGap:SetValue(7)
-    combat = true
-    rowGap:SetValue(4)
-    check(rowGap:GetValue() == 1, "a combat interruption restores the current draft handle")
-    combat = false
-    local height = outer:GetHeight()
-    outerRange = 500
-    x, y = math.floor(grid:GetWidth() * 0.5), 200 - height + 2
-    beginDrag(first)
-    editor:GetScript("OnUpdate")(editor, 0.05)
-    check(outer:GetVerticalScroll() == originalScroll + 10, "edge dragging scrolls the whole tab")
-    combat = true
-    editor:GetScript("OnUpdate")(editor, 0.05)
-    check(not marker:IsShown() and editor:GetScript("OnUpdate") == nil, "combat clears the pending drag")
-    combat = false
-    outer:SetVerticalScroll(originalScroll)
-    check((db.hudLayout or "") == "" and test.panelVisualState().mainLabelText == before.mainLabelText,
-        "preview changes remain detached from the HUD")
-    local movedRegions = {}
-    local panel = env.StatsProFrame
-    local createRegion = panel.CreateFontString
-    local probeCreated = false
-    panel.CreateFontString = function(frame, ...)
-        local region = createRegion(frame, ...)
-        if probeCreated then
-            movedRegions[#movedRegions + 1] = region
-        else
-            mockCellWidth(region)
-            probeCreated = true
-        end
-        return region
-    end
-    fire(env.StatsProLayoutEditorpreview, "OnClick")
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    local stored = assert(model.Decode(db.hudLayout))
-    check(not env.StatsProLayoutHUDPreview:IsShown() and first:IsShown(),
-        "Apply from the preview returns to the editable grid")
-    check(not undo:IsEnabled(), "Apply starts a fresh draft history")
-    local changed = test.panelVisualState()
-    check(stored.order[1] == "showItemLevel" and stored.align == "LEFT"
-        and stored.rowGap == 1 and stored.columnGap == 7, "Apply saves row order, alignment and gaps")
-    check(stored.cells.showStamina.l.x == 16 and stored.cells.showStamina.v.x == 16
-        and stored.cells.showStamina.v.y == 0 and stored.cells.showStamina.v.grid,
-        "Apply persists aligned slots")
-    check(model.ColumnAlignment(stored, "v") == "CENTER"
-        and model.ColumnAlignment(stored, "r") == (forever and "RIGHT" or "CENTER"),
-        "Apply persists the independent numeric alignments")
-    check(model.Encode(assert(model.Decode("C:0:6:@CL"))) == "C:0:6:@CL"
-        and not model.Decode("C:0:6:@XX"), "center alignment round-trips and rejects invalid selectors")
-    check(not stored.cells.showItemLevel, "the rejected rating move is not saved")
-    check(#movedRegions == 2 and movedRegions[1]:IsShown(),
-        "only the moved cells are drawn in independent HUD regions")
-    local _, _, _, _, labelY = movedRegions[#movedRegions - 1]:GetPoint()
-    local _, _, _, _, valueY = movedRegions[#movedRegions]:GetPoint()
-    check(labelY == valueY, "the real HUD lines up cells on the same row")
-    local savedCell = env.StatsProLayoutEditorRow2V
-    check(savedCell:IsShown() and savedCell:GetParent() == grid,
-        "applied cells keep a grid-level hit target")
-    dragCell(savedCell, -16, 0, -16, 0)
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    stored = assert(model.Decode(db.hudLayout))
-    check(not stored.cells.showStamina.v, "the same cell can be moved back and saved a second time")
-    local compactSpan = grid:GetWidth()
-    local point, _, _, xBefore = panel:GetPoint()
-    local widthBefore = panel:GetWidth()
-    check(point == "TOPRIGHT", "the fixture uses a right-anchored HUD")
-    local maxShift = math.floor((savedCell.contentRight - savedCell.hitLeft - savedCell.collisionWidth)
-        / model.cellColumnStep) * model.cellColumnStep
-    check(maxShift > 0, "the short value has space to move within its existing column")
-    dragCell(savedCell, 1000, 0, maxShift, 0)
-    check(grid:GetWidth() == compactSpan and first:GetWidth() == compactSpan,
-        "dragging past the right edge cannot grow the grid")
-    local leftShift = dragCell(savedCell, -1000, 0)
-    check(grid:GetWidth() == compactSpan and savedCell.hitLeft + savedCell.offsetX >= savedCell.contentLeft,
-        "dragging past the left edge cannot expand or cross the grid")
-    if leftShift ~= 0 then fire(undo, "OnClick") end
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    check(model.Decode(db.hudLayout).cells.showStamina.v.x == maxShift,
-        "Apply persists the snapped position at the right boundary")
-    check(panel:GetWidth() == widthBefore and select(4, panel:GetPoint()) == xBefore,
-        "Apply preserves the HUD width and screen anchor")
-    local fontRegions = test.panelFontState().mainFontRegions
-    check(fontRegions[3].justifyH == "CENTER"
-        and (forever or fontRegions[2].justifyH == "CENTER"), "Apply sets alignment on the live numeric regions")
-    local hudLabel = fontRegions[1]
-    check(hudLabel.justifyH == "LEFT" and hudLabel:GetWidth() == 100,
-        "the live HUD uses the saved alignment inside a measured label column")
-    check(not model.Decode("R:0:6:|showStamina.l.4.5,showStamina.l.2.3")
-        and not model.Decode("R:0:6:|showStamina.v.0.161")
-        and not model.Decode("R:0:6:|,showStamina.v.1.2")
-        and not model.Decode("R:0:6:|showBogus.v.4.0")
-        and not model.Decode("R:0:6:|showStamina.v.15.0g"), "invalid cell coordinates are rejected")
-    check(changed.mainLabelText ~= before.mainLabelText and changed.mainFrameHeight > before.mainFrameHeight,
-        "Apply updates the real HUD order and vertical spacing")
-    local code = assert(addon.profileTransfer.Serialize("Layout", db, { layout = true }))
-    local parsed = assert(addon.profileTransfer.Parse(code))
-    local afterImport = assert(addon.profileTransfer.BuildImportedSettings({}, parsed, { layout = true }))
-    check(afterImport.hudLayout == db.hudLayout, "custom settings survive layout transfer")
-    local copied = assert(addon.profileOps.BuildCopiedSettings({ settings = db }, { settings = {} }, "layout"))
-    check(copied.hudLayout == db.hudLayout, "copying only layout also copies customization")
-    check(not model.Decode("L:99:2:showStamina") and not model.Decode("R:1:6:showStamina,showStamina")
-        and not model.Decode("L:0:6:showBogus"), "bad or duplicate row IDs and out-of-range gaps are rejected")
-    check(not model.Decode("R:0:6::0,161,0") and not model.Decode("R:0:6::1,2"),
-        "invalid column positions are rejected")
-    check(model.Encode(assert(model.Decode("R:0:6:showStamina"))) == "R:0:6:showStamina",
-        "existing layouts preserve their old encoding")
-
-    fire(env.StatsProLayoutEditorreset, "OnClick")
-    check(rowGap:GetValue() == 0 and columnGap:GetValue() == model.defaultColumnGap,
-        "reset stages default spacing in the preview")
-    fire(undo, "OnClick")
-    check(rowGap:GetValue() == 1 and first.rowID == "showItemLevel", "Undo reverses a staged reset")
-    fire(env.StatsProLayoutEditorreset, "OnClick")
-    check(rowGap:GetValue() == 0 and first.rowID == "showStamina", "Reset can be staged again after Undo")
-    combat = true
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    check(model.Decode(db.hudLayout).align == "LEFT", "Apply cannot write in combat")
-    combat = false
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    check((db.hudLayout or "") == "" and test.panelVisualState().mainLabelText == before.mainLabelText,
-        "Defaults restores the original HUD after Apply")
-    check(grid:GetWidth() < compactSpan + 32, "resetting the layout also compacts its grid")
-
     local context = addon.settingsUI.context
-    context.switchToTab(1)
-    check(addon.hudPresets.StartPreview(forever and "physical" or "dps") and addon.hudPresets.session,
-        "Quick Setup previews a different layout")
     context.switchToTab(2)
-    check(not addon.hudPresets.session and db.displayMode == "flat",
-        "entering Layout ends the preset preview and restores the active layout")
-    db.isVisible, db.splitItemLevel = false, true
-    test.cacheSettings()
-    local displayMenu = addon.settingsUI.dropdownMenu
-    displayMenu.Show(addon, env.StatsProDisplayModeDropdown)
-    for _, button in ipairs(displayMenu.buttons) do
-        if button.info and button.info.value == "split" then
-            fire(button, "OnClick")
-            break
+    local model = addon.hudLayout
+    local function countPreviewMeasurements()
+        local buildBucket = model.BuildBucket
+        local count = 0
+        model.BuildBucket = function(...)
+            count = count + 1
+            return buildBucket(...)
         end
+        model.RefreshPreview()
+        model.BuildBucket = buildBucket
+        return count
     end
-    check(addon:RunUpdateStatsSafe() and env.StatsProSplitBoardMain:IsVisible()
-        and env.StatsProSplitBoardSide:IsVisible()
-        and not test.panelVisualState().mainShown, "choosing Split previews both panels even when the real HUD is hidden")
-    local mainRow, sideRow = env.StatsProSplitBoardMainRow1, env.StatsProSplitBoardSideRow1
-    local previousViewportHeight = replaceViewportHeight(function() return 200 end)
-    check(mainRow.rowID == "showStamina" and sideRow.rowID == "showItemLevel"
-        and not env.StatsProLayoutCategories:IsVisible() and not alignLeft:IsVisible(),
-        "the two-panel editor starts with both panels and a quiet toolbar")
-    x, y = 30, 165
-    fire(mainRow, "OnClick")
-    check(alignLeft:IsVisible(), "clicking a row's label reveals alignment in the board")
-    fire(alignLeft, "OnClick")
-    check(mainRow.label.justifyH == "LEFT" and db.displayMode == "flat",
-        "the board aligns the selected column in the draft")
-    fire(env.StatsProLayoutEditorboardUndo, "OnClick")
-    check(mainRow.label.justifyH == "RIGHT", "the board can undo column alignment")
-    x, y = 30, 165
-    beginDrag(mainRow)
-    x, y = 320, 162
-    fire(mainRow, "OnDragStop")
-    check(not mainRow:IsShown() and sideRow.rowID == "showItemLevel"
-        and env.StatsProSplitBoardSideRow2.rowID == "showStamina" and db.displayMode == "flat",
-        "dragging directly across panels orders the row without applying the draft")
-    fire(env.StatsProLayoutEditorboardUndo, "OnClick")
-    check(mainRow:IsVisible() and mainRow.rowID == "showStamina" and not env.StatsProSplitBoardSideRow2:IsShown(),
-        "Undo restores both panels after a cross-panel move")
-    fire(env.StatsProLayoutEditorpreview, "OnClick")
-    check(env.StatsProLayoutEditorpanel:IsShown() and env.StatsProLayoutCategories:IsVisible(),
-        "Fine positioning shows the panel selectors and category controls")
-    check(first.rowID == "showStamina", "split preview starts with the main panel")
-    fire(env.StatsProLayoutEditorpanel, "OnClick")
-    check(first.rowID == "showItemLevel", "split preview can show the side panel")
-    check(db.displayMode == "flat", "selecting Split leaves the saved HUD mode unchanged")
-    fire(env.StatsProLayoutEditorpreview, "OnClick")
-    check(env.StatsProSplitBoardMain:IsVisible() and env.StatsProSplitBoardSide:IsVisible(),
-        "the Split editor renders both panels together")
-    fire(env.StatsProLayoutEditorpreview, "OnClick")
-    local category = env.StatsProSplitItemLevelCheck
-    category:SetChecked(false)
-    fire(category, "OnClick")
-    check(db.splitItemLevel == true and not first:IsShown(), "category edits affect only the selected draft")
-    fire(env.StatsProLayoutEditorcancel, "OnClick")
-    check(db.displayMode == "flat" and db.splitItemLevel == true
-        and not env.StatsProLayoutEditorpanel:IsShown()
-        and not env.StatsProLayoutEditorapply:IsEnabled(), "Cancel restores mode, categories and both editor panels")
-    displayMenu.Show(addon, env.StatsProDisplayModeDropdown)
-    for _, button in ipairs(displayMenu.buttons) do
-        if button.info and button.info.value == "split" then fire(button, "OnClick"); break end
-    end
-    local function applyWithRenderFailure()
-        local update = addon.RunUpdateStatsSafe
-        addon.RunUpdateStatsSafe = function() return false end
-        fire(env.StatsProLayoutEditorapply, "OnClick")
-        addon.RunUpdateStatsSafe = update
-    end
-    applyWithRenderFailure()
-    check(db.displayMode == "flat" and env.StatsProLayoutEditorapply:IsEnabled(),
-        "a failed apply restores the saved mode and retains the draft")
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    check(db.displayMode == "split" and not env.StatsProLayoutEditorapply:IsEnabled(),
-        "Apply commits the mode and clears the draft")
-    x, y = 30, 165
-    fire(mainRow, "OnClick")
-    time = time + 0.5
-    fire(mainRow, "OnClick")
-    check(not env.StatsProSplitName, "two separated clicks do not open the editor")
-    time = time + 0.5
-    local function renameStamina()
-        fire(mainRow, "OnClick")
-        fire(mainRow, "OnClick")
-        return assert(env.StatsProSplitName)
-    end
-    local input = renameStamina()
-    check(input:IsVisible() and input:HasFocus() and input:GetText() == "Stamina",
-        "a double click opens the inline label editor with the previous name")
-    input:SetText("|cff000000unsafe")
-    fire(input, "OnEnterPressed")
-    check(input:IsVisible() and not env.StatsProLayoutEditorapply:IsEnabled(),
-        "markup cannot become a persisted HUD label")
-    fire(input, "OnEscapePressed")
-    check(not input:IsVisible(), "Escape dismisses the inline edit")
-    input = renameStamina()
-    local customName = "Вын, 5% ^;~"
-    input:SetText(customName)
-    fire(input, "OnEnterPressed")
-    check(not input:IsVisible() and env.StatsProLayoutEditorapply:IsEnabled()
-        and mainRow.label:GetText():find(customName, 1, true), "Enter updates the draft label on the board")
-    x, y = 30, 165
-    beginDrag(mainRow)
-    x, y = 320, 162
-    fire(mainRow, "OnDragStop")
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    local savedMain, savedSide = model.DecodePanels(db.hudLayout)
-    check(savedMain and savedSide.assigned.showStamina and savedSide.order[2] == "showStamina"
-        and savedMain.names.showStamina == customName and env.StatsProSplitBoard:IsVisible(),
-        "Apply saves the name with the cross-panel assignment and stays in the board")
-    local currentBlocks = test.buildRenderBlocks()
-    local routedMain, routedSide = test.routeRenderBlocks(currentBlocks, "split", db, "full", savedMain, savedSide)
-    check(#routedMain.layoutIDs == 0 and routedSide.layoutIDs[1] == "showItemLevel"
-        and routedSide.layoutIDs[2] == "showStamina" and routedSide.labels[2]:find(customName, 1, true),
-        "the HUD uses the stored name, panel and order exactly once")
-    local flatBucket = test.routeRenderBlocks(currentBlocks, "flat", db, "full", savedMain, savedSide)
-    local flatRows = model.CollectRows(currentBlocks, "flat", db, false, savedMain, savedSide)
-    check(#flatBucket.labels == 2 and flatRows[1].id == "showStamina" and flatRows[2].id == "showItemLevel"
-        and flatBucket.labels[1]:find(customName, 1, true),
-        "per-row panel assignments apply only to Split")
+    check(countPreviewMeasurements() == 1, "Flat measures only its visible panel")
+    local primary = forever and "showStrength" or "showMainStat"
+    local plain = model.Default()
+    local blocks = {
+        { sectionKey = "Character", layoutIDs = { primary, "showStamina" } },
+        { sectionKey = "Gear", layoutIDs = { "showItemLevel" } },
+    }
+    local rows = model.CollectRows(blocks, "sectioned", {}, false, plain)
+    check(not model.MoveRow(plain, rows, primary, "showStamina", false, true)
+        and #plain.order == 0, "dropping into the original position keeps the layout clean")
+    check(not model.MoveRow(plain, rows, "showItemLevel", "showStamina", false, true),
+        "grouped layouts reject inserting a row inside a foreign category")
+    check(model.MoveRow(plain, rows, "showItemLevel", primary, false, true),
+        "a boundary accepts moving a whole category")
+    rows = model.CollectRows(blocks, "sectioned", {}, false, plain)
+    check(rows[1].id == "showItemLevel" and rows[2].id == primary and rows[3].id == "showStamina",
+        "moving a category preserves the order of its rows")
+    check(not model.Decode("C:0:6:@XX") and not model.Decode("R:0:6:|showStamina.v.15.0g")
+        and not model.Decode("L:0:6:showBogus"), "invalid columns, unsnapped cells and unknown rows are rejected")
     check(not model.DecodePanels("R:0:6:~showStamina;R:0:6:~showStamina")
         and not model.DecodePanels(";R:0:6:~showStamina,showStamina")
-        and not model.DecodePanels(";R:0:6:~showInvalid")
         and not model.DecodePanels("R:0:6:^showStamina.%7Cunsafe;")
-        and not model.DecodePanels("R:0:6:^showStamina.%00;"), "invalid placements and labels fail closed")
-    local transferCode = assert(addon.profileTransfer.Serialize("Split", db, { layout = true }))
-    local imported = assert(addon.profileTransfer.BuildImportedSettings({},
-        assert(addon.profileTransfer.Parse(transferCode)), { layout = true }))
-    check(imported.hudLayout == db.hudLayout, "layout export preserves cross-panel moves")
-    x, y = 320, 200 - 24 - 23 - 9
-    beginDrag(env.StatsProSplitBoardSideRow2)
-    x, y = 30, 165
-    fire(env.StatsProSplitBoardSideRow2, "OnDragStop")
-    check(mainRow:IsVisible() and mainRow.rowID == "showStamina",
-        "a row can be transferred back into an empty panel")
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    local _, returnedSide = model.DecodePanels(db.hudLayout)
-    check(not returnedSide.assigned, "moving the row back to its category default clears the override")
-    input = renameStamina()
-    input:SetText("")
+        and not model.DecodePanels("R:0:6:^showStamina.%00;"), "malformed assignments and names are rejected")
+    local board = env.StatsProSplitBoard
+    local geometryAvailable = true
+    board.GetTop = function() if geometryAvailable then return 200 end end
+    board.GetLeft, board.GetEffectiveScale = function() return 0 end, function() return 1 end
+    context.scrollFrame.GetTop, context.scrollFrame.GetHeight = board.GetTop, function() return 200 end
+    local first, second = env.StatsProSplitBoardMainRow1, env.StatsProSplitBoardMainRow2
+    local stamina = first.handles.l
+    -- Some HookScript implementations enable clicks when a mouse handler is
+    -- added. Treat a full-board frame with such a hook as a mouse target even
+    -- if it was created with mouse input disabled.
+    env.AntraktWindowLayers.Focus(context.frame)
+    for _, frame in ipairs({ board:GetChildren() }) do
+        local coversStamina = frame.allPointsTarget == board and frame:IsVisible()
+        local receivesClicks = frame:IsMouseEnabled() or frame.hooks.OnMouseDown
+        check(not coversStamina or not receivesClicks or frame:GetFrameLevel() < stamina:GetFrameLevel(),
+            "a focus hook cannot put a full-board frame over the Stamina cell")
+    end
+    local undo, apply, cancel = env.StatsProLayoutEditorundo, env.StatsProLayoutEditorapply, env.StatsProLayoutEditorcancel
+    local rowGap, columnGap = env.StatsProLayoutEditorrowGap, env.StatsProLayoutEditorcolumnGap
+    local function drag(control, toX, toY)
+        control:GetScript("OnMouseDown")(control, "LeftButton")
+        fire(control, "OnDragStart")
+        x, y = toX, toY
+        fire(control, "OnDragStop")
+    end
+    check(first.rowID == "showStamina" and second.rowID == "showItemLevel" and second.divider:IsShown(),
+        "visual category separators do not change Flat order")
+    local left, center, right = env.StatsProLayoutEditoralignLeft, env.StatsProLayoutEditoralignCenter, env.StatsProLayoutEditoralignRight
+    check(left:IsVisible() and left:IsEnabled() and center:IsVisible() and right:IsVisible(),
+        "alignment controls are available as soon as Layout opens")
+    local _, _, _, valueRight = env.StatsProLayoutEditoralignValueRight:GetPoint()
+    check(valueRight + env.StatsProLayoutEditoralignValueRight:GetWidth() <= env.StatsProSplitBoardMain.width,
+        "the numeric alignment controls sit over the compact board")
+    fire(left, "OnClick")
+    check(first.handles.l.box.spec.align == "LEFT" and (db.hudLayout or "") == "",
+        "default toolbar applies left alignment to labels in the draft")
+    fire(undo, "OnClick")
+    local edge = first.handles.v:IsShown() and first.handles.v or first.handles.r
+    local nativeX = edge.cellX
+    x, y = nativeX + 1, 200 - edge.cellY - 5
+    edge:GetScript("OnMouseDown")(edge, "LeftButton")
+    local pressX = x
+    x = pressX - 2
+    board:GetScript("OnUpdate")(board, 0.016)
+    check(not board.IsDragging(), "movement below the cell drag threshold keeps the press eligible for a click")
+    x = pressX - 3
+    board:GetScript("OnUpdate")(board, 0.016)
+    check(board.IsDragging(), "the cell drag starts at the shared threshold")
+    x = pressX
+    x = x - 12 * env.StatsProSplitBoardMain.fit
+    board:GetScript("OnUpdate")(board, 0.016)
+    local _, _, _, hitX = edge:GetPoint()
+    local _, _, _, textX = edge.text:GetPoint()
+    check(hitX == nativeX and textX < 0, "holding a value moves its text without moving the mouse hit target")
+    edge:GetScript("OnMouseUp")(edge, "LeftButton")
+    check(edge.cellX < nativeX, "a value can move left with the default column gap")
+    fire(undo, "OnClick")
+    x, y = edge.cellX + 1, 200 - edge.cellY - 5
+    drag(edge, x + 12 * env.StatsProSplitBoardMain.fit, y)
+    check(edge.cellX > nativeX, "a value can move right into the workspace margin")
+    fire(undo, "OnClick")
+    x, y = 12, 194
+    first:GetScript("OnMouseDown")(first, "LeftButton")
+    y = 192
+    board:GetScript("OnUpdate")(board, 0.016)
+    check(not board.IsDragging(), "the row background uses the same drag threshold as a cell")
+    y = 160
+    board:GetScript("OnUpdate")(board, 0.016)
+    local ghost = env.StatsProLayoutRowGhost
+    check(ghost:IsShown() and not ghost:IsMouseEnabled() and ghost.background:GetWidth() == first:GetWidth(),
+        "dragging the row background previews the full row without becoming a mouse target")
+    check(ghost.labels.l:GetText() == first.label:GetText()
+        and ghost.labels[edge == first.handles.v and "v" or "r"]:GetText() == edge.text:GetText(),
+        "the row preview contains both the stat label and its value")
+    local _, _, _, _, previewY = ghost:GetPoint()
+    check(ghost.edge:IsShown() and previewY == -second.boardTop
+        and second.previewShift == -env.StatsProSplitBoardMain.pitch and first:GetAlpha() == 0,
+        "the dragged row docks in the final slot and the adjacent row makes space")
+    x = -10
+    board:GetScript("OnUpdate")(board, 0.016)
+    check(not ghost.edge:IsShown() and second.previewShift == 0 and first:GetAlpha() > 0,
+        "moving outside the board clears the slot preview")
+    x = 12
+    board:GetScript("OnUpdate")(board, 0.016)
+    check(first.rowID == "showStamina", "the row remains in place until the drop")
+    first:GetScript("OnMouseUp")(first, "LeftButton")
+    check(not ghost:IsShown() and first:GetAlpha() == 1, "dropping clears the row preview and restores the source")
+    check(first.rowID == "showItemLevel" and (db.hudLayout or "") == "", "row drag reorders the draft only")
+    fire(undo, "OnClick")
+    check(first.rowID == "showStamina", "Undo restores row order")
+    local nameCell = first.handles.l
+    x, y = nameCell.cellX + 1, 200 - nameCell.cellY - 5
+    drag(nameCell, x, 160)
+    check(first.rowID == "showItemLevel", "dragging the name vertically reorders its row")
+    fire(undo, "OnClick")
+    x, y = nameCell.cellX + 1, 200 - nameCell.cellY - 5
+    -- Mouse release still renames when no board geometry is available to the drag handler.
+    geometryAvailable = false
+    for _ = 1, 2 do
+        nameCell:GetScript("OnMouseDown")(nameCell, "LeftButton")
+        nameCell:GetScript("OnMouseUp")(nameCell, "LeftButton")
+    end
+    geometryAvailable = true
+    local input = env.StatsProSplitName
+    check(input:IsShown(), "double-clicking the name edits it in the same board")
+    input:SetText("|cff000000unsafe")
     fire(input, "OnEnterPressed")
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    local defaultName = model.DecodePanels(db.hudLayout)
-    check(not defaultName.names and mainRow.label:GetText():find("Stamina", 1, true),
-        "clearing a custom name restores the original label")
-    db.hudLayout = nil
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "clear the dedicated cross-panel fixture")
-    replaceViewportHeight(previousViewportHeight)
-    if env.StatsProSplitBoard:IsVisible() then fire(env.StatsProLayoutEditorpreview, "OnClick") end
-    db.isVisible = true
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "enabling the HUD refreshes both render paths")
-    local cellLayout = assert(model.Decode("R:0:6:|showItemLevel.v.16.0g"))
-    local mainBucket, sideBucket = test.routeRenderBlocks(test.buildRenderBlocks(), "split", db, "full", cellLayout)
-    check(not mainBucket.cellLayout and sideBucket.cellLayout, "only the panel with moved cells measures their geometry")
-
-    rowGap:SetValue(2)
-    addon.profileRuntime.activationCount = addon.profileRuntime.activationCount + 1
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    check((db.hudLayout or "") == "" and not env.StatsProLayoutEditorapply:IsEnabled(),
-        "a new profile context invalidates an older draft even if both share a profile")
-    rowGap:SetValue(2)
-    applyWithRenderFailure()
-    check((db.hudLayout or "") == "" and env.StatsProLayoutEditorapply:IsEnabled(),
-        "an unsuccessful render preserves the saved layout and the draft")
-    fire(undo, "OnClick")
-
-    -- In Split mode, changing one panel must leave the other panel's live
-    -- geometry and saved settings alone.
-    fire(alignLeft, "OnClick")
-    rowGap:SetValue(1)
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    fire(env.StatsProLayoutEditorpanel, "OnClick")
-    fire(alignRight, "OnClick")
+    check(input:IsShown(), "markup is rejected")
+    input:SetText("My Stamina")
+    fire(input, "OnEnterPressed")
+    check(first.label:GetText():find("My Stamina", 1, true) and (db.hudLayout or "") == "",
+        "rename is visible before saving")
+    fire(env.StatsProLayoutEditorreset, "OnClick")
+    check(not first.label:GetText():find("My Stamina", 1, true), "Reset Layout restores the default name")
+    columnGap:SetValue(24)
     rowGap:SetValue(3)
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    check(model.Decode(db.hudLayout:match("^[^;]*")).rowGap == 1,
-        "applying the Side gap leaves the saved Main gap intact")
-    local mainLayout, sideLayout = model.DecodePanels(db.hudLayout)
-    check(mainLayout.align == "LEFT" and mainLayout.rowGap == 1
-        and sideLayout.align == "RIGHT" and sideLayout.rowGap == 3,
-        "Main and Side keep independent alignments and gaps after Apply")
-    local split = test.panelVisualState()
-    check(split.mainLabelAlign == "LEFT" and split.sideLabelAlign == "RIGHT",
-        "both live panels render their own label alignment")
-    local sections = env.StatsProSplitSectionHeadersCheck
-    check(sections and sections:IsEnabled(), "Split offers category headings")
-    sections:SetChecked(true)
-    fire(sections, "OnClick")
-    check(db.splitSectionHeaders ~= true, "section headings stay in the draft until Apply")
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    local grouped = test.panelVisualState()
-    check(db.splitSectionHeaders == true and grouped.mainLabelText:find("Character", 1, true)
-        and grouped.sideLabelText:find("Gear", 1, true)
-        and grouped.mainLabelAlign == "LEFT" and grouped.sideLabelAlign == "RIGHT",
-        "category headings appear in both panels with independent alignment")
-    check(first.rowID == nil and env.StatsProLayoutEditorRow2.rowID == "showItemLevel",
-        "the Side editor reserves a row for its category heading")
-    db.labelStyle = "short"
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "refresh grouped panels with short labels")
-    local short = test.panelVisualState()
-    check(not short.mainLabelText:find("—", 1, true) and not short.sideLabelText:find("—", 1, true)
-        and short.mainLabelAlpha > 0 and first.rowID == "showItemLevel"
-        and not short.mainSectionDividers and not short.sideSectionDividers,
-        "Short omits the leading header for a single category on each panel")
-    local sectioned = test.routeRenderBlocks(test.buildRenderBlocks(), "sectioned", db, "short")
-    check(#sectioned.labels == 2 and sectioned.sectionGaps[1] == 2,
-        "Sectioned adds a gap before the second category without a full header row")
-    db.splitItemLevel = false
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "render both categories on one Split panel")
-    local spaced = test.panelVisualState()
-    local divider = spaced.mainSectionDividers and spaced.mainSectionDividers[1]
-    check(divider and divider:IsShown() and #spaced.mainSectionDividers == 1
-        and divider:GetHeight() == 1, "Short draws one thin divider between two categories")
-    local _, _, _, _, dividerY = divider:GetPoint()
-    check(math.abs(dividerY + spaced.mainLastLineH + model.shortSectionGap / 2) < 0.01,
-        "the divider is centered inside the existing gap")
-    db.splitSectionHeaders = false
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "render the same short rows without grouping")
-    local ungrouped = test.panelVisualState()
-    check(math.abs(spaced.mainFrameHeight - ungrouped.mainFrameHeight - 5) < 0.01
-        and spaced.mainLabelAlpha == 0 and ungrouped.mainLabelAlpha > 0 and not divider:IsShown(),
-        "Short inserts exactly a small gap and restores regular columns when disabled")
-    db.splitItemLevel, db.splitSectionHeaders = true, true
-    db.labelStyle = "full"
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "restore full category names")
-    local stamina = { id = "showStamina", block = { sectionKey = "Character" } }
-    local gear = { id = "showItemLevel", block = { sectionKey = "Gear" } }
-    local agility = { id = "secondCharacterStat", block = stamina.block }
-    local groupedRows = model.GroupRows({ stamina, gear, agility })
-    check(groupedRows[1] == stamina and groupedRows[2] == agility and groupedRows[3] == gear,
-        "interleaved custom rows form consistent groups with their own order")
-    local firstStat = forever and "showAgility" or "showMainStat"
-    local critical = forever and "showMeleeCrit" or "showCrit"
-    local hasteStat = forever and "showMeleeHaste" or "showHaste"
-    local groupLayout = model.Default()
-    groupLayout.order = { firstStat, critical, "showStamina", hasteStat, "showRepairCost" }
-    local groupBlocks = {
-        { sectionKey = "Character", splitKey = "splitCharacter", layoutIDs = { firstStat, "showStamina" },
-            labels = { "Primary", "Stamina" }, ratings = { "1", "2" }, values = { "", "" } },
-        { sectionKey = "Offensive", splitKey = "splitOffensive", layoutIDs = { critical, hasteStat },
-            labels = { "Critical Strike", "Haste" }, ratings = { "3", "4" }, values = { "", "" } },
-    }
-    local function visibleRows()
-        return model.CollectRows(groupBlocks, "split", db, false, groupLayout)
-    end
-    local valueOnly = test.routeRenderBlocks(groupBlocks, "split", db, "hidden", groupLayout)
-    check(valueOnly.layoutIDs[1] == firstStat and valueOnly.layoutIDs[2] == "showStamina"
-        and valueOnly.layoutIDs[3] == critical and #valueOnly.labels == 4 and not valueOnly.sectionGaps,
-        "hidden labels preserve group order while suppressing category headings and gaps")
-    local savedOrder = model.Encode(groupLayout)
-    local flatBucket = test.routeRenderBlocks(groupBlocks, "flat", db, "full", groupLayout)
-    local plainSplit = test.routeRenderBlocks(groupBlocks, "split", {}, "full", groupLayout)
-    check(flatBucket.layoutIDs[2] == critical and plainSplit.layoutIDs[2] == critical,
-        "Flat and ungrouped Split keep interleaved rows")
-    local fullSectioned = test.routeRenderBlocks(groupBlocks, "sectioned", db, "full", groupLayout)
-    check(#fullSectioned.labels == 6 and fullSectioned.layoutIDs[3] == "showStamina"
-        and fullSectioned.layoutIDs[5] == critical,
-        "Sectioned displays one full heading per category, even with an interleaved saved order")
-    local shortSectioned = test.routeRenderBlocks(groupBlocks, "sectioned", db, "short", groupLayout)
-    check(#shortSectioned.sectionGaps == 1 and shortSectioned.sectionGaps[1] == 3,
-        "Sectioned Short uses one divider between the two categories")
-    local hiddenSectioned = test.routeRenderBlocks(groupBlocks, "sectioned", db, "hidden", groupLayout)
-    check(hiddenSectioned.layoutIDs[2] == "showStamina" and hiddenSectioned.layoutIDs[3] == critical
-        and #hiddenSectioned.labels == 4 and not hiddenSectioned.sectionGaps,
-        "Sectioned retains category order without visible headings and gaps")
-    check(model.Encode(groupLayout) == savedOrder, "switching display modes does not rewrite saved order")
-    check(model.MoveRow(groupLayout, visibleRows(), firstStat, "showStamina", true, true),
-        "grouped Split supports reordering within a category")
-    local reordered = visibleRows()
-    check(reordered[1].id == "showStamina" and reordered[2].id == firstStat and reordered[3].id == critical,
-        "moving a row within Character does not move Offensive ahead of it")
-    check(not model.MoveRow(groupLayout, reordered, critical, firstStat, false, true),
-        "a category cannot be dropped between another category's rows")
-    check(model.MoveRow(groupLayout, reordered, critical, "showStamina", false, true),
-        "dropping before the first Character row moves the entire Offensive category")
-    reordered = visibleRows()
-    check(reordered[1].id == critical and reordered[2].id == hasteStat
-        and reordered[3].id == "showStamina" and groupLayout.order[5] == "showRepairCost",
-        "category moves preserve the order within each category and keep hidden rows")
-    groupLayout.order = { firstStat, "showStamina", critical, hasteStat }
-    groupBlocks[1].layoutIDs = { "showStamina" }
-    check(model.MoveRow(groupLayout, visibleRows(), critical, "showStamina", false, true),
-        "category order can be changed while one of its rows is hidden")
-    groupBlocks[1].layoutIDs = { firstStat, "showStamina" }
-    reordered = visibleRows()
-    check(reordered[1].id == critical and reordered[3].id == firstStat and reordered[4].id == "showStamina",
-        "re-enabling the hidden row keeps both the category position and the original order within it")
-    sections:SetChecked(false)
-    fire(sections, "OnClick")
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    check(first.rowID == "showItemLevel" and test.panelVisualState().sideLabelText == split.sideLabelText,
-        "disabling category headings restores the plain list")
-    db.displayMode = "flat"
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe() and test.panelVisualState().mainLabelAlign == "LEFT"
-        and not test.panelVisualState().sideShown, "Flat uses the Main layout")
-    db.displayMode = "split"
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe() and test.panelVisualState().sideLabelAlign == "RIGHT",
-        "switching back to Split restores Side")
-    check(env.StatsProSplitBoard:IsVisible(), "the two-panel editor is the default when entering Split")
-    fire(env.StatsProLayoutEditorpreview, "OnClick")
-    check(rowGap:GetValue() == 1, "switching back restores the Main draft")
-    fire(env.StatsProLayoutEditorreset, "OnClick")
-    fire(undo, "OnClick")
-    check(rowGap:GetValue() == 1, "Undo restores only the active panel")
-    fire(env.StatsProLayoutEditorreset, "OnClick")
-    fire(env.StatsProLayoutEditorapply, "OnClick")
-    mainLayout, sideLayout = model.DecodePanels(db.hudLayout)
-    check(mainLayout.rowGap == 0 and sideLayout.rowGap == 3, "Reset Layout affects only the active panel")
-    db.hudLayout = nil
+    check(env.StatsProSplitBoardMain.pitch == 26 and apply:IsEnabled(), "spacing is edited in place")
+    local handle = first.handles.v:IsShown() and first.handles.v or first.handles.r
+    local oldX = handle.cellX
+    local outer = context.scrollFrame
+    local originalWheel = outer:GetScript("OnMouseWheel")
+    local wheelDelta
+    outer:SetScript("OnMouseWheel", function(_, delta) wheelDelta = delta end)
+    handle:GetScript("OnMouseWheel")(handle, -1)
+    check(wheelDelta == -1, "wheel over a cell still scrolls the Layout tab")
+    outer:SetScript("OnMouseWheel", originalWheel)
+    x, y = handle.cellX + 1, 200 - handle.cellY - 5
+    drag(handle, -10, y)
+    check(handle.cellX == oldX, "dropping outside the panel keeps the original cell slot")
+    x, y = handle.cellX + 1, 200 - handle.cellY - 5
+    drag(handle, x - 16 * env.StatsProSplitBoardMain.fit, y)
+    check(handle.cellX < oldX, "dragging an individual value snaps it into a valid open slot")
+    local update = addon.RunUpdateStatsSafe
+    addon.RunUpdateStatsSafe = function() return false end
+    fire(apply, "OnClick")
+    addon.RunUpdateStatsSafe = update
+    check((db.hudLayout or "") == "" and apply:IsEnabled(), "failed Apply keeps saved settings and the draft")
+    combat = true
+    fire(apply, "OnClick")
+    check((db.hudLayout or "") == "", "Apply cannot write in combat")
+    combat = false
+    fire(apply, "OnClick")
+    local saved = assert(addon.hudLayout.DecodePanels(db.hudLayout))
+    local slot = handle == first.handles.v and "v" or "r"
+    check(saved.rowGap == 3 and saved.columnGap == 24 and saved.cells.showStamina[slot].x == -16,
+        "Apply persists spacing and the snapped cell offset")
+    check(board:IsVisible() and not apply:IsEnabled(), "Apply stays in the same editor")
 
-    local oldStat = db[firstStat]
-    local oldSpec = env.C_SpecializationInfo
-    if not forever then
-        env.C_SpecializationInfo = {
-            GetSpecialization = function() return 1 end,
-            GetSpecializationInfo = function() return 71, "Arms", nil, nil, "DAMAGER", 1 end,
-        }
-    end
-    db[firstStat], db.splitItemLevel, db.splitSectionHeaders, db.labelStyle = true, false, true, "short"
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "open the grouped Short drag fixture")
-    local third = env.StatsProLayoutEditorRow3
-    check(first.rowID == firstStat and second.rowID == "showStamina" and third.rowID == "showItemLevel",
-        "the editor shows two Character rows above Gear")
-    x, y = 5, 200 + select(5, second:GetPoint()) - 3
-    beginDrag(third)
-    check(not marker:IsShown(), "the editor does not mark a drop inside another category")
-    fire(third, "OnDragStop")
-    check(not env.StatsProLayoutEditorapply:IsEnabled(), "the invalid drop leaves the draft unchanged")
-    x, y = 5, 197
-    beginDrag(third)
-    check(marker:IsShown(), "the first row is a valid boundary for a category move")
-    fire(third, "OnDragStop")
-    check(first.rowID == "showItemLevel" and second.rowID == firstStat and third.rowID == "showStamina",
-        "the preview applies the category move in the indicated position")
+    context.layoutDraft:Set("displayMode", "split")
+    check(env.StatsProLayoutCategories:IsVisible() and env.StatsProSplitBoardSide:IsVisible(),
+        "Split adds its panel and category controls in place")
+    check(countPreviewMeasurements() == 2, "Split measures both visible panels")
+    local right = env.StatsProSplitBoardSideRow1
+    context.layoutDraft:Set("displayMode", "flat")
+    check(countPreviewMeasurements() == 1 and not right:IsShown() and not right.handles.l:IsShown()
+        and right.rowID == nil, "Flat clears pooled side rows without measuring them")
+    context.layoutDraft:Set("displayMode", "split")
+    check(right:IsVisible() and right.rowID == "showItemLevel" and countPreviewMeasurements() == 2,
+        "returning to Split remeasures and restores the side rows")
+    x, y = 5, 165
+    drag(first, 260, 174)
+    check(right.rowID == "showStamina" and not first:IsShown(), "a row can be assigned to the side by dragging")
     fire(undo, "OnClick")
-    db.displayMode = "sectioned"
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe() and first.rowID == firstStat and third.rowID == "showItemLevel",
-        "switching to Sectioned preserves the unmodified category order")
-    x, y = 5, 200 + select(5, second:GetPoint()) - 3
-    beginDrag(third)
-    check(not marker:IsShown(), "Sectioned rejects a drop inside another category")
-    fire(third, "OnDragStop")
-    check(not env.StatsProLayoutEditorapply:IsEnabled(), "the invalid Sectioned drop leaves the draft unchanged")
-    x, y = 5, 197
-    beginDrag(third)
-    check(marker:IsShown(), "Sectioned marks a valid category boundary")
-    fire(third, "OnDragStop")
-    check(first.rowID == "showItemLevel" and second.rowID == firstStat and third.rowID == "showStamina",
-        "the Sectioned editor moves the category at the indicated position")
+    check(first:IsShown() and right.rowID == "showItemLevel", "Undo restores both panels after moving a row")
+    local splitName = first.handles.l
+    x, y = splitName.cellX + 1, 200 - splitName.cellY - 5
+    drag(splitName, 260, 174)
+    check(right.rowID == "showStamina" and not first:IsShown(), "dragging a name across Split moves its row")
     fire(undo, "OnClick")
-    env.C_SpecializationInfo = oldSpec
-    db[firstStat], db.splitItemLevel, db.splitSectionHeaders, db.labelStyle = oldStat, true, false, "full"
-
-    db.displayMode, db.showRepairCost = "flat", true
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "repair can be displayed")
-    local blocks = test.buildRenderBlocks()
-    local repair = blocks[#blocks]
-    check(repair.repairStr ~= "", "repair has a dedicated payload")
-    local repairCoin = env.StatsProLayoutEditorRow3V
-    check(repairCoin.rowID == "showRepairCost", "repair coin is the final editor value")
-    clickCell(repairCoin)
-    check(not alignLeft:IsEnabled() and not center:IsEnabled() and not alignRight:IsEnabled(),
-        "selecting the repair coin does not align an unrelated column")
-    clickCell(env.StatsProLayoutEditorRow1L)
-    check(alignLeft:IsEnabled() and center:IsEnabled() and alignRight:IsEnabled(),
-        "selecting a stat enables its alignment controls")
-    local custom = assert(model.Decode("R:2:6:showStamina,showRepairCost,showItemLevel"))
-    local bucket = test.routeRenderBlocks(blocks, "flat", {}, "full", custom)
-    check(#bucket.labels == 3 and bucket.repairIndex == 2 and bucket.targetRows[2] == false,
-        "inline repair occupies a reserved line with no stat tooltip")
-    check(bucket.repairStr == repair.repairStr and bucket.repairLabelStr == repair.repairLabelStr,
-        "moving repair preserves its separate coin and label payloads")
-    db.hudLayout = model.Encode(custom)
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "custom repair layout renders through the HUD")
-    local repairVisual = test.panelVisualState()
-    check(repairVisual.mainRepairShown and repairVisual.mainRepairPoints[1][5] == -repairVisual.mainLastLineH,
-        "repair anchors to its moved row at the selected row spacing")
-    env.__prints = {}
-    env.SlashCmdList.STATSPRO("debug bucket")
-    check(table.concat(env.__prints, "\n"):find("bucket: main L=3 R=3 V=3 parity=true", 1, true) ~= nil,
-        "the bucket diagnostic includes the inline repair row reserved by the saved HUD layout")
-    local transfer = addon.profileTransfer
-    local previousCode = assert(transfer.Serialize("Previous layout", {}, { layout = true }))
-    local payload = assert(transfer.Base64Decode(previousCode:match("^[^:]+:[^:]+:(.+)$")))
-    local legacyPayload = payload:gsub("\nhudLayout=[^\n]*", "")
-    local legacyCode = transfer.prefix .. transfer.Adler32(legacyPayload) .. ":" .. transfer.Base64Encode(legacyPayload)
-    local previousLayout = assert(transfer.Parse(legacyCode))
-    local keptLayout = assert(transfer.BuildImportedSettings(db, previousLayout, { layout = true }))
-    check(keptLayout.hudLayout == db.hudLayout, "a layout code with no custom field preserves the destination layout")
-
-    db.hudLayout, db.labelStyle, db.showRepairCost = nil, "hidden", false
-    db.showRating, db.showPercentage = false, true
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "hidden-label mode refreshes the grid")
-    local ghostLabel = env.StatsProLayoutEditorRow1L.region
-    local numericHandle = env.StatsProLayoutEditorRow1V
-    local ghostRight = xOffset(ghostLabel) + ghostLabel:GetWidth()
-    check(ghostLabel:GetText():find("Stamina", 1, true) and numericHandle:IsShown()
-        and ghostRight + 2 <= numericHandle.hitLeft,
-        "an editor-only hidden-label caption has space before the value")
-    check(numericHandle.contentLeft > ghostRight and grid:GetWidth() <= editor:GetWidth(),
-        "the ghost captions stay outside the draggable area and inside the grid")
-    hiddenCaptionSample.GetUnboundedStringWidth = function() return editor:GetWidth() * 2 end
-    env.StatsProDB.account.forceLocale = "deDE"
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe(), "localized hidden-label captions refresh")
-    ghostRight = xOffset(ghostLabel) + ghostLabel:GetWidth()
-    check(ghostLabel:GetText():find("Ausdauer", 1, true)
-        and ghostLabel:GetWidth() <= math.floor(editor:GetWidth() * 0.4)
-        and ghostRight + 2 <= numericHandle.hitLeft and grid:GetWidth() <= editor:GetWidth(),
-        "a long translated caption stays in its capped column and does not expand the grid")
-    local compactHudWidth = test.panelVisualState().mainFrameWidth
-    local ghostGridWidth = grid:GetWidth()
-    fire(env.StatsProLayoutEditorpreview, "OnClick")
-    check(not first:IsShown() and grid:GetWidth() < ghostGridWidth
-        and not previewLabel:GetText():find("Ausdauer", 1, true)
-        and test.panelVisualState().mainFrameWidth == compactHudWidth,
-        "HUD Preview stays compact and does not display editor-only captions")
-    env.StatsProDB.account.forceLocale = "enUS"
-    db.showStamina, db.showItemLevel = false, false
-    test.cacheSettings()
-    check(addon:RunUpdateStatsSafe() and not env.StatsProLayoutHUDPreview:IsShown(),
-        "single-panel preview reflects a HUD with all its rows disabled")
-    local foundEmptyMessage = false
-    for _, caption in ipairs(editorCaptions) do
-        if caption:IsShown() and caption:GetText() == "No visible stats in this panel." then
-            foundEmptyMessage = caption:GetParent() == grid and select(3, caption:GetPoint()) == -16
-            break
-        end
-    end
-    check(foundEmptyMessage, "an empty single-panel preview explains why the HUD has no rows")
+    local sideValue = right.handles.v:IsShown() and right.handles.v or right.handles.r
+    x, y = env.StatsProSplitBoardSide.x + sideValue.cellX + 1, 200 - sideValue.cellY - 5
+    sideValue:GetScript("OnMouseDown")(sideValue, "LeftButton")
+    sideValue:GetScript("OnMouseUp")(sideValue, "LeftButton")
+    fire(env.StatsProLayoutEditoralignValueCenter, "OnClick")
+    rowGap:SetValue(6)
+    fire(apply, "OnClick")
+    local mainLayout, sideLayout = addon.hudLayout.DecodePanels(db.hudLayout)
+    check(db.displayMode == "split" and mainLayout.rowGap == 3 and sideLayout.rowGap == 6,
+        "spacing belongs to the panel selected on the board")
+    check(addon.hudLayout.ColumnAlignment(sideLayout, sideValue == right.handles.v and "v" or "r") == "CENTER",
+        "alignment applies to the selected column of the selected panel")
+    rowGap:SetValue(7)
+    fire(cancel, "OnClick")
+    check(rowGap:GetValue() == 6 and not apply:IsEnabled(), "Cancel restores the committed draft in place")
+    rowGap:SetValue(8)
+    addon.profileRuntime.activationCount = addon.profileRuntime.activationCount + 1
+    fire(apply, "OnClick")
+    check(not apply:IsEnabled() and addon.hudLayout.DecodePanels(db.hudLayout).rowGap == 3,
+        "an older profile draft cannot write after context changes")
 end
 
 for _, forever in ipairs({ false, true }) do
@@ -2069,23 +1387,26 @@ for _, forever in ipairs({ false, true }) do
     addon:OpenConfigMenu()
     local context = addon.settingsUI.context
     context.switchToTab(2)
-    local grid = env.StatsProLayoutEditorGrid
     context.scrollFrame.GetTop = function() return 200 end
     context.scrollFrame.GetHeight = function() return 200 end
-    grid.GetEffectiveScale = function() return 1 end
-    grid.GetLeft = function() return 0 end
-    grid.GetTop = function() return 200 end
+    local rowBoard = env.StatsProSplitBoard
+    rowBoard.GetTop, rowBoard.GetLeft, rowBoard.GetEffectiveScale = function() return 200 end, function() return 0 end, function() return 1 end
     local stat, repair = env.StatsProSplitBoardMainRow1, env.StatsProSplitBoardMainRow2
     check(stat.rowID == "showStamina" and repair.rowID == "showRepairCost",
         "the main board has a stat and a repair row")
     check(stat.rating:GetText() == "" and stat.value:GetText() ~= "" and stat.value.justifyH == "LEFT",
         "percentage-only content uses the Values alignment in the Split board")
     check(repair.value.justifyH == "RIGHT", "the repair amount matches its fixed right-aligned HUD column")
-    x, y = stat.valueStart + 2, 165
-    fire(stat, "OnClick")
-    fire(env.StatsProLayoutEditoralignCenter, "OnClick")
-    check(stat.value.justifyH == "CENTER" and repair.value.justifyH == "RIGHT",
-        "aligning a stat's numeric content leaves the repair amount in place")
+    local value = stat.handles.v
+    x, y = value.cellX + 1, 200 - value.cellY - 5
+    value:GetScript("OnMouseDown")(value, "LeftButton")
+    value:GetScript("OnMouseUp")(value, "LeftButton")
+    fire(env.StatsProLayoutEditoralignValueCenter, "OnClick")
+    check(stat.value.justifyH == "CENTER" and stat.label.justifyH == "RIGHT" and repair.value.justifyH == "RIGHT",
+        "aligning a stat's numeric content leaves labels and the repair amount in place")
+    fire(env.StatsProLayoutEditoralignLeft, "OnClick")
+    check(stat.label.justifyH == "LEFT" and stat.value.justifyH == "CENTER",
+        "the separate label controls work while a number is selected")
     fire(env.StatsProLayoutEditorapply, "OnClick")
     local layout = assert(addon.hudLayout.DecodePanels(db.hudLayout))
     local regions = test.panelFontState().mainFontRegions

@@ -95,7 +95,7 @@ for _, forever in ipairs({ false, true }) do
         "viewing Split without edits does not change how a legacy layout is saved in Flat")
     displayMode("split")
     changeRowGap(8)
-    local sideButton = env.StatsProLayoutEditorpanel
+    local sideButton = env.StatsProSplitBoardSide.titleButton
     sideButton.scripts.OnClick(sideButton)
     changeRowGap(8)
     addon:OpenConfigMenu()

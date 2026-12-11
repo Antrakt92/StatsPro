@@ -118,6 +118,7 @@ function Get-StatsProPackageFileContract {
         "StatsPro/StatsPro_FontsUI.lua",
         "StatsPro/StatsPro_Fonts.lua",
         "StatsPro/StatsPro_ArchonTargets.lua",
+        "StatsPro/StatsPro_Layout.lua",
         "StatsPro/textures/logo.png",
         "StatsPro/textures/font-star-filled.tga",
         "StatsPro/textures/font-star-outline.tga",
@@ -125,7 +126,6 @@ function Get-StatsProPackageFileContract {
         "StatsPro/libs/CallbackHandler-1.0/CallbackHandler-1.0.lua",
         "StatsPro/libs/LibSharedMedia-3.0/LibSharedMedia-3.0.lua"
     )
-    $requiredFiles += @(Get-StatsProBundledFontFiles | ForEach-Object { "StatsPro/$_" })
     $binaryFiles = @($requiredFiles | Where-Object { $_ -match '\.(png|tga|ttf|otf)$' })
     $textFiles = @($requiredFiles | Where-Object { $_ -notin $binaryFiles })
     return [pscustomobject]@{
@@ -988,15 +988,9 @@ function Invoke-SelfTest {
         Assert-ThrowsMatch "obsolete language artwork rejected" {
             Assert-StatsProPackageEntries -Entries @($packageContract.RequiredFiles + "StatsPro/textures/language-flags.tga")
         } "language-flags\.tga"
-        foreach ($fontFile in @(Get-StatsProBundledFontFiles)) {
-            $contractPath = "StatsPro/$fontFile"
-            if ($fontFile -match '\.(ttf|otf)$' -and $contractPath -in $packageContract.TextFiles) {
-                throw "Bundled font must be treated as binary: $fontFile"
-            }
-            Assert-ThrowsMatch "missing bundled font material $fontFile rejected" {
-                Assert-StatsProPackageEntries -Entries @($packageContract.RequiredFiles | Where-Object { $_ -cne $contractPath })
-            } ([regex]::Escape($contractPath))
-        }
+        Assert-ThrowsMatch "redundant font payload rejected" {
+            Assert-StatsProPackageEntries -Entries @($packageContract.RequiredFiles + "StatsPro/fonts/AntraktUISans.ttf")
+        } 'AntraktUISans[.]ttf'
         Assert-ThrowsMatch "unsafe zip path rejected" {
             [void](Normalize-StatsProZipEntryPath "StatsPro/../evil.lua")
         } "unsafe"
@@ -1281,7 +1275,7 @@ function Invoke-SelfTest {
                 "LICENSE",
                 "LICENSES/CallbackHandler-1.0-BSD-2-Clause.txt",
                 "LICENSES/LibSharedMedia-3.0-LGPL-2.1.txt"
-            ) + @(Get-StatsProBundledFontFiles | Where-Object { $_ -like 'fonts/licenses/*' })) {
+            )) {
                 $mutationPath = Join-Path $mutationRoot ($relativeMutationPath -replace "/", [System.IO.Path]::DirectorySeparatorChar)
                 $originalBytes = [System.IO.File]::ReadAllBytes($mutationPath)
                 [System.IO.File]::AppendAllText($mutationPath, "`nmutation", [System.Text.UTF8Encoding]::new($false))
@@ -1291,7 +1285,7 @@ function Invoke-SelfTest {
                 [System.IO.File]::WriteAllBytes($mutationPath, $originalBytes)
             }
 
-            foreach ($binaryName in @("textures/logo.png", "textures/font-star-filled.tga", "textures/font-star-outline.tga") + @(Get-StatsProBundledFontFiles | Where-Object { $_ -match '\.(ttf|otf)$' })) {
+            foreach ($binaryName in @("textures/logo.png", "textures/font-star-filled.tga", "textures/font-star-outline.tga")) {
                 $binaryPath = Join-Path $mutationRoot $binaryName
                 $originalBytes = [System.IO.File]::ReadAllBytes($binaryPath)
                 if ($originalBytes.Length -eq 0) { throw "Self-test binary fixture is empty: $binaryName" }
@@ -1387,7 +1381,7 @@ function Invoke-SelfTest {
                 Copy-Item -LiteralPath $licenseSource -Destination $licenseTarget
             }
         }
-        foreach ($relative in @("AntraktFontCatalog.lua", "AntraktFontNotice.lua") + @(Get-StatsProBundledFontFiles)) {
+        foreach ($relative in @("AntraktFontCatalog.lua", "AntraktFontNotice.lua")) {
             $destination = Join-Path $noticeRoot $relative
             New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
             Copy-Item -LiteralPath (Join-Path $sourceRoot $relative) -Destination $destination
@@ -1448,6 +1442,10 @@ function Invoke-SelfTest {
                 "StatsPro/libs/LibSharedMedia-3.0/LibSharedMedia-3.0.lua"
             )
         } "THIRD-PARTY-NOTICES"
+        Assert-ThrowsMatch "missing Layout runtime rejected" {
+            $required = (Get-StatsProPackageFileContract).RequiredFiles
+            Assert-StatsProPackageEntries -Entries @($required | Where-Object { $_ -cne "StatsPro/StatsPro_Layout.lua" })
+        } "StatsPro_Layout\.lua"
         foreach ($licenseFile in @($noticeRequirements | Where-Object { -not [string]::IsNullOrWhiteSpace($_.LicenseFile) } | ForEach-Object { "StatsPro/$($_.LicenseFile)" })) {
             Assert-ThrowsMatch "missing packaged license entry rejected" {
                 Assert-StatsProPackageEntries -Entries @((Get-StatsProPackageFileContract).RequiredFiles | Where-Object { $_ -ne $licenseFile })

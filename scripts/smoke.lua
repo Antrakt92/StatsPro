@@ -1374,10 +1374,15 @@ local function loadStatsPro(locale, opts)
         setfenv(portable, env)
         portable("StatsPro", addon)
     end
-    if opts and opts.bundledFonts then
+    if opts and (opts.bundledFonts or opts.sharedBaseline) then
         env.AntraktFonts = { GetCatalog = function()
-            return { formatMajor = 1, catalogRevision = addon.AntraktFontCatalog.catalogRevision,
-                fonts = addon.AntraktFontCatalog.fonts }
+            local snapshot = addon.AntraktFontCatalog
+            local baseline = {}
+            for key, value in pairs(snapshot.baseline) do baseline[key] = value end
+            baseline.path = "Interface\\AddOns\\AntraktFonts\\fonts\\" .. baseline.file
+            baseline.kana = true
+            return { formatMajor = 1, catalogRevision = snapshot.catalogRevision,
+                fonts = snapshot.fonts, baseline = baseline }
         end }
     end
     if opts and opts.sharedProvider then env.AntraktFonts = opts.sharedProvider end
@@ -1399,6 +1404,7 @@ local function loadStatsPro(locale, opts)
         setfenv(foreverChunk, env)
         foreverChunk("StatsPro", addon)
     end
+    setfenv(assert(loadfile("StatsPro_Layout.lua")), env)("StatsPro", addon)
     local chunk, loadErr = loadfile("StatsPro.lua")
     if not chunk then error(loadErr, 0) end
     setfenv(chunk, env)
@@ -13130,6 +13136,7 @@ do
                 font = options.missingPreferred and cjkPath or (options.custom and customPath or latinPath),
                 isVisible = options.visible == true },
             lsmFonts = fonts,
+            sharedBaseline = true,
             inCombatLockdown = function() return state.combat end,
             setFontResult = function(frame, font, size, flags)
                 if missingClientFonts[font] then error("fixture: unavailable client font") end
@@ -15228,10 +15235,9 @@ do
         eq(prefix .. ".swatch_count", counts.swatch, 18)
         eq(prefix .. ".slider_count", counts.slider, 7)
         eq(prefix .. ".dropdown_count", counts.dropdown, 6)
-        eq(prefix .. ".button_count", counts.button, 37)
+        eq(prefix .. ".button_count", counts.button, 35)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
-        for _, name in ipairs({ "undo", "reset", "apply", "cancel", "preview", "mainPanel", "panel",
-                "categories", "boardUndo", "alignLeft", "alignCenter", "alignRight" }) do
+        for _, name in ipairs({ "undo", "reset", "apply", "cancel" }) do
             local control = localeEnv["StatsProLayoutEditor" .. name]
             check(prefix .. ".layout_label_fit." .. name,
                 control.statsProText:GetStringWidth() <= control:GetWidth() - 12,
@@ -15379,8 +15385,13 @@ do
                         frame.statsProTooltipProvider(frame), frame.statsProText:GetText())
                 end
             elseif kind == "button" and frame.statsProText then
-                check(prefix .. ".button_nonempty." .. index,
-                    frame.statsProText:GetText() ~= "")
+                local name = frame:GetName() or ""
+                if name:match("^StatsProLayoutEditoralign") then
+                    local title = frame.statsProTooltipProvider(frame)
+                    check(prefix .. ".alignment_tooltip." .. index, type(title) == "string" and title ~= "")
+                else
+                    check(prefix .. ".button_nonempty." .. index, frame.statsProText:GetText() ~= "")
+                end
                 eq(prefix .. ".button_one_line." .. index,
                     frame.statsProText.maxLines, 1)
                 eq(prefix .. ".button_no_wrap." .. index,

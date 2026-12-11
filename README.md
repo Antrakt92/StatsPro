@@ -69,11 +69,10 @@ at the top of the **Stats** tab. Search by a stat name or an abbreviation like
 
 ### Shared fonts
 
-Both builds include a compact multilingual baseline and support the optional
-[Antrakt Fonts](https://github.com/Antrakt92/AntraktFonts) collection through LibSharedMedia. The collection is shared by
-compatible addons and updates independently, so routine StatsPro updates no longer
-download the whole collection again. StatsPro works without it; open
-**Appearance → Font** for collection details and available download links.
+Both builds use [Antrakt Fonts](https://github.com/Antrakt92/AntraktFonts) for
+Antrakt UI Sans and the additional font collection. Install a build that includes
+Antrakt UI Sans for the same client. If the collection is unavailable, StatsPro
+uses the available game fonts. Open **Appearance → Font** for collection details.
 New CurseForge files declare the collection as a required installation dependency.
 Delivery depends on a matching file and your client channel settings; an already
 installed package can remain disabled. For manual installation, download the

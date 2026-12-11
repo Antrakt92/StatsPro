@@ -6,21 +6,11 @@ local function check(ok, message)
     assert(ok, message)
 end
 
-local function sourcePath(path)
-    return (path:gsub("^Interface\\AddOns\\StatsPro\\", ""):gsub("\\", "/"))
-end
-
-local function exists(path)
-    local file = io.open(sourcePath(path), "rb")
-    if file then file:close(); return true end
-    return false
-end
-
 -- Inspect the actual binary tables so catalog flags cannot promise missing glyphs.
 local inspected = {}
 local function inspectFont(path)
     if inspected[path] then return inspected[path] end
-    local file = assert(io.open(sourcePath(path), "rb"))
+    local file = assert(io.open(path, "rb"))
     local data = file:read("*a")
     file:close()
     local function uint(offset, size)
@@ -111,37 +101,39 @@ end
 
 local fixtures = assert(loadfile("scripts/smoke.lua"))("fixtures")
 local snapshot = assert(loadfile("AntraktFontCatalog.lua"))()
-local baseline = "Interface\\AddOns\\StatsPro\\fonts\\" .. snapshot.baseline.file
-local codes = {}
-local function collect(value)
-    if type(value) == "table" then for _, child in pairs(value) do collect(child) end
-    elseif type(value) == "string" then
-        local index = 1
-        while index <= #value do
-            local code = value:byte(index)
-            local count = code < 128 and 1 or code < 224 and 2 or code < 240 and 3 or 4
-            if count > 1 then
-                code = code % (2 ^ (7 - count))
-                for offset = 1, count - 1 do code = code * 64 + value:byte(index + offset) % 64 end
+local baseline = arg and arg[1]
+if baseline then
+    local codes = {}
+    local function collect(value)
+        if type(value) == "table" then for _, child in pairs(value) do collect(child) end
+        elseif type(value) == "string" then
+            local index = 1
+            while index <= #value do
+                local code = value:byte(index)
+                local count = code < 128 and 1 or code < 224 and 2 or code < 240 and 3 or 4
+                if count > 1 then
+                    code = code % (2 ^ (7 - count))
+                    for offset = 1, count - 1 do code = code * 64 + value:byte(index + offset) % 64 end
+                end
+                if code >= 32 then codes[code] = true end
+                index = index + count
             end
-            if code >= 32 then codes[code] = true end
-            index = index + count
         end
     end
+    for _, forever in ipairs({false, true}) do
+        local _, _, test = fixtures.loadStatsPro("enUS", {forever=forever})
+        collect(test.registrySnapshot().labelsByLocale)
+    end
+    collect(snapshot.messages)
+    for _, path in ipairs({"StatsPro.lua", "StatsPro_Forever.lua", "StatsPro_Fonts.lua", "StatsPro_FontsUI.lua", "AntraktFontCatalog.lua", "AntraktFontNotice.lua"}) do
+        local file = assert(io.open(path, "rb"))
+        collect(file:read("*a"))
+        file:close()
+    end
+    for code in pairs(codes) do check(inspectFont(baseline).hasGlyph(code), "baseline covers actual UI codepoint " .. code) end
+    for code = 0xAC00, 0xD7A3 do check(inspectFont(baseline).hasGlyph(code), "baseline supports complete modern Hangul") end
+    check(inspectFont(baseline).cyrillic, "baseline supports the Russian alphabet")
 end
-for _, forever in ipairs({false, true}) do
-    local _, _, test = fixtures.loadStatsPro("enUS", {forever=forever})
-    collect(test.registrySnapshot().labelsByLocale)
-end
-collect(snapshot.messages)
-for _, path in ipairs({"StatsPro.lua", "StatsPro_Forever.lua", "StatsPro_Fonts.lua", "StatsPro_FontsUI.lua", "AntraktFontCatalog.lua", "AntraktFontNotice.lua"}) do
-    local file = assert(io.open(path, "rb"))
-    collect(file:read("*a"))
-    file:close()
-end
-for code in pairs(codes) do check(inspectFont(baseline).hasGlyph(code), "baseline covers actual UI codepoint " .. code) end
-for code = 0xAC00, 0xD7A3 do check(inspectFont(baseline).hasGlyph(code), "baseline supports complete modern Hangul") end
-check(inspectFont(baseline).cyrillic, "baseline supports the Russian alphabet")
 local function selectLanguage(env, locale)
     local dropdown = env.StatsProLanguageDropdown
     dropdown.dropdownInit()

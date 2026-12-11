@@ -36,4 +36,5 @@ AntraktFontNotice.lua
 StatsPro_Fonts.lua
 StatsPro_FontsUI.lua
 StatsPro_Forever.lua
+StatsPro_Layout.lua
 StatsPro.lua

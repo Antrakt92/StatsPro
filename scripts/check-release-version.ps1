@@ -201,6 +201,10 @@ function Get-CommitRecordsSinceTag {
                 if ($commit -ceq "cd6c45196b2a33da766f026c65bf0d7c29ae9844") {
                     $message = "fix: $message"
                 }
+                # Classify the reviewed README link removal by its immutable commit ID.
+                elseif ($commit -ceq "5f7c271c0b0911c66774f7a5936a2669611d39b5") {
+                    $message = "docs: $message"
+                }
                 $message
             }
     )

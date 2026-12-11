@@ -187,21 +187,19 @@ off disables its individual controls while keeping your selections.
 - **Sectioned:** rows grouped under category headings.
 - **Split:** two independently movable panels, with selected groups on each.
 
-Open **Layout** and choose a **Display Mode** at the top. In **Split**, drag a
-stat row to reorder it or move it directly to the other panel. Click a name,
-rating, or value to align that column on the selected panel. Double-click a name
-to edit it, then press Enter. Clear the name and press Enter to restore the
-default label. Custom names travel with their stats.
+Open **Layout** and choose a **Display Mode** at the top. Drag a row by its name
+or background to reorder it. The editor previews the drop position before you
+release the mouse. In **Split**, you can also drag a row directly to the other
+panel.
 
-Open **Fine positioning** in Split for individual cell positions, gaps, and
-category placement. In Flat or Sectioned, the grid is already open. Drag its left grip to
-reorder rows or drag a cell to move it. Select a label, rating, or value to align
-that column with **Left**, **Center**, or **Right**.
+Drag a numeric cell sideways to reposition it. Use the alignment buttons above
+the columns to align names or values for the active panel. Double-click a name
+and press Enter to save it in the draft. Clear the name and press Enter to restore
+the default label.
 
-**Undo** reverses recent row moves in the two-panel view or edits to the active
-grid in Fine positioning. **Reset Layout** restores the active grid's defaults.
-**Apply** and **Cancel** stay visible while you scroll. Apply saves the mode,
-placements and grid edits together. Cancel or closing Settings discards the draft.
+Use the gap sliders to adjust spacing. **Undo** reverses the latest edit, and
+**Reset Layout** restores the grid defaults. **Apply** saves the mode and layout
+together. **Cancel** or closing Settings discards the draft.
 
 Panels resize to fit their rows, with rating and percentage columns aligned.
 Fresh and reset panels have a transparent background; add a darker backing in

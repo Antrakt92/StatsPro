@@ -34,56 +34,7 @@ if ($Mode -eq 'Verify') { throw 'Verify is supported only with -ForeverBeta.' }
 . (Join-Path $PSScriptRoot "release-check-contract.ps1")
 . (Join-Path $PSScriptRoot "release-tag-contract.ps1")
 . (Join-Path $PSScriptRoot 'flavor-release-contract.ps1')
-
-function Format-NativeArgument {
-    param([AllowNull()][string]$Argument)
-
-    if ($null -eq $Argument -or $Argument -eq "") {
-        return '""'
-    }
-    if ($Argument -notmatch '[\s"]') {
-        return $Argument
-    }
-
-    $slash = [string][char]92
-    $builder = [System.Text.StringBuilder]::new()
-    [void]$builder.Append('"')
-    $pendingSlashes = 0
-    foreach ($char in $Argument.ToCharArray()) {
-        if ($char -eq [char]92) {
-            $pendingSlashes++
-            continue
-        }
-        if ($char -eq '"') {
-            if ($pendingSlashes -gt 0) {
-                [void]$builder.Append($slash * ($pendingSlashes * 2))
-                $pendingSlashes = 0
-            }
-            [void]$builder.Append($slash)
-            [void]$builder.Append('"')
-            continue
-        }
-        if ($pendingSlashes -gt 0) {
-            [void]$builder.Append($slash * $pendingSlashes)
-            $pendingSlashes = 0
-        }
-        [void]$builder.Append($char)
-    }
-    if ($pendingSlashes -gt 0) {
-        [void]$builder.Append($slash * ($pendingSlashes * 2))
-    }
-    [void]$builder.Append('"')
-    return $builder.ToString()
-}
-
-function Split-NativeOutput {
-    param([AllowNull()][string]$Text)
-
-    if ([string]::IsNullOrEmpty($Text)) {
-        return @()
-    }
-    return @($Text -split "\r?\n" | Where-Object { $_ -ne "" })
-}
+. (Join-Path $PSScriptRoot "native-process.ps1")
 
 function Get-DeadlineRemainingMilliseconds {
     param(
@@ -907,7 +858,7 @@ function Invoke-NativeCapture {
         $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
         $startInfo.FileName = $effectiveFilePath
         $startInfo.WorkingDirectory = $WorkingDirectory
-        $startInfo.Arguments = (@($effectiveArguments) | ForEach-Object { Format-NativeArgument $_ }) -join " "
+        $startInfo.Arguments = (@($effectiveArguments) | ForEach-Object { Format-StatsProNativeArgument $_ }) -join " "
         $startInfo.UseShellExecute = $false
         $startInfo.RedirectStandardOutput = $true
         $startInfo.RedirectStandardError = $true
@@ -987,8 +938,8 @@ function Invoke-NativeCapture {
                 -StdErrTask $stderrTask
         }
 
-        $stdout = Split-NativeOutput $stdoutTask.Result
-        $stderr = Split-NativeOutput $stderrTask.Result
+        $stdout = Split-StatsProNativeOutput $stdoutTask.Result
+        $stderr = Split-StatsProNativeOutput $stderrTask.Result
         return @{
             ExitCode = $process.ExitCode
             StdOut   = $stdout
@@ -1117,7 +1068,7 @@ param([string]$SentinelPath)
         $rootRaceInfo.FileName = $powerShellPath
         $rootRaceInfo.Arguments = (@(
             "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 300"
-        ) | ForEach-Object { Format-NativeArgument $_ }) -join " "
+        ) | ForEach-Object { Format-StatsProNativeArgument $_ }) -join " "
         $rootRaceInfo.UseShellExecute = $false
         $rootRaceInfo.CreateNoWindow = $true
         $rootRaceProcess = [System.Diagnostics.Process]::new()

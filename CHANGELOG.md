@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.30.1 - 11-Dec-2026 — Settings scrolling and Archon targets
+
+- Fixed Settings scrolling when changing the HUD layout, previewing presets, or filtering stats. Centered the text in dropdown fields.
+- Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.
+
 ## 1.30.0 - 10-Dec-2026 — Split HUD editor and Settings
 
 ### HUD layout and Settings

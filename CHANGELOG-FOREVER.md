@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.32.0 - 11-Dec-2026 — Direct HUD layout editing
+
+- Edit the HUD directly in Layout. Grab a row by its name or background and see exactly where it will land before releasing it. Move rows between panels in Split mode and position numeric cells independently.
+- Align names and values with controls above their columns. Fixed mouse input over the grid so dragging and double-click renaming work in the game client.
+- Keep the Layout scroll position stable and center text in dropdown fields.
+- Use Antrakt UI Sans from Antrakt Fonts. Existing selections retain their font identity, and StatsPro falls back to game fonts when the collection is unavailable.
+- Skip measuring the hidden side panel in single-panel layouts.
+
 ## 1.31.0 - 10-Dec-2026 — Split HUD editor and Settings
 
 ### HUD layout and Settings

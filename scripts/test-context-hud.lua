@@ -95,6 +95,32 @@ for _, forever in ipairs({ false, true }) do
     click(env.StatsProLayoutEditorcancel)
     assert(not route:IsDirty() and db.contextOpacity == nil and db.contextWorld == nil)
 
+    -- Copying only category switches or Hide Zero would discard the previous
+    -- zone choice. Recheck a menu opened before the last row was removed, too.
+    do
+        choose("contextRaid", "gear")
+        click(area.statsProTrigger)
+        local copy
+        for _, row in ipairs(menu.buttons) do
+            if row:IsShown() and row.info.value == "capture" then copy = row.info.func end
+        end
+        assert(copy, "an enabled row can be copied")
+        addon.settingsUI.dropdownMenu.Hide(addon)
+        local cleared = {}
+        for id in pairs(addon.hudLayout.ids) do cleared[id] = false end
+        assert(route:SetMany(cleared))
+        assert(not addon.contextHUD.Capture(route), "empty row selections must not become snapshots")
+        copy()
+        assert(route:Get("contextRaid") == "gear", "a stale copy must preserve the zone choice")
+        click(area.statsProTrigger)
+        for _, row in ipairs(menu.buttons) do
+            assert(not row:IsShown() or row.info.value ~= "capture", "nothing to copy")
+        end
+        addon.settingsUI.dropdownMenu.Hide(addon)
+        click(env.StatsProLayoutEditorcancel)
+        assert(not route:IsDirty() and db.contextRaid == nil)
+    end
+
     -- Capture a draft, then edit the profile independently of the snapshot.
     assert(route:Set("showItemLevel", true))
     choose("contextDungeon", "capture")

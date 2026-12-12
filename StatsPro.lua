@@ -9585,9 +9585,20 @@ do
     end
     table.sort(fields)
 
+    -- Section switches and Hide Zero are preferences, not rows. Use the same
+    -- selection as the editor, including rows waiting for a readable value.
+    function hud.CanCapture(route)
+        local model = addon.hudLayout
+        for _, id in ipairs(model.catalogIDs) do
+            if model.IsStatEnabled(route, id) then return true end
+        end
+        return false
+    end
+
     -- Store enabled keys by name, so changing a client's row order cannot
     -- reinterpret an old selection. Never accept arbitrary settings as rows.
     function hud.Capture(route)
+        if not hud.CanCapture(route) then return nil end
         local on = {}
         for _, key in ipairs(fields) do
             local value = route:Get(key)
@@ -23788,7 +23799,11 @@ function addon.contextHUD.Build(parent, cursor, route, resize)
         options[#options + 1] = { label = addon.hudPresets.definitions[id].label, value = id }
     end
     options[#options + 1] = { label = "Gear", value = "gear" }
+    local withoutCopy = addon.profileRuntime.ShallowCopy(options)
     options[#options + 1] = { label = "Copy current rows", value = "capture" }
+    local function rowChoices()
+        return hud.CanCapture(route) and options or withoutCopy
+    end
     for _, value in ipairs(hud.opacity) do
         opacity[#opacity + 1] = { label = value .. "%", value = value }
     end
@@ -23826,14 +23841,15 @@ function addon.contextHUD.Build(parent, cursor, route, resize)
                 "StatsPro" .. key, title, choices, cd, function() return route:Get(key) end,
                 function(value)
                     if route.active() and panel:IsVisible() then
-                        route:Set(key, value == "capture" and hud.Capture(route) or value)
+                        if value == "capture" then value = hud.Capture(route) end
+                        if value then route:Set(key, value) end
                     end
                     CloseDropDownMenus()
                 end, function() return L("Saved rows") end)
             dropdown.statsProTrigger.statsProBlocksInCombat = true
             rows[#rows].update = update
         end
-        for _, area in ipairs(hud.areas) do add(area[1], area[2], options) end
+        for _, area in ipairs(hud.areas) do add(area[1], area[2], rowChoices) end
         add("contextOpacity", "Opacity out of combat", opacity)
         AlignDropdownFields(rows, parent:GetWidth(), cursor.padX)
         height = -cd.y

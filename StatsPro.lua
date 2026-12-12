@@ -24232,6 +24232,12 @@ end
 
 -- The starter and gallery share type, palette and trim. The smaller
 -- card shows three rows without ratings to leave room for translated labels.
+-- Only the tiny theme cards have a fixed 52/66-unit label column. The HUD
+-- keeps its normal localized names, including disambiguated short labels.
+addon.appearancePresets.miniatureLabels = {
+    deDE = { Agility = "Bew:", Stamina = "Ausd:", Armor = "Rüst:", Mastery = "Meist." },
+}
+
 function addon.appearancePresets.BuildSample(button, id, compact)
     local definition = addon.appearancePresets.definitions[id]
     local top = -22
@@ -24285,7 +24291,9 @@ function addon.appearancePresets.BuildSample(button, id, compact)
             divider:SetColorTexture(.5, .5, .5, definition.textAlpha / 100)
         end
         PushLocalizedLabel(function()
-            stat:SetText(compact and addon.forever.enabled and GetStyledLabelText(data[1], "short") or L(data[1]))
+            local labels = compact and addon.appearancePresets.miniatureLabels[cached.activeLabelsLocale]
+            stat:SetText(labels and labels[data[1]]
+                or compact and addon.forever.enabled and GetStyledLabelText(data[1], "short") or L(data[1]))
         end)
         value:SetText(compact and data[4] and data[3]:gsub("%.%d%%$", "%%") or data[3])
         preview[n] = { stat = stat, value = value, rating = rating }

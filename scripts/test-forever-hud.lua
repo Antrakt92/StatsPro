@@ -1657,6 +1657,14 @@ do
             for _, card in pairs(ui.theme) do
                 local rows = card.statsProPresetPreview
                 check(rows and #rows == 3 and rows[1].value:GetText() ~= "", locale .. " visible style miniatures")
+                local seen = {}
+                for _, row in ipairs(rows) do
+                    local label = row.stat:GetText()
+                    check(label ~= "" and not seen[label], locale .. " sample labels are distinct")
+                    seen[label] = true
+                    -- Keep space for wide glyphs and outlines beyond the nominal font metrics.
+                    check(row.stat:GetStringWidth() <= row.stat:GetWidth() - 6, locale .. " miniature fits " .. label)
+                end
                 check(card:GetWidth() > 100 and card:GetHeight() >= 70, locale .. " room for theme name and rows")
             end
             for _, mode in ipairs({ "split", "sectioned", "flat", "horizontal", "grid" }) do

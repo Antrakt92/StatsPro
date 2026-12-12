@@ -1,0 +1,63 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="1200" height="244" viewBox="0 0 1200 244" role="img" aria-labelledby="name description">
+  <title id="name">StatsPro</title>
+  <desc id="description">Character HUD for World of Warcraft Retail and Forever. The mint SP monogram overlooks a moonlit mountain range.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".24">
+      <stop stop-color="#0d181e"/>
+      <stop offset=".45" stop-color="#11232b"/>
+      <stop offset="1" stop-color="#1b424c"/>
+    </linearGradient>
+    <radialGradient id="afterglow">
+      <stop stop-color="#e7d9a8" stop-opacity=".85"/>
+      <stop offset=".3" stop-color="#a1d6c6" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#689e9e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="haze">
+      <stop offset=".29" stop-color="#101e25"/>
+      <stop offset=".65" stop-color="#102028" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1200" height="244" rx="18"/></clipPath>
+    <path id="pine" d="M0 0 5 15 3 14 9 25 6 24 11 34 3 32 2 41H-2L-3 32 -11 34 -6 24 -9 25 -3 14 -5 15Z"/>
+    <path id="star" d="M0 -7 1.4 -1.4 6 0 1.4 1.4 0 7 -1.4 1.4 -6 0 -1.4 -1.4Z"/>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="url(#sky)" d="M0 0H1200V244H0Z"/>
+    <ellipse cx="956" cy="113" rx="320" ry="206" fill="url(#afterglow)"/>
+    <g fill="#c6f4e3">
+      <circle cx="783" cy="26" r="1.5"/><circle cx="847" cy="62" r="1.5"/><circle cx="867" cy="37" r="1"/>
+      <circle cx="1157" cy="45" r="1.5"/><circle cx="1105" cy="18" r="1"/><circle cx="663" cy="69" r="1"/>
+      <circle cx="606" cy="34" r="1.5"/><circle cx="740" cy="75" r="1"/><circle cx="1008" cy="40" r="1.5"/>
+      <use xlink:href="#star" x="705" y="46"/><use xlink:href="#star" x="1071" y="43"/>
+    </g>
+    <circle cx="954" cy="122" r="65" fill="#ffe1aa"/>
+    <g fill="none" stroke="#ffe1aa">
+      <circle cx="954" cy="122" r="73" opacity=".6"/>
+      <circle cx="954" cy="122" r="87" opacity=".28" stroke-dasharray="2 6"/>
+    </g>
+    <path fill="#5a9392" d="M580 200 680 126 699 132 744 88 790 131 850 100 918 137 975 100 1045 151 1105 105 1200 150V244H580Z"/>
+    <path fill="#37686f" d="M510 202 680 113 720 139 755 116 810 58 832 83 849 92 905 155 935 167 1000 100 1020 90 1040 68 1086 123 1120 95 1200 159V244H510Z"/>
+    <path fill="#1e4652" d="M810 58 821 110 846 131 844 145 890 199 945 206 906 153 849 92 832 83Z M1040 68 1035 115 1069 172 1140 176Z"/>
+    <path fill="#abd8cc" d="M754 117 810 58 832 83 849 92 874 121 828 96 815 80 811 104 804 88 783 111 790 94Z M976 124 1020 90 1040 68 1067 101 1048 92 1040 83 1022 109 1024 98Z"/>
+    <path fill="#153543" d="M375 226 567 164 636 177 688 147 781 185 804 171 836 183 891 139 956 190 1019 144 1061 158 1118 102 1199 54 1200 244H375Z"/>
+    <path fill="#0c222d" d="M370 244 540 196 613 174 665 192 708 185 742 195 755 192 826 211 901 225 964 206 1029 190 1088 154 1126 163 1200 113V244Z"/>
+    <g fill="#0c222d">
+      <use xlink:href="#pine" transform="translate(1043 148) scale(1.2)"/><use xlink:href="#pine" transform="translate(1063 114) scale(1.8)"/>
+      <use xlink:href="#pine" transform="translate(1090 136)"/><use xlink:href="#pine" transform="translate(1144 81) scale(2.5)"/>
+      <use xlink:href="#pine" transform="translate(1183 58) scale(2.6)"/><use xlink:href="#pine" transform="translate(694 151) scale(1.3)"/>
+      <use xlink:href="#pine" transform="translate(723 170)"/><use xlink:href="#pine" transform="translate(782 176)"/>
+    </g>
+    <path fill="#07181f" d="M408 244 545 190 735 214 868 241 957 229 1084 195 1200 149V244Z"/>
+    <path fill="url(#haze)" d="M0 0H1200V244H0Z"/>
+    <g transform="translate(58 49) scale(1.14)">
+      <rect x="2" y="2" width="124" height="124" rx="24" fill="#15252b" stroke="#3e6a66" stroke-width="2"/>
+      <path d="M56 30H38Q29 30 29 39Q29 48 38 48H47Q56 48 56 57Q56 66 47 66H29M73 66V30H89Q99 30 99 40Q99 50 89 50H73" fill="none" stroke="#a3ddd0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="29" y="90" width="18" height="17" rx="3" fill="#477b73"/>
+      <rect x="55" y="81" width="18" height="26" rx="3" fill="#659d90"/>
+      <rect x="81" y="72" width="18" height="35" rx="3" fill="#8fc6b4"/>
+    </g>
+    <g font-family="Segoe UI,Arial,sans-serif">
+      <text x="238" y="132" font-size="94" font-weight="700" letter-spacing="-4" fill="#f3f6f1">Stats<tspan fill="#a3ddd0">Pro</tspan></text>
+      <text x="245" y="176" font-size="21" font-weight="600" letter-spacing="3.5" fill="#b9cfcd">RETAIL · FOREVER</text>
+    </g>
+  </g>
+</svg>

@@ -1,40 +1,206 @@
 <p align="center">
-  <img src="screenshots/logo.png" alt="StatsPro logo" width="112" height="112">
-</p>
-
-<h1 align="center">StatsPro</h1>
-
-<p align="center">
-  Customizable character stats and gear HUD for World of Warcraft.
+  <img src="docs/statspro.svg" width="100%" alt="StatsPro for World of Warcraft Retail and Forever">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Antrakt92/StatsPro/releases/latest"><strong>Download for Retail</strong></a>
-  · <a href="https://www.curseforge.com/wow/addons/statspro/files/all?page=1&amp;pageSize=20&amp;gameVersionTypeId=88568&amp;showAlphaFiles=hide"><strong>Download for Forever</strong></a>
-  · <a href="https://www.curseforge.com/wow/addons/statspro"><strong>CurseForge</strong></a>
-  · <a href="https://addons.wago.io/addons/statspro"><strong>Wago</strong></a>
+  <strong>Keep your character stats and gear in sight.</strong><br>
+  A World of Warcraft HUD you can edit right beside your action bars.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Antrakt92/StatsPro/actions/workflows/checks.yml"><img src="https://github.com/Antrakt92/StatsPro/actions/workflows/checks.yml/badge.svg?branch=main" alt="Build and package checks"></a>
-  <img src="https://img.shields.io/badge/WoW-Midnight-8b5cf6" alt="WoW: Midnight">
-  <img src="https://img.shields.io/badge/WoW-Forever-3b82f6" alt="WoW: Forever">
+  <a href="https://github.com/Antrakt92/StatsPro/releases/latest"><strong>Download Retail</strong></a>
+  · <a href="https://www.curseforge.com/wow/addons/statspro/files/all?page=1&amp;pageSize=20&amp;gameVersionTypeId=88568&amp;showAlphaFiles=hide"><strong>Download Forever</strong></a>
+  · <a href="https://www.curseforge.com/wow/addons/statspro">CurseForge</a>
+  · <a href="https://addons.wago.io/addons/statspro">Wago</a>
 </p>
 
-Keep the stats you care about beside your action bars. Drag rows into order,
-split them across two panels, and share layouts across characters.
-**Retail: Midnight** includes Archon stat references. **WoW Forever** has its
-own stat catalog and class-aware presets.
+<p align="center"><img src="screenshots/preview/retail-horizontal.png" alt="Four secondary stats in a horizontal Aurora HUD" width="840"></p>
+
+<p align="center"><em>English interface captures from WoW Addon Preview with sample characters and values.</em></p>
 
 <p align="center">
-  <a href="#installation">Install</a>
-  · <a href="#getting-started">Quick setup</a>
-  · <a href="#detailed-features">Features</a>
-  · <a href="#commands">Commands</a>
-  · <a href="#help-feedback-and-development">Help</a>
+  <a href="#installation">Install</a> · <a href="#getting-started">Get started</a> · <a href="#gallery">Gallery</a> · <a href="#detailed-features">Full guide</a> · <a href="#commands">Commands</a> · <a href="#help-feedback-and-development">Help</a>
 </p>
+
+## Make room for the fight
+
+In **Layout**, choose **Split**. Put Crit and Mastery on one side of your bars,
+Haste and Vers on the other. Drag a row across the gap to switch sides.
+Each panel keeps its own alignment. To work directly on your HUD outside combat, type `/ss edit`.
+
+<p align="center"><img src="screenshots/preview/retail-split-editor.png" alt="Aligning Vers in the side panel of the Retail Split editor" width="690"></p>
+
+<details>
+<summary><strong>See how to rename a row and align its column</strong></summary>
+
+<p align="center"><img src="screenshots/preview/retail-edit-bar.png" alt="On-screen editing with Layout, Undo, Discard and Apply" width="479"></p>
+
+Double-click **Crit**, type **Critical Strike** and press Enter. Click the
+left alignment icon for names. Drag the numbered handle if you want a
+wider column, then click **Apply**.
+
+<table>
+  <tr><th width="50%">The selected row</th><th width="50%">Controls for its name column</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/retail-custom-label.png" alt="Critical Strike spelled out in a wider, left-aligned name column" width="332"></td><td align="center"><img src="screenshots/preview/retail-row-tools.png" alt="Change the selected label, color, alignment and number format" width="293"></td></tr>
+</table>
+
+</details>
+
+Use **Auto rows** to bring up defensive stats in dungeons or show repair costs
+in town. Save your favorite combinations in **My setups**. You can try
+another layout without reassigning a single character.
+
+## What does that number mean?
+
+<table>
+  <tr><th width="50%">Retail · Archon comparison</th><th width="50%">Forever · Stat breakdown</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/retail-archon.png" alt="Haste rating for an Arms Warrior compared with the current Mythic+ sample" width="302"></td><td align="center"><img src="screenshots/preview/forever-agility.png" alt="Attack power, armor, crit and dodge from Agility in Forever" width="377"></td></tr>
+</table>
+
+**Retail** compares your rating with an Archon snapshot for your specialization.
+In this example, the Warrior has 930 Haste, 76 below the Mythic+ sample.
+Hold Shift for all four ratings when a complete reading is available.
+
+**Forever** shows what your current stats contribute. Here, 20 Agility gives
+40 ranged attack power. Hover the resulting stat to see the sources the
+client can confirm.
+
+## Gallery
+
+### Five ways to arrange the same stats
+
+Here’s one Forever tank in the Studio theme. Keep a single list, group it
+by category, split it around your action bars or use the space beneath them.
+
+<table>
+  <tr><th width="50%">Flat · one list</th><th width="50%">Sectioned · grouped by category</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/forever-flat.png" alt="Tank stats in one list" width="262"></td><td align="center"><img src="screenshots/preview/forever-sectioned.png" alt="Tank stats grouped by character, utility, defense and gear" width="262"></td></tr>
+</table>
+
+<details>
+<summary><strong>See Split, Grid and Horizontal on the same character</strong></summary>
+
+<table>
+  <tr><th width="50%">Split · main panel</th><th width="50%">Split · side panel</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/forever-main.png" alt="Strength, Stamina and Movement Speed in the main panel" width="253"></td><td align="center"><img src="screenshots/preview/forever-side.png" alt="Defensive stats and gear costs in a separate panel" width="201"></td></tr>
+</table>
+
+Select **Dodge** on the side panel to align its values, hide the row or move it back to the main panel.
+
+<table>
+  <tr><th width="50%">Selecting a value</th><th width="50%">Moving the row</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/forever-selected.png" alt="Dodge selected on the Forever side panel" width="203"></td><td align="center"><img src="screenshots/preview/forever-row-tools.png" alt="Dodge value alignment and the option to move it to the main panel" width="286"></td></tr>
+</table>
+
+**Grid** pairs the rows in two columns and falls back to one if space runs out.
+
+<p align="center"><img src="screenshots/preview/forever-grid.png" alt="Two-column Tank layout in Studio" width="537"></p>
+
+**Horizontal** wraps onto another line when it reaches the edge.
+
+<p align="center"><img src="screenshots/preview/forever-horizontal.png" alt="All ten Tank stats in a horizontal strip" width="892"></p>
+
+</details>
+
+<details>
+<summary><strong>Compare Compact layouts in Retail</strong></summary>
+
+<table>
+  <tr><th width="50%">Flat</th><th width="50%">Sectioned</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/retail-flat.png" alt="Compact Aurora HUD with both rating and percentage" width="234"></td><td align="center"><img src="screenshots/preview/retail-sectioned.png" alt="Four secondary stats under the Offensive heading" width="287"></td></tr>
+</table>
+
+**Grid** keeps ratings and percentages together.
+
+<p align="center"><img src="screenshots/preview/retail-grid.png" alt="Two-column Aurora layout" width="484"></p>
+
+</details>
+
+### Find a look you like
+
+Hover over any of the **26 themes** to try it on your HUD. Move away to
+restore your look. Save two favorites in **A** and **B** to switch between them
+on any character.
+
+<table>
+  <tr><th width="50%">Retail · Arcane and saved styles</th><th width="50%">Forever · Runic and other themes</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/retail-presets.png" alt="Arcane selected with two saved color palettes" width="410"></td><td align="center"><img src="screenshots/preview/forever-presets.png" alt="Runic, Tactical, Dashboard and other theme previews" width="410"></td></tr>
+</table>
+
+<details>
+<summary><strong>See Tactical, Dashboard and Runic on the HUD</strong></summary>
+
+**Tactical** puts a bar behind each supported percentage.
+
+<p align="center"><img src="screenshots/preview/retail-tactical.png" alt="Tactical percentage bars behind secondary stats" width="462"></p>
+
+**Dashboard** separates the rows into tiles.
+
+<p align="center"><img src="screenshots/preview/retail-dashboard.png" alt="Dashboard with a separate background for each stat" width="482"></p>
+
+**Runic** adds a gold border to the panel.
+
+<p align="center"><img src="screenshots/preview/forever-runic.png" alt="Gold trim on a Runic grid with stats, durability and repair cost" width="616"></p>
+
+</details>
+
+### From a starting preset to your own HUD
+
+<details>
+<summary><strong>Quick Setup on both clients</strong></summary>
+
+<table>
+  <tr><th width="50%">Retail · Compact, DPS and Tank</th><th width="50%">Forever · five role presets</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/retail-quick-setup.png" alt="Retail Quick Setup showing the Compact preset in Aurora" width="410"></td><td align="center"><img src="screenshots/preview/forever-quick-setup.png" alt="Forever Quick Setup with five roles and a live gear preview" width="410"></td></tr>
+</table>
+
+</details>
+
+<details>
+<summary><strong>Choose stats, drag rows and adjust the grid</strong></summary>
+
+The full Settings windows show the source build suffix used by the preview.
+
+<table>
+  <tr><th width="50%">Forever · Stats</th><th width="50%">Retail · Layout</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/forever-stats.png" alt="The Stats tab with stat search, checkboxes and color swatches" width="410"></td><td align="center"><img src="screenshots/preview/retail-layout.png" alt="Layout controls, independent panels, category assignments and draft actions" width="410"></td></tr>
+</table>
+
+In **Grid**, search for a stat, drag it into position and adjust the gaps
+while you watch the preview.
+
+<p align="center"><img src="screenshots/preview/retail-add-stats.png" alt="Searchable Add stats list and Grid preview" width="535"></p>
+
+</details>
+
+<details>
+<summary><strong>Switch rows by activity and save profiles</strong></summary>
+
+<table>
+  <tr><th width="50%">Forever · Auto rows</th><th width="50%">Retail · Profiles and sharing</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/forever-auto-rows.png" alt="Automatic row choices by location and out-of-combat opacity" width="410"></td><td align="center"><img src="screenshots/preview/retail-profiles.png" alt="Profiles and sharing for an Arms Warrior" width="410"></td></tr>
+</table>
+
+Save up to 12 named combinations of rows, layout and appearance in **My setups**.
+These six names are examples you can use for your own character.
+
+<p align="center"><img src="screenshots/preview/retail-my-setups.png" alt="Six example setups saved by activity, with Mythic+ selected" width="511"></p>
+
+</details>
+
+<details>
+<summary><strong>Trace melee crit back to Agility in Forever</strong></summary>
+
+In the same example, Agility contributes 5 percentage points to the
+character’s 6.84% melee crit chance.
+
+<p align="center"><img src="screenshots/preview/forever-crit.png" alt="Agility contribution to melee critical strike chance" width="377"></p>
+
+</details>
 
 ## Installation
+
+<img src="screenshots/logo.png" width="48" height="48" align="left" alt="The mint SP icon in the AddOns list">
 
 Install through [CurseForge](https://www.curseforge.com/wow/addons/statspro)
 or [Wago](https://addons.wago.io/addons/statspro), choosing the build for your client.
@@ -48,7 +214,7 @@ under **Assets**.
 | WoW Forever | [Forever files on CurseForge](https://www.curseforge.com/wow/addons/statspro/files/all?page=1&pageSize=20&gameVersionTypeId=88568&showAlphaFiles=hide) | [Forever changelog](CHANGELOG-FOREVER.md) |
 
 Retail and Forever update independently. Classic Era and other Classic branches
-are unsupported.
+are unsupported. For a manual install, add the matching [Antrakt Fonts](https://www.curseforge.com/wow/addons/antrakt-fonts) package for the full typeface collection.
 
 ## Getting started
 
@@ -71,7 +237,8 @@ To choose another setup later, expand **Quick Setup**
 at the top of the **Stats** tab. Search by a stat name or an abbreviation like
 `iLvl`, or search for a name you gave a row. **Only enabled** shows your current choices.
 
-### Shared fonts
+<details>
+<summary><strong>Shared fonts and language support</strong></summary>
 
 Both builds use [Antrakt Fonts](https://github.com/Antrakt92/AntraktFonts) for
 Antrakt UI Sans and the additional font collection. Install a build that includes
@@ -93,6 +260,8 @@ also remain available. Only faces compatible with the selected language appear.
 Click the star beside a font to keep it at the top; favorites are shared across
 profiles. Hover previews the HUD and Settings text; leaving or choosing a font
 restores the usual Settings typography.
+
+</details>
 
 ## Detailed features
 
@@ -248,9 +417,10 @@ Select a stat directly on the HUD to change its name or color. Click a number
 to align its column. In Retail, you can also switch between rating, percentage
 or both on supported rows.
 
-Drag the small numbered handle under a selected column to set its minimum
-width. Right-click the handle to restore automatic sizing. Longer values
-can still widen the column. Horizontal and Grid use automatic spacing.
+In Flat, Sectioned or Split, select a column and drag the numbered handle
+to set its minimum width. Near the bottom of the screen the handle appears
+above the panel. Right-click it to restore automatic sizing. Longer values
+can still widen a column. Repair cost always sizes itself. Horizontal and Grid use automatic spacing.
 Right-click a HUD row in the editor to hide it or move it to the other
 panel in Split mode.
 
@@ -262,7 +432,7 @@ the center of the screen and at matching edges or centers of the other Split
 panel. Release to snap into place or hold Shift to move freely. The handle
 saves the position immediately. Locking the position still lets you edit rows.
 
-Use **Apply** or **Cancel** for row edits, then **Done** to return to play.
+Use **Apply** or **Discard** for row edits, then **Done** to return to play.
 Click **Layout** or press Escape to return to Settings with your draft intact.
 You can also edit rows on an unlocked HUD with **Layout** open, or in the
 side preview when there's room. A dot on the Layout tab marks unsaved edits.
@@ -385,22 +555,6 @@ scale and panel positions. They apply to the current character or Retail
 specialization's settings, or the active account-wide setup. Settings remembers
 your tab and scroll position during the game session.
 
-<details>
-<summary>HUD and Settings screenshots from earlier versions</summary>
-
-These screenshots show earlier versions of the HUD and Settings. Some controls and labels
-have changed; use the instructions above for current profile and Quick Setup tools.
-
-![StatsPro showing character stats beside the action bars](screenshots/09-flat-in-game.jpg)
-
-![Stats controls in an earlier version of Settings](screenshots/settings-overview-v1.10.2.jpg)
-
-![Layout controls in an earlier version of Settings](screenshots/layout-settings-v1.10.2.jpg)
-
-![Appearance presets in an earlier version of Settings](screenshots/appearance-presets-v1.10.2.jpg)
-
-</details>
-
 </details>
 
 ## Archon reference snapshots — Retail only
@@ -440,13 +594,6 @@ Language, motion and refresh rate are account-wide. HUD appearance and visible r
 follow your current character or Retail specialization's settings, or the active
 account-wide setup.
 
-<details>
-<summary>View the language preview</summary>
-
-![StatsPro localization preview across current Retail addon locales](screenshots/localization.png)
-
-</details>
-
 ## Commands
 
 | Command | Action |
@@ -481,7 +628,7 @@ bind it to a key.
 ## Moving from SwiftStats
 
 StatsPro carries over compatible SwiftStats settings when both addons are loaded
-on your first StatsPro login. If StatsPro has already started:
+on your first StatsPro login. To import settings later, follow these steps.
 
 1. Enable SwiftStats and StatsPro together.
 2. Log in and run `/reload`.
@@ -512,8 +659,11 @@ problem. Add a screenshot for
 visual issues. For combat-stat or Archon-tooltip issues, include the output of
 `/statspro debug live` from the affected state.
 
-See [`CHANGELOG.md`](CHANGELOG.md) for release history and
-[`CONTRIBUTING.md`](CONTRIBUTING.md) for developer setup and verification.
+For the full release history, see [`CHANGELOG.md`](CHANGELOG.md) for Retail
+or [`CHANGELOG-FOREVER.md`](CHANGELOG-FOREVER.md) for Forever. See
+[Contributing](CONTRIBUTING.md) for developer setup and verification.
+
+[![Build and package checks](https://github.com/Antrakt92/StatsPro/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Antrakt92/StatsPro/actions/workflows/checks.yml)
 
 StatsPro is free to use. Optional support is available through
 [Ko-fi](https://ko-fi.com/antrakt92) or
@@ -535,8 +685,8 @@ StatsPro is free to use. Optional support is available through
 
 | Addon | What it does |
 |---|---|
-| [ApplicantScout](https://github.com/Antrakt92/ApplicantScout-Addon) | Warcraft Logs and RaiderIO for applicants and groups; Windows companion required. |
-| [Do You Need It?](https://github.com/Antrakt92/Do-You-Need-It-) | Group loot comparisons, history and optional whispers for Retail and Forever beta. |
+| [ApplicantScout](https://github.com/Antrakt92/ApplicantScout-Addon) | Check Warcraft Logs and RaiderIO for applicants and groups with the Windows companion. |
+| [Do You Need It?](https://github.com/Antrakt92/Do-You-Need-It-) | Compare group loot, review roll history and send optional whispers. |
 
 ## License
 

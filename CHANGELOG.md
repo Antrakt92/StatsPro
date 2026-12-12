@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.31.1 - 12-Dec-2026 — Archon target refresh
+
+- Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.
+
 ## 1.31.0 - 11-Dec-2026 — Direct HUD layout editing
 
 - Edit the HUD directly in Layout. Grab a row by its name or background and see exactly where it will land before releasing it. Move rows between panels in Split mode and position numeric cells independently.

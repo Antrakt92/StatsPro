@@ -59,6 +59,19 @@ for _, forever in ipairs({ false, true }) do
     assert(main ~= side and main.cells ~= side.cells and model.Encode(side) == customLayout,
         "a legacy layout starts both panels with matching, independent state")
     assert(model.DecodePanels(customLayout .. ";broken") == nil, "invalid split layout is rejected")
+    local formatCode = customLayout .. "#showHaste.v!showHaste.raid^showHaste.Haste#1"
+    if forever then
+        assert(not model.DecodePanels(formatCode), "Forever rejects Retail rating formats")
+    else
+        local formatted = import({ hudLayout = formatCode })
+        local first, second = assert(model.DecodePanels(formatted.hudLayout))
+        assert(first.formats.showHaste == "v" and first.names.showHaste == "Haste#1" and first.rules.showHaste == "raid")
+        assert(not second.formats and model.EncodePanels(first, second) == formatCode)
+        assert(not model.DecodePanels(customLayout .. ";" .. customLayout .. "#showHaste.r"))
+    end
+    for _, bad in ipairs({ "", "showArmor.v", "showHaste.x", "showHaste.r,showHaste.v", "showHaste.r," }) do
+        assert(not model.DecodePanels(customLayout .. "#" .. bad))
+    end
     local splitLayout = model.EncodePanels(main, model.Default())
     local roundTrip = import({ hudLayout = splitLayout })
     local importedMain, importedSide = model.DecodePanels(roundTrip.hudLayout)

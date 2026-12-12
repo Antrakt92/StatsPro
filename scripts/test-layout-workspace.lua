@@ -343,6 +343,8 @@ for _, forever in ipairs({ false, true }) do
         specIndex = 3, getSpecializationInfo = function() return 64, "Frost", "", 0, "DAMAGER", 4 end,
         getCursorPosition = function() return x, y end,
         getTime = function() return now end, inCombatLockdown = function() return combat end,
+        getAverageItemLevel = function() return 30, 28 end,
+        getInventoryItemDurability = function(slot) if slot == 1 then return 100, 100 end end,
     })
     local function origin(frame, left, top, scale)
         frame.GetTop = function() return top end
@@ -392,8 +394,60 @@ for _, forever in ipairs({ false, true }) do
         release(hit)
     end
     local a, b = env.StatsProHUDMainDraftEditRow1, env.StatsProHUDMainDraftEditRow2
+    local function expectCaret(hit, edge)
+        for _, line in ipairs(env.__frames) do
+            if line:IsVisible() and line:GetFrameStrata() == "TOOLTIP" then
+                local pointName, owner, anchor = line:GetPoint()
+                if pointName == "CENTER" and owner == hit and anchor == edge then return end
+            end
+        end
+        error("missing " .. edge .. " insertion line at " .. hit.id)
+    end
     assert(a.id == primary and b.id == "showStamina")
     local before = db.hudLayout
+    do
+        assert(route:SetMany({ displayMode = "sectioned", showItemLevel = true, showDurability = true }))
+        local c, d = env.StatsProHUDMainDraftEditRow3, env.StatsProHUDMainDraftEditRow4
+        assert(c.id == "showItemLevel" and d.id == "showDurability")
+        start(a)
+        point(d, 0.1)
+        fire(a, "OnUpdate", 0.016)
+        expectCaret(d, "BOTTOM")
+        release(a)
+        assert(a.id == "showItemLevel" and b.id == "showDurability" and c.id == primary and d.id == "showStamina",
+            "a drop inside the lower half of Gear moves the whole Character section to the end")
+        start(d)
+        point(a, 0.9)
+        fire(d, "OnUpdate", 0.016)
+        expectCaret(a, "TOP")
+        release(d)
+        assert(a.id == primary and b.id == "showStamina" and c.id == "showItemLevel" and d.id == "showDurability",
+            "a drop inside the upper half of Gear moves Character to the start")
+        assert(route:Set("showRepairCost", true) and route:SetIncludeHidden(true))
+        local boardRows = env.StatsProSplitBoardMain.rows
+        assert(boardRows[5].id == "showRepairCost" and boardRows[5].block.placeholder)
+        local dockFirst = env.StatsProPreviewMainEditRow1
+        local dockLast = env.StatsProPreviewMainEditRow4
+        start(dockFirst)
+        point(dockLast, 0.9)
+        fire(dockFirst, "OnUpdate", 0.016)
+        expectCaret(dockLast, "BOTTOM")
+        release(dockFirst)
+        assert(a.id == "showItemLevel" and b.id == "showDurability" and c.id == primary,
+            "the preview uses the last visible neighbor when a hidden row ends a section")
+        assert(route:SetIncludeHidden(false))
+        click(cancel)
+        assert(not route:IsDirty() and db.hudLayout == before)
+        assert(route:SetMany({ showItemLevel = true, showDurability = true }))
+        start(a)
+        point(d, 0.1)
+        fire(a, "OnUpdate", 0.016)
+        expectCaret(d, "TOP")
+        release(a)
+        assert(a.id == "showStamina" and b.id == "showItemLevel" and c.id == primary and d.id == "showDurability",
+            "Flat keeps individual insertion slots at the same pointer location")
+        click(cancel)
+    end
     start(a)
     point(b, 0.9)
     fire(a, "OnMouseUp", "RightButton")
@@ -433,6 +487,46 @@ for _, forever in ipairs({ false, true }) do
     origin(side, 350, 900, 0.75)
     local target = assert(env.StatsProHUDSideDraftEditRow1)
     assert(side:IsVisible() and not target.id)
+    do
+        assert(route:SetMany({ splitSectionHeaders = true, showItemLevel = true, showDurability = true,
+            splitItemLevel = true, splitDurability = true }))
+        local lastGear = assert(env.StatsProHUDSideDraftEditRow2)
+        origin(env.StatsProPreviewSide, 1140, 800, 1)
+        assert(target.id == "showItemLevel" and lastGear.id == "showDurability")
+        start(a)
+        point(lastGear, 0.9)
+        release(a)
+        local third = assert(env.StatsProHUDSideDraftEditRow3)
+        assert(third.id == primary and a.id == "showStamina")
+        start(a)
+        point(target, 0.9)
+        fire(a, "OnUpdate", 0.016)
+        expectCaret(third, "TOP")
+        release(a)
+        assert(target.id == "showItemLevel" and lastGear.id == "showDurability" and third.id == "showStamina"
+            and env.StatsProHUDSideDraftEditRow4.id == primary,
+            "a grouped transfer lands next to its existing section in the side panel")
+        click(cancel)
+        assert(route:SetMany({ displayMode = "split", splitSectionHeaders = true, showItemLevel = true,
+            showDurability = true, splitItemLevel = false, splitDurability = true }))
+        local item = assert(env.StatsProHUDMainDraftEditRow3)
+        assert(item.id == "showItemLevel" and target.id == "showDurability")
+        tap(a)
+        env.IsControlKeyDown = function() return true end
+        tap(item)
+        env.IsControlKeyDown = nil
+        assert(#route:SelectedIDs() == 2)
+        start(a)
+        point(target, 0.1)
+        fire(a, "OnUpdate", 0.016)
+        expectCaret(target, "TOP")
+        release(a)
+        assert(a.id == "showStamina" and target.id == primary and lastGear.id == "showItemLevel"
+            and third.id == "showDurability", "mixed groups can move together")
+        click(cancel)
+        click(env.StatsProLayoutMode3)
+        assert(side:IsVisible() and not target.id)
+    end
     start(a)
     point(target)
     fire(a, "OnUpdate", 0.016)
@@ -503,10 +597,211 @@ for _, forever in ipairs({ false, true }) do
     end
     local neon = preview("neon")
     assert(neon.statsProSkinID == "neon")
+    click(env.StatsProLayoutMode3)
+    click(env.StatsProSplitBoardMain.pool[1])
+    assert(ui.layoutDraft:SetColor("showStamina", { r = .1, g = .12, b = .14 }))
+    assert(not neon.statsProSkinID and not model.screenPanels[1].statsProSkinID)
+    click(env.StatsProLayoutEditorundo)
+    assert(neon.statsProSkinID == "neon" and model.screenPanels[1].statsProSkinID == "neon")
+    click(env.StatsProLayoutEditorcancel)
     local classic = preview("classic")
     assert(not classic.statsProSkinID and classic.statsProSkinAlpha == 0)
     for _, stroke in ipairs(classic.statsProSkinLines) do assert(not stroke:IsShown()) end
 end
+-- Context actions share the board's draft and must never commit a color when
+-- the picker is cancelled, ownership changes, or the HUD update fails.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitStat = function() return 20, 42 end,
+        foreverAPIs = { UnitStat = function() return 20, 42 end },
+        getCombatRating = function() return 420 end,
+        getHaste = function() return 12.5 end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    db.displayMode, db.showStamina, db.matchValueColorToStat = "split", true, true
+    db.showOffensive, db.showHaste, db.showRating, db.showPercentage = true, true, true, true
+    db.hideZeroOffensive, db.splitCharacter, db.splitOffensive = false, false, false
+    test.cacheSettings()
+    assert(addon:RunUpdateStatsSafe())
+    addon:OpenConfigMenu()
+    local ui = addon.settingsUI.context
+    ui.switchToTab(2)
+    local route = ui.layoutDraft
+    local function rowFor(id)
+        for _, row in ipairs(env.StatsProSplitBoardMain.pool) do
+            if row.rowID == id then return row end
+        end
+        error("Missing " .. id)
+    end
+    local stamina = rowFor("showStamina")
+    click(stamina)
+    local swatch = env.StatsProLayoutColor
+    local undo, apply, cancel = env.StatsProLayoutEditorundo, env.StatsProLayoutEditorapply, env.StatsProLayoutEditorcancel
+    assert(swatch:IsVisible() and swatch.statColor == "stamina")
+    assert(not env.StatsProLayoutFormat or not env.StatsProLayoutFormat:IsVisible())
+    local original = db.colors
+    local function choose()
+        click(swatch)
+        assert(env.ColorPickerFrame:IsShown())
+        env.__setColorPickerRGB(.2, .4, .6)
+        env.ColorPickerFrame.swatchFunc()
+    end
+    choose()
+    env.__cancelColorPicker()
+    assert(not route:IsDirty() and original == db.colors)
+    assert(swatch.statsProColorWell.colorTexture.r == route:Color("stamina").r)
+    choose()
+    env.ColorPickerFrame:Hide()
+    assert(not route:IsDirty() and swatch.statsProColorWell.colorTexture.r == route:Color("stamina").r)
+    if not forever then
+        local haste = rowFor("showHaste")
+        choose()
+        click(haste)
+        assert(not env.ColorPickerFrame:IsShown() and swatch.statColor == "haste")
+        assert(swatch.statsProColorWell.colorTexture.r == route:Color("haste").r)
+        click(env.StatsProLayoutRename)
+        env.StatsProSplitName:SetText("Haste alias")
+        click(stamina)
+        assert(not env.StatsProSplitName:IsShown() and not route:CustomName("showHaste"))
+    end
+    choose()
+    env.__acceptColorPicker()
+    assert(route:IsDirty() and original == db.colors and route:Color("stamina").r == .2)
+    assert(stamina.label:GetText():find("|cff336699", 1, true))
+    choose()
+    click(undo)
+    assert(not env.ColorPickerFrame:IsShown())
+    assert(not route:IsDirty() and original == db.colors)
+    choose()
+    env.__acceptColorPicker()
+    click(cancel)
+    assert(not route:IsDirty() and original == db.colors and not swatch:IsVisible())
+    click(stamina)
+    choose()
+    env.__acceptColorPicker()
+    click(env.StatsProLayoutRename)
+    local edit = env.StatsProSplitName
+    assert(edit:IsVisible())
+    edit:SetText("Life#1")
+    fire(edit, "OnEnterPressed")
+    assert(route:CustomName("showStamina") == "Life#1")
+    local update = addon.RunUpdateStatsSafe
+    addon.RunUpdateStatsSafe = function() return false end
+    click(apply)
+    addon.RunUpdateStatsSafe = update
+    assert(original == db.colors and route:IsDirty(), "failed Apply must restore exact colors table")
+    click(apply)
+    assert(db.colors.stamina.r == .2 and not route:IsDirty() and not undo:IsVisible())
+    assert(addon.hudLayout.DecodePanels(db.hudLayout).names.showStamina == "Life#1")
+    assert(not route:SetColor("showStamina", { r = 0/0, g = 0, b = 1 }))
+    assert(not route:SetFormat("showStamina", "r"))
+    if not forever then
+        local haste = rowFor("showHaste")
+        click(haste)
+        local format = env.StatsProLayoutFormat
+        assert(format:IsVisible())
+        click(format)
+        assert(route:Format("showHaste") == "v" and haste.rating:GetText() == "" and haste.value:GetText():find("%%"))
+        click(format)
+        assert(route:Format("showHaste") == "r" and haste.value:GetText() == "" and not haste.rating:GetText():find("|||", 1, true))
+        click(undo)
+        click(apply)
+        assert(addon.hudLayout.DecodePanels(db.hudLayout).formats.showHaste == "v")
+        assert(route:Set("showPercentage", false))
+        assert(not format:IsVisible() and haste.rating:GetText() ~= "" and haste.value:GetText() == "")
+        click(cancel)
+        assert(route:Format("showHaste") == "v" and haste.rating:GetText() == "")
+        click(haste)
+        click(format)
+        click(format)
+        assert(route:Format("showHaste") == nil and haste.rating:GetText():find("|||", 1, true))
+        click(cancel)
+    end
+    click(rowFor("showStamina"))
+    choose()
+    addon.profileRuntime.activationCount = addon.profileRuntime.activationCount + 1
+    env.__acceptColorPicker()
+    assert(not route:IsDirty() and db.colors.stamina.r == .2)
+end
+
+-- Round-trip every mix of the three formats. A row override must not
+-- eliminate a sibling's column or leave a trailing divider on a single value.
+do
+    local function percent() return 12.5 end
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        getCombatRating = function() return 410 end, getHaste = percent, getCritChance = percent,
+        getMasteryEffect = percent, getVersatilityBonus = percent, getLifesteal = percent,
+        getAvoidance = percent, getUnitSpeed = function() return 7, 7 end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local model, db = addon.hudLayout, test.profileState().settings
+    local ids = { "showCrit", "showHaste", "showMastery", "showVersatility", "showLeech", "showAvoidance", "showSpeed" }
+    db.showOffensive, db.showTertiary, db.showRating, db.showPercentage = true, true, true, true
+    db.hideZeroTertiary, db.hideZeroOffensive = false, false
+    for _, id in ipairs(ids) do db[id] = true end
+    local modes = { "r", "v" } -- zero uses the global format
+    for index = 0, 3 ^ #ids - 1 do
+        local layout, n = model.Default(), index
+        layout.formats = {}
+        for _, id in ipairs(ids) do
+            layout.formats[id] = modes[n % 3]
+            n = math.floor(n / 3)
+        end
+        db.hudLayout = model.Encode(layout)
+        test.cacheSettings()
+        local found = 0
+        for _, block in ipairs(test.buildRenderBlocks()) do
+            for i, id in ipairs(block.layoutIDs or {}) do
+                if model.IsRated(id) then
+                    local rating, value, mode = block.ratings[i], block.values[i], layout.formats[id]
+                    assert((rating == "") == (mode == "v") and (value == "") == (mode == "r"), id .. " format " .. index)
+                    assert((rating:find("|||", 1, true) ~= nil) == (mode == nil))
+                    found = found + 1
+                end
+            end
+        end
+        assert(found == #ids)
+    end
+end
+
+-- A zero rating must not strand the format button or align an empty column.
+for _, rating in ipairs({ 0, 420 }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        getCombatRating = function() return rating end, getHaste = function() return 12.5 end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    db.displayMode, db.splitOffensive, db.hideZeroOffensive = "split", true, true
+    db.splitTertiary, db.splitCharacter, db.splitDefensive = false, false, false
+    db.splitItemLevel, db.splitDurability, db.splitRepairCost = false, false, false
+    db.showOffensive, db.showHaste, db.showRating, db.showPercentage = true, true, true, true
+    db.showCrit, db.showMastery, db.showVersatility = false, false, false
+    test.cacheSettings()
+    assert(addon:RunUpdateStatsSafe())
+    addon:OpenConfigMenu()
+    local ui = addon.settingsUI.context
+    ui.switchToTab(2)
+    local side, format = env.StatsProSplitBoardSide, env.StatsProLayoutFormat
+    local row = side.pool[1]
+    assert(row.rowID == "showHaste")
+    click(row)
+    click(format)
+    click(format)
+    assert(format:IsVisible() and ui.layoutDraft:Format("showHaste") == "r")
+    assert(row.handles.r:IsShown() and not row.handles.v:IsShown())
+    assert(env.StatsProLayoutEditoralignValueSideColumn:IsVisible())
+    click(env.StatsProLayoutEditoralignValueSideColumn)
+    click(env.StatsProLayoutEditoralignValueSideCenter)
+    assert(row.rating.justifyH == "CENTER")
+    click(env.StatsProLayoutEditorapply)
+    assert(addon:RunUpdateStatsSafe())
+    assert(row.rowID == "showHaste" and row.handles.r:IsShown())
+    click(row)
+    click(format)
+    assert(not ui.layoutDraft:Format("showHaste") and row.handles.v:IsShown())
+end
+
 -- A dragged settings window can retain its old offset across a display change.
 for _, forever in ipairs({ false, true }) do
     local env, addon = fixtures.loadStatsPro("enUS", { forever = forever })

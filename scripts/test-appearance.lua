@@ -472,6 +472,31 @@ for _, forever in ipairs({ false, true }) do
     product:OpenConfigMenu()
     game.StatsProConfigFrame.SwitchToTab(3)
     local main, side = assert(panels[game.StatsProFrame]), assert(panels[game.StatsProDefensiveFrame])
+    local signature = { obsidian=true, arcane=true, ["golden-legacy"]=true, ember=true }
+    local swatches = {}
+    local function luminance(color, alpha)
+        local function linear(channel)
+            local x = channel * alpha + (1 - alpha)
+            return x <= .04045 and x / 12.92 or ((x + .055) / 1.055)^2.4
+        end
+        return .2126 * linear(color.r) + .7152 * linear(color.g) + .0722 * linear(color.b)
+    end
+    for id in pairs(signature) do
+        local card = assert(appearance.ui.buttons[id], "missing theme " .. id)
+        -- Model the translucent panel over white, as in a bright snow field.
+        local fill = card.statsProSamplePanel.backgroundTexture.colorTexture
+        local background = luminance(fill, fill.a)
+        local theme = appearance.definitions[id]
+        assert(theme.textAlpha == 100)
+        for key, color in pairs(theme.colors) do
+            assert((luminance(color, 1) + .05) / (background + .05) >= 4.5,
+                "low contrast on a bright backdrop: " .. id .. " " .. key)
+        end
+        local sample = card.statsProPresetPreview[1].value.textColor
+        local rgb = string.format("%.2f/%.2f/%.2f", sample.r, sample.g, sample.b)
+        assert(not swatches[rgb], "featured themes must differ in their first value on each client")
+        swatches[rgb] = true
+    end
     local function verifySurface(panel, id)
         local card = appearance.ui.buttons[id].statsProSamplePanel
         local color = card.backgroundTexture.colorTexture
@@ -484,14 +509,16 @@ for _, forever in ipairs({ false, true }) do
             if line:IsShown() then
                 visible = visible + 1
                 local sample = strokes[i].colorTexture
-                assert(line.points[1][2] == panel.backgroundTexture and line:GetDrawLayer() == "BACKGROUND")
+                local layer, priority = line:GetDrawLayer()
+                assert(line.points[1][2] == panel.backgroundTexture and layer == "BACKGROUND")
+                assert(priority == i, "overlapping highlights must draw above their base strokes")
                 local c = line.colorTexture
                 assert(c.r == sample.r and c.g == sample.g and c.b == sample.b and c.a == sample.a)
             end
         end
         assert(visible == #strokes and visible <= 6, "no stale accents for " .. id)
         if id == "studio" or id == "neon" or id == "glass" or id == "elegant"
-            or id == "cyberpunk" or id == "blizzard" then assert(visible > 0) end
+            or id == "cyberpunk" or id == "blizzard" or signature[id] then assert(visible > 0) end
         if id == "default" or id == "classic" then assert(visible == 0) end
     end
     local sections = { stats=true, layout=true, appearance=true }
@@ -513,6 +540,26 @@ for _, forever in ipairs({ false, true }) do
             "a saved setup must preserve the appearance preset: " .. id)
         assert(imported.panelBackgroundAlpha == settings.panelBackgroundAlpha,
             "a saved setup must preserve the background opacity: " .. id)
+        -- Recreate a decimal save of the complete palette, including computed
+        -- colors on presets which predate these themes.
+        for _, color in pairs(imported.colors) do
+            for channel, component in pairs(color) do
+                color[channel] = tonumber(tostring(component))
+            end
+        end
+        assert(appearance.CurrentID(imported) == id, "theme lost after numeric save: " .. id)
+        local original = settings.colors
+        settings.colors = imported.colors
+        assert(appearance.ApplyStyle())
+        verifySurface(main, id)
+        verifySurface(side, id)
+        settings.colors = original
+        -- A nearby value in the same printed decimal bucket is still a user edit.
+        local armor = imported.colors.armor
+        local red = armor.r
+        armor.r = red - 1e-16
+        assert(red ~= armor.r and tostring(red) == tostring(armor.r))
+        assert(appearance.CurrentID(imported) == "custom", "small manual edit lost: " .. id)
     end
     local firstLine = main.statsProSkinLines[1]
     assert(appearance.StartPreview("glass") and appearance.ApplyPreview())
@@ -551,7 +598,19 @@ for _, locale in ipairs({ "enUS", "frFR", "deDE", "esES", "esMX", "itIT", "koKR"
             assert(region:GetText() ~= "" and region:GetStringWidth() <= region:GetWidth(),
                 locale .. " theme text must fit: " .. region:GetText())
         end
-        for _, button in pairs(product.appearancePresets.ui.buttons) do
+        local gallery = product.appearancePresets.ui
+        local lastY
+        for i, id in ipairs(product.appearancePresets.order) do
+            local button = gallery.buttons[id]
+            local _, _, _, x, y = button:GetPoint()
+            assert(x >= 12 and x + button:GetWidth() <= 438, "theme clipped at the right edge")
+            assert(-y + button:GetHeight() <= gallery.choiceBody.contentHeight, "theme below scroll extent")
+            if i % 2 == 1 then
+                assert(not lastY or lastY - y >= button:GetHeight() + 6, "theme rows overlap")
+                lastY = y
+            else
+                assert(y == lastY, "theme row alignment")
+            end
             check(button.statsProText)
             for _, row in ipairs(button.statsProPresetPreview) do
                 check(row.stat)

@@ -3990,7 +3990,7 @@ do
     local defaults = test.copyDefaults()
     for key in pairs(defaults) do
         local expectedAccount = key == "forceLocale" or key == "updateInterval"
-            or key == "quickSetupSeen"
+            or key == "quickSetupSeen" or key == "reduceMotion"
         eq("profiles.scope_classification." .. key,
             registry.accountSettingKeys[key] == true, expectedAccount)
     end
@@ -14949,7 +14949,9 @@ do
             colorControls[colorKey] = true
         end
     end
-    assertSameSet("registry.bool_cached_controls", cachedBoolKeys, boolControls)
+    local editableBools = tableKeySet(cachedBoolKeys)
+    editableBools.reduceMotion = true -- account control, independent of the profile cache
+    assertSameSet("registry.bool_cached_controls", editableBools, boolControls)
 
     local numberMetaKeys = tableKeySet(registry.numberSettingMeta)
     assertSameSet("registry.number_meta_sliders", numberMetaKeys, numberControls)
@@ -15229,11 +15231,14 @@ do
                 control.width >= 24 and control.height >= 24,
                 "localized control is smaller than 24x24px")
         end
-        eq(prefix .. ".checkbox_count", counts.checkbox, 42)
-        eq(prefix .. ".swatch_count", counts.swatch, 18)
+        eq(prefix .. ".checkbox_count", counts.checkbox, 43)
+        local motionLabel = localeEnv.StatsProReduceMotionCheckText
+        check(prefix .. ".motion_label_fit",
+            motionLabel:GetStringWidth() <= motionLabel:GetWidth() and motionLabel:GetText() ~= "")
+        eq(prefix .. ".swatch_count", counts.swatch, 19)
         eq(prefix .. ".slider_count", counts.slider, 7)
         eq(prefix .. ".dropdown_count", counts.dropdown, 6)
-        eq(prefix .. ".button_count", counts.button, 59)
+        eq(prefix .. ".button_count", counts.button, 65)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
         for _, name in ipairs({ "undo", "reset", "apply", "cancel" }) do
             local control = localeEnv["StatsProLayoutEditor" .. name]
@@ -17145,6 +17150,10 @@ do
             mutate = function(db) db.profiles.p1.settings.quickSetupSeen = true end,
         },
         {
+            name = "invalid_motion_preference",
+            mutate = function(db) db.account.reduceMotion = "true" end,
+        },
+        {
             name = "malformed_unreferenced_profile",
             mutate = function(db) db.profiles.p2.name = 42 end,
         },
@@ -17428,6 +17437,7 @@ do
         settings.forceLocale = nil
         settings.updateInterval = nil
         settings.quickSetupSeen = nil
+        settings.reduceMotion = nil
         return {
             dbVersion = corruptTest.currentDBVersion(),
             account = {
@@ -24234,6 +24244,7 @@ do
     settings.forceLocale = "deDE"
     settings.updateInterval = 0.1
     settings.quickSetupSeen = false
+    settings.reduceMotion = true
     local accountBefore = deepCopy(root.account)
     accountBefore.nextProfileID = accountBefore.nextProfileID + 1
     local ok, result = test.profileOps.importAndAssign(settings)
@@ -24246,6 +24257,8 @@ do
         rawget(imported, "updateInterval"), nil)
     eq("profiles.compat.import.account_keys.welcome_absent",
         rawget(imported, "quickSetupSeen"), nil)
+    eq("profiles.compat.import.account_keys.motion_absent",
+        rawget(imported, "reduceMotion"), nil)
     assertDeepEqual("profiles.compat.import.account_keys.account_preserved",
         root.account, accountBefore)
 end
@@ -24863,6 +24876,7 @@ do
     expectedDefaults.forceLocale = nil
     expectedDefaults.updateInterval = nil
     expectedDefaults.quickSetupSeen = nil
+    expectedDefaults.reduceMotion = nil
     assertDeepEqual("profiles.ops.reset.defaults", root.profiles.p2.settings, expectedDefaults)
     assertNoSharedTables("profiles.ops.reset.isolated",
         root.profiles.p1.settings, root.profiles.p2.settings)
@@ -26144,8 +26158,8 @@ do
             control.height >= 24 and control.width >= 24,
             "interactive control is smaller than 24x24px")
     end
-    eq("config.control_design.checkbox_count", counts.checkbox, 42)
-    eq("config.control_design.swatch_count", counts.swatch, 18)
+    eq("config.control_design.checkbox_count", counts.checkbox, 43)
+    eq("config.control_design.swatch_count", counts.swatch, 19)
     eq("config.control_design.slider_count", counts.slider, 7)
     eq("config.control_design.dropdown_trigger_count", counts.dropdown, 6)
     check("config.control_design.button_count", (counts.button or 0) >= 15,
@@ -26685,8 +26699,9 @@ do
     fireEvent("appearance.presets.pew", presetEnv, "PLAYER_ENTERING_WORLD")
     local service = presetTest.appearancePresets
     local expectedOrder = {
-        "default", "studio", "neon", "elegant", "cyberpunk", "glass", "blizzard", "classic", "modern", "minimal", "class", "compact",
-        "clean-dark", "midnight", "monochrome", "high-contrast",
+        "default", "class", "obsidian", "arcane", "golden-legacy", "ember",
+        "studio", "glass", "elegant", "blizzard", "neon", "cyberpunk",
+        "minimal", "compact", "modern", "classic", "clean-dark", "midnight", "monochrome", "high-contrast",
     }
     assertDeepEqual("appearance.presets.registry.order", service.order(), expectedOrder)
     local allowlist = service.allowlist()

@@ -488,6 +488,7 @@ local defaults = {
     -- otherwise. Falls back to FRIZQT for any non-Blizzard path.
     font = LocaleAwareDefaultFont(),
     updateInterval = 0.5,
+    reduceMotion = false,
     -- Account-only onboarding marker. Existing registries that predate the field
     -- are treated as already seen; a truly empty install explicitly stores false.
     quickSetupSeen = true,
@@ -709,9 +710,11 @@ local OFFENSIVE_STATS = {
 -- locale, refresh rate, positions, and assignments. Every color palette is complete so
 -- applying a preset never inherits a partially customized table by accident.
 addon.appearancePresets = {
-    order = { "default", "studio", "neon", "elegant", "cyberpunk", "glass", "blizzard",
-        "classic", "modern", "minimal", "class", "compact",
-        "clean-dark", "midnight", "monochrome", "high-contrast" },
+    order = {
+        "default", "class", "obsidian", "arcane", "golden-legacy", "ember",
+        "studio", "glass", "elegant", "blizzard", "neon", "cyberpunk",
+        "minimal", "compact", "modern", "classic", "clean-dark", "midnight", "monochrome", "high-contrast",
+    },
     allowlist = {
         fontSize = true,
         textAlpha = true,
@@ -1214,6 +1217,30 @@ do
     blizzard.crit, blizzard.haste = { r=1, g=.58, b=.42 }, { r=.40, g=.79, b=1 }
     blizzard.mastery = { r=.39, g=.91, b=.48 }
     blizzard.rating, blizzard.percentage = { r=1, g=.82, b=.26 }, { r=1, g=.97, b=.87 }
+    -- Tint the complete client palette, including less common spell schools.
+    -- Round once so a decimal save still matches CurrentID's exact comparison.
+    local function signature(id, label, size, tint, rating, value)
+        local colors = variant(id, "clean-dark", label, size, 80, "none", false)
+        local function mix(component, tone)
+            return math.floor(620 * component + 380 * tone + .5) / 1000
+        end
+        for _, color in pairs(colors) do
+            color.r = mix(color.r, tint.r)
+            color.g = mix(color.g, tint.g)
+            color.b = mix(color.b, tint.b)
+        end
+        -- Keep fire resistance visibly distinct from Parry after tinting.
+        if colors.foreverResistanceFire then colors.foreverResistanceFire.g = .86 end
+        colors.rating, colors.percentage = rating, value
+    end
+    signature("obsidian", "Obsidian", 14, { r=.76, g=.89, b=1 },
+        { r=.67, g=.79, b=.92 }, { r=.93, g=.97, b=1 })
+    signature("arcane", "Arcane", 15, { r=.97, g=.82, b=1 },
+        { r=.48, g=.90, b=1 }, { r=.89, g=.74, b=1 })
+    signature("golden-legacy", "Golden Legacy", 15, { r=1, g=.92, b=.66 },
+        { r=1, g=.90, b=.69 }, { r=1, g=.81, b=.34 })
+    signature("ember", "Ember", 14, { r=1, g=.88, b=.55 },
+        { r=1, g=.84, b=.58 }, { r=1, g=.57, b=.35 })
     local classColors = variant("class", "clean-dark", "Class accent", 14, 55, "outline", false)
     -- Brightened for legibility on dark panels, including Death Knight and Shaman.
     local accents = {
@@ -1779,6 +1806,7 @@ cached = {
     labelStyle = "full",
     targetSnapshot = "mythicPlusCurrent",
     updateInterval = 0.5,
+    reduceMotion = false,
 }
 
 -- Dirty flag for event-driven cache refresh (durability scan is per-19-slot, not free)
@@ -2064,6 +2092,7 @@ local LABELS_BY_LOCALE = {
         ["Use Worst Slot (instead of average)"] = "Use Worst Slot (instead of average)",
         -- Sliders:
         ["Scale:"] = "Scale:", ["Refresh Rate (sec):"] = "Refresh Rate (sec):", ["Font Size:"] = "Font Size:", ["Text Opacity:"] = "Text Opacity:", ["Panel Background:"] = "Panel Background:",
+        ["Reduce motion"] = "Reduce motion",
         -- Dropdown captions:
         ["Display Mode:"] = "Display Mode:", ["Tooltip Targets:"] = "Tooltip Targets:", ["Label Style:"] = "Label Style:", ["Text Outline:"] = "Text Outline:", ["Add favorite"] = "Add favorite", ["Remove favorite"] = "Remove favorite", ["Font:"] = "Font:", ["Language:"] = "Language:",
         -- Dropdown options (Display Mode):
@@ -2195,6 +2224,7 @@ local LABELS_BY_LOCALE = {
         ["Use Worst Slot (instead of average)"] = "По худшему слоту (вместо среднего)",
         -- Sliders:
         ["Scale:"] = "Масштаб:", ["Refresh Rate (sec):"] = "Частота обновления (сек):", ["Font Size:"] = "Размер шрифта:", ["Text Opacity:"] = "Прозрачность текста:", ["Panel Background:"] = "Фон панели:",
+        ["Reduce motion"] = "Отключить анимацию",
         -- Dropdown captions:
         ["Display Mode:"] = "Режим отображения:", ["Tooltip Targets:"] = "Цели в подсказке:", ["Label Style:"] = "Стиль меток:", ["Text Outline:"] = "Контур текста:", ["Add favorite"] = "В избранное", ["Remove favorite"] = "Убрать из избранного", ["Font:"] = "Шрифт:", ["Language:"] = "Язык:",
         -- Dropdown options (Display Mode):
@@ -2323,6 +2353,7 @@ local LABELS_BY_LOCALE = {
         ["Auto Color by Threshold"] = "Auto-Farbe nach Schwellwert",
         ["Use Worst Slot (instead of average)"] = "Schlechtester Slot (statt Durchschnitt)",
         ["Scale:"] = "Skalierung:", ["Refresh Rate (sec):"] = "Aktualisierungsrate (Sek.):", ["Font Size:"] = "Schriftgröße:", ["Text Opacity:"] = "Textdeckkraft:", ["Panel Background:"] = "Panelhintergrund:",
+        ["Reduce motion"] = "Bewegung reduzieren",
         ["Display Mode:"] = "Anzeigemodus:", ["Tooltip Targets:"] = "Tooltip-Ziele:", ["Label Style:"] = "Labelstil:", ["Text Outline:"] = "Textkontur:", ["Add favorite"] = "Favorit hinzufügen", ["Remove favorite"] = "Favorit entfernen", ["Font:"] = "Schrift:", ["Language:"] = "Sprache:",
         ["Flat"] = "Flach", ["Sectioned"] = "Gruppiert", ["Split"] = "Geteilt",
         ["Group Split panels by category"] = "Geteilte Bereiche nach Kategorie gruppieren",
@@ -2445,6 +2476,7 @@ local LABELS_BY_LOCALE = {
         ["Auto Color by Threshold"] = "Couleur auto par seuil",
         ["Use Worst Slot (instead of average)"] = "Pire emplacement (vs moyenne)",
         ["Scale:"] = "Échelle :", ["Refresh Rate (sec):"] = "Fréquence (sec) :", ["Font Size:"] = "Taille de police :", ["Text Opacity:"] = "Opacité du texte :", ["Panel Background:"] = "Arrière-plan du panneau :",
+        ["Reduce motion"] = "Réduire les animations",
         ["Display Mode:"] = "Mode d'affichage :", ["Tooltip Targets:"] = "Cibles infobulle :", ["Label Style:"] = "Style d'étiquette :", ["Text Outline:"] = "Contour du texte :", ["Add favorite"] = "Ajouter aux favoris", ["Remove favorite"] = "Retirer des favoris", ["Font:"] = "Police :", ["Language:"] = "Langue :",
         ["Flat"] = "Plat", ["Sectioned"] = "Par sections", ["Split"] = "Séparé",
         ["Group Split panels by category"] = "Grouper les panneaux par catégorie",
@@ -2567,6 +2599,7 @@ local LABELS_BY_LOCALE = {
         ["Auto Color by Threshold"] = "Color auto por umbral",
         ["Use Worst Slot (instead of average)"] = "Peor ranura (en vez de media)",
         ["Scale:"] = "Escala:", ["Refresh Rate (sec):"] = "Frecuencia (s):", ["Font Size:"] = "Tamaño de fuente:", ["Text Opacity:"] = "Opacidad del texto:", ["Panel Background:"] = "Fondo del panel:",
+        ["Reduce motion"] = "Reducir el movimiento",
         ["Display Mode:"] = "Modo:", ["Tooltip Targets:"] = "Objetivos tooltip:", ["Label Style:"] = "Estilo de etiqueta:", ["Text Outline:"] = "Contorno del texto:", ["Add favorite"] = "Añadir a favoritos", ["Remove favorite"] = "Quitar de favoritos", ["Font:"] = "Fuente:", ["Language:"] = "Idioma:",
         ["Flat"] = "Plano", ["Sectioned"] = "Por secciones", ["Split"] = "Dividido",
         ["Group Split panels by category"] = "Agrupar paneles por categoría",
@@ -2715,6 +2748,7 @@ local LABELS_BY_LOCALE = {
         ["Auto Color by Threshold"] = "Colore auto per soglia",
         ["Use Worst Slot (instead of average)"] = "Slot peggiore (anziché media)",
         ["Scale:"] = "Scala:", ["Refresh Rate (sec):"] = "Frequenza (sec):", ["Font Size:"] = "Dimensione font:", ["Text Opacity:"] = "Opacità del testo:", ["Panel Background:"] = "Sfondo pannello:",
+        ["Reduce motion"] = "Riduci movimento",
         ["Display Mode:"] = "Modalità:", ["Tooltip Targets:"] = "Target tooltip:", ["Label Style:"] = "Stile etichetta:", ["Text Outline:"] = "Contorno testo:", ["Add favorite"] = "Aggiungi ai preferiti", ["Remove favorite"] = "Rimuovi dai preferiti", ["Font:"] = "Font:", ["Language:"] = "Lingua:",
         ["Flat"] = "Piatto", ["Sectioned"] = "A sezioni", ["Split"] = "Diviso",
         ["Group Split panels by category"] = "Raggruppa i pannelli per categoria",
@@ -2837,6 +2871,7 @@ local LABELS_BY_LOCALE = {
         ["Auto Color by Threshold"] = "Cor auto por limite",
         ["Use Worst Slot (instead of average)"] = "Pior slot (em vez de média)",
         ["Scale:"] = "Escala:", ["Refresh Rate (sec):"] = "Atualização (s):", ["Font Size:"] = "Tamanho da fonte:", ["Text Opacity:"] = "Opacidade do texto:", ["Panel Background:"] = "Fundo do painel:",
+        ["Reduce motion"] = "Reduzir movimento",
         ["Display Mode:"] = "Modo:", ["Tooltip Targets:"] = "Alvos do tooltip:", ["Label Style:"] = "Estilo do rótulo:", ["Text Outline:"] = "Contorno do texto:", ["Add favorite"] = "Adicionar aos favoritos", ["Remove favorite"] = "Remover dos favoritos", ["Font:"] = "Fonte:", ["Language:"] = "Idioma:",
         ["Flat"] = "Plano", ["Sectioned"] = "Por seções", ["Split"] = "Dividido",
         ["Group Split panels by category"] = "Agrupar painéis por categoria",
@@ -2960,6 +2995,7 @@ local LABELS_BY_LOCALE = {
         ["Auto Color by Threshold"] = "임계값 자동 색상",
         ["Use Worst Slot (instead of average)"] = "최악 슬롯 사용 (평균 대신)",
         ["Scale:"] = "크기:", ["Refresh Rate (sec):"] = "갱신 주기 (초):", ["Font Size:"] = "글꼴 크기:", ["Text Opacity:"] = "텍스트 투명도:", ["Panel Background:"] = "패널 배경:",
+        ["Reduce motion"] = "동작 줄이기",
         ["Display Mode:"] = "표시 모드:", ["Tooltip Targets:"] = "툴팁 목표:", ["Label Style:"] = "라벨 스타일:", ["Text Outline:"] = "글자 외곽선:", ["Add favorite"] = "즐겨찾기 추가", ["Remove favorite"] = "즐겨찾기 제거", ["Font:"] = "글꼴:", ["Language:"] = "언어:",
         ["Flat"] = "단일", ["Sectioned"] = "구역별", ["Split"] = "분리",
         ["Group Split panels by category"] = "분리 패널을 분류별로 그룹화",
@@ -3082,6 +3118,7 @@ local LABELS_BY_LOCALE = {
         ["Auto Color by Threshold"] = "按阈值自动着色",
         ["Use Worst Slot (instead of average)"] = "最差栏位（替代平均值）",
         ["Scale:"] = "缩放:", ["Refresh Rate (sec):"] = "刷新率 (秒):", ["Font Size:"] = "字体大小:", ["Text Opacity:"] = "文字不透明度:", ["Panel Background:"] = "面板背景:",
+        ["Reduce motion"] = "减弱动态效果",
         ["Display Mode:"] = "显示模式:", ["Tooltip Targets:"] = "提示目标:", ["Label Style:"] = "标签样式:", ["Text Outline:"] = "文字描边:", ["Add favorite"] = "添加收藏", ["Remove favorite"] = "取消收藏", ["Font:"] = "字体:", ["Language:"] = "语言:",
         ["Flat"] = "扁平", ["Sectioned"] = "分组", ["Split"] = "分离",
         ["Group Split panels by category"] = "按类别分组分离面板",
@@ -3204,6 +3241,7 @@ local LABELS_BY_LOCALE = {
         ["Auto Color by Threshold"] = "依閾值自動上色",
         ["Use Worst Slot (instead of average)"] = "最差欄位（替代平均值）",
         ["Scale:"] = "縮放:", ["Refresh Rate (sec):"] = "更新率 (秒):", ["Font Size:"] = "字型大小:", ["Text Opacity:"] = "文字不透明度:", ["Panel Background:"] = "面板背景:",
+        ["Reduce motion"] = "減少動態效果",
         ["Display Mode:"] = "顯示模式:", ["Tooltip Targets:"] = "提示目標:", ["Label Style:"] = "標籤樣式:", ["Text Outline:"] = "文字描邊:", ["Add favorite"] = "加入最愛", ["Remove favorite"] = "移除最愛", ["Font:"] = "字型:", ["Language:"] = "語言:",
         ["Flat"] = "扁平", ["Sectioned"] = "分組", ["Split"] = "分離",
         ["Group Split panels by category"] = "依類別分組分離面板",
@@ -3995,6 +4033,7 @@ do
     local quickSetupLabels = {
     enUS = {
         ["Quick Setup"] = "Quick Setup",
+        ["Close Settings before opening Quick Setup."] = "Close Settings before opening Quick Setup.",
         ["Compact"] = "Compact",
         ["DPS"] = "DPS",
         ["Secondary stats only"] = "Secondary stats only",
@@ -4008,6 +4047,7 @@ do
     },
     ruRU = {
         ["Quick Setup"] = "Быстрая настройка",
+        ["Close Settings before opening Quick Setup."] = "Чтобы открыть быструю настройку, закройте окно настроек.",
         ["Compact"] = "Компактный",
         ["DPS"] = "ДПС",
         ["Secondary stats only"] = "Только вторичные характеристики",
@@ -4021,6 +4061,7 @@ do
     },
     deDE = {
         ["Quick Setup"] = "Schnelleinrichtung",
+        ["Close Settings before opening Quick Setup."] = "Schließe die Einstellungen, bevor du die Schnelleinrichtung öffnest.",
         ["Compact"] = "Kompakt",
         ["DPS"] = "DPS",
         ["Secondary stats only"] = "Nur Sekundärwerte",
@@ -4034,6 +4075,7 @@ do
     },
     frFR = {
         ["Quick Setup"] = "Configuration rapide",
+        ["Close Settings before opening Quick Setup."] = "Fermez les paramètres avant d’ouvrir la configuration rapide.",
         ["Compact"] = "Compact",
         ["DPS"] = "DPS",
         ["Secondary stats only"] = "Caractéristiques secondaires uniquement",
@@ -4047,6 +4089,7 @@ do
     },
     esES = {
         ["Quick Setup"] = "Configuración rápida",
+        ["Close Settings before opening Quick Setup."] = "Cierra los ajustes antes de abrir la configuración rápida.",
         ["Compact"] = "Compacto",
         ["DPS"] = "DPS",
         ["Secondary stats only"] = "Solo estadísticas secundarias",
@@ -4060,6 +4103,7 @@ do
     },
     itIT = {
         ["Quick Setup"] = "Configurazione rapida",
+        ["Close Settings before opening Quick Setup."] = "Chiudi le impostazioni prima di aprire la configurazione rapida.",
         ["Compact"] = "Compatto",
         ["DPS"] = "DPS",
         ["Secondary stats only"] = "Solo statistiche secondarie",
@@ -4073,6 +4117,7 @@ do
     },
     ptBR = {
         ["Quick Setup"] = "Configuração rápida",
+        ["Close Settings before opening Quick Setup."] = "Feche as configurações antes de abrir a configuração rápida.",
         ["Compact"] = "Compacto",
         ["DPS"] = "DPS",
         ["Secondary stats only"] = "Somente atributos secundários",
@@ -4086,6 +4131,7 @@ do
     },
     koKR = {
         ["Quick Setup"] = "빠른 설정",
+        ["Close Settings before opening Quick Setup."] = "빠른 설정을 열려면 먼저 설정 창을 닫으세요.",
         ["Compact"] = "간단히",
         ["DPS"] = "공격",
         ["Secondary stats only"] = "보조 능력치만 표시",
@@ -4099,6 +4145,7 @@ do
     },
     zhCN = {
         ["Quick Setup"] = "快速设置",
+        ["Close Settings before opening Quick Setup."] = "请先关闭设置窗口，再打开快速设置。",
         ["Compact"] = "紧凑",
         ["DPS"] = "输出",
         ["Secondary stats only"] = "仅显示次要属性",
@@ -4112,6 +4159,7 @@ do
     },
     zhTW = {
         ["Quick Setup"] = "快速設定",
+        ["Close Settings before opening Quick Setup."] = "請先關閉設定視窗，再開啟快速設定。",
         ["Compact"] = "精簡",
         ["DPS"] = "輸出",
         ["Secondary stats only"] = "僅顯示次要屬性",
@@ -4801,7 +4849,7 @@ do
         "HUD Preview", "Rating",
     }
     local strings = {
-        ruRU = "В этой панели нет видимых характеристик.|Между строками: %d|Между столбцами: %d|Влево|Вправо|Главная панель|Боковая панель|Сбросить|Значения|Отменить|Нет изменений для применения.|Не удалось применить макет HUD.|Предпросмотр HUD|Рейтинг",
+        ruRU = "В этой панели нет видимых характеристик.|Между строками: %d|Между столбцами: %d|Влево|Вправо|Главная панель|Боковая панель|По умолчанию|Значения|Шаг назад|Нет изменений для применения.|Не удалось применить макет HUD.|Предпросмотр HUD|Рейтинг",
         deDE = "Keine sichtbaren Werte in diesem Bereich.|Zeilenabstand: %d|Spaltenabstand: %d|Links|Rechts|Hauptbereich|Seitenbereich|Zurücksetzen|Werte|Rückgängig|Keine Layoutänderungen.|Das HUD-Layout konnte nicht angewendet werden.|HUD-Vorschau|Wertung",
         frFR = "Aucune caractéristique visible ici.|Lignes : %d|Colonnes : %d|Gauche|Droite|Principal|Latéral|Réinitialiser|Valeurs|Annuler|Aucune modification à appliquer.|Impossible d’appliquer la disposition du HUD.|Aperçu du HUD|Score",
         esES = "No hay estadísticas visibles en este panel.|Filas: %d|Columnas: %d|Izquierda|Derecha|Panel principal|Panel lateral|Restablecer|Valores|Deshacer|No hay cambios que aplicar.|No se pudo aplicar el diseño del HUD.|Vista del HUD|Índice",
@@ -5304,6 +5352,7 @@ addon.dbRuntime = {
     accountSettingKeys = {
         forceLocale = true,
         updateInterval = true,
+        reduceMotion = true,
         quickSetupSeen = true,
     },
     accountMetadataKeys = {
@@ -6533,6 +6582,8 @@ function addon.dbRuntime.ValidateRegistry(root, budget)
         or not IsFiniteNumber(account.updateInterval)
         or account.updateInterval < NUMBER_SETTING_META.updateInterval.min
         or account.updateInterval > NUMBER_SETTING_META.updateInterval.max
+        or (type(account.reduceMotion) ~= "nil"
+            and not addon.dbRuntime.IsCleanType(account.reduceMotion, "boolean"))
         or (type(account.quickSetupSeen) ~= "nil"
             and not addon.dbRuntime.IsCleanType(account.quickSetupSeen, "boolean")) then
         return false
@@ -9470,6 +9521,7 @@ local function CacheSettings()
         cached.shareRegenSample = manaRows > 1 or (cached.showHealthRegen and cached.showHealthRegenHP5)
     end
     cached.updateInterval = GetNumberDB("updateInterval")
+    cached.reduceMotion = GetBoolDB("reduceMotion")
     cached.fontSize = GetNumberDB("fontSize")
     cached.scale = GetNumberDB("scale")
     cached.displayMode = addon.NormalizeDisplayMode(GetDB("displayMode"))
@@ -12597,6 +12649,39 @@ end
 -- the background itself so none of them affect row metrics or mouse targets.
 do
     local finishes = {
+        obsidian = {
+            fill = { .018, .028, .047 },
+            { "TOP", .69, .81, 1, .06, 4 },
+            { "TOP", .71, .84, 1, .52, 1 },
+            { "BOTTOM", .42, .62, .83, .4, 1 },
+            { "TOPRIGHT", .87, .94, 1, .95, 18, 1 },
+        },
+        arcane = {
+            fill = { .085, .020, .16 },
+            { "TOP", .63, .30, 1, .15, 3 },
+            { "TOP", .72, .46, 1, .88, 1 },
+            { "BOTTOM", .55, .28, 1, .6, 1 },
+            { "TOP", .71, .52, 1, .92, 12, 2 },
+            { "TOP", .85, .68, 1, 1, 6, 3 },
+            { "TOP", .70, 1, 1, 1, 2, 4 },
+        },
+        ["golden-legacy"] = {
+            fill = { .10, .05, .014 },
+            { "TOP", .83, .55, .15, .95, 1 },
+            { "BOTTOM", .83, .55, .15, .95, 1 },
+            { "TOPLEFT", 1, .86, .44, 1, 10, 2 },
+            { "TOPRIGHT", 1, .86, .44, 1, 10, 2 },
+            { "BOTTOMLEFT", .96, .65, .21, 1, 5, 2 },
+            { "BOTTOMRIGHT", .96, .65, .21, 1, 5, 2 },
+        },
+        ember = {
+            fill = { .13, .027, .02 },
+            { "LEFT", 1, .24, .12, .94, 2 },
+            { "BOTTOM", 1, .22, .04, .11, 4 },
+            { "BOTTOM", 1, .32, .09, .69, 1 },
+            { "BOTTOMLEFT", 1, .52, .12, 1, 15, 2 },
+            { "BOTTOMLEFT", 1, .85, .48, 1, 5, 2 },
+        },
         studio = {
             fill = { .025, .09, .12 },
             { "LEFT", .36, .99, .82, .94, 2 },
@@ -12675,7 +12760,8 @@ do
             for index, edge in ipairs(finish) do
                 local line = lines[index]
                 if not line then
-                    line = panel.frame:CreateTexture(nil, layer or "BACKGROUND", nil, 1)
+                    -- Preserve the order of overlapping strokes, e.g. a bright glint over a glow.
+                    line = panel.frame:CreateTexture(nil, layer or "BACKGROUND", nil, index)
                     lines[index] = line
                 end
                 position(line, background, edge[1], edge[6], edge[7])
@@ -12945,10 +13031,17 @@ local function FmtColorPct(colorHex, pct, lastPercent)
     return SAFE_NUM.FormatColorNumberWithFallback(colorHex, pct, "%.1f%%", "%", lastPercent)
 end
 
+-- A row may narrow the two visible columns. The global single-column modes
+-- always take priority, keeping the other rows and panel geometry intact.
+function addon.hudLayout.RowFormat(id)
+    local formats = cached.hudLayout and cached.hudLayout.formats
+    if formats and IsDualColMode() then return formats[id] end
+end
+
 -- Format a stat value (rating + percentage variants honoring user toggles).
 -- Return the routed columns and whether the percentage came from a clean fallback.
 local function FmtRatingPct(rating, pct, statColor, forceUnknownPercent,
-        formattedValue, hasFormattedValue, lastPercent, lastRating)
+        formattedValue, hasFormattedValue, lastPercent, lastRating, format)
     local cs = cached.colorStrings
     local rc = (cached.matchValueColorToStat and statColor) or cs.rating
     local pc = (cached.matchValueColorToStat and statColor) or cs.percentage
@@ -12964,8 +13057,11 @@ local function FmtRatingPct(rating, pct, statColor, forceUnknownPercent,
         if forceUnknownPercent then pct = nil end
         pctStr, usedLastPercent = FmtColorPct(pc, pct, lastPercent)
     end
-    if IsDualColMode() then
-        return ratingStr .. " |cff808080|||r", pctStr or "", usedLastPercent
+    if format == "r" then return ratingStr, "" end
+    if format == "v" or IsDualColMode() then
+        if type(pctStr) ~= "string" then pctStr = "" end
+        if format == "v" then return "", pctStr, usedLastPercent end
+        return ratingStr .. " |cff808080|||r", pctStr, usedLastPercent
     elseif cached.showRating then
         return ratingStr, ""
     else
@@ -13394,14 +13490,15 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
                     visibilityKey, forceUnknownPercent or percentIsProxy, cached.hideZeroOffensive)
                 or (not percentIsProxy and shouldShow(visibilityKey, val, cached.hideZeroOffensive,
                     cached.showPercentage and lastPercent or nil))
-            local visible = percentAffectsVisibility and percentVisible
+            local format = addon.hudLayout.RowFormat(def.showKey)
+            local visible = format ~= "r" and percentAffectsVisibility and percentVisible
             if cached.showRating then
                 ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(
                     GetCombatRating, def.ratingCR)
                 lastRating = SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, targetRating)
                 ratingRead = true
                 local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroOffensive, lastRating)
-                visible = visible or ratingVisible
+                visible = visible or (format ~= "v" and ratingVisible)
             end
             if visible then
                 if needTargetRating and not ratingRead then
@@ -13419,8 +13516,8 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
                 local statColor = cs[def.colorKey]
                 local label = def.label
                 local rStr, vStr, usedLastPercent = FmtRatingPct(rating, val, statColor, forceUnknownPercent,
-                    nil, nil, lastPercent, lastRating)
-                if sourceLabel and not usedLastPercent and cached.showPercentage and cached.labelStyle == "full" then
+                    nil, nil, lastPercent, lastRating, format)
+                if sourceLabel and format ~= "r" and not usedLastPercent and cached.showPercentage and cached.labelStyle == "full" then
                     label = sourceLabel
                 end
                 if targetRows then
@@ -13498,7 +13595,8 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
         local versPercentVisible = shouldShowUnknown(
                 visibilityKey, versDisplayUnknown or versLastKnown, cached.hideZeroOffensive)
             or (not versLastKnown and shouldShow(visibilityKey, versDisplay, cached.hideZeroOffensive))
-        local versVisible = percentAffectsVisibility and versPercentVisible
+        local format = addon.hudLayout.RowFormat("showVersatility")
+        local versVisible = format ~= "r" and percentAffectsVisibility and versPercentVisible
         local rating
         local ratingLastKnown
         if cached.showRating then
@@ -13510,14 +13608,14 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
             local versRatingVisible = shouldShowUnknown(
                     ratingVisibilityKey, ratingLastKnown, cached.hideZeroOffensive)
                 or (not ratingLastKnown and shouldShow(ratingVisibilityKey, rating, cached.hideZeroOffensive))
-            versVisible = versVisible or versRatingVisible
+            versVisible = versVisible or (format ~= "v" and versRatingVisible)
         end
         if versVisible then
             local versStr = cs.versatility
             local lastPercent = not specUnsettled and cached.versTotal or nil
             local lastRating = not specUnsettled and cached.versTotalRating or nil
             local vRatStr, vValStr = FmtRatingPct(rating, versDisplay, versStr, versDisplayUnknown,
-                nil, nil, lastPercent, lastRating)
+                nil, nil, lastPercent, lastRating, format)
             if targetRows then
                 targetRows[#targetRows + 1] = needTargetRating and addon.archonTargets.BuildMeta(
                     "versatility", targetVersRating, CR_VERSATILITY_DAMAGE_DONE,
@@ -13572,14 +13670,15 @@ local function BuildTertiaryLines(labels, ratings, values, tooltipRows)
                 or shouldShowUnknown(visibilityKey, forceUnknownPercent, cached.hideZeroTertiary)
                 or shouldShow(visibilityKey, val, cached.hideZeroTertiary,
                     cached.showPercentage and lastPercent or nil)
-            local visible = percentAffectsVisibility and percentVisible
+            local format = addon.hudLayout.RowFormat(def.showKey)
+            local visible = format ~= "r" and percentAffectsVisibility and percentVisible
             if needRating then
                 local cleanRating
                 ratingDisplay, cleanRating = SAFE_NUM.ReadRatingValue(GetCombatRating, def.ratingCR)
                 local ratingVisibilityKey = visibilityKey and visibilityKey .. "Rating"
                 lastRating = SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, cleanRating)
                 local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroTertiary, lastRating)
-                visible = visible or ratingVisible
+                visible = visible or (format ~= "v" and ratingVisible)
             end
             if visible then
                 local rating
@@ -13587,7 +13686,7 @@ local function BuildTertiaryLines(labels, ratings, values, tooltipRows)
                 local statColor = cs[def.colorKey]
                 local rStr, vStr = FmtRatingPct(
                     rating, val, statColor, forceUnknownPercent,
-                    formattedValue, hasFormattedValue, lastPercent, lastRating)
+                    formattedValue, hasFormattedValue, lastPercent, lastRating, format)
                 PushRow(labels, ratings, values,
                     FormatLabel(statColor, def.label),
                     rStr, vStr, def.showKey)
@@ -13782,8 +13881,10 @@ do
     do
         local ids = { showItemLevel = "ItemLevel", showDurability = "Durability", showRepairCost = "Repair" }
         local sectionsByID = { showItemLevel = "Gear", showDurability = "Gear", showRepairCost = "Gear" }
+        local colors = { showItemLevel = "itemLevel", showDurability = "durability", showRepairCost = "durability" }
         local function register(group, section)
             for _, row in ipairs(group) do
+                colors[row.showKey] = row.colorKey
                 ids[row.showKey] = row.label
                 sectionsByID[row.showKey] = section
             end
@@ -13795,6 +13896,8 @@ do
             register(addon.forever.rows.defensive, "Defensive")
         else
             ids.showMainStat, ids.showStamina, ids.showVersatility, ids.showArmor = "Show Main Stat", "Stamina", "Vers", "Armor"
+            colors.showMainStat, colors.showStamina = "mainStat", "stamina"
+            colors.showVersatility, colors.showArmor = "versatility", "armor"
             sectionsByID.showMainStat, sectionsByID.showStamina = "Character", "Character"
             sectionsByID.showVersatility, sectionsByID.showArmor = "Offensive", "Defensive"
             register(OFFENSIVE_STATS, "Offensive")
@@ -13803,6 +13906,7 @@ do
         end
         addon.hudLayout.ids = ids
         addon.hudLayout.sectionsByID = sectionsByID
+        addon.hudLayout.statColors = colors
         local order, rank = {}, {}
         for i, block in ipairs(RENDER_BLOCK_DEFS) do rank[block.sectionKey] = i end
         for id in pairs(ids) do order[#order + 1] = id end
@@ -14504,6 +14608,7 @@ local EVENT_HANDLERS = {
         addon.durabilityRuntime.postAuctionRecovery = nil
         addon.panelEditRuntime.FinishDrags()
         addon.hudPresets.combatState = true
+        if addon.hudLayout.CancelEditorInput then addon.hudLayout.CancelEditorInput() end
         addon.hudLayout.HideCompanion()
         addon.profileRuntime.CancelOwnedMutationPopups()
         addon.presetRuntime.ForceCancelAllPreviews()
@@ -15370,13 +15475,13 @@ function COLOR_PICKER_STATE.Clear(session)
         end
         session.layerSnapshot = nil
     end
-    if COLOR_PICKER_STATE.IsActive(session) then
-        COLOR_PICKER_STATE.active = nil
-    end
-    if session and session.btn then
+    if not session or not COLOR_PICKER_STATE.IsActive(session) then return end
+    COLOR_PICKER_STATE.active = nil
+    if session.btn then
         session.btn.statsProActive = false
         addon.settingsDesign.RefreshControl(session.btn)
     end
+    if session.finishDraft then session.finishDraft() end
 end
 
 function COLOR_PICKER_STATE.OwnsFrame(session)
@@ -15503,7 +15608,7 @@ function COLOR_PICKER_STATE.Close(forLogout)
 end
 addon.settingsUI.CloseColorPicker = COLOR_PICKER_STATE.Close
 
-local function OpenColorPicker(btn, statName)
+local function OpenColorPicker(btn, statName, draft)
     if not ColorPickerFrame or type(ColorPickerFrame.SetupColorPickerAndShow) ~= "function" then return end
     if not addon.appearancePresets.BeforeManualEdit("colors") then return end
     local db = addon.dbRuntime.GetWritableSettings(true)
@@ -15516,9 +15621,9 @@ local function OpenColorPicker(btn, statName)
     -- WHY: capture "uses default" state so cancel can restore exactly that — writing
     -- the resolved-default tuple back would convert unset → explicit-default in DB
     -- (visible only between cancel and the next /reload, but the invariant is correct).
-    if type(db.colors) ~= "table" then db.colors = {} end
-    local hadExplicitColor = IsCompleteColor(db.colors[statName])
-    local current = GetColor(statName)
+    if not draft and type(db.colors) ~= "table" then db.colors = {} end
+    local hadExplicitColor = not draft and IsCompleteColor(db.colors[statName])
+    local current = draft and draft:Color(statName) or GetColor(statName)
     local snapshot = { r = current.r, g = current.g, b = current.b }
 
     local session = {
@@ -15538,6 +15643,16 @@ local function OpenColorPicker(btn, statName)
     local function OnColorSelect()
         if not COLOR_PICKER_STATE.IsActive(session) then return end
         local writableDB = addon.dbRuntime.GetWritableSettings(true)
+        if draft then
+            if writableDB and rawequal(writableDB, db) and session.generation == addon.dbRuntime.generation then
+                local r, g, b = ColorPickerFrame:GetColorRGB()
+                if SAFE_NUM.IsCleanFiniteNumber(r) and SAFE_NUM.IsCleanFiniteNumber(g) and SAFE_NUM.IsCleanFiniteNumber(b) then
+                    session.choice = { r = r, g = g, b = b }
+                    addon.settingsDesign.SetSwatchColor(btn, r, g, b)
+                end
+            end
+            return
+        end
         if not writableDB or session.generation ~= addon.dbRuntime.generation then
             local persisted = GetColor(statName)
             COLOR_PICKER_STATE.RefreshSwatches(statName, persisted.r, persisted.g, persisted.b)
@@ -15566,6 +15681,11 @@ local function OpenColorPicker(btn, statName)
     end
     local function OnCancel()
         if not COLOR_PICKER_STATE.IsActive(session) then return end
+        if draft then
+            session.choice = nil
+            COLOR_PICKER_STATE.Clear(session)
+            return
+        end
         -- Refresh ownership even when a pending context blocks ordinary writes.
         -- Undo only this session's preview in its exact supported settings table.
         addon.dbRuntime.GetWritableSettings(false)
@@ -15582,6 +15702,18 @@ local function OpenColorPicker(btn, statName)
             COLOR_PICKER_STATE.RefreshSwatches(statName, persisted.r, persisted.g, persisted.b)
         end
         FinishCancel()
+    end
+    if draft then
+        -- A native color gesture is one undo step. Only the swatch changes
+        -- while the picker is open. Apply owns the profile write.
+        local id = draft:Selected()
+        session.finishDraft = function()
+            if session.choice and session.generation == addon.dbRuntime.generation
+                and rawequal(db, addon.dbRuntime.activeSettings) and id == draft:Selected() then
+                draft:SetColor(id, session.choice)
+            end
+            draft:RefreshSwatch()
+        end
     end
     session.swatchFunc = OnColorSelect
     session.cancelFunc = OnCancel
@@ -15616,8 +15748,8 @@ end
 
 -- Compact color swatch (no "Color:" label). Used for inline-with-checkbox placement
 -- and section-header shared colors.
-local function CreateColorSwatch(parent, statName, x, y)
-    local btn = CreateFrame("Button", nil, parent)
+local function CreateColorSwatch(parent, statName, x, y, draft)
+    local btn = CreateFrame("Button", draft and "StatsProLayoutColor" or nil, parent)
     if addon.__statsproSmoke == true then
         btn.statsProColorKey = statName
     end
@@ -15632,12 +15764,21 @@ local function CreateColorSwatch(parent, statName, x, y)
     well:SetPoint("CENTER")
     well:SetSize(geometry.swatchWellWidth, geometry.swatchWellHeight)
     btn.statsProColorWell = well
+    addon.settingsDesign.StyleSwatch(btn)
+    if draft then
+        btn:SetScript("OnClick", function(self)
+            if self:IsEnabled() and self.statColor then OpenColorPicker(self, self.statColor, draft) end
+        end)
+        btn:SetScript("OnHide", function(self)
+            if COLOR_PICKER_STATE.active and COLOR_PICKER_STATE.active.btn == self then COLOR_PICKER_STATE.Close() end
+        end)
+        return btn
+    end
     local swatches = COLOR_PICKER_STATE.swatches
     if not swatches[statName] then swatches[statName] = {} end
     tinsert(swatches[statName], btn)
     local initialColor = GetColor(statName)
     addon.settingsDesign.SetSwatchColor(btn, initialColor.r, initialColor.g, initialColor.b)
-    addon.settingsDesign.StyleSwatch(btn)
     btn:SetScript("OnClick", function(self)
         if self:IsEnabled() then OpenColorPicker(self, statName) end
     end)
@@ -16265,6 +16406,9 @@ function addon.settingsDesign.RefreshControl(control)
         addon.settingsDesign.SetRegionColor(
             control.statsProText, enabled and "textPrimary" or "textDisabled")
         control:SetAlpha(enabled and 1 or 0.45)
+        for _, dot in ipairs(control.statsProMenuDots) do
+            addon.settingsDesign.SetTextureSurfaceColor(dot, (open or hovered) and "accent" or "textSecondary")
+        end
         control.statsProOpen = open
     elseif kind == "listRow" then
         if control.statsProHeading and not pressed and not hovered then
@@ -16530,8 +16674,17 @@ function addon.settingsDesign.StyleDropdown(dropdown, label, nameText, fieldWidt
     button:SetPoint("TOPLEFT", dropdown, "TOPLEFT", 16, -4)
     button:SetPoint("BOTTOMRIGHT", dropdown, "BOTTOMRIGHT", -8, 4)
     text:ClearAllPoints()
-    text:SetPoint("LEFT", button, "LEFT", 12, 0)
+    text:SetPoint("LEFT", button, "LEFT", 8, 0)
     text:SetJustifyV("MIDDLE")
+    -- A quiet menu indicator inside the existing inset. The whole field
+    -- stays clickable and long translations keep their full text width.
+    button.statsProMenuDots = {}
+    for i = 1, 3 do
+        local dot = button:CreateTexture(nil, "OVERLAY")
+        dot:SetPoint("RIGHT", button, "RIGHT", -5, (i - 2) * 5)
+        dot:SetSize(2, 2)
+        button.statsProMenuDots[i] = dot
+    end
     for _, suffix in ipairs({ "Left", "Middle", "Right" }) do
         local texture = name and _G[name .. suffix]
         if texture then texture:SetAlpha(0) end
@@ -16881,6 +17034,7 @@ do
         tab.statsProElapsed = nil
     end
     local function reveal(tab, delta)
+        if cached.reduceMotion or addon.profileRuntime.ReadCombatState() ~= false then settle(tab); return end
         tab.statsProElapsed = tab.statsProElapsed + delta
         local remaining = 1 - tab.statsProElapsed / 0.13
         if remaining <= 0 then settle(tab); return end
@@ -16888,11 +17042,10 @@ do
         tab.statsProFill:SetAlpha(1 - remaining * remaining * 0.75)
     end
     function addon.settingsDesign.SelectTab(button, selected)
-        if selected and not button.statsProSelected and button:IsVisible()
-            and addon.profileRuntime.ReadCombatState() == false then
+        if selected and not button.statsProSelected and button:IsVisible() then
             button.statsProElapsed = 0
-            reveal(button, 0)
             button:SetScript("OnUpdate", reveal)
+            reveal(button, 0)
         elseif not selected and button.statsProElapsed then
             settle(button)
         end
@@ -17421,10 +17574,17 @@ function addon.appearancePresets.CurrentID(settings)
     if not definition then return "custom" end
     local payload = addon.presetRuntime.CapturePayload(addon.appearancePresets, settings)
     local expected = addon.appearancePresets.BuildCandidate(definition)
-    if payload and expected and addon.presetRuntime.ValuesEqual(payload, expected) then
-        return marker
+    if not payload or not expected then return "custom" end
+    if addon.presetRuntime.ValuesEqual(payload, expected) then return marker end
+    -- Computed channels may lose their final binary digits in a decimal save.
+    -- Match one exact alternative on the detached preset only. Never round the
+    -- player's values or loosen the equality check used by profile transactions.
+    for _, color in pairs(expected.colors) do
+        for channel, component in pairs(color) do
+            color[channel] = tonumber(tostring(component))
+        end
     end
-    return "custom"
+    return addon.presetRuntime.ValuesEqual(payload, expected) and marker or "custom"
 end
 
 function addon.appearancePresets.MarkCustom(settings)
@@ -18001,16 +18161,39 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
     local style, model = addon.settingsDesign, addon.hudLayout
     local caption = parent:CreateFontString(nil, "OVERLAY")
     style.ApplyTextRole(caption, "metadata")
-    caption:SetPoint("TOPRIGHT", parent, "TOPLEFT", x + width, y + 22)
-    caption:SetSize(148, 18)
+    caption:SetPoint("TOPRIGHT", parent, "TOPLEFT", x + width - 12, y + 22)
+    caption:SetSize(136, 18)
     caption:SetJustifyH("RIGHT")
+    caption:SetWordWrap(false)
     PushLocalizedLabel(function() caption:SetText(L("HUD Preview")) end)
+    local live = parent:CreateTexture(nil, "ARTWORK")
+    live:SetPoint("LEFT", caption, "RIGHT", 6, 0)
+    live:SetSize(5, 5)
 
     local stage = CreateFrame("Frame", nil, parent, "BackdropTemplate")
     stage:SetPoint("TOPLEFT", x, y)
     stage:SetSize(width, height)
     style.ApplySurface(stage, "viewport")
     stage:EnableMouse(false)
+    -- Keep the framing outside the measured HUD. Theme changes should never
+    -- change the preview scale or look like part of the player's saved skin.
+    local corners = {}
+    for _, corner in ipairs({ "TOPLEFT", "BOTTOMRIGHT" }) do
+        for i = 1, 2 do
+            local edge = stage:CreateTexture(nil, "ARTWORK")
+            edge:SetPoint(corner, stage, corner)
+            edge:SetSize(i == 1 and 14 or 1, i == 1 and 1 or 10)
+            corners[#corners + 1] = edge
+        end
+    end
+    ui.tintSample = function(theme)
+        local color = theme and theme.colors.percentage
+        local accent = style.Color("accent")
+        local r, g, b = color and color.r or accent[1], color and color.g or accent[2],
+            color and color.b or accent[3]
+        live:SetColorTexture(r, g, b, 1)
+        for _, edge in ipairs(corners) do edge:SetColorTexture(r, g, b, 0.62) end
+    end
     local message = stage:CreateFontString(nil, "OVERLAY")
     style.ApplyTextRole(message, "metadata")
     message:SetPoint("CENTER")
@@ -18024,9 +18207,10 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
     main.welcomeSample, side.welcomeSample = true, true
     main.labelText:SetWordWrap(false)
     side.labelText:SetWordWrap(false)
-    local function clear(reason)
+    local function clear(reason, hint)
         content:Hide()
-        message:SetText(L(reason))
+        live:Hide()
+        message:SetText(hint and (L(reason) .. "\n\n" .. hint) or L(reason))
         message:Show()
     end
     local function extent(panel)
@@ -18045,14 +18229,14 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
     end
     local function draw(first, second)
         if addon.hudPresets.CombatIsBlocked() then return clear("Unavailable") end
-        if not first then return clear("No visible stats") end
+        if not first then return clear("Stats panel hidden", "/ss show") end
         local w, h = width - 24, height - 20
         model.DrawPreviewPanel(main, mainPanel, first, cached.hudLayout, cached, w)
         model.DrawPreviewPanel(side, defensivePanel, second, cached.sideHUDLayout, cached, w)
         local a, b = extent(main)
         local c, d = extent(side)
         if not a or not c then return clear("Unavailable") end
-        if a + c == 0 then return clear("No visible stats") end
+        if a + c == 0 then return clear("No visible stats", L("Open Settings")) end
         local gap = a > 0 and c > 0 and 16 or 0
         -- A long localized label may make stacking clearer than side by side.
         local across = math.min((w - gap) / (a + c), h / math.max(b, d), 1.15)
@@ -18066,6 +18250,7 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
             place(side, stacked, 0, -(b * stacked + gap) / 2)
         end
         message:Hide()
+        live:Show()
         content:Show()
     end
     -- A rejected measurement must never block normal HUD updates or Apply.
@@ -18078,13 +18263,14 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
     clear("No visible stats")
     parent:HookScript("OnHide", function() clear("No visible stats") end)
     if addon.__statsproSmoke == true then
-        ui.sample = { main = main, side = side, message = message, stage = stage }
+        ui.sample = { main = main, side = side, message = message, stage = stage, live = live }
     end
 end
 
 function addon.hudPresets.BuildWelcomeChoices(parent, x, y, width, ui, axis, heading, order)
+    local style = addon.settingsDesign
     local caption = parent:CreateFontString(nil, "OVERLAY")
-    addon.settingsDesign.ApplyTextRole(caption, "metadata")
+    style.ApplyTextRole(caption, "metadata")
     caption:SetPoint("TOPLEFT", x, y)
     local rowHeight = axis == "theme" and 32 or 38
     caption:SetSize(86, rowHeight)
@@ -18094,15 +18280,25 @@ function addon.hudPresets.BuildWelcomeChoices(parent, x, y, width, ui, axis, hea
 
     local buttons = {}
     ui[axis] = buttons
-    local inset, gap = 88, 4
+    local inset, gap = 88, 2
     local slot = (width - inset - gap * (#order - 1)) / #order
     local left = x + inset
+    local strip = parent:CreateTexture(nil, "BACKGROUND")
+    strip:SetPoint("TOPLEFT", left, y)
+    strip:SetSize(width - inset, rowHeight)
+    style.SetTextureSurfaceColor(strip, "raised", 0.68)
     for _, key in ipairs(order) do
         -- "Studio" stays short in all locales. Give its spare room to "Class accent".
         local cell = slot + (key == "class" and 20 or key == "studio" and -20 or 0)
-        local button, label = addon.settingsDesign.CreatePresetCard(parent, nil, "metadata")
+        local button, label = style.CreatePresetCard(parent, nil, "metadata")
         button:SetPoint("TOPLEFT", left, y)
         button:SetSize(cell, rowHeight)
+        style.SetTextureSurfaceColor(button.statsProSurface, "transparent")
+        style.SetTextureSurfaceBorder(button.statsProSurface, "transparent")
+        local rail = button.statsProSelectionRail
+        rail:ClearAllPoints()
+        rail:SetPoint("BOTTOM", button, "BOTTOM", 0, 0)
+        rail:SetSize(cell, 2)
         left = left + cell + gap
         local theme = axis == "theme" and addon.appearancePresets.definitions[key]
         local title = theme and theme.label or addon.hudLayout.modeLabels[key]
@@ -18114,8 +18310,8 @@ function addon.hudPresets.BuildWelcomeChoices(parent, x, y, width, ui, axis, hea
             button.swatches = {}
             for i = 1, 3 do
                 local swatch = button:CreateTexture(nil, "ARTWORK")
-                swatch:SetPoint("BOTTOM", button, "BOTTOM", (i - 2) * 16, 4)
-                swatch:SetSize(14, 3)
+                swatch:SetPoint("BOTTOM", button, "BOTTOM", (i - 2) * 16, 6)
+                swatch:SetSize(15, 3)
                 button.swatches[i] = swatch
             end
         else
@@ -18146,6 +18342,7 @@ function addon.hudPresets.RefreshWelcomeChoices(ui, session)
         if not appearance.session and not (choices and choices.theme) then appearance.ResolveAccent() end
         local theme = choices and choices.theme or appearance.CurrentID()
         local mode = GetDB("displayMode")
+        ui.tintSample(appearance.definitions[theme])
         for id, button in pairs(ui.mode) do
             addon.settingsDesign.SetListRowSelected(button, id == mode)
             for _, line in ipairs(button.layoutIcon) do
@@ -18161,6 +18358,11 @@ function addon.hudPresets.RefreshWelcomeChoices(ui, session)
             end
         end
         local role = session and session.presetID or addon.hudPresets.CurrentID()
+        for id, button in pairs(ui.buttons) do
+            for _, line in ipairs(button.statsProGlyph) do
+                addon.settingsDesign.SetTextureSurfaceColor(line, id == role and "accent" or "textSecondary")
+            end
+        end
         local definition = addon.hudPresets.definitions[role]
         if definition then
             local summary = addon.hudPresets.RoleSummary(role, definition, mode)
@@ -18231,9 +18433,11 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
         PushLocalizedLabel(function() label:SetText(L(definition.label)) end)
         button.statsProBlocksInCombat = true
         addon.settingsDesign.RegisterMutationControl(button)
+        local glyph = (presetID == "dps" or presetID == "physical") and "Stats" or presetID
         if ui.welcome then
-            local glyph = (presetID == "dps" or presetID == "physical") and "Stats" or presetID
-            addon.settingsDesign.DrawGlyph(button, glyph, button, "LEFT", 12, 6)
+            addon.settingsDesign.SetTextureSurfaceBorder(button.statsProSurface, "transparent")
+            addon.settingsDesign.SetTextureSurfaceColor(button.statsProSurface, "raised", 0.38)
+            button.statsProGlyph = addon.settingsDesign.DrawGlyph(button, glyph, button, "LEFT", 12, 6)
             label:SetPoint("LEFT", 34, 0)
             label:SetSize(cardWidth - 42, cardHeight - 4)
             addon.settingsDesign.AttachTooltip(button, function(control)
@@ -18242,8 +18446,9 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
                 return L(definition.label), addon.hudPresets.RoleSummary(presetID, definition, GetDB("displayMode"))
             end)
         else
-            label:SetPoint("TOPLEFT", 12, -6)
-            label:SetSize(width - 160, 16)
+            addon.settingsDesign.DrawGlyph(button, glyph, button, "TOPLEFT", 12, -8)
+            label:SetPoint("TOPLEFT", 34, -6)
+            label:SetSize(width - 182, 16)
             local badge = button:CreateFontString(nil, "OVERLAY")
             addon.settingsDesign.ApplyTextRole(badge, "metadata")
             addon.settingsDesign.SetRegionColor(badge, "textAccent")
@@ -18256,7 +18461,7 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
 
             local summary = button:CreateFontString(nil, "OVERLAY")
             addon.settingsDesign.ApplyTextRole(summary, "metadata")
-            summary:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -3)
+            summary:SetPoint("TOPLEFT", button, "TOPLEFT", 12, -25)
             summary:SetSize(width - 24, cardHeight - 29)
             summary:SetJustifyH("LEFT")
             summary:SetJustifyV("TOP")
@@ -18281,7 +18486,7 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
     note:SetPoint("TOPLEFT", x, y)
     note:SetSize(width, ui.welcome and 36 or 40)
     note:SetJustifyH("LEFT")
-    note:SetJustifyV("TOP")
+    note:SetJustifyV(ui.welcome and "MIDDLE" or "TOP")
     note:SetWordWrap(true)
     ui.note = note
     ui.noteKey = ui.welcome
@@ -18330,7 +18535,7 @@ function addon.hudPresets.MarkWelcomeSeen()
         end
         return false
     end
-    account.quickSetupSeen = true
+    if rawget(account, "quickSetupSeen") == false then account.quickSetupSeen = true end
     addon.hudPresets.welcomeSeenPending = nil
     return true
 end
@@ -18353,8 +18558,9 @@ function addon.hudPresets.SuspendWelcomeForCombat()
 end
 
 function addon.hudPresets.BuildWelcome()
-    addon.settingsDesign.ResolvePalette()
     if addon.hudPresets.welcome then return addon.hudPresets.welcome end
+    addon.settingsDesign.ResolvePalette()
+    local firstSetter, firstFont = #localizedConfigLabels + 1, #localizedConfigFonts + 1
     local frame = CreateFrame("Frame", "StatsProQuickSetupWelcome", UIParent,
         "BackdropTemplate")
     frame:SetSize(528, 438)
@@ -18370,6 +18576,7 @@ function addon.hudPresets.BuildWelcome()
     frame:Hide()
 
     local titleSurface = addon.settingsDesign.CreateTextureSurface(frame, "raised")
+    addon.settingsDesign.SetTextureSurfaceBorder(titleSurface, "transparent")
     titleSurface:SetPoint("TOPLEFT", 6, -6)
     titleSurface:SetPoint("TOPRIGHT", -6, -6)
     titleSurface:SetHeight(42)
@@ -18392,7 +18599,7 @@ function addon.hudPresets.BuildWelcome()
     local ui = addon.hudPresets.BuildCardList(frame, 22, -54, 484, {
         buttons = {}, mutationControls = {}, welcome = true, alwaysShowActions = true,
     })
-    local cancel = addon.settingsDesign.CreateShellButton(frame, nil, "field")
+    local cancel = addon.settingsDesign.CreateShellButton(frame, nil, "quiet")
     cancel:SetSize(237, 30)
     cancel:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -269, ui.compactBodyTop)
     PushLocalizedLabel(function() cancel:SetText(L("Open Settings")) end)
@@ -18422,7 +18629,18 @@ function addon.hudPresets.BuildWelcome()
         addon.settingsDesign.FitRootFrame(frame)
     end
 
+    -- The first Settings build clears its localization registries. If this
+    -- window predates it, rebind only this window's controls on the next open.
+    local setters = { unpack(localizedConfigLabels, firstSetter) }
+    local fonts = { unpack(localizedConfigFonts, firstFont) }
     frame:HookScript("OnShow", function()
+        if setters and localizedConfigLabels[firstSetter] ~= setters[1] then
+            for _, entry in ipairs(fonts) do
+                RegisterConfigFont(entry.fs, entry.size, entry.flags, entry.roleKey, entry.nameText)
+            end
+            for _, setter in ipairs(setters) do PushLocalizedLabel(setter) end
+            setters, fonts = nil, nil
+        end
         addon.profileUI.PushSpecialFrame("StatsProQuickSetupWelcome")
         for _, control in ipairs(ui.mutationControls) do
             addon.settingsDesign.RegisterMutationControl(control)
@@ -18470,6 +18688,30 @@ function addon.hudPresets.MaybeShowWelcome()
     local frame = addon.hudPresets.BuildWelcome()
     frame:Show()
     return true
+end
+
+function addon.hudPresets.OpenSetup()
+    local hud, settings = addon.hudPresets, addon.settingsUI.frame
+    if hud.welcome and hud.welcome:IsShown() then return end
+    -- Hiding Settings here would discard an unfinished gesture, inline edit,
+    -- or draft. The user must close it deliberately before changing views.
+    if settings and settings:IsShown() then
+        PrintMsg(L("Close Settings before opening Quick Setup."))
+        return
+    end
+    if not isLoaded or hud.combatState == true then
+        PrintMsg(addon.profileUI.OperationErrorText(isLoaded and "combat" or "pending"))
+        return
+    end
+    local root, reason = addon.profileOps.Gate(nil, false)
+    if not root then PrintMsg(addon.profileUI.OperationErrorText(reason)); return end
+    if hud.session or addon.appearancePresets.session or addon.wipeRuntime.pending
+        or addon.resetRuntime.pending or addon.legacyImport.pending then
+        PrintMsg(L("Apply or cancel the preview first."))
+        return
+    end
+    addon.sharedFonts.HideNotice()
+    hud.BuildWelcome():Show()
 end
 
 -- /ss reset uses the same confirmed, transactional active-profile operation as the
@@ -21460,9 +21702,11 @@ function addon.settingsUI.CreatePresetDisclosure(parent, name, titleKey)
     header:SetSize(426, 44)
     local surface = addon.settingsDesign.CreateTextureSurface(header, "raised")
     surface:SetAllPoints(header)
+    local glyph = titleKey == "Quick Setup" and "Layout" or "Appearance"
+    addon.settingsDesign.DrawGlyph(header, glyph, header, "LEFT", 13, 6)
     local title = header:CreateFontString(nil, "OVERLAY")
-    title:SetPoint("TOPLEFT", 12, -6)
-    title:SetSize(366, 16)
+    title:SetPoint("TOPLEFT", 38, -6)
+    title:SetSize(340, 16)
     title:SetJustifyH("LEFT")
     title:SetWordWrap(false)
     title:SetMaxLines(1)
@@ -21470,8 +21714,8 @@ function addon.settingsUI.CreatePresetDisclosure(parent, name, titleKey)
     PushLocalizedLabel(function() title:SetText(L(titleKey)) end)
     local status = header:CreateFontString(nil, "OVERLAY")
     addon.settingsDesign.ApplyTextRole(status, "controlMetadata")
-    status:SetPoint("TOPLEFT", 12, -24)
-    status:SetSize(366, 14)
+    status:SetPoint("TOPLEFT", 38, -24)
+    status:SetSize(340, 14)
     status:SetJustifyH("LEFT")
     status:SetWordWrap(false)
     status:SetMaxLines(1)
@@ -22070,7 +22314,7 @@ function addon.hudLayout.NewGridMeasurement(parent, name)
     return panel
 end
 
-function addon.hudLayout.StyleMeasurement(preview, source)
+function addon.hudLayout.StyleMeasurement(preview, source, customStyle)
     if source.appliedFont and (preview.appliedFont ~= source.appliedFont
         or preview.appliedSize ~= source.appliedSize or preview.appliedFontFlags ~= source.appliedFontFlags) then
         local applied = true
@@ -22091,7 +22335,7 @@ function addon.hudLayout.StyleMeasurement(preview, source)
         preview.heightDirty = true
     end
     preview:ApplyTextAlpha(cached.textAlpha or 1)
-    addon.appearancePresets.PaintBackdrop(preview, source.statsProSkinID, cached.panelBackgroundAlpha or 0)
+    addon.appearancePresets.PaintBackdrop(preview, not customStyle and source.statsProSkinID, cached.panelBackgroundAlpha or 0)
 end
 
 function addon.hudLayout.DrawPreviewPanel(panel, source, bucket, layout, routing, width)
@@ -22099,7 +22343,7 @@ function addon.hudLayout.DrawPreviewPanel(panel, source, bucket, layout, routing
     if not BucketHasContent(bucket) then panel:Hide(); return end
     panel.previewLayout = layout
     panel.requestedScale = routing.scale or 1
-    model.StyleMeasurement(panel, source)
+    model.StyleMeasurement(panel, source, routing.previewCustomStyle)
     if model.IsFlow(routing.displayMode) then
         -- Fit the same wrapped lines as the HUD whenever possible.
         -- Only exceptionally long rows need an earlier line break.
@@ -22321,14 +22565,14 @@ end
 function addon.hudLayout.IsDruid() return SafeGetPlayerClassToken() == "DRUID" end
 addon.InstallWorkspace({ cached = cached, measure = MeasuredOrCached, panel = mainPanel, bucket = NewRenderBucket })
 addon.InstallWorkspace = nil
-addon.InstallCatalogue({ L = L, labels = LABELS_BY_LOCALE, font = RegisterConfigFont,
+addon.InstallCatalogue({ L = L, labels = LABELS_BY_LOCALE, font = RegisterConfigFont, swatch = CreateColorSwatch,
     locale = function() return cached.activeLabelsLocale or GetLocale() end,
     yOffset = CONFIG_DROPDOWN_Y_OFFSET })
 addon.InstallCatalogue = nil
 
 addon.InstallLayoutEditor({
     cached = cached, mainPanel = mainPanel, defensivePanel = defensivePanel,
-    L = L, GetDB = GetDB, PrintMsg = PrintMsg,
+    L = L, GetDB = GetDB, PrintMsg = PrintMsg, getColor = GetColor, colorHex = RGBToHex,
     SAFE_NUM = SAFE_NUM, issecretvalue = issecretvalue, MeasuredOrCached = MeasuredOrCached,
     RegisterConfigFont = RegisterConfigFont, NormalizeLabelStyle = NormalizeLabelStyle,
     PushLocalizedLabel = PushLocalizedLabel, PushRefresher = PushRefresher,
@@ -22497,6 +22741,9 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     CursorAdvance(cd, 22)
 
     CursorSection(cd, "Account")
+    CreateCheckbox(layoutTab, "StatsProReduceMotionCheck",
+        "Reduce motion", "reduceMotion", cd.padX, cd.y, nil, 320)
+    CursorAdvance(cd, 22)
     CreateConfigSlider(layoutTab, "StatsProRefreshSlider",
         "Refresh Rate (sec):", "updateInterval", cd,
         0.1, 1.0, 0.05, "0.1s", "1.0s", "%.2f",
@@ -23312,16 +23559,16 @@ end
 
 do
     local labels = {
-        enUS = { "Modern", "Minimal", "Glass", "Class accent", "Restore the original text style and colors.", "Studio", "Neon", "Elegant", "Cyberpunk", "Blizzard" },
-        deDE = { "Modern", "Minimal", "Glas", "Klassenfarbe", "Ursprünglichen Textstil und Farben wiederherstellen.", "Studio", "Neon", "Elegant", "Cyberpunk", "Blizzard" },
-        esES = { "Moderno", "Minimalista", "Cristal", "Color de clase", "Restaurar el estilo y los colores originales.", "Estudio", "Neón", "Elegante", "Ciberpunk", "Blizzard" },
-        frFR = { "Moderne", "Minimaliste", "Verre", "Couleur de classe", "Rétablir le style et les couleurs d’origine.", "Studio", "Néon", "Élégant", "Cyberpunk", "Blizzard" },
-        itIT = { "Moderno", "Minimale", "Vetro", "Colore classe", "Ripristina stile e colori originali del testo.", "Studio", "Neon", "Elegante", "Cyberpunk", "Blizzard" },
-        koKR = { "모던", "미니멀", "유리", "직업 색상", "기존 글자 스타일과 색상을 복원합니다.", "스튜디오", "네온", "우아함", "사이버펑크", "블리자드" },
-        ptBR = { "Moderno", "Minimalista", "Vidro", "Cor da classe", "Restaurar o estilo e as cores originais.", "Estúdio", "Neon", "Elegante", "Cyberpunk", "Blizzard" },
-        ruRU = { "Современный", "Минимализм", "Стекло", "Цвет класса", "Вернуть исходное оформление текста и цвета.", "Студия", "Неон", "Элегантный", "Киберпанк", "Blizzard" },
-        zhCN = { "现代", "极简", "玻璃", "职业色", "恢复默认文字样式和颜色。", "工作室", "霓虹", "雅致", "赛博朋克", "暴雪" },
-        zhTW = { "現代", "極簡", "玻璃", "職業色", "恢復預設文字樣式和顏色。", "工作室", "霓虹", "典雅", "賽博龐克", "暴雪" },
+        enUS = { "Modern", "Minimal", "Glass", "Class accent", "Restore the original text style and colors.", "Studio", "Neon", "Elegant", "Cyberpunk", "Blizzard", "Obsidian", "Arcane", "Golden Legacy", "Ember", "Frames & accents", "Essentials" },
+        deDE = { "Modern", "Minimal", "Glas", "Klassenfarbe", "Ursprünglichen Textstil und Farben wiederherstellen.", "Studio", "Neon", "Elegant", "Cyberpunk", "Blizzard", "Obsidian", "Arkan", "Goldenes Erbe", "Glut", "Rahmen und Akzente", "Grundstile" },
+        esES = { "Moderno", "Minimalista", "Cristal", "Color de clase", "Restaurar el estilo y los colores originales.", "Estudio", "Neón", "Elegante", "Ciberpunk", "Blizzard", "Obsidiana", "Arcano", "Legado dorado", "Ascua", "Marcos y detalles", "Esenciales" },
+        frFR = { "Moderne", "Minimaliste", "Verre", "Couleur de classe", "Rétablir le style et les couleurs d’origine.", "Studio", "Néon", "Élégant", "Cyberpunk", "Blizzard", "Obsidienne", "Arcanes", "Héritage doré", "Braise", "Cadres et accents", "Les essentiels" },
+        itIT = { "Moderno", "Minimale", "Vetro", "Colore classe", "Ripristina stile e colori originali del testo.", "Studio", "Neon", "Elegante", "Cyberpunk", "Blizzard", "Ossidiana", "Arcano", "Eredità dorata", "Brace", "Cornici e accenti", "Stili base" },
+        koKR = { "모던", "미니멀", "유리", "직업 색상", "기존 글자 스타일과 색상을 복원합니다.", "스튜디오", "네온", "우아함", "사이버펑크", "블리자드", "흑요석", "비전", "황금 유산", "잿불", "테두리와 강조", "기본 스타일" },
+        ptBR = { "Moderno", "Minimalista", "Vidro", "Cor da classe", "Restaurar o estilo e as cores originais.", "Estúdio", "Neon", "Elegante", "Cyberpunk", "Blizzard", "Obsidiana", "Arcano", "Legado dourado", "Brasa", "Molduras e detalhes", "Essenciais" },
+        ruRU = { "Современный", "Минимализм", "Стекло", "Цвет класса", "Вернуть исходное оформление текста и цвета.", "Студия", "Неон", "Элегантный", "Киберпанк", "Blizzard", "Обсидиан", "Тайная магия", "Золотое наследие", "Угли", "Рамки и акценты", "Базовые стили" },
+        zhCN = { "现代", "极简", "玻璃", "职业色", "恢复默认文字样式和颜色。", "工作室", "霓虹", "雅致", "赛博朋克", "暴雪", "黑曜石", "奥术", "黄金传承", "余烬", "边框与点缀", "基础样式" },
+        zhTW = { "現代", "極簡", "玻璃", "職業色", "恢復預設文字樣式和顏色。", "工作室", "霓虹", "典雅", "賽博龐克", "暴雪", "黑曜石", "秘法", "黃金傳承", "餘燼", "邊框與點綴", "基本樣式" },
     }
     labels.esMX = labels.esES
     for locale, values in pairs(labels) do
@@ -23329,49 +23576,33 @@ do
     end
 end
 
-function addon.appearancePresets.BuildCard(parent, id, index, x, y)
+function addon.appearancePresets.BuildCard(parent, id, x, y)
     local definition = addon.appearancePresets.definitions[id]
     local button, label = addon.settingsDesign.CreatePresetCard(parent, "StatsProAppearancePreset"
         .. id:gsub("[^%w]", ""), "body")
-    button:SetSize(209, 76)
-    local offsetY = math.floor((index - 1) / 2) * 82
-    button:SetPoint("TOPLEFT", x + (index - 1) % 2 * 217, y - offsetY)
-    label:SetPoint("TOPLEFT", 10, -4)
-    label:SetSize(133, 16)
+    button:SetSize(209, 86)
+    button:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    label:SetPoint("TOPLEFT", 10, -5)
+    label:SetSize(146, 16)
     PushLocalizedLabel(function() label:SetText(L(definition.label)) end)
     local size = button:CreateFontString(nil, "OVERLAY")
     addon.settingsDesign.ApplyTextRole(size, "metadata")
-    size:SetPoint("TOPLEFT", 177, -4)
-    size:SetSize(22, 16)
+    size:SetPoint("TOPRIGHT", -10, -5)
+    size:SetSize(40, 16)
     size:SetJustifyH("RIGHT")
-    size:SetText(tostring(definition.fontSize))
-    -- A compact palette remains visible even if the sample text is tiny.
-    local keys = addon.forever.enabled and { "foreverAgility", "stamina", "armor" }
-        or { "crit", "haste", "mastery" }
-    local colors = definition.colors
-    local samples = {}
-    for i, key in ipairs(keys) do
-        local swatch = button:CreateTexture(nil, "ARTWORK")
-        swatch:SetPoint("TOPLEFT", 146 + (i - 1) * 9, -9)
-        swatch:SetSize(7, 6)
-        local c = colors[key]
-        swatch:SetColorTexture(c.r, c.g, c.b, 1)
-        samples[i] = swatch
-    end
-    button.statsProPalette = samples
+    size:SetText("Aa " .. definition.fontSize)
     if id == "default" then
         addon.settingsDesign.AttachTooltip(button, function()
             return L(definition.label), L("Restore the original text style and colors.")
         end)
     end
-    local top = -22
+    local top = -25
     local stage = button:CreateTexture(nil, "BORDER")
     stage:SetPoint("TOPRIGHT", -6, top)
-    stage:SetSize(197, 50)
+    stage:SetSize(197, 56)
     stage:SetColorTexture(.10, .145, .19, 1)
     local backdrop = button:CreateTexture(nil, "ARTWORK")
-    backdrop:SetPoint("TOPRIGHT", -6, top)
-    backdrop:SetSize(197, 50)
+    backdrop:SetAllPoints(stage)
     local samplePanel = { frame = button, backgroundTexture = backdrop }
     addon.appearancePresets.PaintBackdrop(samplePanel, id, definition.panelBackgroundAlpha / 100, "ARTWORK")
     button.statsProSamplePanel = samplePanel
@@ -23398,7 +23629,7 @@ function addon.appearancePresets.BuildCard(parent, id, index, x, y)
     end
     for n, data in ipairs(sample) do
         local color = definition.colors[data[2]]
-        local dy = top - 1 - (n - 1) * 16
+        local dy = top - 4 - (n - 1) * 16
         local stat = textCell(color, -74, 120, "LEFT", dy)
         local value = textCell(definition.matchValueColorToStat and color
             or definition.colors.percentage, -14, 58, "RIGHT", dy)
@@ -23429,11 +23660,19 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         local choiceBody = presetUI.choiceBody
         cd = NewCursor(choiceBody, 12, 0)
 
-        for index, presetID in ipairs(self.appearancePresets.order) do
-            presetUI.buttons[presetID] = self.appearancePresets.BuildCard(
-                choiceBody, presetID, index, cd.padX, cd.y)
+        local headings = { studio = "Frames & accents", minimal = "Essentials" }
+        local order = self.appearancePresets.order
+        for index, presetID in ipairs(order) do
+            if headings[presetID] then
+                CursorGap(cd, 8)
+                CursorSection(cd, headings[presetID])
+            end
+            local column = (index - 1) % 2
+            local button = self.appearancePresets.BuildCard(
+                choiceBody, presetID, cd.padX + column * 217, cd.y)
+            presetUI.buttons[presetID] = button
+            if column == 1 or index == #order then CursorAdvance(cd, button:GetHeight()) end
         end
-        cd.y = cd.y - math.ceil(#self.appearancePresets.order / 2) * 82
 
         local note = choiceBody:CreateFontString(nil, "OVERLAY")
         self.settingsDesign.ApplyTextRole(note, "metadata")
@@ -24685,7 +24924,8 @@ function addon:OpenConfigMenu()
     -- or Settings closes before the first-install timer fires.
     self.hudPresets.settingsDiscovered = true
     local welcome = self.hudPresets.welcome
-    if welcome and welcome:IsShown() then
+    local fromSetup = welcome and welcome:IsShown()
+    if fromSetup then
         welcome.statsProSettingsHandoff = true
         self.hudPresets.MarkWelcomeSeen()
         welcome:Hide()
@@ -24705,6 +24945,7 @@ function addon:OpenConfigMenu()
         if settingsFrame:IsShown() then
             settingsFrame:Hide()
         else
+            if fromSetup and self.hudPresets.session then settingsFrame.SwitchToTab(1) end
             settingsFrame:Show()
             self.settingsUI.RefreshActiveScroll()
             self.profileUI.RefreshSafe()
@@ -27050,6 +27291,8 @@ SlashCmdList["STATSPRO"] = function(msg)
         if SetVisible(newState) then
             PrintMsg(L(newState and "Stats panel shown" or "Stats panel hidden"))
         end
+    elseif arg == "setup" and rest == "" then
+        addon.hudPresets.OpenSetup()
     elseif arg == "reset" and rest == "" then
         ResetToDefaults()
     elseif (arg == "wipe" and rest == "") or (arg == "reset" and rest == "all") then
@@ -27080,7 +27323,8 @@ SlashCmdList["STATSPRO"] = function(msg)
         else
             addon.selfTest.Toggle()
         end
-    elseif arg == "help" or arg == "?" or arg == "reset" or arg == "wipe" then
+    elseif arg == "help" or arg == "?" or arg == "reset" or arg == "wipe" or arg == "setup" then
+        PrintMsg(L("Quick Setup") .. " — /ss setup")
         local helpText = L("Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help")
         if addon.forever.enabled then
             helpText = helpText:gsub("/statspro import", "/statspro import (SwiftStats)")

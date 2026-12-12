@@ -188,6 +188,12 @@ for _, forever in ipairs({ false, true }) do
         test.cacheSettings()
         addon.profileRuntime.RefreshConfigControls()
         local pack = labels[locale == "enGB" and "enUS" or locale]
+        local captions = {}
+        for _, suffix in ipairs({ "undo", "reset", "cancel", "apply" }) do
+            local caption = env["StatsProLayoutEditor" .. suffix].statsProText:GetText()
+            check(caption and caption ~= "" and not captions[caption], locale .. " distinguishes " .. suffix .. " in the footer")
+            captions[caption] = true
+        end
         for index, mode in ipairs(modes) do
             local tile = env["StatsProLayoutMode" .. index]
             local text = tile.statsProText
@@ -204,7 +210,7 @@ for _, forever in ipairs({ false, true }) do
             mode .. " keeps the draft separate from the applied mode")
         for index, value in ipairs(modes) do
             local tile = env["StatsProLayoutMode" .. index]
-            check(tile.statsProButtonRole == (value == mode and "choice" or "field"),
+            check(tile.statsProButtonRole == (value == mode and "choice" or "quiet"),
                 mode .. " selection is reflected on the " .. value .. " tile")
         end
         check(env.StatsProLayoutCategories:IsVisible() == (mode == "split"),
@@ -400,6 +406,8 @@ for _, forever in ipairs({ false, true }) do
             check(dropdown and dropdown.statsProTrigger:IsVisible(), name .. ' is reachable from its tab')
             clickField(dropdown)
             check(menu.openDropdown == dropdown and menu.frame:IsShown(), name .. ' opens owned menu')
+            local dots = dropdown.statsProTrigger.statsProMenuDots
+            check(#dots == 3 and dots[1].statsProColorRole == 'accent', 'open menu highlights its indicator')
             check(menu.catcher:IsShown(), 'outside-click catcher is active')
             check(menu.frame.backdrop.edgeFile == 'Interface\\Buttons\\WHITE8X8', 'popup uses a thin matching border')
             local count, selected = 0, 0
@@ -415,6 +423,7 @@ for _, forever in ipairs({ false, true }) do
             fire(menu.catcher, 'OnMouseDown')
             check(not menu.frame:IsShown() and not menu.catcher:IsShown(), 'outside click closes only owned popup')
             check(not dropdown.statsProTrigger.statsProActive, 'closing resets trigger state')
+            check(dots[1].statsProColorRole == 'textSecondary', 'closed menu returns to its resting color')
             for _, row in ipairs(menu.buttons) do
                 check(not row.statsProSelected and not row.mark:IsShown(), 'dismissed menu clears pooled selection state')
             end
@@ -1420,10 +1429,19 @@ for _, forever in ipairs({ false, true }) do
     check(right:IsVisible() and right.rowID == "showItemLevel" and countPreviewMeasurements() == 2,
         "returning to Split remeasures and restores the side rows")
     local sideCenter = env.StatsProLayoutEditoralignValueSideCenter
+    local sideValues = env.StatsProLayoutEditoralignValueSideColumn
+    check(not sideCenter:IsVisible() and sideValues:IsVisible(), "unfocused column shows its heading")
+    local previousDirty = context.layoutDraft:IsDirty()
+    fire(sideValues, "OnClick")
+    check(not center:IsVisible() and not sideValues:IsVisible() and context.layoutDraft:IsDirty() == previousDirty,
+        "only one alignment strip opens without modifying the draft")
     local _, _, _, sx = sideCenter:GetPoint()
     check(sideCenter:IsVisible() and sx >= env.StatsProSplitBoardSide.x
         and sx + sideCenter:GetWidth() <= env.StatsProSplitBoardSide.x + env.StatsProSplitBoardSide.width,
-        "both Split toolbars are available over their own columns before selecting a panel")
+        "Split opens the alignment strip above the focused column")
+    fire(env.StatsProLayoutEditoralignSideColumn, "OnClick")
+    check(env.StatsProLayoutEditoralignSideCenter:IsVisible() and not sideCenter:IsVisible(),
+        "the side labels replace the side numeric controls")
     local beforeAlign = first.label.justifyH
     fire(env.StatsProLayoutEditoralignSideCenter, "OnClick")
     check(right.label.justifyH == "CENTER" and first.label.justifyH == beforeAlign,
@@ -1499,6 +1517,9 @@ for _, forever in ipairs({ false, true }) do
     fire(env.StatsProLayoutEditoralignValueCenter, "OnClick")
     check(stat.value.justifyH == "CENTER" and stat.label.justifyH == "RIGHT" and repair.value.justifyH == "RIGHT",
         "aligning a stat's numeric content leaves labels and the repair amount in place")
+    fire(env.StatsProLayoutEditoralignColumn, "OnClick")
+    check(env.StatsProLayoutEditoralignLeft:IsVisible() and not env.StatsProLayoutEditoralignValueCenter:IsVisible(),
+        "the other column can be activated while a number stays selected")
     fire(env.StatsProLayoutEditoralignLeft, "OnClick")
     check(stat.label.justifyH == "LEFT" and stat.value.justifyH == "CENTER",
         "the separate label controls work while a number is selected")

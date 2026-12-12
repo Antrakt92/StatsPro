@@ -38,7 +38,9 @@ for _, forever in ipairs({ false, true }) do
         return assert(frame:GetScript(script))(frame, ...)
     end
     local function button(key)
-        fire(env["StatsProLayoutEditor" .. key], "OnClick")
+        local control = env["StatsProLayoutEditor" .. key]
+        assert(control:IsVisible(), key .. " is hidden")
+        fire(control, "OnClick")
     end
     local function click(frame)
         fire(frame, "OnMouseDown", "LeftButton")
@@ -99,6 +101,23 @@ for _, forever in ipairs({ false, true }) do
         end
     end
     idle()
+    -- The event may arrive one frame before InCombatLockdown changes.
+    start(first, 5, 6)
+    move(5, 88)
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    idle()
+    fire(first, "OnDragStop")
+    assert(not route:IsDirty())
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    fire(first, "OnClick")
+    fire(env.StatsProLayoutRename, "OnClick")
+    assert(env.StatsProSplitName:IsShown())
+    env.StatsProSplitName:SetText("Interrupted")
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    assert(not env.StatsProSplitName:IsShown())
+    fire(env.StatsProSplitName, "OnEnterPressed")
+    assert(not route:IsDirty() and not route:Set("displayMode", "split"))
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
     local spacing = env.StatsProLayoutEditorrowGap:GetParent()
     local _, _, _, _, boardTop = board:GetPoint()
     local _, _, _, _, toolsTop = env.StatsProLayoutEditoralignCenter:GetPoint()
@@ -149,6 +168,67 @@ for _, forever in ipairs({ false, true }) do
     fire(first, "OnLeave")
     fire(first, "OnUpdate", 1)
     assert(first.hover:GetAlpha() == 0 and not first:GetScript("OnUpdate"))
+    do
+        -- Crossing the edge between two adjacent rows keeps the same insertion
+        -- slot. Its animation must finish even while the cursor straddles it.
+        start(first, 5, 6)
+        for i = 1, 6 do move(5, main.pitch * 2 + (i % 2 == 0 and 1 or -1)) end
+        assert(second.renderShift == -main.pitch, "crossing the same boundary cannot restart movement")
+        local card = env.StatsProLayoutRowGhost
+        assert(card.lift == 0 and select(5, card.background:GetPoint()) == 0)
+        board.CancelDrag()
+        idle()
+        start(first.handles.l, 5, 6)
+        move(5, 43)
+        assert((second.renderShift or 0) < 0, "grabbing text and the row move neighbors on the first frame")
+        assert(select(5, card:GetPoint()) == -main.pitch and card.lift < 0 and card.lift > -main.pitch,
+            "the insertion rail snaps immediately while the card catches up")
+        assert(select(2, card.labels.l:GetPoint()) == card.background and select(5, card.background:GetPoint()) == -card.lift)
+        move(5, 5)
+        assert(card.lift > 0 and select(5, card:GetPoint()) == 0, "retarget a moving card without overshooting")
+        board.CancelDrag()
+        idle()
+
+        local toggle = env.StatsProReduceMotionCheck
+        assert(toggle:IsVisible() and not toggle:GetChecked())
+        toggle:SetChecked(true)
+        fire(toggle, "OnClick")
+        assert(test.getBoolDB("reduceMotion") and env.StatsProDB.account.reduceMotion == true)
+        assert(not route:IsDirty() and db.reduceMotion == nil, "reduced motion is an immediate account preference")
+        local tabs = env.StatsProConfigFrame.tabButtons
+        fire(tabs[1], "OnClick")
+        assert(tabs[1].statsProSelected and not tabs[1]:GetScript("OnUpdate"))
+        fire(tabs[2], "OnClick")
+        assert(tabs[2].statsProSelected and not tabs[2]:GetScript("OnUpdate"))
+        fire(first.handles.l, "OnEnter")
+        assert(first.hover:GetAlpha() == 1 and not first:GetScript("OnUpdate"))
+        fire(first.handles.l, "OnLeave")
+        assert(first.hover:GetAlpha() == 0 and not first:GetScript("OnUpdate"))
+        start(first, 5, 6)
+        move(5, 88)
+        assert(second.renderShift == -main.pitch and third.renderShift == -main.pitch)
+        assert(card.edge:IsShown() and card.lift == 0, "reduced motion preserves insertion cues")
+        fire(first, "OnDragStop")
+        idle()
+        order(main, stamina, level, gear, primary)
+        assert(not main.pool[4].landed and not main.pool[4]:GetScript("OnUpdate"))
+        button("cancel")
+        assert(toggle:GetChecked() and test.getBoolDB("reduceMotion"))
+        toggle:SetChecked(false)
+        fire(toggle, "OnClick")
+        assert(not test.getBoolDB("reduceMotion"))
+        fire(first.handles.l, "OnEnter")
+        combat = true
+        fire(first, "OnUpdate", 0.016)
+        assert(not first:GetScript("OnUpdate") and first.hover:GetAlpha() == 0 and not first.cellHint:IsShown())
+        combat = false
+        fire(first.handles.l, "OnEnter")
+        fire(first, "OnUpdate", 0.1)
+        assert(not first:GetScript("OnUpdate") and first.cellHint:IsShown())
+        env.__fireEvent("PLAYER_REGEN_DISABLED")
+        assert(first.hover:GetAlpha() == 0 and not first.cellHint:IsShown(), "combat clears a settled hover")
+        env.__fireEvent("PLAYER_REGEN_ENABLED")
+    end
     do
         local function flick(frame, sx, sy, dx, dy)
             x, y = sx, 400 - sy
@@ -325,6 +405,7 @@ for _, forever in ipairs({ false, true }) do
 
     if not forever then
         assert(route:SetMany({ showRating = true, showPercentage = false }))
+        button("alignValueColumn")
         button("alignValueCenter")
         assert(first.rating.justifyH == "CENTER", "numeric alignment follows the rating-only draft")
         assert(route:SetMany({ showRating = false, showPercentage = true }))
@@ -386,6 +467,26 @@ for _, forever in ipairs({ false, true }) do
     order(side, primary, level, gear)
     button("cancel")
     assert(not route:IsDirty() and db.displayMode == "flat")
+
+    assert(route:SetMany({ displayMode = "split", splitSectionHeaders = true, splitItemLevel = false }))
+    assert(route:InsertStat(stamina, { showStamina = true }, 2, gear, false))
+    order(main, primary, level)
+    order(side, stamina, gear)
+    fire(first, "OnClick")
+    ctrl = true
+    fire(second, "OnClick")
+    ctrl = false
+    local hit = { id = stamina, zone = { side = 2 } }
+    for _, below in ipairs({ false, true }) do
+        local targetID, snapped = board.ScreenTarget(hit, below, primary, { [primary] = true, [level] = true }, 1)
+        assert(targetID == stamina and snapped == below, "the grabbed row keeps its own insertion edge")
+    end
+    start(first, 5, 29)
+    move(side.x + 10, 26)
+    fire(first, "OnDragStop")
+    order(main)
+    order(side, primary, stamina, level, gear)
+    button("cancel")
 
     assert(route:SetMany({ displayMode = "split", [stamina] = false, scale = 1.7 }))
     assert(not route:SetMany({ showStamina = true, unknownSetting = 1 }))
@@ -500,11 +601,13 @@ for _, forever in ipairs({ false, true }) do
         assert(first.handles.v:IsShown() and not first.handles.r:IsShown())
         button("alignValueCenter")
         assert(first.value.justifyH == "CENTER", "retired rating selection cannot override the visible draft value")
+        button("alignValueSideColumn")
         button("alignValueSideCenter")
         assert(side.pool[1].value.justifyH == "CENTER", "the side toolbar follows the visible draft before Apply")
         button("apply")
         assert(first.value.justifyH == "CENTER" and side.pool[1].value.justifyH == "CENTER")
         assert(route:SetMany({ showRating = false, showPercentage = false }))
+        button("alignValueColumn")
         button("alignValueRight")
         assert(first.rating.justifyH == "RIGHT", "values still align with both secondary columns disabled")
         button("cancel")

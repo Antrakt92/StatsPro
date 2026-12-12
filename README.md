@@ -132,7 +132,8 @@ your character’s current stats. **Use this setup**
 saves all three choices to the active profile. Choosing **Split** with Retail
 **Compact** adds Item Level so the second panel has something to show.
 Close the window or press Escape to keep your current settings. The welcome
-window appears only once.
+window opens automatically only once. To try it again, close Settings and
+type `/ss setup` outside combat.
 
 Later, **Quick Setup** on the Stats tab changes rows and layout while keeping
 your font, colors, scale and panel positions. Changes apply to the active
@@ -201,8 +202,8 @@ available rates in the same units as the HUD.
 - **Horizontal** places stats side by side and wraps them to fit the screen.
 - **Grid** pairs stats in two columns, falling back to one on narrow screens.
 
-In **Layout**, click one of the five layout tiles. Open
-**Add stats** to search and toggle rows. Drag a result to put it in a specific
+Choose a mode at the top of **Layout**. Open **Add stats** (the **+** button
+when a row is selected) to search and toggle rows. Drag a result into
 position. **+ Hidden** includes enabled stats that currently have no visible
 reading, so you can arrange them before they appear.
 
@@ -212,13 +213,25 @@ land. Hold **Ctrl** to select several rows or
 to move it there. A dash in a category checkbox means its rows are split.
 Moving a row across groups in **Sectioned** changes the order of whole groups.
 
-Double-click a name, edit it and press **Enter**. Clear it to restore the
-original label. Select one row to set when it appears, for example only in a
-raid or only in combat. You can also limit durability and repair to damaged
-gear. If a form is available, choose **Current form** to associate the row with
-it. A change of form or combat state leaves the active profile intact.
+Click a row to see its controls above the list. Click the pencil or
+double-click the name, edit it and press **Enter**. Clear the name to restore
+the original label. Hover over the color swatch to see which stats share that
+color. Click it to try a new color, then confirm in the picker and choose
+**Apply** to save.
 
-Use the alignment buttons above the columns and the gap sliders to tune spacing.
+Use the visibility menu to show a row only in raids or during combat.
+Durability and repair can appear only when gear is damaged. If a form is
+available, choose **Current form** to associate the row with it. Changing
+form or entering combat leaves the active profile intact.
+
+On Retail, enable both **Show Rating** and **Show Percentage** to choose a
+format for each supported row. Click **123|%** to cycle between percentage,
+rating and both. Turning off either global column overrides these choices
+until you turn it back on.
+
+Click a name, a number or a column heading to reveal its three alignment
+buttons. In Split, each panel keeps its own alignment. Use the gap sliders
+to adjust spacing.
 In Flat, Sectioned and Split, drag a number sideways to adjust its position.
 Horizontal and Grid place cells automatically.
 
@@ -231,9 +244,10 @@ During combat, the regular HUD returns and editing pauses.
 On narrow screens, Horizontal and Grid show a compact preview above the list.
 
 **Undo** reverses the last edit. **Reset Layout** clears custom placement,
-names and visibility rules. **Apply** saves the draft, including scale and
-value settings. **Cancel** or closing Settings discards it. The refresh interval
-is an account preference and takes effect immediately.
+names, formats and visibility rules. **Apply** saves the draft, including scale,
+colors and value settings. **Discard** reverts the draft, as does closing Settings.
+Under **Layout → Account**, choose **Reduce motion** for instant transitions.
+This setting and the refresh interval take effect immediately across the account.
 
 Panels resize to fit their rows, with rating and percentage columns aligned.
 Fresh and reset panels have a transparent background; add a darker backing in
@@ -310,9 +324,9 @@ to compatible fonts for the selected language. Language applies to the whole
 account.
 
 Adjust fonts, colors and scale yourself, or expand **Appearance Presets** to
-compare 16 sample HUDs. Try **Studio** for soft labels and mint numbers,
-**Elegant** for warm gold, **Cyberpunk** for electric pink and blue,
-or **Blizzard** for a classic framed panel. Click a theme to preview it.
+compare 20 sample HUDs. Try **Obsidian** for cool white numbers, **Arcane**
+for cyan and violet, **Golden Legacy** for a gold frame or **Ember** for
+warm orange accents. Click a theme to preview it on your HUD.
 Changing its styling manually switches to Custom and removes the theme's
 decorative trim. **Apply** and **Cancel preview** stay
 at the bottom of the window as you scroll.
@@ -372,7 +386,7 @@ The HUD, Settings, profile tools and tooltips support all current WoW client
 languages in both builds. Leave the language on **Auto** to follow your WoW client, or select
 another language in Settings.
 
-Language and refresh rate are account-wide. HUD appearance and visible rows
+Language, motion and refresh rate are account-wide. HUD appearance and visible rows
 follow your current character or Retail specialization's settings, or the active
 account-wide setup.
 
@@ -388,6 +402,7 @@ account-wide setup.
 | Command | Action |
 |---|---|
 | `/ss` or `/statspro` | Open Settings |
+| `/ss setup` | Reopen the start screen outside combat with Settings closed |
 | `/ss show` | Show the HUD |
 | `/ss hide` | Hide the HUD |
 | `/ss toggle` | Toggle HUD visibility |

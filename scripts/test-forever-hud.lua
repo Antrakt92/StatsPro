@@ -1397,6 +1397,16 @@ do
             hidden.SlashCmdList.STATSPRO("hide")
             check(instance:RunUpdateStatsSafe() and not page.sample.main.frame:IsVisible()
                 and page.sample.message:IsVisible(), "hiding the HUD removes the old welcome sample")
+            check(page.sample.message:GetText():find("/ss show", 1, true)
+                and not page.sample.live:IsVisible(), "hidden HUD explains how to restore it")
+            hidden.SlashCmdList.STATSPRO("show")
+            check(page.sample.main.frame:IsVisible() and page.sample.live:IsVisible()
+                and not page.sample.message:IsVisible(), "show restores the live sample")
+            hidden.StatsProQuickSetupWelcome:RefreshSample({ labels = {} }, { labels = {} })
+            check(page.sample.message:IsVisible() and not page.sample.live:IsVisible()
+                and page.sample.message:GetText():find(page.cancel:GetText(), 1, true)
+                and not page.sample.message:GetText():find("/ss show", 1, true),
+                "visible HUD with no rows points to Settings instead of Show")
         end
         local client, subject, view, ui = openWelcome(forever)
         local frame = client.StatsProQuickSetupWelcome
@@ -1422,24 +1432,31 @@ do
             if fail then error("sample unavailable") end
             return restrictedWidth
         end
-        check(subject:RunUpdateStatsSafe() and sample.message:IsVisible() and not first:IsVisible()
+        check(subject:RunUpdateStatsSafe() and sample.message:IsVisible() and not sample.live:IsVisible() and not first:IsVisible()
             and not subject.hudLayout.previewErrors and unchanged(), "restricted sample size cannot drive layout")
         fail = true
         check(subject:RunUpdateStatsSafe() and sample.message:IsVisible() and not first:IsVisible()
             and subject.hudLayout.previewErrors == 1 and unchanged(), "sample failure leaves regular HUD updates intact")
         first.GetWidth = getWidth
-        check(subject:RunUpdateStatsSafe() and matchesMain(), "a clean sample restores the preview")
+        check(subject:RunUpdateStatsSafe() and matchesMain() and sample.live:IsVisible(), "a clean sample restores the preview")
         click(ui.mode.split)
         check(matchesMain() and second:IsVisible(), "Split shows both panels before Apply")
         local originalLabels = sample.main.labelText:GetText()
         click(ui.theme.studio)
         check(matchesMain() and sample.main.labelText:GetText() ~= originalLabels and unchanged(),
             "theme swatch updates the actual preview colors before Apply")
+        local mint = style.definitions().studio.colors.percentage
+        local live = sample.live.colorTexture
+        check(live.r == mint.r and live.g == mint.g and live.b == mint.b,
+            "preview indicator follows the chosen palette")
         check(view.getDB("displayMode") == "split" and view.getDB("splitItemLevel")
             and (forever or view.getDB("showItemLevel")), "Split gives Compact a second panel")
         click(ui.theme.midnight)
         click(ui.buttons.tank)
         local midnight = style.definitions().midnight
+        check(ui.buttons.tank.statsProGlyph[1].statsProColorRole == "accent"
+            and ui.buttons.compact.statsProGlyph[1].statsProColorRole ~= "accent",
+            "role highlight follows the selected role")
         check(ui.buttons.tank.statsProSelected and ui.mode.split.statsProSelected
             and ui.theme.midnight.statsProSelected, "role preserves both pending choices")
         check(view.getDB("showDefensive") and view.getDB("splitDurability")
@@ -1532,6 +1549,70 @@ do
         local after = view.profileState().settings
         check(after.displayMode == "grid" and after.showItemLevel == nil and after.showMainStat == mainFlag
             and view.appearancePresets.currentID() == "midnight", "theme-only setup preserves custom layout and inherited flags")
+
+        -- Reusing the first-run window after Settings rebuilds localization
+        -- must update the original controls, not just the dynamic status.
+        client, subject, view, ui = openWelcome(forever)
+        local setup = client.StatsProQuickSetupWelcome
+        local function command() client.SlashCmdList.STATSPRO("  SeTuP  ") end
+        click(ui.cancel)
+        local settings = client.StatsProConfigFrame
+        settings.SwitchToTab(2)
+        local draft = subject.settingsUI.context.layoutDraft
+        draft:Set("labelStyle", "short")
+        command()
+        check(draft:IsDirty() and settings:IsVisible() and not setup:IsShown(),
+            "reopening setup does not discard an active layout draft")
+        settings:Hide()
+        subject:OpenConfigMenu()
+        settings.SwitchToTab(3)
+        local language = client.StatsProLanguageDropdown
+        language.dropdownInit()
+        for _, entry in ipairs(language.dropdownEntries) do
+            if entry.value == "ruRU" then entry.func() end
+        end
+        client.SlashCmdList.STATSPRO("help")
+        check(table.concat(client.__prints, "\n"):find("/ss setup", 1, true), "help lists Quick Setup")
+        settings:Hide()
+        local baseline = subject.presetRuntime.Clone(view.profileState().root)
+        view.setSettingsContextBlockedForSmoke(true)
+        command()
+        check(not setup:IsShown(), "setup waits for a stable profile")
+        view.setSettingsContextBlockedForSmoke(false)
+        client.__fireEvent("PLAYER_REGEN_DISABLED")
+        command()
+        check(not setup:IsShown(), "manual setup is unavailable in combat")
+        client.__fireEvent("PLAYER_REGEN_ENABLED")
+        check(not setup:IsShown(), "blocked setup does not open itself after combat")
+        command()
+        check(setup:IsVisible() and ui.buttons.compact.statsProText:GetText() == "Компактный"
+            and ui.apply:GetText() == "Использовать",
+            "manual setup restores role and action translations after a language change")
+        local entries = view.configFontState().entries
+        local countLabel = 0
+        for _, entry in ipairs(entries) do
+            if entry.region == ui.buttons.compact.statsProText then countLabel = countLabel + 1 end
+        end
+        check(countLabel == 1, "manual setup restores the localized font binding once")
+        click(ui.theme.studio)
+        local pending = subject.hudPresets.session
+        command()
+        check(pending and pending == subject.hudPresets.session and setup:IsVisible()
+            and subject.presetRuntime.ValuesEqual(baseline, view.profileState().root),
+            "repeating setup preserves the pending preview without saving")
+        click(ui.cancel)
+        local quick = settings.tabContents[1].quickSetupView
+        check(settings:IsVisible() and settings.activeTabIndex == 1 and quick.apply:IsVisible(),
+            "handoff shows the active preset actions even when Settings last used Appearance")
+        command()
+        check(subject.hudPresets.session == pending and not setup:IsShown(),
+            "setup never discards a pending Settings preview")
+        click(quick.cancel)
+        settings:Hide()
+        command()
+        check(#view.configFontState().entries == #entries and not subject.hudPresets.session
+            and subject.presetRuntime.ValuesEqual(baseline, view.profileState().root),
+            "repeated setup keeps font bindings and committed settings stable")
     end
 
     for _, locale in ipairs({ "enUS", "ruRU", "deDE", "frFR", "itIT", "ptBR", "esES", "esMX",

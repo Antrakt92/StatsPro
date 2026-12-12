@@ -15235,6 +15235,16 @@ do
         local motionLabel = localeEnv.StatsProReduceMotionCheckText
         check(prefix .. ".motion_label_fit",
             motionLabel:GetStringWidth() <= motionLabel:GetWidth() and motionLabel:GetText() ~= "")
+        local match = localeEnv.StatsProMatchColorCheck
+        local caption = match.statsProText
+        local fullWidth = caption:GetWidth()
+        check(prefix .. ".value_color_label_fit", caption:GetStringWidth() <= fullWidth)
+        -- Exercise the fallback independently of which translations happen to overflow.
+        caption:SetWidth(math.floor(caption:GetStringWidth() / 2))
+        local tooltip = match.statsProTooltipProvider(match)
+        caption:SetWidth(fullWidth)
+        check(prefix .. ".value_color_narrow_tooltip", type(tooltip) == "string" and tooltip ~= "")
+        eq(prefix .. ".value_color_narrow_full_text", tooltip, caption:GetText())
         eq(prefix .. ".swatch_count", counts.swatch, 19)
         eq(prefix .. ".slider_count", counts.slider, 7)
         eq(prefix .. ".dropdown_count", counts.dropdown, 6)

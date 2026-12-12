@@ -26560,7 +26560,10 @@ do
                 return
             end
             input:ClearFocus()
-            local ok, reason = addon.presetRuntime.StartPreview(presets, entry.id, nil, entry)
+            -- Named designs need the live theme so StartPreview can resolve
+            -- a late class accent before taking its color snapshot.
+            local custom = entry.id == "custom" and entry or nil
+            local ok, reason = addon.presetRuntime.StartPreview(presets, entry.id, nil, custom)
             addon.presetRuntime.ReportStartResult(ok, reason)
         end
         input:SetScript("OnEnterPressed", try)

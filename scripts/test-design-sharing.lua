@@ -4,10 +4,10 @@ local function click(control)
     assert(control:IsVisible(), control:GetName())
     assert(control:GetScript("OnClick"))(control, "LeftButton")
 end
-local function start(forever)
+local function start(forever, lateClass)
     local state, secret = {}, {}
     local env, addon, api = fixtures.loadStatsPro("enUS", {
-        forever = forever, unitClassToken = forever and "HUNTER" or "MAGE",
+        forever = forever, unitClassToken = lateClass and "" or (forever and "HUNTER" or "MAGE"),
         issecretvalue = function(value) return rawequal(value, secret) end,
         inCombatLockdown = function() return state.combat == true end,
     })
@@ -104,5 +104,23 @@ for _, target in ipairs({ retail, forever }) do
     input:Hide()
     assert(input:GetText() == "")
     input:Show()
+end
+-- The first clean class read can happen on the import click itself.
+for _, isForever in ipairs({ false, true }) do
+    for _, name in ipairs({ "crest", "class" }) do
+        local target = start(isForever, true)
+        local env, styles = target.env, target.styles
+        assert(not styles.ResolveAccent())
+        local code = target.pack("@" .. name)
+        env.StatsProDesignCode:SetText(code)
+        env.UnitClass = function() return "Mage", "MAGE", 8 end
+        click(env.StatsProPreviewDesign)
+        local preview = assert(styles.session).candidate
+        assert(target.addon.presetRuntime.ValuesEqual(preview, styles.BuildCandidate(styles.definitions[name])),
+            (isForever and "Forever " or "Retail ") .. name .. " imported the unresolved class palette")
+        assert(styles.ApplyPreview() and styles.CurrentID() == name)
+        click(env.StatsProShareDesign)
+        assert(env.StatsProDesignCode:GetText() == code)
+    end
 end
 print("StatsPro shared design round trips, preview and isolation passed")

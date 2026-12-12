@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="docs/statspro.svg" width="100%" alt="StatsPro for World of Warcraft Retail and Forever">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/statspro.svg">
+    <img src="docs/showcase/styles.gif" width="100%" alt="StatsPro for World of Warcraft Retail and Forever. The same HUD in Aurora, Runic, Arcane, Ember and Tactical.">
+  </picture>
 </p>
 
 <p align="center">
-  <strong>Keep your character stats and gear in sight.</strong><br>
-  A World of Warcraft HUD you can edit right beside your action bars.
+  <strong>Keep your stats beside your action bars.</strong><br>
+  Drag rows into place, see what each stat does and switch what you track when you enter a dungeon.
 </p>
 
 <p align="center">
@@ -14,24 +17,49 @@
   · <a href="https://addons.wago.io/addons/statspro">Wago</a>
 </p>
 
-<p align="center"><img src="screenshots/preview/retail-horizontal.png" alt="Four secondary stats in a horizontal Aurora HUD" width="840"></p>
-
-<p align="center"><em>English interface captures from WoW Addon Preview with sample characters and values.</em></p>
-
 <p align="center">
-  <a href="#installation">Install</a> · <a href="#getting-started">Get started</a> · <a href="#gallery">Gallery</a> · <a href="#detailed-features">Full guide</a> · <a href="#commands">Commands</a> · <a href="#help-feedback-and-development">Help</a>
+  <a href="#getting-started">Quick start</a> · <a href="#gallery">Gallery</a> · <a href="#languages-and-fonts">Languages &amp; fonts</a> · <a href="#faq">FAQ</a> · <a href="#commands">Commands</a> · <a href="#detailed-features">Full guide</a>
 </p>
+
+## Video tour
+
+[**45-second trailer**](https://github.com/Antrakt92/StatsPro/raw/refs/heads/main/docs/showcase/spotlight.mp4) · [**90-second walkthrough**](https://github.com/Antrakt92/StatsPro/raw/refs/heads/main/docs/showcase/tour.mp4) · MP4 downloads with music
+
+In the walkthrough, jump to **0:15** to move rows, **0:25** to switch languages
+or **0:43** to compare all 47 faces in the Antrakt Fonts collection.
+The last two examples show Agility in Forever and Haste in Retail.
+
+*Screens and demos use WoW Addon Preview with sample characters. The videos
+replay pointer movements and enlarge text using the selected font files.*
 
 ## Make room for the fight
 
-In **Layout**, choose **Split**. Put Crit and Mastery on one side of your bars,
-Haste and Vers on the other. Drag a row across the gap to switch sides.
-Each panel keeps its own alignment. To work directly on your HUD outside combat, type `/ss edit`.
+On Retail, type `/statspro` outside combat. In **Layout**, choose **Split**.
+Drag **Haste** and **Vers** across to the side panel, then click **Apply**.
+Each side keeps its own alignment.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/preview/retail-split-editor.png">
+    <img src="docs/showcase/split.gif" width="840" alt="Moving Haste and Vers to the side panel leaves Crit and Mastery on the main panel.">
+  </picture>
+</p>
+
+Prefer one line? Choose **Horizontal** to fit the same four stats under your bars.
+
+<p align="center"><img src="screenshots/preview/retail-horizontal.png" alt="Four secondary stats in a horizontal Aurora HUD" width="840"></p>
+
+<details>
+<summary><strong>See the full Split editor</strong></summary>
 
 <p align="center"><img src="screenshots/preview/retail-split-editor.png" alt="Aligning Vers in the side panel of the Retail Split editor" width="690"></p>
 
+</details>
+
 <details>
 <summary><strong>See how to rename a row and align its column</strong></summary>
+
+Type `/ss edit` outside combat to work directly on your HUD.
 
 <p align="center"><img src="screenshots/preview/retail-edit-bar.png" alt="On-screen editing with Layout, Undo, Discard and Apply" width="479"></p>
 
@@ -46,9 +74,11 @@ wider column, then click **Apply**.
 
 </details>
 
-Use **Auto rows** to bring up defensive stats in dungeons or show repair costs
-in town. Save your favorite combinations in **My setups**. You can try
-another layout without reassigning a single character.
+### Tank in a dungeon, gear check in town
+
+In **Layout → Auto rows for this profile**, choose **Tank** for dungeons and
+**Gear** for rest areas. Click **Apply** and close Settings. Your HUD switches
+rows as you travel. The editor still shows the rows saved in your profile.
 
 ## What does that number mean?
 
@@ -64,6 +94,26 @@ Hold Shift for all four ratings when a complete reading is available.
 **Forever** shows what your current stats contribute. Here, 20 Agility gives
 40 ranged attack power. Hover the resulting stat to see the sources the
 client can confirm.
+
+## Languages and fonts
+
+Open **Appearance → Language**. Hover to preview your stats, click to use
+the translation across your account or choose **Auto** to follow your game.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/preview/retail-flat.png">
+    <img src="docs/showcase/languages.gif" width="840" alt="The same four stats in all 11 language options, typeset with the HUD labels from WoW Addon Preview.">
+  </picture>
+</p>
+
+**English** · Deutsch · Español (España) · Español (Latinoamérica) · Français ·
+Italiano · Português (Brasil) · 한국어 · Русский · 简体中文 · 繁體中文
+
+In **Appearance → Font**, hover to try a typeface and click its star to pin
+it at the top. The list shows fonts that can display the selected language.
+[Antrakt Fonts](https://www.curseforge.com/wow/addons/antrakt-fonts) adds
+the shared collection to both clients.
 
 ## Gallery
 
@@ -228,7 +278,7 @@ are unsupported. For a manual install, add the matching [Antrakt Fonts](https://
 4. Type `/ss` or `/statspro` to open Settings. In **Layout**, you can lock
    panel positions and edit the rows at any time outside combat.
 
-To use one setup across all your alts, open **Profiles & sharing...** and choose
+To use one setup across all your alts, open **Profiles...** and choose
 **Use these settings everywhere...**. Separate character/spec setups remain
 available if you prefer.
 
@@ -478,7 +528,7 @@ StatsPro remembers settings for each character and specialization in Retail,
 and for each character in Forever. Forever does not switch profiles automatically
 when talents change.
 
-For the same HUD on every alt, open **Profiles & sharing...**, select the setup
+For the same HUD on every alt, open **Profiles...**, select the setup
 you want and choose **Use these settings everywhere...**. This creates an
 account-wide copy for all existing and future characters, including Retail
 specializations.
@@ -490,8 +540,9 @@ activate it again later.
 
 ### Copy or share a setup
 
-In **Profiles & sharing...**, copy **Stats**, **Layout**, **Appearance** or all
-settings from another character or Retail specialization. You can also share one
+In **Profiles & sharing**, copy **Stat and gear settings**, **Layout settings**,
+**Appearance settings** or **All settings** from another character or Retail
+specialization. You can also share one
 set of settings between them. The Settings header shows how many characters or
 specializations use the current shared profile. **Make this specialization independent...** in
 Retail, or **Make this character independent...** in Forever, gives it its own
@@ -572,11 +623,11 @@ Choose from the available datasets in Settings:
 **Difference** is your rating minus the reference. Hold **Shift** to see
 all four ratings together when the client provides a complete sample.
 If WoW restricts the comparison during combat, cached values are marked
-**Last known**. When no safe comparison is available, the reference remains
+**Last known comparison**. When no safe comparison is available, the reference remains
 visible on its own.
 
-**These are reference values, not stat caps or personalized gearing
-recommendations.** Use simulations to evaluate upgrades for your own character.
+**Use these ratings for context.** The sample describes other players in your
+specialization. Simulate your own character to compare upgrades.
 
 Snapshots ship inside the addon and are not fetched live. Available datasets
 depend on your specialization. When an Archon Normal or Heroic page is
@@ -586,13 +637,40 @@ routes use Archon's rolling 14-day sample. No companion app is required.
 
 ## Localization
 
-The HUD, Settings, profile tools and tooltips support all current WoW client
-languages in both builds. Leave the language on **Auto** to follow your WoW client, or select
-another language in Settings.
+The [11 language options](#languages-and-fonts) translate the HUD, Settings,
+profile tools and tooltips in both builds. Language, motion and refresh rate are account-wide.
+Your active profile controls the HUD appearance and visible rows.
 
-Language, motion and refresh rate are account-wide. HUD appearance and visible rows
-follow your current character or Retail specialization's settings, or the active
-account-wide setup.
+## FAQ
+
+**How do I reopen the welcome screen?**<br>
+Close Settings and type `/statspro setup` outside combat. Preview a role,
+layout and style before applying them to your active profile.
+
+**Why did a row disappear?**<br>
+Type `/statspro show` if the whole HUD is hidden. For a single stat, check
+**Hide Zero Values**, the row’s visibility rule and **Auto rows for this profile**.
+Choose **Profile rows** for the current activity to use the rows from your editor.
+
+**How do I move just one panel?**<br>
+Type `/statspro edit` outside combat and drag the handle above the unlocked
+panel. Hold Shift to move freely. The panel position saves on drop.
+For changes to individual rows, choose **Apply**, then **Done**.
+
+**Can I share a layout without changing my friend’s colors?**<br>
+Open **Profiles... → Export / import profile...** and send your profile string.
+Your friend can select just **Layout settings** in the import preview. Both players
+need the same client edition. The `/statspro import` command
+is for [SwiftStats settings](#moving-from-swiftstats).
+
+**Can I use the same setup on my alts?**<br>
+Choose **Profiles... → Use these settings everywhere...**. You can also keep
+separate character profiles and, on Retail, separate profiles by specialization.
+
+**Why do I see fewer fonts than in the tour?**<br>
+Check that the [matching font package](#installation) is installed and enabled.
+Only compatible fonts appear for your language. If the package is missing,
+StatsPro uses game fonts and remembers your choices and favorites.
 
 ## Commands
 
@@ -687,6 +765,8 @@ StatsPro is free to use. Optional support is available through
 |---|---|
 | [ApplicantScout](https://github.com/Antrakt92/ApplicantScout-Addon) | Check Warcraft Logs and RaiderIO for applicants and groups with the Windows companion. |
 | [Do You Need It?](https://github.com/Antrakt92/Do-You-Need-It-) | Compare group loot, review roll history and send optional whispers. |
+
+More projects: [Nexus Mods](https://www.nexusmods.com/profile/Antrakt92) · [GitHub](https://github.com/Antrakt92) · [Ko-fi](https://ko-fi.com/antrakt92).
 
 ## License
 

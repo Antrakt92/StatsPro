@@ -16231,6 +16231,8 @@ do
     local scrollUp = scrollBar.ScrollUpButton
     local scrollDown = scrollBar.ScrollDownButton
     exists("config.shell.scroll.thumb_color", thumb.vertexColor)
+    eq("config.shell.scroll.thumb_readable_base", thumb.colorTexture.r, 1)
+    eq("config.shell.scroll.thumb_size", thumb:GetWidth(), 8)
     near("config.shell.scroll.thumb_normal.r", thumb.vertexColor.r, detached.colors.textMuted[1])
     near("config.shell.scroll.thumb_normal.a", thumb.vertexColor.a, 0.62)
     eq("config.shell.scroll.track_role", shell.scroll.statsProScrollTrack.statsProColorRole,
@@ -26775,6 +26777,7 @@ do
     local service = presetTest.appearancePresets
     local expectedOrder = {
         "default", "class", "obsidian", "arcane", "golden-legacy", "ember",
+        "aurora", "sundial",
         "studio", "glass", "elegant", "blizzard", "neon", "cyberpunk",
         "minimal", "compact", "modern", "classic", "clean-dark", "midnight", "monochrome", "high-contrast",
     }
@@ -27787,8 +27790,8 @@ do
     eq("hud.welcome.fresh.shown", state.welcomeShown, true)
     local frame = welcomeEnv.StatsProQuickSetupWelcome
     exists("hud.welcome.fresh.frame", frame)
-    eq("hud.welcome.fresh.width", frame:GetWidth(), 528)
-    eq("hud.welcome.fresh.height", frame:GetHeight(), 438)
+    eq("hud.welcome.fresh.width", frame:GetWidth(), 644)
+    eq("hud.welcome.fresh.height", frame:GetHeight(), 544)
     eq("hud.welcome.fresh.strata", frame.frameStrata, "DIALOG")
     eq("hud.welcome.fresh.no_overlay", frame:GetParent(), welcomeEnv.UIParent)
     eq("hud.welcome.fresh.special_frame",

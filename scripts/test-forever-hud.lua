@@ -1399,7 +1399,16 @@ do
                 and page.sample.message:IsVisible(), "hiding the HUD removes the old welcome sample")
             check(page.sample.message:GetText():find("/ss show", 1, true)
                 and not page.sample.live:IsVisible(), "hidden HUD explains how to restore it")
+            click(page.mode.split)
+            click(page.theme.aurora)
+            check(not page.edit:IsEnabled() and page.apply:IsEnabled(), "only direct editing needs a visible HUD")
+            page.edit.scripts.OnClick(page.edit)
+            check(hidden.StatsProQuickSetupWelcome:IsShown() and not instance.hudLayout.canvasActive,
+                "a stale edit click cannot commit when the HUD is hidden")
             hidden.SlashCmdList.STATSPRO("show")
+            check(page.edit:IsEnabled(), "show re-enables editing")
+            check(page.mode.split.statsProSelected and page.theme.aurora.statsProSelected,
+                "following the visibility hint keeps the pending layout and style")
             check(page.sample.main.frame:IsVisible() and page.sample.live:IsVisible()
                 and not page.sample.message:IsVisible(), "show restores the live sample")
             hidden.StatsProQuickSetupWelcome:RefreshSample({ labels = {} }, { labels = {} })
@@ -1407,6 +1416,23 @@ do
                 and page.sample.message:GetText():find(page.cancel:GetText(), 1, true)
                 and not page.sample.message:GetText():find("/ss show", 1, true),
                 "visible HUD with no rows points to Settings instead of Show")
+        end
+        do
+            local player, instance, state, page = openWelcome(forever)
+            click(page.mode.split)
+            click(page.theme.aurora)
+            state.profileOps.setFailureStage("apply")
+            click(page.edit)
+            check(player.StatsProQuickSetupWelcome:IsShown() and state.hudPresets.state().active
+                and not instance.hudLayout.canvasActive, "a failed apply stays in setup")
+            state.profileOps.setFailureStage(nil)
+            click(page.edit)
+            check(not player.StatsProQuickSetupWelcome:IsShown() and state.hudPresets.state().welcomeSeen
+                and not state.hudPresets.state().active and player.StatsProCanvasDone:IsVisible()
+                and state.profileState().settings.displayMode == "split" and state.appearancePresets.currentID() == "aurora",
+                "apply and edit opens the chosen HUD with a clean draft")
+            click(player.StatsProCanvasDone)
+            check(not instance.hudLayout.canvasActive, "done closes the editor after setup")
         end
         local client, subject, view, ui = openWelcome(forever)
         local frame = client.StatsProQuickSetupWelcome
@@ -1627,7 +1653,13 @@ do
                     check(button:GetHeight() >= 24 and button:GetWidth() >= 24, "welcome hit target")
                 end
             end
-            for _, mode in ipairs({ "split", "sectioned", "flat" }) do
+            check(ui.theme.aurora and ui.theme.class and ui.theme.studio, "welcome offers contrasting style samples")
+            for _, card in pairs(ui.theme) do
+                local rows = card.statsProPresetPreview
+                check(rows and #rows == 3 and rows[1].value:GetText() ~= "", locale .. " visible style miniatures")
+                check(card:GetWidth() > 100 and card:GetHeight() >= 70, locale .. " room for theme name and rows")
+            end
+            for _, mode in ipairs({ "split", "sectioned", "flat", "horizontal", "grid" }) do
                 click(ui.mode[mode])
                 local sample = ui.sample
                 check(not sample.message:IsShown(), locale .. " first-run sample visible in " .. mode)
@@ -1650,9 +1682,9 @@ local welcomeUI = welcome.statsProView
 check(welcomeUI ~= nil, "welcome has testable layout")
 for _, warning in ipairs({ false, true }) do
     welcomeUI.refreshLayout(true, warning)
-    check(welcome:GetWidth() == 528 and welcome:GetHeight() == 438 and welcomeUI.note:IsShown() ~= warning,
+    check(welcome:GetWidth() == 644 and welcome:GetHeight() == 544 and welcomeUI.note:IsShown() ~= warning,
         "warning replaces the summary without shifting the controls")
-    for _, button in ipairs({ welcomeUI.cancel, welcomeUI.apply }) do
+    for _, button in ipairs({ welcomeUI.cancel, welcomeUI.edit, welcomeUI.apply }) do
         local _, _, _, _, top = button:GetPoint()
         check(-top + button:GetHeight() + 16 <= welcome:GetHeight(),
             "five-card welcome footer fits including warning " .. tostring(warning))
@@ -1682,7 +1714,7 @@ check(-lowerTop + statsTab.statsBody:GetHeight() <= statsTab:GetHeight(),
 check(retailTest.hudPresets.order()[4] == nil, "Retail keeps three cards")
 local retailWelcome = retailAddon.hudPresets.BuildWelcome()
 retailWelcome.statsProView.refreshLayout(true, true)
-check(retailWelcome:GetHeight() == 438, "Retail three-card welcome retains its original height")
+check(retailWelcome:GetHeight() == welcome:GetHeight(), "both clients share the same first-run geometry")
 local smallEnv, smallAddon = fixtures.loadStatsPro("enUS", {
     forever = true, uiParentWidth = 440, uiParentHeight = 400,
 })

@@ -52,13 +52,15 @@ are unsupported.
 
 ## Getting started
 
-1. Type `/ss` or `/statspro` to open Settings.
-2. Preview a Quick Setup preset, then click **Use this setup**.
-   Retail offers **Compact**, **DPS** and **Tank**; Forever offers **Compact**,
+1. Choose a role on the first screen or reopen it with `/ss setup` outside combat.
+   Retail offers **Compact**, **DPS** and **Tank**. Forever offers **Compact**,
    **Physical**, **Caster**, **Healer** and **Tank**.
-3. Open **Layout**, pick a display mode and drag rows into place. Select
-   **Apply** to keep your changes.
-4. Drag the unlocked panels into position, then lock them and select **Apply**.
+2. Try a layout and a style on your own stats. Choose **Use this setup** to
+   start playing or **Apply & edit HUD** to place the panels on your screen.
+3. In the HUD editor, drag a row to reorder it or double-click its name to
+   rename it. Click **Apply** to save changes, then **Done** to return to play.
+4. Type `/ss` or `/statspro` to open Settings. In **Layout**, you can lock
+   panel positions and edit the rows at any time outside combat.
 
 To use one setup across all your alts, open **Profiles & sharing...** and choose
 **Use these settings everywhere...**. Separate character/spec setups remain
@@ -127,9 +129,10 @@ All five Forever presets include movement speed, durability and repair cost, wit
 on its own, it switches to the casting rate in combat and returns to the normal
 rate afterward.
 
-On first login, try a role, a layout and a theme together. The preview uses
-your character’s current stats. **Use this setup**
-saves all three choices to the active profile. Choosing **Split** with Retail
+The start screen offers five layouts and five starter styles. Click any
+combination to see it with your character’s current stats. Both **Use this setup**
+and **Apply & edit HUD** save your choices to the active profile. If the HUD
+is hidden, type `/ss show` to enable editing. Choosing **Split** with Retail
 **Compact** adds Item Level so the second panel has something to show.
 Close the window or press Escape to keep your current settings. The welcome
 window opens automatically only once. To try it again, close Settings and
@@ -243,10 +246,15 @@ Select a stat directly on the HUD to change its name or color. Click a number
 to align its column. In Retail, you can also switch between rating, percentage
 or both on supported rows. Horizontal and Grid use automatic spacing.
 
-Drag a row to the insertion line. Double-click to rename it. The small handle
-above an unlocked panel moves the entire panel and saves its position immediately.
-Locking the position still lets you edit rows in **Edit HUD**.
+Drag a row to the insertion line. Double-click a name, type the new label
+and press Enter to confirm it. Escape cancels the rename.
 
+Drag the small handle above an unlocked panel to move it. Guides appear near
+the center of the screen and at matching edges or centers of the other Split
+panel. Release to snap into place or hold Shift to move freely. The handle
+saves the position immediately. Locking the position still lets you edit rows.
+
+Use **Apply** or **Cancel** for row edits, then **Done** to return to play.
 Click **Layout** or press Escape to return to Settings with your draft intact.
 You can also edit rows on an unlocked HUD with **Layout** open, or in the
 side preview when there's room. A dot on the Layout tab marks unsaved edits.
@@ -337,9 +345,8 @@ to compatible fonts for the selected language. Language applies to the whole
 account.
 
 Adjust fonts, colors and scale yourself, or expand **Appearance Presets** to
-compare 20 sample HUDs. Try **Obsidian** for cool white numbers, **Arcane**
-for cyan and violet, **Golden Legacy** for a gold frame or **Ember** for
-warm orange accents. Hover over a card to try it on your HUD. Move away
+compare 22 sample HUDs. Try **Aurora** for mint values and violet accents,
+**Sundial** for warm gold and rose, or **Obsidian** for cool white numbers. Hover over a card to try it on your HUD. Move away
 to restore your current look, or click to keep the preview until you apply or cancel it.
 Changing its styling manually switches to Custom and removes the theme's
 decorative trim. **Apply** and **Cancel preview** stay

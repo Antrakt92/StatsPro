@@ -472,7 +472,7 @@ for _, forever in ipairs({ false, true }) do
     product:OpenConfigMenu()
     game.StatsProConfigFrame.SwitchToTab(3)
     local main, side = assert(panels[game.StatsProFrame]), assert(panels[game.StatsProDefensiveFrame])
-    local signature = { obsidian=true, arcane=true, ["golden-legacy"]=true, ember=true }
+    local signature = { obsidian=true, arcane=true, ["golden-legacy"]=true, ember=true, aurora=true, sundial=true }
     local swatches = {}
     local function luminance(color, alpha)
         local function linear(channel)
@@ -512,6 +512,9 @@ for _, forever in ipairs({ false, true }) do
                 local layer, priority = line:GetDrawLayer()
                 assert(line.points[1][2] == panel.backgroundTexture and layer == "BACKGROUND")
                 assert(priority == i, "overlapping highlights must draw above their base strokes")
+                local point, reference = line.points[1], strokes[i].points[1]
+                assert(point[1] == reference[1] and point[4] == reference[4] and point[5] == reference[5],
+                    "switching skins must restore the same inset and orientation as the card for " .. id)
                 local c = line.colorTexture
                 assert(c.r == sample.r and c.g == sample.g and c.b == sample.b and c.a == sample.a)
             end
@@ -520,6 +523,31 @@ for _, forever in ipairs({ false, true }) do
         if id == "studio" or id == "neon" or id == "glass" or id == "elegant"
             or id == "cyberpunk" or id == "blizzard" or signature[id] then assert(visible > 0) end
         if id == "default" or id == "classic" then assert(visible == 0) end
+    end
+    for _, id in ipairs({"aurora", "sundial"}) do
+        -- A single short value can leave only four pixels of inset around it.
+        local marks = appearance.ui.buttons[id].statsProSamplePanel.statsProSkinLines
+        local offsets = {}
+        for _, line in ipairs(marks) do
+            local anchor, _, _, dx = line:GetPoint()
+            if dx ~= 0 then
+                local centered = anchor == "TOP" or anchor == "BOTTOM"
+                local limit = centered and 4 or 8
+                local extent = math.abs(dx) + line:GetWidth() * (centered and .5 or 1)
+                assert(extent <= limit and line:GetHeight() <= 4, "decoration exceeds minimum inset")
+                offsets[dx] = true
+            end
+        end
+        local first = next(offsets)
+        assert(first and next(offsets, first), "distinct marks cannot stack on top of each other")
+        local opacity = appearance.definitions[id].panelBackgroundAlpha / 100
+        paint(main, id, opacity)
+        paint(main, id, 0)
+        assert(main.backgroundTexture.colorTexture.a == 0)
+        for _, line in ipairs(main.statsProSkinLines) do assert(not line:IsShown()) end
+        paint(main, id, opacity)
+        verifySurface(main, id)
+        paint(main, "default", appearance.definitions.default.panelBackgroundAlpha / 100)
     end
     local sections = { stats=true, layout=true, appearance=true }
     -- Enter only after dwelling on the same visible card. The same selection

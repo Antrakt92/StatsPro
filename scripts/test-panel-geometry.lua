@@ -1097,5 +1097,331 @@ do
     equal("inline repair's blank line does not block a free destination", positions.showStamina.l.y, 10)
 end
 
+-- The drag handle moves the live frame. During layout editing, the visible
+-- outlines follow projected panels whose sizes and scales can differ.
+do
+    local shift, combat = false, false
+    local function stat(_, id) return 20, 20 + id end
+    local e, a, t = fixtures.loadStatsPro("enUS", {
+        statsProDB = { scale = 1.5, point = "TOPRIGHT", relativePoint = "TOPRIGHT",
+            defensive_point = "TOPRIGHT", defensive_relativePoint = "TOPRIGHT" },
+        forever = forever, unitStat = stat, foreverAPIs = { UnitStat = stat },
+        issecretvalue = function(v) return v == 401.4 end,
+        inCombatLockdown = function() return combat end,
+        getInventoryItemDurability = function(slot) if slot == 1 then return 75, 100 end end,
+    })
+    local root, main = e.UIParent, e.StatsProFrame
+    root:SetSize(1200, 800)
+    root.GetEffectiveScale = function() return .75 end
+    e.IsShiftKeyDown = function() return shift end
+    e.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = t.profileState().settings
+    for key in pairs(a.hudLayout.ids) do db[key] = false end
+    db.displayMode, db.isVisible, db.isLocked, db.scale = "split", true, false, 1.5
+    db.showStamina, db.splitCharacter, db.showDurability, db.splitDurability = true, false, true, true
+    t.cacheSettings()
+    assert(a:RunUpdateStatsSafe())
+    a:OpenConfigMenu()
+    local ui = a.settingsUI.context
+    ui.switchToTab(2)
+    local draft, other = e.StatsProHUDMainDraft, e.StatsProHUDSideDraft
+    local fire = t.firePanelEditHandleForSmoke
+    local side = e.StatsProDefensiveFrame
+    local function bounds(f, left, top, w, h, scale)
+        f.GetLeft = function() return left / scale end
+        f.GetTop = function() return top / scale end
+        f.GetWidth = function() return w / scale end
+        f.GetHeight = function() return h / scale end
+        f.GetEffectiveScale = function() return scale * root:GetEffectiveScale() end
+    end
+    main.GetEffectiveScale = function(f) return f:GetScale() * root:GetEffectiveScale() end
+    side.GetEffectiveScale = main.GetEffectiveScale
+    local function releasePoint(f)
+        f:ClearAllPoints()
+        f:SetPoint("TOPRIGHT", root, "TOPRIGHT", -200, -150)
+    end
+    local function drag(panel, action)
+        fire(panel, action, .016)
+    end
+    local function start()
+        drag("main", "OnDragStart")
+        releasePoint(main)
+        drag("main", "OnUpdate")
+    end
+    local function finish(reason, dx, dy)
+        drag("main", "OnDragStop")
+        local p, owner, rp, x, y = main:GetPoint()
+        equal(reason .. " keeps native anchor", p == "TOPRIGHT" and rp == p and owner == root, true)
+        equal(reason .. " saves X", math.abs((db.xOfs + 200) * 1.5 - (dx or 0)) < .00001, true)
+        equal(reason .. " saves Y", math.abs((db.yOfs + 150) * 1.5 - (dy or 0)) < .00001, true)
+        equal(reason .. " shows saved position", db.xOfs == x and db.yOfs == y, true)
+    end
+    local function findHandle()
+        for _, f in ipairs(e.__frames) do
+            if f:GetWidth() == 42 and f:GetHeight() == 12 and select(2, f:GetParent():GetPoint()) == draft then
+                return f
+            end
+        end
+        error("drag handle not found")
+    end
+    local handle, lines = findHandle(), {}
+    local outline = handle:GetParent()
+    local create = outline.CreateTexture
+    outline.CreateTexture = function(...)
+        local line = create(...)
+        lines[#lines + 1] = line
+        return line
+    end
+    local function visibleLines()
+        local n = 0
+        for _, line in ipairs(lines) do if line:IsVisible() then n = n + 1 end end
+        return n
+    end
+    bounds(draft, 503, 435.5, 200, 80, 1.25)
+    bounds(other, 800, 635, 160, 120, .8)
+    start()
+    equal("both screen center guides flank the text", visibleLines(), 4)
+    local function segment(vertical, at, first, last)
+        for _, line in ipairs(lines) do
+            local _, _, _, x, y = line:GetPoint()
+            if line:IsVisible() and math.abs((vertical and x or y) - (at - .5)) < .00001
+                and math.abs((vertical and y or x) - first) < .00001
+                and math.abs((vertical and line:GetHeight() or line:GetWidth()) - (last - first)) < .00001 then
+                return true
+            end
+        end
+        return false
+    end
+    equal("vertical center leaves the handle clear", segment(true, 600, 0, 343.5)
+        and segment(true, 600, 447.5, 800), true)
+    equal("horizontal center leaves text clear", segment(false, 400, 0, 491)
+        and segment(false, 400, 715, 1200), true)
+    equal("the native drag stays free until release", select(4, main:GetPoint()), -200)
+    shift = true
+    drag("main", "OnUpdate")
+    equal("shift dismisses the guides immediately", visibleLines(), 0)
+    shift = false
+    drag("main", "OnUpdate")
+    equal("releasing shift restores both guides", visibleLines(), 4)
+    finish("screen center in scaled UI", -3, 4.5)
+    equal("dropping removes guides and tick", visibleLines() == 0 and not handle:GetScript("OnUpdate"), true)
+
+    bounds(draft, 763, 632, 200, 80, 1.25)
+    start()
+    equal("peer guides stop outside both mirrors", visibleLines() == 4 and segment(true, 960, 495, 503)
+        and segment(true, 960, 647, 655) and segment(false, 635, 743, 751)
+        and segment(false, 635, 975, 983), true)
+    finish("match right and top of the other mirror", -3, 3)
+    bounds(draft, 800, 598, 200, 80, 1.25)
+    start()
+    shift = true
+    finish("shift pressed just before drop")
+    shift = false
+    start()
+    finish("match left and bottom", 0, -3)
+    bounds(draft, 777, 618, 200, 80, 1.25)
+    start()
+    finish("match both centers", 3, -3)
+    bounds(draft, 777, 180, 200, 80, 1.25)
+    start()
+    equal("guide bridges separated panels without crossing either", segment(true, 880, 192, 503), true)
+    finish("match center of a distant peer", 3)
+    bounds(draft, 777, 618, 200, 80, 1.25)
+    local oldMainX, oldMainY = db.xOfs, db.yOfs
+    drag("side", "OnDragStart")
+    releasePoint(side)
+    drag("side", "OnDragStop")
+    equal("side panel can align against main", math.abs(db.defensive_xOfs + 202) < .00001
+        and math.abs(db.defensive_yOfs + 148) < .00001, true)
+    equal("side movement never moves main", oldMainX == db.xOfs and oldMainY == db.yOfs, true)
+    other:Hide()
+    start()
+    finish("hidden target does not attract")
+    other:Show()
+    bounds(draft, 500, 300, 180, 90, 1.25)
+    start()
+    equal("distant drag hides both guides", visibleLines(), 0)
+    finish("out of range")
+
+    bounds(draft, 503, 435.5, 200, 80, 1.25)
+    start()
+    local setPoint, rejected = main.SetPoint, false
+    main.SetPoint = function(f, ...)
+        setPoint(f, ...)
+        if not rejected then
+            rejected = true
+            error("simulated partial rejection of the new point")
+        end
+    end
+    finish("failure restores the native point")
+    main.SetPoint = setPoint
+    equal("snap attempted before rollback", rejected, true)
+    start()
+    ui.switchToTab(3)
+    equal("leaving Layout immediately removes all guides", visibleLines() == 0 and not handle:GetScript("OnUpdate"), true)
+    ui.switchToTab(2)
+    finish("a superseded draft ignores late stop")
+
+    t.setPanelMeasurementOverride("main", "label", 100, 640)
+    t.renderMainPanelForSmoke("Stats:", "", "30%", 1)
+    local cappedScale = main:GetScale()
+    equal("native panel is fitted to the viewport", cappedScale < 1.5, true)
+    bounds(draft, 503, 280, 200, 80, 1.25)
+    start()
+    drag("main", "OnDragStop")
+    equal("native scale converts the shift", math.abs((select(4, main:GetPoint()) + 200) * cappedScale + 3) < .00001, true)
+    equal("saved offset uses requested scale", math.abs(db.xOfs * 1.5 + 200 * cappedScale + 3) < .00001, true)
+    t.setPanelMeasurementOverride("main", "label", 100, 14)
+    t.renderMainPanelForSmoke("Stats:", "", "30%", 1)
+    ui.frame:Hide()
+    e.SlashCmdList.STATSPRO("edit")
+    assert(a.hudLayout.canvasActive and draft:IsVisible())
+    bounds(draft, 503, 435.5, 200, 80, 1.25)
+    start()
+    equal("direct HUD editor also offers guides", visibleLines(), 4)
+    bounds(draft, 670, 435.5, 200, 80, 1.25)
+    finish("drop recomputes current axis only", 0, 4.5)
+    bounds(draft, 503, 435.5, 200, 80, 1.25)
+    local read = draft.GetLeft
+    draft.GetLeft = function() return 401.4 end
+    start()
+    finish("restricted draft geometry")
+    draft.GetLeft = read
+    local priorX, priorY = db.xOfs, db.yOfs
+    start()
+    a.profileRuntime.pendingResolution = true
+    drag("main", "OnUpdate")
+    equal("pending profile resolution suspends guides", visibleLines(), 0)
+    drag("main", "OnDragStop")
+    equal("unresolved profile receives no release writes", db.xOfs == priorX and db.yOfs == priorY, true)
+    equal("unresolved profile does not move the native anchor", select(4, main:GetPoint()), -200)
+    a.profileRuntime.pendingResolution = false
+    start()
+    combat = true
+    e.__fireEvent("PLAYER_REGEN_DISABLED")
+    equal("combat interrupts guide painting", visibleLines() == 0 and not handle:GetScript("OnUpdate"), true)
+    finish("interrupted gesture ignores late stop")
+    combat = false
+    e.__fireEvent("PLAYER_REGEN_ENABLED")
+    main.scripts.OnDragStart(main)
+    releasePoint(main)
+    main.scripts.OnDragStop(main)
+    equal("direct frame dragging remains free", db.xOfs == -200 and db.yOfs == -150, true)
+end
+
+-- Native dragging can switch the attachment corner mid-gesture. An empty
+-- split panel uses a placeholder of a different size from its hidden owner.
+do
+    local e, a, t = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitGUID = function() return "Player-Corner" end, specIndex = 1, specID = 64,
+        statsProDB = { scale = 1.5, isVisible = true, isLocked = false, displayMode = "flat",
+            defensive_point = "CENTER", defensive_relativePoint = "CENTER" },
+    })
+    local root, side = e.UIParent, e.StatsProDefensiveFrame
+    root:SetSize(1200, 800)
+    root.GetEffectiveScale = function() return .75 end
+    e.IsShiftKeyDown = function() return true end
+    side.GetEffectiveScale = function(f) return f:GetScale() * root:GetEffectiveScale() end
+    e.__fireEvent("PLAYER_ENTERING_WORLD")
+    a:OpenConfigMenu()
+    local ui = a.settingsUI.context
+    ui.switchToTab(2)
+    assert(ui.layoutDraft:Set("displayMode", "split"))
+    assert(a:RunUpdateStatsSafe())
+    local other = e.StatsProHUDSideDraft
+    assert(other:IsVisible() and not side:IsShown() and other:GetPoint() == "CENTER")
+    local w, h = side:GetWidth() - other:GetWidth(), side:GetHeight() - other:GetHeight()
+    assert(w ~= 0 and h ~= 0 and side:GetScale() == other:GetScale())
+    local fire = t.firePanelEditHandleForSmoke
+    fire("side", "OnDragStart")
+    side:ClearAllPoints()
+    side:SetPoint("TOPLEFT", root, "TOPLEFT", 200, -150)
+    assert(a:RunUpdateStatsSafe())
+    equal("draft keeps its grip during a native anchor change", other:GetPoint(), "CENTER")
+    fire("side", "OnDragStop")
+    equal("the draft uses the new corner immediately", other:GetPoint(), "TOPLEFT")
+    assert(a:RunUpdateStatsSafe())
+    local db = t.profileState().settings
+    equal("drop converts a new corner without moving the draft", other:GetPoint() == "TOPLEFT"
+        and math.abs(db.defensive_xOfs - 200 - w * .5) < .00001
+        and math.abs(db.defensive_yOfs + 150 + h * .5) < .00001, true)
+end
+
+-- Draft zoom changes the size about the on-screen anchor. A handle drop
+-- is already saved in the current profile's coordinate system at Apply.
+do
+    local e, a, t = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitGUID = function() return "Player-Zoom" end, specIndex = 1, specID = 64,
+        statsProDB = { scale = 1.5, isVisible = true, isLocked = false, displayMode = "split",
+            point = "TOPLEFT", relativePoint = "TOPLEFT", xOfs = 80, yOfs = -40,
+            defensive_point = "BOTTOMRIGHT", defensive_relativePoint = "BOTTOMRIGHT",
+            defensive_xOfs = -160, defensive_yOfs = 50, showDurability = true, splitDurability = true },
+        getInventoryItemDurability = function(slot) if slot == 1 then return 75, 100 end end,
+    })
+    local root, main, side = e.UIParent, e.StatsProFrame, e.StatsProDefensiveFrame
+    root:SetSize(1500, 1000)
+    e.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = t.profileState().settings
+    a:OpenConfigMenu()
+    local ui = a.settingsUI.context
+    ui.switchToTab(2)
+    local route, button = ui.layoutDraft, e.StatsProLayoutEditorapply
+    local function apply() button.scripts.OnClick(button, "LeftButton") end
+    local function at(f, x, y)
+        local _, _, _, px, py = f:GetPoint()
+        return math.abs(px * f:GetScale() - x) < .00001 and math.abs(py * f:GetScale() - y) < .00001
+    end
+    assert(route:Set("scale", 1))
+    equal("scale preview leaves saved positions alone", db.xOfs == 80 and db.defensive_xOfs == -160, true)
+    t.firePanelEditHandleForSmoke("main", "OnDragStart")
+    main:ClearAllPoints()
+    main:SetPoint("TOPLEFT", root, "TOPLEFT", 100, -50)
+    t.firePanelEditHandleForSmoke("main", "OnDragStop")
+    equal("preview keeps the live drag coordinates until Apply", db.xOfs == 100 and at(main, 150, -75), true)
+    apply()
+    equal("Apply keeps the dropped panel in place", db.scale == 1 and at(main, 150, -75), true)
+    equal("Apply also keeps the untouched split panel in place", at(side, -240, 75), true)
+    a.profileRuntime.restoreActivePositions()
+    equal("saved anchors reload at their visual positions", at(main, 150, -75) and at(side, -240, 75), true)
+    assert(route:Set("scale", 2))
+    local native, failed = side.SetPoint, false
+    side.SetPoint = function(f, ...)
+        native(f, ...)
+        if not failed then failed = true; error("reject second anchor after first was updated") end
+    end
+    apply()
+    side.SetPoint = native
+    equal("failed zoom rolls back both frame positions", failed and at(main, 150, -75) and at(side, -240, 75), true)
+    equal("failed zoom restores DB and keeps draft", db.scale == 1 and db.xOfs == 150
+        and db.defensive_xOfs == -240 and route:IsDirty(), true)
+    t.setPanelMeasurementOverride("main", "label", 1200, 40)
+    apply()
+    equal("retry keeps both anchors despite viewport fitting", db.scale == 2 and main:GetScale() < 2
+        and at(main, 150, -75) and at(side, -240, 75), true)
+    a.profileRuntime.restoreActivePositions()
+    equal("reloading a fitted zoom preserves physical offsets", at(main, 150, -75) and at(side, -240, 75), true)
+    t.setPanelMeasurementOverride("main", "label", nil, nil)
+    assert(route:SetMany({ isVisible = false, scale = 1 }))
+    apply()
+    equal("hidden HUD retains both positions", not main:IsShown() and not side:IsShown()
+        and db.xOfs == 150 and db.defensive_xOfs == -240, true)
+    assert(route:Set("scale", .5))
+    local incoming = t.copyDefaults()
+    incoming.scale, incoming.xOfs, incoming.yOfs = .8, 60, -35
+    assert(t.profileOps.importAndAssign(incoming))
+    apply()
+    equal("a stale zoom cannot move an incoming profile", t.getDB("scale") == .8 and at(main, 48, -28), true)
+    equal("outgoing positions are not converted twice", db.xOfs == 150 and db.defensive_xOfs == -240, true)
+    local wide = t.copyDefaults()
+    wide.scale, wide.xOfs, wide.yOfs = 2, 4500, -35
+    wide.defensive_xOfs, wide.defensive_yOfs = -2800, 56
+    assert(t.profileOps.importAndAssign(wide))
+    assert(route:Set("scale", .5))
+    apply()
+    equal("zoom never saves a temporary viewport fallback", t.getDB("xOfs"), 4500)
+    equal("zoom never writes an out-of-range projection", t.getDB("defensive_xOfs"), -2800)
+    equal("valid axes retain their physical positions", t.getDB("yOfs") == -140 and t.getDB("defensive_yOfs") == 224, true)
+end
+
 if #errors > 0 then error(table.concat(errors, "\n"), 0) end
 print((forever and "Forever" or "Retail") .. " HUD clean/restricted geometry and visibility passed")

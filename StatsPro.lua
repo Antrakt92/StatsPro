@@ -712,6 +712,7 @@ local OFFENSIVE_STATS = {
 addon.appearancePresets = {
     order = {
         "default", "class", "obsidian", "arcane", "golden-legacy", "ember",
+        "aurora", "sundial",
         "studio", "glass", "elegant", "blizzard", "neon", "cyberpunk",
         "minimal", "compact", "modern", "classic", "clean-dark", "midnight", "monochrome", "high-contrast",
     },
@@ -1232,6 +1233,7 @@ do
         -- Keep fire resistance visibly distinct from Parry after tinting.
         if colors.foreverResistanceFire then colors.foreverResistanceFire.g = .86 end
         colors.rating, colors.percentage = rating, value
+        return colors
     end
     signature("obsidian", "Obsidian", 14, { r=.76, g=.89, b=1 },
         { r=.67, g=.79, b=.92 }, { r=.93, g=.97, b=1 })
@@ -1241,6 +1243,17 @@ do
         { r=1, g=.90, b=.69 }, { r=1, g=.81, b=.34 })
     signature("ember", "Ember", 14, { r=1, g=.88, b=.55 },
         { r=1, g=.84, b=.58 }, { r=1, g=.57, b=.35 })
+    local aurora = signature("aurora", "Aurora", 15, { r=.65, g=1, b=.98 },
+        { r=.78, g=.75, b=1 }, { r=.59, g=1, b=.87 })
+    aurora.crit, aurora.haste = { r=1, g=.60, b=.76 }, { r=.40, g=.87, b=1 }
+    aurora.mastery, aurora.stamina = { r=.44, g=.92, b=.74 }, { r=1, g=.84, b=.54 }
+    aurora.armor, aurora.dodge = { r=.77, g=.74, b=.99 }, { r=.48, g=.81, b=1 }
+    local sundial = signature("sundial", "Sundial", 14, { r=1, g=.86, b=.68 },
+        { r=1, g=.71, b=.65 }, { r=1, g=.94, b=.72 })
+    sundial.crit, sundial.haste = { r=1, g=.58, b=.74 }, { r=.59, g=.81, b=1 }
+    sundial.armor, sundial.dodge = { r=.91, g=.77, b=.80 }, { r=.51, g=.81, b=.89 }
+    sundial.versatility = { r=1, g=.81, b=.47 }
+    if addon.forever.enabled then sundial.foreverAgility = { r=.78, g=.91, b=.56 } end
     local classColors = variant("class", "clean-dark", "Class accent", 14, 55, "outline", false)
     -- Brightened for legibility on dark panels, including Death Knight and Shaman.
     local accents = {
@@ -4043,7 +4056,7 @@ do
         ["Current setup: %s"] = "Current setup: %s",
         ["Use this setup"] = "Use this setup",
         ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged.",
-        ["This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged.",
+        ["Choose what to change in your current profile."] = "Choose what to change in your current profile.",
     },
     ruRU = {
         ["Quick Setup"] = "Быстрая настройка",
@@ -4057,7 +4070,7 @@ do
         ["Current setup: %s"] = "Текущая раскладка: %s",
         ["Use this setup"] = "Использовать",
         ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Могут измениться строки характеристик, отображение значений, сводка прочности и раскладка панелей. Внешний вид, масштаб, позиции, язык и назначения профилей сохраняются.",
-        ["This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Это настроит текущий профиль. Внешний вид, масштаб, позиции, язык и назначения профилей сохраняются.",
+        ["Choose what to change in your current profile."] = "Выбери, что изменить в текущем профиле.",
     },
     deDE = {
         ["Quick Setup"] = "Schnelleinrichtung",
@@ -4071,7 +4084,7 @@ do
         ["Current setup: %s"] = "Aktuelles Layout: %s",
         ["Use this setup"] = "Dieses Layout verwenden",
         ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Wertezeilen, Wertanzeige, Haltbarkeitsübersicht und Panel-Layout können sich ändern. Aussehen, Skalierung, Positionen, Sprache und Profilzuweisungen bleiben unverändert.",
-        ["This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Damit wird das aktuelle Profil eingerichtet. Aussehen, Skalierung, Positionen, Sprache und Profilzuweisungen bleiben unverändert.",
+        ["Choose what to change in your current profile."] = "Wähle, was du im aktuellen Profil ändern möchtest.",
     },
     frFR = {
         ["Quick Setup"] = "Configuration rapide",
@@ -4085,7 +4098,7 @@ do
         ["Current setup: %s"] = "Disposition actuelle : %s",
         ["Use this setup"] = "Utiliser cette disposition",
         ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Les lignes de caractéristiques, l’affichage des valeurs, le résumé de durabilité et la disposition peuvent changer. Apparence, échelle, positions, langue et affectations restent inchangées.",
-        ["This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Cela configure le profil actuel. Apparence, échelle, positions, langue et affectations restent inchangées.",
+        ["Choose what to change in your current profile."] = "Choisissez ce que vous souhaitez modifier dans le profil actuel.",
     },
     esES = {
         ["Quick Setup"] = "Configuración rápida",
@@ -4099,7 +4112,7 @@ do
         ["Current setup: %s"] = "Diseño actual: %s",
         ["Use this setup"] = "Usar este diseño",
         ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Pueden cambiar las filas de estadísticas, los valores, el resumen de durabilidad y el diseño. La apariencia, escala, posiciones, idioma y asignaciones de perfil no cambian.",
-        ["This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Esto configura el perfil actual. La apariencia, escala, posiciones, idioma y asignaciones de perfil no cambian.",
+        ["Choose what to change in your current profile."] = "Elige qué cambiar en el perfil actual.",
     },
     itIT = {
         ["Quick Setup"] = "Configurazione rapida",
@@ -4113,7 +4126,7 @@ do
         ["Current setup: %s"] = "Layout attuale: %s",
         ["Use this setup"] = "Usa questo layout",
         ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Possono cambiare le righe delle statistiche, i valori, il riepilogo durabilità e il layout. Aspetto, scala, posizioni, lingua e assegnazioni restano invariati.",
-        ["This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Questo configura il profilo attuale. Aspetto, scala, posizioni, lingua e assegnazioni restano invariati.",
+        ["Choose what to change in your current profile."] = "Scegli cosa modificare nel profilo attuale.",
     },
     ptBR = {
         ["Quick Setup"] = "Configuração rápida",
@@ -4127,7 +4140,7 @@ do
         ["Current setup: %s"] = "Layout atual: %s",
         ["Use this setup"] = "Usar este layout",
         ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "As linhas de atributos, os valores, o resumo de durabilidade e o layout podem mudar. Aparência, escala, posições, idioma e atribuições de perfil não mudam.",
-        ["This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Isso configura o perfil atual. Aparência, escala, posições, idioma e atribuições de perfil não mudam.",
+        ["Choose what to change in your current profile."] = "Escolha o que alterar no perfil atual.",
     },
     koKR = {
         ["Quick Setup"] = "빠른 설정",
@@ -4141,7 +4154,7 @@ do
         ["Current setup: %s"] = "현재 구성: %s",
         ["Use this setup"] = "이 구성 사용",
         ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "능력치 행, 값 표시, 내구도 요약 및 패널 배치가 변경될 수 있습니다. 외형, 크기, 위치, 언어 및 프로필 지정은 유지됩니다.",
-        ["This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "현재 프로필을 설정합니다. 외형, 크기, 위치, 언어 및 프로필 지정은 유지됩니다.",
+        ["Choose what to change in your current profile."] = "현재 프로필에서 변경할 항목을 선택하세요.",
     },
     zhCN = {
         ["Quick Setup"] = "快速设置",
@@ -4155,7 +4168,7 @@ do
         ["Current setup: %s"] = "当前布局：%s",
         ["Use this setup"] = "使用此布局",
         ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "属性行、数值显示、耐久度汇总和面板布局可能会更改。外观、缩放、位置、语言和配置分配保持不变。",
-        ["This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "这会设置当前配置。外观、缩放、位置、语言和配置分配保持不变。",
+        ["Choose what to change in your current profile."] = "选择要在当前配置中更改的内容。",
     },
     zhTW = {
         ["Quick Setup"] = "快速設定",
@@ -4169,7 +4182,7 @@ do
         ["Current setup: %s"] = "目前版面：%s",
         ["Use this setup"] = "使用此版面",
         ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "屬性列、數值顯示、耐久度摘要和面板版面可能會變更。外觀、縮放、位置、語言和設定檔指派保持不變。",
-        ["This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "這會設定目前的設定檔。外觀、縮放、位置、語言和設定檔指派保持不變。",
+        ["Choose what to change in your current profile."] = "選擇要在目前設定檔中變更的項目。",
     },
 }
     quickSetupLabels.esMX = quickSetupLabels.esES
@@ -10341,6 +10354,7 @@ function Panel:SetDraftSuppressed(suppressed)
 end
 
 function Panel:AnchorEditOutline(target)
+    if self.alignDrop then self:StopAlignment() end
     self.editOutline:ClearAllPoints()
     self.editOutline:SetPoint("TOPLEFT", target, "TOPLEFT", -5, 5)
     self.editOutline:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", 5, -5)
@@ -10530,10 +10544,13 @@ function Panel:New(globalName, dbKeyPrefix)
         if not panel.editAffordanceShown or cached.isLocked then return end
         if addon.profileRuntime.ReadCombatState() ~= false then return end
         if not addon.dbRuntime.GetWritableSettings(false) then return end
-        if panel:StartMouseDrag() then panel.editDragging = true end
+        if panel:StartMouseDrag() then
+            panel.editDragging = true
+            panel:StartAlignment()
+        end
     end)
     editHandle:SetScript("OnDragStop", function()
-        panel:FinishMouseDrag()
+        panel:FinishMouseDrag(true, true)
     end)
     local initialRegions = { labelText, ratingText, valueText, repairText, repairLabelText }
     local fontObject = addon.fontRuntime.getOwnedFontObject("panel:" .. globalName)
@@ -10736,15 +10753,20 @@ function Panel:ScheduleDragGuardRelease()
     if not pcall(C_Timer.After, 0.1, release) then release() end
 end
 
-function Panel:FinishMouseDrag(savePosition)
+function Panel:FinishMouseDrag(savePosition, releasedHandle)
     if not self.dragActive then return end
     local settings = self.dragSettings
+    local align = self.alignDrop
+    if align then self:StopAlignment() end
     -- Invalidate the gesture before native callbacks; delayed stop events must not
     -- save the incoming profile's frame after a context switch or rollback.
     self.dragActive = false
     self.dragSettings = nil
     self.editDragging = false
     self.frame:StopMovingOrSizing()
+    if releasedHandle and align and settings and rawequal(settings, addon.dbRuntime.GetWritableSettings(false)) then
+        align()
+    end
     if savePosition ~= false and settings then self:SavePosition(settings) end
     self:ScheduleDragGuardRelease()
     if savePosition ~= false then pcall(self.ApplyViewportFit, self) end
@@ -10821,20 +10843,33 @@ function Panel:CaptureLayoutOrigin()
     return { width = self.lastFrameWidth * scale, height = self.lastFrameHeight * scale }
 end
 
-function Panel:PreserveLayoutOrigin(before, settings)
-    if not before then return end
-    local after = self:CaptureLayoutOrigin()
-    if not after then return end
+function addon.positionRuntime.AnchorFractions(point)
+    return point:find("RIGHT", 1, true) and 1 or (point:find("LEFT", 1, true) and 0 or 0.5),
+        point:find("BOTTOM", 1, true) and 1 or (point:find("TOP", 1, true) and 0 or 0.5)
+end
+
+function Panel:PreserveLayoutOrigin(before, settings, zoomRatio)
+    if not self.positionLoaded or self.dragActive then return end
+    local after = before and self:CaptureLayoutOrigin()
+    if not after and not zoomRatio then return end
     local point, relativeTo, relativePoint, x, y = self.frame:GetPoint()
     if not addon.dbRuntime.IsCleanType(point, "string") or not VALID_ANCHOR_POINTS[point]
         or not addon.dbRuntime.IsCleanType(relativePoint, "string") or not VALID_ANCHOR_POINTS[relativePoint]
-        or not SAFE_NUM.IsCleanFiniteNumber(x) or not SAFE_NUM.IsCleanFiniteNumber(y) then return end
-    local horizontal = point:find("RIGHT", 1, true) and 1 or (point:find("LEFT", 1, true) and 0 or 0.5)
-    local vertical = point:find("BOTTOM", 1, true) and 1 or (point:find("TOP", 1, true) and 0 or 0.5)
+        or issecretvalue(relativeTo) or not SAFE_NUM.IsCleanFiniteNumber(x) or not SAFE_NUM.IsCleanFiniteNumber(y) then
+        if zoomRatio then error("panel zoom anchor unavailable") end
+        return
+    end
+    local horizontal, vertical = addon.positionRuntime.AnchorFractions(point)
     local scale = self.effectiveScale or 1
     local factor = self.viewportOffsetFactor or 1
-    local nextX = x + (after.width - before.width) * horizontal / scale
-    local nextY = y + (before.height - after.height) * vertical / scale
+    -- The draft scales about its live anchor. SetPoint offsets are themselves
+    -- scaled, so convert them once on Apply, even for a temporarily hidden panel.
+    -- ApplyViewportFit already handles the separate viewport cap.
+    local nextX, nextY = x * (zoomRatio or 1), y * (zoomRatio or 1)
+    if after then
+        nextX = nextX + (after.width - before.width) * horizontal / scale
+        nextY = nextY + (before.height - after.height) * vertical / scale
+    end
     local changeX = not self.positionUsesViewportFallbackX and math.abs(nextX - x) > 0.01
         and addon.positionRuntime.IsValidOffset(nextX / factor, "x")
     local changeY = not self.positionUsesViewportFallbackY and math.abs(nextY - y) > 0.01
@@ -12505,6 +12540,166 @@ end
 local mainPanel      = Panel:New("StatsProFrame",          "")
 local defensivePanel = Panel:New("StatsProDefensiveFrame", "defensive_")
 
+-- A handle moves the live frame behind its draft. Measure the visible mirrors
+-- in UIParent units, including their own zoom, without fighting StartMoving.
+do
+    local clean = SAFE_NUM.IsCleanFiniteNumber
+    local function bounds(panel, rootScale)
+        if not panel or not panel.anchored then return end
+        local f = panel.frame
+        if not addon.profileRuntime.ReadBooleanDecision(f.IsVisible, f) then return end
+        local x, y, w, h, s = f:GetLeft(), f:GetTop(), f:GetWidth(), f:GetHeight(), f:GetEffectiveScale()
+        if not clean(x) or not clean(y) or not clean(w) or not clean(h) or not clean(s)
+            or w <= 0 or h <= 0 or s <= 0 then return end
+        s = s / rootScale
+        return x * s, (y - h) * s, w * s, h * s
+    end
+
+    -- Choose a single nearest axis per direction. Leaving the six-unit band
+    -- releases it immediately; the pointer itself is never repositioned.
+    local function axis(start, length, limit, other, span)
+        local target, delta = limit / 2, (limit - length) / 2 - start
+        if other then
+            for fraction = 0, 1, .5 do
+                local offset = other - start + (span - length) * fraction
+                if math.abs(offset) < math.abs(delta) and start + offset >= -.01
+                    and start + offset + length <= limit + .01 then
+                    target, delta = other + span * fraction, offset
+                end
+            end
+        end
+        if math.abs(delta) <= 6 then return delta, target end
+    end
+
+    local function canAlign(panel, mode)
+        return panel.editAffordanceShown and not cached.isLocked and addon.panelEditRuntime.draftMode == mode
+            and not addon.dbRuntime.readOnly and not addon.profileRuntime.BlocksUserWrites()
+            and addon.profileRuntime.ReadCombatState() == false
+    end
+
+    local function measure(panel, mode)
+        if not canAlign(panel, mode) or addon.profileRuntime.ReadBooleanDecision(IsShiftKeyDown) ~= false then return end
+        local s, w, h = UIParent:GetEffectiveScale(), UIParent:GetWidth(), UIParent:GetHeight()
+        if not clean(s) or not clean(w) or not clean(h) or s <= 0 or w <= 0 or h <= 0 then return end
+        local mirrors, i = addon.hudLayout.screenPanels, panel == mainPanel and 1 or 2
+        local x, y, width, height = bounds(mirrors[i], s)
+        if not x then return end
+        local left, bottom, pw, ph = bounds(mode == "split" and mirrors[3 - i], s)
+        local dx, gx = axis(x, width, w, left, pw)
+        local dy, gy = axis(y, height, h, bottom, ph)
+        return dx, dy, gx, gy, w, h, x, y, width, height, left, bottom, pw, ph
+    end
+
+    local function draw(panel, vertical, key, at, first, last)
+        local line = panel[key]
+        if not at or last <= first then
+            if line then line:Hide() end
+            return
+        end
+        if not line then
+            line = panel.editOutline:CreateTexture(nil, "OVERLAY")
+            panel[key] = line
+            local color = addon.appearancePresets.PlayerAccent() or { .39, .76, .9 }
+            line:SetColorTexture(color[1], color[2], color[3], .68)
+        end
+        if at ~= line.at or last ~= line.last or first ~= line.first then
+            line:ClearAllPoints()
+            line:SetSize(vertical and 1 or last - first, vertical and last - first or 1)
+            line:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", vertical and at - .5 or first, vertical and first or at - .5)
+            line.at, line.first, line.last = at, first, last
+        end
+        line:Show()
+    end
+
+    -- Leave room around both sets of numbers and the drag handle. A peer
+    -- guide connects the panels, a screen guide reaches the viewport edges.
+    local vertical = { "guideX", "guideXEnd", "guideXBridge" }
+    local horizontal = { "guideY", "guideYEnd", "guideYBridge" }
+    local function guide(panel, keys, at, limit, center, start, span, peer, size)
+        local upright = keys == vertical
+        if not at then
+            for _, key in ipairs(keys) do
+                if panel[key] then panel[key]:Hide() end
+            end
+            return
+        end
+        local low, high = start - 12, start + span + 12
+        local a, b = 0, limit
+        local first, last = 0, 0
+        if peer then
+            first, last = math.min(high, peer + size + 12), math.max(low, peer - 12)
+            low, high = math.min(low, peer - 12), math.max(high, peer + size + 12)
+            if at ~= center then a, b = math.max(0, low - 8), math.min(limit, high + 8) end
+        end
+        draw(panel, upright, keys[1], at, a, low)
+        draw(panel, upright, keys[2], at, high, b)
+        draw(panel, upright, keys[3], at, first, last)
+    end
+
+    local function move(panel, mode, dx, dy)
+        if not canAlign(panel, mode) then return end
+        local frame = panel.frame
+        local p, relative, rp, x, y = frame:GetPoint()
+        local s, rootScale = frame:GetEffectiveScale(), UIParent:GetEffectiveScale()
+        if not addon.dbRuntime.IsCleanType(p, "string") or not VALID_ANCHOR_POINTS[p]
+            or not addon.dbRuntime.IsCleanType(rp, "string") or not VALID_ANCHOR_POINTS[rp]
+            or issecretvalue(relative) or (relative and relative ~= UIParent)
+            or not clean(x) or not clean(y) or not clean(s) or s <= 0 or not clean(rootScale) or rootScale <= 0 then return end
+        -- StopMovingOrSizing can pick a different corner. Preserve the visible
+        -- draft's origin even when the underlying panel is hidden or narrower.
+        local draft = addon.hudLayout.screenPanels[panel == mainPanel and 1 or 2]
+        dx, dy = dx or 0, dy or 0
+        local reanchor = draft and draft.anchored and draft.trackSourceAnchor and draft.projectAnchor ~= p
+        if reanchor then
+            local mirror = draft.frame
+            local w, h, mw, mh, ms = frame:GetWidth(), frame:GetHeight(), mirror:GetWidth(), mirror:GetHeight(), mirror:GetScale()
+            if not clean(w) or not clean(h) or not clean(mw) or not clean(mh) or not clean(ms) or ms <= 0 then return end
+            local a, b = addon.positionRuntime.AnchorFractions(draft.projectAnchor)
+            local c, d = addon.positionRuntime.AnchorFractions(p)
+            dx = dx + (a - c) * (w * s / rootScale - mw * ms)
+            dy = dy + (d - b) * (h * s / rootScale - mh * ms)
+        end
+        if math.abs(dx) <= .001 and math.abs(dy) <= .001 then return end
+        local nx, ny = x + dx * rootScale / s, y + dy * rootScale / s
+        local factor = panel.viewportOffsetFactor or 1
+        if not addon.positionRuntime.IsValidOffset(nx / factor, "x")
+            or not addon.positionRuntime.IsValidOffset(ny / factor, "y") then return end
+        frame:ClearAllPoints()
+        if not pcall(frame.SetPoint, frame, p, relative, rp, nx, ny)
+            or not pcall(frame.SetUserPlaced, frame, true) then
+            frame:ClearAllPoints()
+            frame:SetPoint(p, relative, rp, x, y)
+        elseif reanchor then
+            addon.hudLayout.AnchorDraft(draft, panel, p)
+        end
+    end
+
+    function Panel:StopAlignment()
+        self.alignDrop = nil
+        self.editHandle:SetScript("OnUpdate", nil)
+        guide(self, vertical)
+        guide(self, horizontal)
+    end
+
+    function Panel:StartAlignment()
+        local mode = addon.panelEditRuntime.draftMode
+        if not mode or mode == "hidden" then return end
+        self.editHandle:SetScript("OnUpdate", function()
+            local ok, _, _, gx, gy, w, h, x, y, width, height, left, bottom, pw, ph = pcall(measure, self, mode)
+            local crossX = ok and gx and left and gx >= left - 6 and gx <= left + pw + 6
+            local crossY = ok and gy and bottom and gy >= bottom - 6 and gy <= bottom + ph + 6
+            guide(self, vertical, ok and gx, h, ok and gx and w / 2, y, height, crossX and bottom, ph)
+            guide(self, horizontal, ok and gy, w, ok and gy and h / 2, x, width, crossY and left, pw)
+        end)
+        -- Re-read Shift and the committed native coordinates at mouse-up.
+        -- Interruptions (including combat, tab close and profile changes) never snap.
+        self.alignDrop = function()
+            local ok, dx, dy = pcall(measure, self, mode)
+            if ok then pcall(move, self, mode, dx, dy) end
+        end
+    end
+end
+
 addon.profileRuntime.saveActivePositions = function(settings)
     if addon.profileRuntime.capacityFallback then return end
     local mainDrag = mainPanel:FinishMouseDrag(false)
@@ -12745,6 +12940,26 @@ do
             { "BOTTOMLEFT", 1, .52, .12, 1, 15, 2 },
             { "BOTTOMLEFT", 1, .85, .48, 1, 5, 2 },
         },
+        -- Keep the three rising bars and the dial ticks inside the existing
+        -- four-unit margins, even for a single short value with no label.
+        aurora = {
+            fill = { .008, .041, .082 },
+            { "TOP", .32, .91, .86, .71, 1 },
+            { "TOPRIGHT", .70, 1, .95, 1, 8, 1 },
+            { "BOTTOM", .53, .42, 1, .63, 1 },
+            { "BOTTOMLEFT", .70, .56, 1, 1, 2, 2 },
+            { "BOTTOMLEFT", .29, .77, 1, 1, 2, 3, 3 },
+            { "BOTTOMLEFT", .42, 1, .82, 1, 2, 4, 6 },
+        },
+        sundial = {
+            fill = { .102, .024, .044 },
+            { "TOP", .92, .48, .25, .75, 1 },
+            { "TOP", 1, .74, .44, 1, 1, 2, -3 },
+            { "TOP", 1, .74, .44, 1, 1, 2, 3 },
+            { "TOP", 1, .94, .62, 1, 2, 4 },
+            { "BOTTOM", .91, .31, .45, .55, 1 },
+            { "BOTTOM", 1, .64, .38, 1, 6, 1 },
+        },
         studio = {
             fill = { .025, .09, .12 },
             { "LEFT", .36, .99, .82, .94, 2 },
@@ -12790,10 +13005,10 @@ do
         minimal = { fill = { .065, .072, .085 } },
     }
 
-    local function position(line, background, anchor, size, height)
+    local function position(line, background, anchor, size, height, offsetX)
         line:ClearAllPoints()
         if height then
-            line:SetPoint(anchor, background, anchor, 0, 0)
+            line:SetPoint(anchor, background, anchor, offsetX or 0, 0)
             line:SetSize(size, height)
         elseif anchor == "TOP" or anchor == "BOTTOM" then
             line:SetPoint(anchor .. "LEFT", background, anchor .. "LEFT", 0, 0)
@@ -12827,7 +13042,7 @@ do
                     line = panel.frame:CreateTexture(nil, layer or "BACKGROUND", nil, index)
                     lines[index] = line
                 end
-                position(line, background, edge[1], edge[6], edge[7])
+                position(line, background, edge[1], edge[6], edge[7], edge[8])
                 line:SetColorTexture(edge[2], edge[3], edge[4], edge[5])
                 line:Show()
             end
@@ -15815,6 +16030,7 @@ local function OpenColorPicker(btn, statName, draft)
                 draft:SetColor(id, session.choice)
             end
             draft:RefreshSwatch()
+            draft:RefreshCanvasControls()
         end
     end
     session.swatchFunc = OnColorSelect
@@ -15846,6 +16062,7 @@ local function OpenColorPicker(btn, statName, draft)
     addon.windowLayers.Focus(addon)
     btn.statsProActive = true
     addon.settingsDesign.RefreshControl(btn)
+    if draft then draft:RefreshCanvasControls() end
 end
 
 -- Compact color swatch (no "Color:" label). Used for inline-with-checkbox placement
@@ -17306,6 +17523,12 @@ function addon.settingsDesign.StyleScrollFrame(scrollFrame)
     local thumb = scrollBar.ThumbTexture
         or (type(scrollBar.GetThumbTexture) == "function" and scrollBar:GetThumbTexture())
     scrollBar.statsProThumb = thumb
+    -- The template knob is nearly black before tinting. Reuse its native
+    -- travel and drag handling, replacing only the artwork.
+    if thumb and thumb.SetColorTexture then
+        thumb:SetColorTexture(1, 1, 1, 1)
+        thumb:SetWidth(8)
+    end
     scrollBar:HookScript("OnEnter", addon.settingsDesign.OnScrollEnter)
     scrollBar:HookScript("OnLeave", addon.settingsDesign.OnScrollLeave)
     scrollBar:HookScript("OnMouseDown", addon.settingsDesign.OnScrollDown)
@@ -17322,8 +17545,7 @@ function addon.settingsDesign.StyleScrollFrame(scrollFrame)
     track:SetPoint("TOP", scrollBar, "TOP", 0, -geometry.scrollbarArrowInset)
     track:SetPoint("BOTTOM", scrollBar, "BOTTOM", 0, geometry.scrollbarArrowInset)
     track:SetWidth(geometry.scrollbarTrackWidth)
-    local trackColor = addon.settingsDesign.Color("borderSoft")
-    track:SetColorTexture(trackColor[1], trackColor[2], trackColor[3], 0.48)
+    addon.settingsDesign.SetTextureSurfaceColor(track, "track")
     track.statsProColorRole = "scrollbarTrack"
     scrollFrame.statsProScrollTrack = track
     scrollFrame.statsProScrollbarStyled = true
@@ -18327,8 +18549,20 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
     stage:EnableMouse(false)
     -- Keep the framing outside the measured HUD. Theme changes should never
     -- change the preview scale or look like part of the player's saved skin.
+    -- Draw a quiet measuring grid beneath the live text. The four short
+    -- edge markers change color with the selected style.
+    for axis = 1, 2 do
+        local vertical = axis == 1
+        local count = vertical and 6 or 2
+        for index = -count, count do
+            local line = stage:CreateTexture(nil, "BORDER")
+            line:SetPoint("CENTER", stage, "CENTER", vertical and index * 30 or 0, vertical and 0 or index * 30)
+            line:SetSize(vertical and 1 or width - 2, vertical and height - 2 or 1)
+            line:SetColorTexture(.5, .65, .83, index == 0 and .085 or .044)
+        end
+    end
     local corners = {}
-    for _, corner in ipairs({ "TOPLEFT", "BOTTOMRIGHT" }) do
+    for _, corner in ipairs({ "TOPLEFT", "BOTTOMRIGHT", "TOPRIGHT", "BOTTOMLEFT" }) do
         for i = 1, 2 do
             local edge = stage:CreateTexture(nil, "ARTWORK")
             edge:SetPoint(corner, stage, corner)
@@ -18336,13 +18570,42 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
             corners[#corners + 1] = edge
         end
     end
-    ui.tintSample = function(theme)
+    -- Draw the crop marks inwards once when the player tries another setup.
+    -- Regular stat updates never restart this gesture.
+    local elapsed = 0
+    local function settle()
+        stage:SetScript("OnUpdate", nil)
+        for i, edge in ipairs(corners) do
+            edge:SetSize(i % 2 == 1 and 14 or 1, i % 2 == 1 and 1 or 10)
+        end
+    end
+    local function reveal(_, dt)
+        elapsed = elapsed + dt
+        if elapsed >= .16 or cached.reduceMotion or addon.hudPresets.CombatIsBlocked() then return settle() end
+        local d = math.floor(17 * (1 - elapsed / .16) ^ 2)
+        for i, edge in ipairs(corners) do
+            edge:SetSize(i % 2 == 1 and 14 + d or 1, i % 2 == 1 and 1 or 10 + d)
+        end
+    end
+    local lastRole, lastMode, lastTheme
+    stage:SetScript("OnHide", function()
+        lastMode = nil
+        settle()
+    end)
+    ui.tintSample = function(theme, role, mode)
+        if lastMode and (role ~= lastRole or lastMode ~= mode or lastTheme ~= theme)
+            and stage:IsVisible() and not cached.reduceMotion then
+            elapsed = 0
+            stage:SetScript("OnUpdate", reveal)
+            reveal(stage, 0)
+        end
+        lastRole, lastMode, lastTheme = role, mode, theme
         local color = theme and theme.colors.percentage
         local accent = style.Color("accent")
         local r, g, b = color and color.r or accent[1], color and color.g or accent[2],
             color and color.b or accent[3]
         live:SetColorTexture(r, g, b, 1)
-        for _, edge in ipairs(corners) do edge:SetColorTexture(r, g, b, 0.62) end
+        for _, edge in ipairs(corners) do edge:SetColorTexture(r, g, b, 0.68) end
     end
     local message = stage:CreateFontString(nil, "OVERLAY")
     style.ApplyTextRole(message, "metadata")
@@ -18378,6 +18641,7 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
         frame:SetPoint("CENTER", content, "CENTER", dx / scale, dy / scale)
     end
     local function draw(first, second)
+        style.SetControlBlocked(ui.edit, "dependency", not first, "message", "Stats panel hidden")
         if addon.hudPresets.CombatIsBlocked() then return clear("Unavailable") end
         if not first then return clear("Stats panel hidden", "/ss show") end
         local w, h = width - 24, height - 20
@@ -18420,50 +18684,40 @@ end
 function addon.hudPresets.BuildWelcomeChoices(parent, x, y, width, ui, axis, heading, order)
     local style = addon.settingsDesign
     local caption = parent:CreateFontString(nil, "OVERLAY")
-    style.ApplyTextRole(caption, "metadata")
+    style.ApplyTextRole(caption, "section")
     caption:SetPoint("TOPLEFT", x, y)
-    local rowHeight = axis == "theme" and 32 or 38
-    caption:SetSize(86, rowHeight)
-    caption:SetJustifyH("LEFT")
-    caption:SetWordWrap(true)
+    caption:SetHeight(16)
     PushLocalizedLabel(function() caption:SetText(L(heading)) end)
+    local rule = parent:CreateTexture(nil, "ARTWORK")
+    rule:SetPoint("LEFT", caption, "RIGHT", 12, 0)
+    rule:SetPoint("RIGHT", parent, "TOPLEFT", x + width, y - 8)
+    rule:SetHeight(1)
+    style.SetTextureSurfaceColor(rule, "separator")
 
+    y = y - 22
     local buttons = {}
     ui[axis] = buttons
-    local inset, gap = 88, 2
-    local slot = (width - inset - gap * (#order - 1)) / #order
-    local left = x + inset
-    local strip = parent:CreateTexture(nil, "BACKGROUND")
-    strip:SetPoint("TOPLEFT", left, y)
-    strip:SetSize(width - inset, rowHeight)
-    style.SetTextureSurfaceColor(strip, "raised", 0.68)
-    for _, key in ipairs(order) do
-        -- "Studio" stays short in all locales. Give its spare room to "Class accent".
-        local cell = slot + (key == "class" and 20 or key == "studio" and -20 or 0)
-        local button, label = style.CreatePresetCard(parent, nil, "metadata")
-        button:SetPoint("TOPLEFT", left, y)
-        button:SetSize(cell, rowHeight)
-        style.SetTextureSurfaceColor(button.statsProSurface, "transparent")
+    local themes = axis == "theme"
+    local rowHeight, gap = themes and 76 or 42, 5
+    local slot = (width + gap) / #order - gap
+    for index, key in ipairs(order) do
+        local theme = themes and addon.appearancePresets.definitions[key]
+        local title = theme and theme.label or addon.hudLayout.modeLabels[key]
+        local button, label = style.CreatePresetCard(parent, "StatsProWelcome" .. axis .. key, "metadata")
+        button:SetPoint("TOPLEFT", x + (index - 1) * (slot + gap), y)
+        button:SetSize(slot, rowHeight)
+        style.SetTextureSurfaceColor(button.statsProSurface, "raised", .56)
         style.SetTextureSurfaceBorder(button.statsProSurface, "transparent")
         local rail = button.statsProSelectionRail
         rail:ClearAllPoints()
         rail:SetPoint("BOTTOM", button, "BOTTOM", 0, 0)
-        rail:SetSize(cell, 2)
-        left = left + cell + gap
-        local theme = axis == "theme" and addon.appearancePresets.definitions[key]
-        local title = theme and theme.label or addon.hudLayout.modeLabels[key]
-        label:SetPoint("CENTER", button, "CENTER", 0, theme and 2 or -10)
-        label:SetSize(cell - 8, theme and 24 or 16)
+        rail:SetSize(slot, 2)
+        label:SetPoint("TOP", button, "TOP", 0, theme and -3 or -21)
+        label:SetSize(slot - 6, 16)
         label:SetJustifyH("CENTER")
         PushLocalizedLabel(function() label:SetText(L(title)) end)
         if theme then
-            button.swatches = {}
-            for i = 1, 3 do
-                local swatch = button:CreateTexture(nil, "ARTWORK")
-                swatch:SetPoint("BOTTOM", button, "BOTTOM", (i - 2) * 16, 6)
-                swatch:SetSize(15, 3)
-                button.swatches[i] = swatch
-            end
+            addon.appearancePresets.BuildSample(button, key, true)
         else
             addon.settingsUI.dropdownMenu.ShowLayoutIcon(button, key)
         end
@@ -18474,7 +18728,7 @@ function addon.hudPresets.BuildWelcomeChoices(parent, x, y, width, ui, axis, hea
         end)
         buttons[key] = button
     end
-    return y - rowHeight - (axis == "theme" and 8 or 6)
+    return y - rowHeight - (themes and 14 or 10)
 end
 
 function addon.hudPresets.RoleSummary(role, definition, mode)
@@ -18492,7 +18746,6 @@ function addon.hudPresets.RefreshWelcomeChoices(ui, session)
         if not appearance.session and not (choices and choices.theme) then appearance.ResolveAccent() end
         local theme = choices and choices.theme or appearance.CurrentID()
         local mode = GetDB("displayMode")
-        ui.tintSample(appearance.definitions[theme])
         for id, button in pairs(ui.mode) do
             addon.settingsDesign.SetListRowSelected(button, id == mode)
             for _, line in ipairs(button.layoutIcon) do
@@ -18501,13 +18754,17 @@ function addon.hudPresets.RefreshWelcomeChoices(ui, session)
         end
         for id, button in pairs(ui.theme) do
             addon.settingsDesign.SetListRowSelected(button, id == theme)
-            local colors = appearance.definitions[id].colors
-            for index, key in ipairs({ "crit", "haste", "percentage" }) do
-                local c = colors[key]
-                button.swatches[index]:SetColorTexture(c.r, c.g, c.b, 1)
-            end
         end
+        -- The player's class can become available after the window opens.
+        local accent = appearance.definitions.class.colors.percentage
+        for _, row in ipairs(ui.theme.class.statsProPresetPreview) do
+            row.value:SetTextColor(accent.r, accent.g, accent.b, 1)
+        end
+        local runtime = addon.profileRuntime
+        local who = runtime.activeContextValid and runtime.activeDisplayName
+        ui.identity:SetText(addon.dbRuntime.IsCleanType(who, "string") and who or "")
         local role = session and session.presetID or addon.hudPresets.CurrentID()
+        ui.tintSample(appearance.definitions[theme], role, mode)
         for id, button in pairs(ui.buttons) do
             for _, line in ipairs(button.statsProGlyph) do
                 addon.settingsDesign.SetTextureSurfaceColor(line, id == role and "accent" or "textSecondary")
@@ -18569,7 +18826,7 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
     local cardWidth = width
     if ui.welcome then
         local stageHeight = 176
-        cardWidth = 152
+        cardWidth = 180
         cardHeight = (stageHeight + 4) / #addon.hudPresets.order - 4
         addon.hudPresets.BuildWelcomeSample(parent, x + cardWidth + 12, y,
             width - cardWidth - 12, stageHeight, ui)
@@ -18587,7 +18844,7 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
         if ui.welcome then
             addon.settingsDesign.SetTextureSurfaceBorder(button.statsProSurface, "transparent")
             addon.settingsDesign.SetTextureSurfaceColor(button.statsProSurface, "raised", 0.38)
-            button.statsProGlyph = addon.settingsDesign.DrawGlyph(button, glyph, button, "LEFT", 12, 6)
+            button.statsProGlyph = addon.settingsDesign.DrawGlyph(button, glyph, button, "LEFT", 14, 6)
             label:SetPoint("LEFT", 34, 0)
             label:SetSize(cardWidth - 42, cardHeight - 4)
             addon.settingsDesign.AttachTooltip(button, function(control)
@@ -18640,7 +18897,7 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
     note:SetWordWrap(true)
     ui.note = note
     ui.noteKey = ui.welcome
-        and "This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged."
+        and "Choose what to change in your current profile."
         or "Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."
     if not ui.welcome then y = y - 46 end
 
@@ -18659,9 +18916,9 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
         -- The role summary yields to the shared-profile warning in place.
         -- Nothing moves under the pointer when the first preview starts.
         y = addon.hudPresets.BuildWelcomeChoices(parent, x, y - 46, width, ui, "mode", "Layout",
-            { "flat", "sectioned", "split" })
+            { "flat", "sectioned", "split", "horizontal", "grid" })
         y = addon.hudPresets.BuildWelcomeChoices(parent, x, y, width, ui, "theme", "Appearance",
-            { "default", "studio", "midnight", "class" })
+            { "default", "class", "aurora", "studio", "midnight" })
     end
     if ui.choiceBody then
         ui.choiceBody.contentHeight = math.abs(y)
@@ -18713,7 +18970,7 @@ function addon.hudPresets.BuildWelcome()
     local firstSetter, firstFont = #localizedConfigLabels + 1, #localizedConfigFonts + 1
     local frame = CreateFrame("Frame", "StatsProQuickSetupWelcome", UIParent,
         "BackdropTemplate")
-    frame:SetSize(528, 438)
+    frame:SetSize(644, 544)
     frame:SetPoint("CENTER")
     frame:SetClampedToScreen(true)
     frame:SetFrameStrata("DIALOG")
@@ -18746,34 +19003,53 @@ function addon.hudPresets.BuildWelcome()
     closeX:SetPoint("TOPRIGHT", -5, -5)
     addon.settingsDesign.StyleCloseButton(closeX)
 
-    local ui = addon.hudPresets.BuildCardList(frame, 22, -54, 484, {
-        buttons = {}, mutationControls = {}, welcome = true, alwaysShowActions = true,
+    local identity = frame:CreateFontString(nil, "OVERLAY")
+    addon.settingsDesign.ApplyTextRole(identity, "profile")
+    identity:SetPoint("LEFT", metadata, "RIGHT", 16, 0)
+    identity:SetPoint("RIGHT", titleSurface, "RIGHT", -36, 0)
+    identity:SetJustifyH("RIGHT")
+    identity:SetWordWrap(false)
+    identity:SetMaxLines(1)
+    addon.settingsDesign.SetRegionColor(identity, "textAccent")
+    local ui = addon.hudPresets.BuildCardList(frame, 22, -58, 600, {
+        buttons = {}, mutationControls = {}, welcome = true, alwaysShowActions = true, identity = identity,
     })
     local cancel = addon.settingsDesign.CreateShellButton(frame, nil, "quiet")
-    cancel:SetSize(237, 30)
-    cancel:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -269, ui.compactBodyTop)
+    cancel:SetSize(162, 30)
+    cancel:SetPoint("TOPLEFT", frame, "TOPLEFT", 22, ui.compactBodyTop)
     PushLocalizedLabel(function() cancel:SetText(L("Open Settings")) end)
     cancel:SetScript("OnClick", function() addon:OpenConfigMenu() end)
     ui.cancel = cancel
 
-    local apply = addon.settingsDesign.CreateShellButton(frame, nil, "primary")
-    apply:SetSize(237, 30)
-    apply:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -22, ui.compactBodyTop)
-    PushLocalizedLabel(function() apply:SetText(L("Use this setup")) end)
-    apply.statsProBlocksInCombat = true
-    addon.settingsDesign.RegisterMutationControl(apply)
-    ui.mutationControls[#ui.mutationControls + 1] = apply
-    apply:SetScript("OnClick", function()
-        if addon.hudPresets.session then
-            local ok, reason = addon.hudPresets.ApplyPreview()
+    local function commit(edit)
+        local hud = addon.hudPresets
+        if not frame:IsVisible() or hud.CombatIsBlocked() or (edit and not GetBoolDB("isVisible"))
+            or (addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown()) then return end
+        if hud.session then
+            local ok, reason = hud.ApplyPreview()
             if not ok then
                 PrintMsg(addon.profileUI.OperationErrorText(reason))
                 return
             end
         end
-        if addon.hudPresets.MarkWelcomeSeen() then frame:Hide() end
-    end)
-    ui.apply = apply
+        if hud.MarkWelcomeSeen() then
+            frame:Hide()
+            if edit then addon:ToggleHUDEditor() end
+        end
+    end
+    local function action(edit, label, left, width)
+        local button = addon.settingsDesign.CreateShellButton(frame, edit and "StatsProWelcomeEdit" or nil,
+            edit and "field" or "primary")
+        button:SetSize(width, 30)
+        button:SetPoint("TOPLEFT", frame, "TOPLEFT", left, ui.compactBodyTop)
+        PushLocalizedLabel(function() button:SetText(L(label)) end)
+        button.statsProBlocksInCombat = true
+        ui.mutationControls[#ui.mutationControls + 1] = button
+        button:SetScript("OnClick", function() commit(edit) end)
+        return button
+    end
+    ui.edit = action(true, "Apply & edit HUD", 192, 220)
+    ui.apply = action(false, "Use this setup", 420, 202)
     ui.refreshLayout = function(_, warningVisible)
         if warningVisible then ui.note:Hide() else ui.note:Show() end
         addon.settingsDesign.FitRootFrame(frame)
@@ -18821,7 +19097,8 @@ function addon.hudPresets.MaybeShowWelcome()
     if addon.__statsproSmoke == true and addon.__testWelcomeEnabled ~= true then
         return false
     end
-    if addon.hudPresets.CombatIsBlocked() then return false end
+    if addon.hudPresets.CombatIsBlocked()
+        or (addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown()) then return false end
     local root = addon.dbRuntime.Refresh()
     local account = root and rawget(root, "account") or nil
     if not addon.dbRuntime.IsCleanTable(account)
@@ -18845,7 +19122,8 @@ function addon.hudPresets.OpenSetup()
     if hud.welcome and hud.welcome:IsShown() then return end
     -- Hiding Settings here would discard an unfinished gesture, inline edit,
     -- or draft. The user must close it deliberately before changing views.
-    if addon.hudLayout.canvasActive or (settings and settings:IsShown()) then
+    if addon.hudLayout.canvasActive or (settings and settings:IsShown())
+        or (addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown()) then
         PrintMsg(L("Close Settings before opening Quick Setup."))
         return
     end
@@ -22299,7 +22577,8 @@ function addon.settingsUI.BuildShell(self)
     self.settingsDesign.RegisterMutationControl(direct)
     for _, panel in ipairs({ mainPanel, defensivePanel }) do
         self.settingsDesign.AttachTooltip(panel.editHandle, function()
-            return L("Drag to move the panel. Its position is saved immediately.")
+            return L("Drag to move the panel. Its position is saved immediately."),
+                L("Hold Shift to move freely without snapping.")
         end)
     end
     self.settingsDesign.AttachTooltip(direct, function()
@@ -22803,16 +23082,16 @@ end
 
 do
     local canvas = {
-        enUS = { "Drag to move the panel. Its position is saved immediately.", "Edit HUD", "Select a stat to edit it. Drag a row to move it." },
-        deDE = { "Verschiebe das Fenster durch Ziehen. Die Position wird sofort gespeichert.", "HUD ändern", "Wert zum Bearbeiten auswählen. Zeile zum Verschieben ziehen." },
-        esES = { "Arrastra el panel para moverlo. La posición se guarda al instante.", "Editar HUD", "Elige un atributo para editarlo. Arrastra una fila para moverla." },
-        frFR = { "Faites glisser le panneau pour le déplacer. Sa position est enregistrée immédiatement.", "Modifier le HUD", "Choisissez une statistique à modifier. Glissez une ligne pour la déplacer." },
-        itIT = { "Trascina il pannello per spostarlo. La posizione viene salvata subito.", "Modifica HUD", "Seleziona una statistica da modificare. Trascina una riga per spostarla." },
-        koKR = { "패널을 드래그하여 이동하세요. 위치가 즉시 저장됩니다.", "HUD 편집", "능력치를 선택해 편집하고 행을 끌어 이동하세요." },
-        ptBR = { "Arraste o painel para movê-lo. A posição é salva na hora.", "Editar HUD", "Selecione um atributo para editar. Arraste a linha para movê-la." },
-        ruRU = { "Перетащи панель. Её положение сохранится сразу.", "Править HUD", "Нажми на стат для правки. Перетащи строку, чтобы переместить её." },
-        zhCN = { "拖动面板即可移动，位置会立即保存。", "编辑 HUD", "选择属性进行编辑，拖动整行可更改位置。" },
-        zhTW = { "拖曳面板即可移動，位置會立即儲存。", "編輯 HUD", "選擇屬性進行編輯，拖曳整列即可移動。" },
+        enUS = { "Drag to move the panel. Its position is saved immediately.", "Edit HUD", "Select a stat to edit it. Drag a row to move it.", "Done", "Hold Shift to move freely without snapping.", "Apply & edit HUD", "Enter to confirm. Esc to cancel." },
+        deDE = { "Verschiebe das Fenster durch Ziehen. Die Position wird sofort gespeichert.", "HUD ändern", "Wert zum Bearbeiten auswählen. Zeile zum Verschieben ziehen.", "Fertig", "Umschalttaste halten, um das Einrasten zu deaktivieren.", "Anwenden & HUD ändern", "Enter bestätigt. Esc bricht ab." },
+        esES = { "Arrastra el panel para moverlo. La posición se guarda al instante.", "Editar HUD", "Elige un atributo para editarlo. Arrastra una fila para moverla.", "Listo", "Mantén Mayús para mover el panel sin ajuste automático.", "Aplicar y editar HUD", "Intro para aceptar. Esc para cancelar." },
+        frFR = { "Faites glisser le panneau pour le déplacer. Sa position est enregistrée immédiatement.", "Modifier le HUD", "Choisissez une statistique à modifier. Glissez une ligne pour la déplacer.", "Terminé", "Maintenez Maj pour déplacer le panneau sans alignement automatique.", "Appliquer et modifier", "Entrée pour valider. Échap pour annuler." },
+        itIT = { "Trascina il pannello per spostarlo. La posizione viene salvata subito.", "Modifica HUD", "Seleziona una statistica da modificare. Trascina una riga per spostarla.", "Fine", "Tieni premuto Maiusc per spostare il pannello liberamente.", "Applica e modifica HUD", "Invio per confermare. Esc per annullare." },
+        koKR = { "패널을 드래그하여 이동하세요. 위치가 즉시 저장됩니다.", "HUD 편집", "능력치를 선택해 편집하고 행을 끌어 이동하세요.", "완료", "Shift 키를 누른 채로 자유롭게 이동할 수 있습니다.", "적용 후 HUD 편집", "Enter로 확인, Esc로 취소" },
+        ptBR = { "Arraste o painel para movê-lo. A posição é salva na hora.", "Editar HUD", "Selecione um atributo para editar. Arraste a linha para movê-la.", "Pronto", "Segure Shift para mover o painel sem encaixe.", "Aplicar e editar HUD", "Enter confirma. Esc cancela." },
+        ruRU = { "Перетащи панель. Её положение сохранится сразу.", "Править HUD", "Нажми на стат для правки. Перетащи строку, чтобы переместить её.", "Готово", "Зажми Shift, чтобы двигать без привязки.", "Применить и править HUD", "Enter — сохранить имя. Esc — отменить." },
+        zhCN = { "拖动面板即可移动，位置会立即保存。", "编辑 HUD", "选择属性进行编辑，拖动整行可更改位置。", "完成", "按住 Shift 可自由移动，不自动吸附。", "应用并编辑 HUD", "按回车键确认，按 Esc 键取消。" },
+        zhTW = { "拖曳面板即可移動，位置會立即儲存。", "編輯 HUD", "選擇屬性進行編輯，拖曳整列即可移動。", "完成", "按住 Shift 可自由移動，不自動吸附。", "套用並編輯 HUD", "按 Enter 確認，按 Esc 取消。" },
     }
     for locale, entries in pairs(canvas) do
         for index, key in ipairs(canvas.enUS) do LABELS_BY_LOCALE[locale][key] = entries[index] end
@@ -23818,16 +24097,16 @@ end
 
 do
     local labels = {
-        enUS = { "Modern", "Minimal", "Glass", "Class accent", "Restore the original text style and colors.", "Studio", "Neon", "Elegant", "Cyberpunk", "Blizzard", "Obsidian", "Arcane", "Golden Legacy", "Ember", "Frames & accents", "Essentials" },
-        deDE = { "Modern", "Minimal", "Glas", "Klassenfarbe", "Ursprünglichen Textstil und Farben wiederherstellen.", "Studio", "Neon", "Elegant", "Cyberpunk", "Blizzard", "Obsidian", "Arkan", "Goldenes Erbe", "Glut", "Rahmen und Akzente", "Grundstile" },
-        esES = { "Moderno", "Minimalista", "Cristal", "Color de clase", "Restaurar el estilo y los colores originales.", "Estudio", "Neón", "Elegante", "Ciberpunk", "Blizzard", "Obsidiana", "Arcano", "Legado dorado", "Ascua", "Marcos y detalles", "Esenciales" },
-        frFR = { "Moderne", "Minimaliste", "Verre", "Couleur de classe", "Rétablir le style et les couleurs d’origine.", "Studio", "Néon", "Élégant", "Cyberpunk", "Blizzard", "Obsidienne", "Arcanes", "Héritage doré", "Braise", "Cadres et accents", "Les essentiels" },
-        itIT = { "Moderno", "Minimale", "Vetro", "Colore classe", "Ripristina stile e colori originali del testo.", "Studio", "Neon", "Elegante", "Cyberpunk", "Blizzard", "Ossidiana", "Arcano", "Eredità dorata", "Brace", "Cornici e accenti", "Stili base" },
-        koKR = { "모던", "미니멀", "유리", "직업 색상", "기존 글자 스타일과 색상을 복원합니다.", "스튜디오", "네온", "우아함", "사이버펑크", "블리자드", "흑요석", "비전", "황금 유산", "잿불", "테두리와 강조", "기본 스타일" },
-        ptBR = { "Moderno", "Minimalista", "Vidro", "Cor da classe", "Restaurar o estilo e as cores originais.", "Estúdio", "Neon", "Elegante", "Cyberpunk", "Blizzard", "Obsidiana", "Arcano", "Legado dourado", "Brasa", "Molduras e detalhes", "Essenciais" },
-        ruRU = { "Современный", "Минимализм", "Стекло", "Цвет класса", "Вернуть исходное оформление текста и цвета.", "Студия", "Неон", "Элегантный", "Киберпанк", "Blizzard", "Обсидиан", "Тайная магия", "Золотое наследие", "Угли", "Рамки и акценты", "Базовые стили" },
-        zhCN = { "现代", "极简", "玻璃", "职业色", "恢复默认文字样式和颜色。", "工作室", "霓虹", "雅致", "赛博朋克", "暴雪", "黑曜石", "奥术", "黄金传承", "余烬", "边框与点缀", "基础样式" },
-        zhTW = { "現代", "極簡", "玻璃", "職業色", "恢復預設文字樣式和顏色。", "工作室", "霓虹", "典雅", "賽博龐克", "暴雪", "黑曜石", "秘法", "黃金傳承", "餘燼", "邊框與點綴", "基本樣式" },
+        enUS = { "Modern", "Minimal", "Glass", "Class accent", "Restore the original text style and colors.", "Studio", "Neon", "Elegant", "Cyberpunk", "Blizzard", "Obsidian", "Arcane", "Golden Legacy", "Ember", "Frames & accents", "Essentials", "Aurora", "Sundial" },
+        deDE = { "Modern", "Minimal", "Glas", "Klassenfarbe", "Ursprünglichen Textstil und Farben wiederherstellen.", "Studio", "Neon", "Elegant", "Cyberpunk", "Blizzard", "Obsidian", "Arkan", "Goldenes Erbe", "Glut", "Rahmen und Akzente", "Grundstile", "Polarlicht", "Sonnenuhr" },
+        esES = { "Moderno", "Minimalista", "Cristal", "Color de clase", "Restaurar el estilo y los colores originales.", "Estudio", "Neón", "Elegante", "Ciberpunk", "Blizzard", "Obsidiana", "Arcano", "Legado dorado", "Ascua", "Marcos y detalles", "Esenciales", "Aurora boreal", "Reloj de sol" },
+        frFR = { "Moderne", "Minimaliste", "Verre", "Couleur de classe", "Rétablir le style et les couleurs d’origine.", "Studio", "Néon", "Élégant", "Cyberpunk", "Blizzard", "Obsidienne", "Arcanes", "Héritage doré", "Braise", "Cadres et accents", "Les essentiels", "Aurore boréale", "Cadran solaire" },
+        itIT = { "Moderno", "Minimale", "Vetro", "Colore classe", "Ripristina stile e colori originali del testo.", "Studio", "Neon", "Elegante", "Cyberpunk", "Blizzard", "Ossidiana", "Arcano", "Eredità dorata", "Brace", "Cornici e accenti", "Stili base", "Aurora boreale", "Meridiana" },
+        koKR = { "모던", "미니멀", "유리", "직업 색상", "기존 글자 스타일과 색상을 복원합니다.", "스튜디오", "네온", "우아함", "사이버펑크", "블리자드", "흑요석", "비전", "황금 유산", "잿불", "테두리와 강조", "기본 스타일", "오로라", "해시계" },
+        ptBR = { "Moderno", "Minimalista", "Vidro", "Cor da classe", "Restaurar o estilo e as cores originais.", "Estúdio", "Neon", "Elegante", "Cyberpunk", "Blizzard", "Obsidiana", "Arcano", "Legado dourado", "Brasa", "Molduras e detalhes", "Essenciais", "Aurora boreal", "Relógio de sol" },
+        ruRU = { "Современный", "Минимализм", "Стекло", "Цвет класса", "Вернуть исходное оформление текста и цвета.", "Студия", "Неон", "Элегантный", "Киберпанк", "Blizzard", "Обсидиан", "Тайная магия", "Золотое наследие", "Угли", "Рамки и акценты", "Базовые стили", "Северное сияние", "Солнечные часы" },
+        zhCN = { "现代", "极简", "玻璃", "职业色", "恢复默认文字样式和颜色。", "工作室", "霓虹", "雅致", "赛博朋克", "暴雪", "黑曜石", "奥术", "黄金传承", "余烬", "边框与点缀", "基础样式", "极光", "日晷" },
+        zhTW = { "現代", "極簡", "玻璃", "職業色", "恢復預設文字樣式和顏色。", "工作室", "霓虹", "典雅", "賽博龐克", "暴雪", "黑曜石", "秘法", "黃金傳承", "餘燼", "邊框與點綴", "基本樣式", "極光", "日晷" },
     }
     labels.esMX = labels.esES
     for locale, values in pairs(labels) do
@@ -23936,10 +24215,29 @@ function addon.appearancePresets.BuildCard(parent, id, x, y)
             return L(definition.label), L("Restore the original text style and colors.")
         end)
     end
+    addon.appearancePresets.BuildSample(button, id, false)
+    button.statsProBlocksInCombat = true
+    addon.settingsDesign.RegisterMutationControl(button)
+    button:HookScript("OnEnter", function() addon.appearancePresets.ScheduleTryOn(button, id) end)
+    local function leave() addon.appearancePresets.EndTryOn(button) end
+    button:HookScript("OnLeave", leave)
+    button:HookScript("OnHide", leave)
+    button:HookScript("OnDisable", leave)
+    button:SetScript("OnClick", function()
+        local ok, reason = addon.appearancePresets.StartPreview(id)
+        addon.presetRuntime.ReportStartResult(ok, reason)
+    end)
+    return button
+end
+
+-- The starter and gallery share type, palette and trim. The smaller
+-- card shows three rows without ratings to leave room for translated labels.
+function addon.appearancePresets.BuildSample(button, id, compact)
+    local definition = addon.appearancePresets.definitions[id]
     local top = -22
     local stage = button:CreateTexture(nil, "BORDER")
     stage:SetPoint("TOPRIGHT", -6, top)
-    stage:SetSize(197, 64)
+    stage:SetSize(button:GetWidth() - 12, compact and 48 or 64)
     stage:SetColorTexture(.10, .145, .19, 1)
     local backdrop = button:CreateTexture(nil, "ARTWORK")
     backdrop:SetAllPoints(stage)
@@ -23958,7 +24256,7 @@ function addon.appearancePresets.BuildCard(parent, id, x, y)
     local flags = addon.readabilityConfig.textOutlineStyleToFontFlags(definition.textOutlineStyle)
     local function textCell(color, right, width, alignment, dy)
         local text = button:CreateFontString(nil, "OVERLAY")
-        RegisterConfigFont(text, math.max(10, math.min(12, definition.fontSize - 2)), flags, "themeSample")
+        RegisterConfigFont(text, compact and 10 or math.max(10, math.min(12, definition.fontSize - 2)), flags, "themeSample")
         text:SetPoint("TOPRIGHT", right, dy)
         text:SetSize(width, 14)
         text:SetJustifyH(alignment)
@@ -23967,14 +24265,17 @@ function addon.appearancePresets.BuildCard(parent, id, x, y)
         text:SetTextColor(color.r, color.g, color.b, definition.textAlpha / 100)
         return text
     end
-    for n, data in ipairs(sample) do
+    for n = 1, compact and 3 or #sample do
+        local data = sample[n]
         local color = definition.colors[data[2]]
-        local dy = top - 4 - (n - 1) * 14
-        local stat = textCell(color, data[4] and -97 or -74, data[4] and 98 or 120, "LEFT", dy)
+        local rated = not compact and data[4]
+        local dy = top - (compact and 3 or 4) - (n - 1) * 14
+        local right = compact and (addon.forever.enabled and -54 or -40) or rated and -97 or -74
+        local stat = textCell(color, right, button:GetWidth() + right - (compact and 10 or 14), "LEFT", dy)
         local value = textCell(definition.matchValueColorToStat and color
-            or definition.colors.percentage, -13, data[4] and 45 or 58, "RIGHT", dy)
+            or definition.colors.percentage, compact and -10 or -13, compact and -right - 12 or rated and 45 or 58, "RIGHT", dy)
         local rating
-        if data[4] then
+        if rated then
             rating = textCell(definition.matchValueColorToStat and color or definition.colors.rating,
                 -66, 29, "RIGHT", dy)
             rating:SetText(data[4])
@@ -23983,23 +24284,13 @@ function addon.appearancePresets.BuildCard(parent, id, x, y)
             divider:SetSize(1, 10)
             divider:SetColorTexture(.5, .5, .5, definition.textAlpha / 100)
         end
-        PushLocalizedLabel(function() stat:SetText(L(data[1])) end)
-        value:SetText(data[3])
+        PushLocalizedLabel(function()
+            stat:SetText(compact and addon.forever.enabled and GetStyledLabelText(data[1], "short") or L(data[1]))
+        end)
+        value:SetText(compact and data[4] and data[3]:gsub("%.%d%%$", "%%") or data[3])
         preview[n] = { stat = stat, value = value, rating = rating }
     end
     button.statsProPresetPreview = preview
-    button.statsProBlocksInCombat = true
-    addon.settingsDesign.RegisterMutationControl(button)
-    button:HookScript("OnEnter", function() addon.appearancePresets.ScheduleTryOn(button, id) end)
-    local function leave() addon.appearancePresets.EndTryOn(button) end
-    button:HookScript("OnLeave", leave)
-    button:HookScript("OnHide", leave)
-    button:HookScript("OnDisable", leave)
-    button:SetScript("OnClick", function()
-        local ok, reason = addon.appearancePresets.StartPreview(id)
-        addon.presetRuntime.ReportStartResult(ok, reason)
-    end)
-    return button
 end
 
 function addon.settingsUI.BuildAppearanceTab(self, context)
@@ -27621,6 +27912,11 @@ end
 SLASH_STATSPRO1 = "/ss"
 SLASH_STATSPRO2 = "/statspro"
 local function SetVisible(visible)
+    -- /ss show is offered inside the welcome preview. The visibility write
+    -- closes modals, so resume that choice only on the same unchanged profile.
+    local hud = addon.hudPresets
+    local preview = hud.welcome and hud.welcome:IsVisible() and hud.session
+    if preview and not addon.presetRuntime.SessionIsCurrent(hud, preview) then preview = nil end
     if not addon.profileRuntime.CloseOwnedSettingsModals() then return false end
     local db = addon.dbRuntime.GetWritableSettings(true)
     if not db then
@@ -27633,6 +27929,10 @@ local function SetVisible(visible)
     end
     db.isVisible = visible
     CacheSettings()
+    if preview and hud.welcome:IsVisible() and not hud.CombatIsBlocked()
+        and addon.presetRuntime.SessionIsCurrent(hud, preview) then
+        addon.presetRuntime.ReportStartResult(hud.StartPreview(preview.presetID, preview.choices))
+    end
     addon:RunUpdateStatsSafe()
     -- WHY: master Visible checkbox in config menu may be open; sync its state.
     local cb = _G["StatsProVisibleCheck"]
@@ -27642,6 +27942,19 @@ local function SetVisible(visible)
     end
     return true
 end
+
+function addon:ToggleHUDEditor()
+    if addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown() then return end
+    if addon.hudLayout.canvasActive then
+        addon.hudLayout.ReturnToLayout()
+    elseif addon.profileRuntime.ReadCombatState() == false and addon.hudPresets.combatState ~= true then
+        addon:ShowConfigMenu()
+        if addon.hudLayout.EnterCanvas then addon.hudLayout.EnterCanvas() end
+    else
+        PrintMsg(addon.profileUI.OperationErrorText("combat"))
+    end
+end
+
 SlashCmdList["STATSPRO"] = function(msg)
     local input = (msg or ""):lower()
     local arg, rest = input:match("^%s*(%S*)%s*(.-)%s*$")
@@ -27657,15 +27970,7 @@ SlashCmdList["STATSPRO"] = function(msg)
             PrintMsg(L(newState and "Stats panel shown" or "Stats panel hidden"))
         end
     elseif arg == "edit" and rest == "" then
-        if addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown() then return end
-        if addon.hudLayout.canvasActive then
-            addon.hudLayout.ReturnToLayout()
-        elseif addon.profileRuntime.ReadCombatState() == false and addon.hudPresets.combatState ~= true then
-            addon:ShowConfigMenu()
-            if addon.hudLayout.EnterCanvas then addon.hudLayout.EnterCanvas() end
-        else
-            PrintMsg(addon.profileUI.OperationErrorText("combat"))
-        end
+        addon:ToggleHUDEditor()
     elseif arg == "setup" and rest == "" then
         addon.hudPresets.OpenSetup()
     elseif arg == "reset" and rest == "" then

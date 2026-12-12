@@ -1779,6 +1779,7 @@ function addon.InstallLayoutEditor(runtime)
             editing = nil
             input:ClearFocus()
             input:Hide()
+            route:SetTyping(false)
         end
         local function stop()
             if drag then
@@ -1874,6 +1875,7 @@ function addon.InstallLayoutEditor(runtime)
             input:ClearAllPoints()
             input:SetPoint("LEFT", hit, "LEFT", -6, 0)
             input:SetSize(math.min(280, math.max(170, hit:GetWidth())), 26)
+            route:SetTyping(true)
             prepareName(input, initial, 13)
         end
 
@@ -2152,6 +2154,12 @@ function addon.InstallLayoutEditor(runtime)
             zone.count = count
         end
 
+        function model.AnchorDraft(panel, source, anchor)
+            if panel.projectAnchor == anchor then return end
+            panel.frame:ClearAllPoints()
+            panel.frame:SetPoint(anchor, source.frame, anchor)
+            panel.projectAnchor = anchor
+        end
         local function reflect(side, bucket, layout, routing)
             local source = sources[side]
             local panel = mirrors[side]
@@ -2199,15 +2207,14 @@ function addon.InstallLayoutEditor(runtime)
             -- Apply preserves the content origin for a moved cell, but a
             -- newly enabled panel and a mode-only switch retain their anchor.
             local anchor = "TOPLEFT"
-            if not source:IsShown() or not board.geometryChanged then
+            panel.trackSourceAnchor = not source:IsShown() or not board.geometryChanged
+            if source.editDragging and panel.projectAnchor then
+                anchor = panel.projectAnchor
+            elseif panel.trackSourceAnchor then
                 local point = source.frame:GetPoint()
                 if addon.dbRuntime.IsCleanType(point, "string") then anchor = point end
             end
-            if panel.projectAnchor ~= anchor then
-                frame:ClearAllPoints()
-                frame:SetPoint(anchor, source.frame, anchor)
-                panel.projectAnchor = anchor
-            end
+            model.AnchorDraft(panel, source, anchor)
             frame:SetScale(scale)
             bind(side, panel, side, bucket, empty)
             if not suppress(side) then return restore(side) end
@@ -2254,11 +2261,22 @@ function addon.InstallLayoutEditor(runtime)
 
     -- The canvas borrows the actual footer. Both views keep the same owner,
     -- undo stack and Apply transaction, including validation and rollback.
-    local function installCanvas(context, route, allowed, refresh)
+    local function installCanvas(context, route, allowed, refresh, buttons, clearDraft)
         local model, style = addon.hudLayout, addon.settingsDesign
         local host, footer = context.frame, context.layoutActions
         local bar, paused
         local name = "StatsProCanvasBar"
+        local typing = false
+        local function busy()
+            return typing or (route.screenSwatch and route.screenSwatch.statsProActive)
+        end
+        function route:RefreshCanvasControls()
+            if model.canvasActive and not paused then model.RefreshCanvas(self:IsDirty()) end
+        end
+        function route:SetTyping(value)
+            typing = value
+            self:RefreshCanvasControls()
+        end
 
         local function release()
             if not model.canvasActive then return end
@@ -2270,6 +2288,8 @@ function addon.InstallLayoutEditor(runtime)
             addon.panelEditRuntime.SetRequested(false)
             bar:Hide()
             footer:ClearAllPoints()
+            buttons.apply:Show()
+            buttons.cancel:Show()
             footer:SetParent(host)
             local g = style.tokens.geometry
             footer:SetPoint("BOTTOMLEFT", g.scrollLeft, g.scrollBottom)
@@ -2317,6 +2337,17 @@ function addon.InstallLayoutEditor(runtime)
             back:SetPoint("TOPRIGHT", -9, -6)
             hint:SetPoint("RIGHT", back, "LEFT", -8, 0)
             back:SetScript("OnClick", model.ReturnToLayout)
+            -- With no changes left to commit, give the player a direct way
+            -- back to the game. Never use Done to discard a pending edit.
+            local done = style.CreateShellButton(bar, "StatsProCanvasDone", "primary")
+            done:SetAllPoints(buttons.apply)
+            PushLocalizedLabel(function() done:SetText(L("Done")) end)
+            done:SetScript("OnClick", function()
+                if not done:IsVisible() or not model.canvasActive or busy() or route:IsDirty() then return end
+                release()
+                clearDraft()
+            end)
+            bar.done = done
             style.AttachTooltip(back, function() return L("Layout"), L("Edit HUD") .. "  /ss edit" end)
             PushLocalizedLabel(function() back:SetText(L("Layout")) end)
             local line = bar:CreateTexture(nil, "ARTWORK")
@@ -2341,7 +2372,7 @@ function addon.InstallLayoutEditor(runtime)
             addon.profileUI.RemoveSpecialFrame(name)
             bar:Hide()
         end
-        function model.RefreshCanvas()
+        function model.RefreshCanvas(dirty)
             if not model.canvasActive then return end
             if addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false then
                 model.PauseCanvas()
@@ -2352,10 +2383,24 @@ function addon.InstallLayoutEditor(runtime)
                 addon.profileUI.PushSpecialFrame(name)
                 bar:Show()
             end
+            if busy() then
+                bar.done:Hide()
+                buttons.apply:Hide()
+                buttons.cancel:Hide()
+            elseif dirty then
+                bar.done:Hide()
+                buttons.apply:Show()
+                buttons.cancel:Show()
+            else
+                buttons.apply:Hide()
+                buttons.cancel:Hide()
+                bar.done:Show()
+            end
             style.FitRootFrame(bar)
             local visible = model.screenPanels[1] and model.screenPanels[1].frame:IsShown()
                 or model.screenPanels[2] and model.screenPanels[2].frame:IsShown()
-            bar.hint:SetText(L(visible and "Drag to move. Double-click to rename." or "No visible stats"))
+            bar.hint:SetText(L(typing and "Enter to confirm. Esc to cancel." or busy() and "Stat color"
+                or visible and "Drag to move. Double-click to rename." or "No visible stats"))
         end
         function model.EnterCanvas()
             if model.canvasActive or not host:IsVisible()
@@ -3140,14 +3185,14 @@ function addon.InstallLayoutEditor(runtime)
         spacingControl("rowGap", "Row gap: %d", 0, model.maxRowGap)
         spacingControl("columnGap", "Column gap: %d", math.floor((width + 20) / 2), model.maxColumnGap)
 
-        action("undo", "Undo", context.layoutActions, 0, -8, 80, function()
+        action("undo", "Undo", context.layoutActions, 120, -8, 80, function()
             local previous = table.remove(history)
             if not previous then return end
             restoreLayout(previous.layout)
             restoreRouting(previous.routing)
             colors = previous.colors
         end)
-        action("reset", "Reset Layout", context.layoutActions, 86, -8, 114, function()
+        action("reset", "Reset Layout", context.layoutActions, 0, -8, 114, function()
             local before = snapshot()
             layouts[1], layouts[2], keepSide = model.Default(), model.Default(), false
             selectedCell = nil
@@ -3173,6 +3218,7 @@ function addon.InstallLayoutEditor(runtime)
             local colorChanged = routing.matchValueColorToStat ~= committed.matchValueColorToStat or next(colors) ~= nil
             local previousRouting = {}
             local positionsBefore = addon.profileOps.CapturePositionFields(db)
+            local zoomRatio = committed.scale ~= routing.scale and committed.scale / routing.scale
             local mainOrigin = geometryChanged and mainPanel:CaptureLayoutOrigin()
             local sideOrigin = geometryChanged and defensivePanel:CaptureLayoutOrigin()
             if next(colors) then
@@ -3189,8 +3235,8 @@ function addon.InstallLayoutEditor(runtime)
             local applied, reanchored = pcall(function()
                 ApplyDraftSettings()
                 if not addon:RunUpdateStatsSafe() then return false end
-                mainPanel:PreserveLayoutOrigin(mainOrigin, db)
-                defensivePanel:PreserveLayoutOrigin(sideOrigin, db)
+                mainPanel:PreserveLayoutOrigin(mainOrigin, db, zoomRatio)
+                defensivePanel:PreserveLayoutOrigin(sideOrigin, db, zoomRatio)
                 addon.panelEditRuntime.Refresh()
                 return true
             end)
@@ -3198,8 +3244,8 @@ function addon.InstallLayoutEditor(runtime)
                 db.hudLayout, baseline, db.colors = previous, oldBaseline, previousColors
                 for _, key in ipairs(model.routingKeys) do db[key] = previousRouting[key] end
                 addon.profileOps.RestorePositionFields(db, positionsBefore)
-                if mainOrigin then pcall(mainPanel.LoadPosition, mainPanel) end
-                if sideOrigin then pcall(defensivePanel.LoadPosition, defensivePanel) end
+                if mainOrigin or zoomRatio then pcall(mainPanel.LoadPosition, mainPanel) end
+                if sideOrigin or zoomRatio then pcall(defensivePanel.LoadPosition, defensivePanel) end
                 if pcall(ApplyDraftSettings) then
                     for _, key in ipairs(model.routingKeys) do committed[key] = cached[key] end
                     pcall(addon.RunUpdateStatsSafe, addon)
@@ -3372,7 +3418,7 @@ function addon.InstallLayoutEditor(runtime)
             style.SetControlBlocked(buttons.apply, "dependency", not dirty, "message", "No layout changes to apply.")
             style.SetControlBlocked(buttons.cancel, "dependency", not dirty)
             if route.refresh then route.refresh(mode) end
-            model.RefreshCanvas()
+            model.RefreshCanvas(dirty)
             model.RefreshScreenTools()
         end
 
@@ -3392,14 +3438,15 @@ function addon.InstallLayoutEditor(runtime)
             model.CancelEditorInput()
             blocks = nil
         end)
-        context.frame:HookScript("OnHide", function()
+        local function clearDraft()
             if model.canvasActive then return end
             context.frame.layoutPending:Hide()
             owner, activation, baseline, selectedCell = nil, nil, nil, nil
             colors = {}
             includeHidden = false
-        end)
-        installCanvas(context, route, allowed, refresh)
+        end
+        context.frame:HookScript("OnHide", clearDraft)
+        installCanvas(context, route, allowed, refresh, buttons, clearDraft)
         model.IsEditorVisible = function() return model.canvasActive or editor:IsVisible() end
         model.RefreshPreview = refresh
         PushRefresher(function()
@@ -3517,7 +3564,11 @@ function addon.InstallWorkspace(runtime)
         local gap = layout.columnGap
         local gutter = math.max(10, gap + 6)
         local available = (addon.panelEditRuntime.viewportWidth or 1100) / (panel.requestedScale or 1) - 24
-        if not grid and panel.previewWidth then available = math.min(available, panel.previewWidth) end
+        -- A starter preview has its own viewport. Fall back to a single
+        -- column there when a second one would make the sample unreadable.
+        if panel.previewWidth and (not grid or panel.welcomeSample) then
+            available = math.min(available, panel.previewWidth)
+        end
         local ratingAsValue = model.RatingPayloadColumn() == "v"
         local count = #bucket.labels
         local repair = bucket.repairIndex

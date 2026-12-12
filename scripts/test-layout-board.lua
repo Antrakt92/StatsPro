@@ -88,6 +88,51 @@ for _, forever in ipairs({ false, true }) do
     assert(main.pitch == side.pitch, "returning to Split reuses the changed main spacing when only rules differed")
     button("cancel")
     local first, second, third = main.pool[1], main.pool[2], main.pool[3]
+    local function idle()
+        assert(not board.IsDragging() and not board:GetScript("OnUpdate"))
+        assert(not board.snapCell:IsShown() and not board.snapGuide:IsShown())
+        for _, panel in ipairs({ main, side }) do
+            for _, row in ipairs(panel.pool) do
+                assert((row.renderShift or 0) == 0 and row:GetAlpha() == 1, "idle rows are back on the grid")
+            end
+        end
+    end
+    idle()
+    local spacing = env.StatsProLayoutEditorrowGap:GetParent()
+    local _, relative, anchor, _, pad = spacing:GetPoint()
+    assert(relative == board and anchor == "BOTTOMLEFT" and pad < 0, "spacing follows the visible grid")
+    local _, _, _, _, boardTop = board:GetPoint()
+    local _, _, _, _, toolsTop = env.StatsProLayoutEditoralignCenter:GetPoint()
+    assert(toolsTop >= boardTop + env.StatsProLayoutEditoralignCenter:GetHeight())
+    assert(env.StatsProLayoutEditor:GetHeight() >= -boardTop + board:GetHeight() - pad + spacing:GetHeight())
+    do
+        local preview = model.NewGridMeasurement(env.StatsProLayoutEditor, "StatsProLayoutStyleFixture")
+        local current = test.panelFontState()
+        local source = { appliedFont = current.mainAppliedFont, appliedSize = current.mainAppliedSize,
+            appliedFontFlags = current.mainAppliedFontFlags }
+        model.StyleMeasurement(preview, source)
+        preview.cachedLabelH, preview.cachedRepairLabelW, preview.heightDirty = 11, 42, false
+        model.StyleMeasurement(preview, source)
+        assert(not preview.heightDirty and preview.cachedLabelH == 11 and preview.cachedRepairLabelW == 42)
+        source.appliedSize = source.appliedSize + 1
+        model.StyleMeasurement(preview, source)
+        assert(preview.heightDirty and not preview.cachedLabelH and not preview.cachedRepairLabelW,
+            "a font change invalidates both normal and repair measurements")
+    end
+    fire(first.handles.l, "OnEnter")
+    fire(first, "OnUpdate", 0.016)
+    assert(first.hover:GetAlpha() > 0 and first.hover:GetAlpha() < 1)
+    fire(first.handles.l, "OnLeave")
+    fire(first, "OnEnter")
+    fire(first, "OnUpdate", 1)
+    assert(first.hover:GetAlpha() == 1 and not first:GetScript("OnUpdate"))
+    fire(first, "OnLeave")
+    fire(first, "OnUpdate", 1)
+    assert(first.hover:GetAlpha() == 0 and not first:GetScript("OnUpdate"))
+    button("alignCenter")
+    assert(env.StatsProLayoutEditoralignCenter.statsProButtonRole == "choice")
+    assert(env.StatsProLayoutEditoralignLeft.statsProButtonRole == "quiet")
+    button("undo")
     local sparse = test.buildRenderBlocks()
     local character = sparse[1]
     for _, column in ipairs({ "layoutIDs", "labels", "ratings", "values" }) do character[column][2] = nil end
@@ -116,7 +161,27 @@ for _, forever in ipairs({ false, true }) do
     assert(ghost.edge:IsShown() and first:GetAlpha() == 0 and second:GetAlpha() == 0)
     local _, _, _, _, groupTop = ghost:GetPoint()
     assert(groupTop == -third.boardTop and third.previewShift == -2 * main.pitch)
+    assert(ghost.base:IsShown() and ghost.spine:IsShown())
+    assert(third.renderShift < 0 and third.renderShift > third.previewShift, "neighbors slide toward the drop")
+    local function anchored(row)
+        local _, _, _, _, rowY = row:GetPoint()
+        local _, _, _, _, hitY = row.handles.l:GetPoint()
+        assert(math.abs(rowY + row.boardTop + row.renderShift) < 0.01 and rowY == hitY,
+            "a moving hit target stays on its row")
+    end
+    anchored(third)
+    local previousShift = third.renderShift
+    assert(addon:RunUpdateStatsSafe())
+    anchored(third)
+    move(5, 6)
+    assert(third.previewShift == 0 and third.renderShift > previousShift and third.renderShift < 0,
+        "a reversed drag continues from the visible position")
+    move(5, 87)
+    fire(board, "OnUpdate", 0.25)
+    assert(third.renderShift == third.previewShift)
+    anchored(third)
     fire(first, "OnDragStop")
+    idle()
     order(main, level, gear, primary, stamina)
     button("undo")
     order(main, primary, stamina, level, gear)
@@ -124,12 +189,44 @@ for _, forever in ipairs({ false, true }) do
 
     local numeric = first.handles.v:IsShown() and first.handles.v or first.handles.r
     local origin = numeric.cellX
+    click(numeric)
+    assert(first.indicator:IsShown() and first.numericFocus:IsShown())
+    assert(select(2, first.numericFocus:GetPoint()) == numeric, "the selected numeric column is identifiable")
+    fire(first, "OnClick")
+    assert(first.indicator:IsShown() and not first.numericFocus:IsShown())
     start(numeric, origin, 5)
     move(origin - 35, 5)
     local _, _, _, snap, dy = numeric.text:GetPoint()
     assert(snap < 0 and snap > -35 and dy == 0, "preview clamps against the adjacent stat name")
+    local _, _, _, guideX = board.snapCell:GetPoint()
+    assert(board.snapCell:IsShown() and board.snapGuide:IsShown() and math.abs(guideX - origin - snap) < 0.01,
+        "the cell outline tracks the clamped value")
+    move(-1, 5)
+    assert(not board.snapCell:IsShown() and not board.snapGuide:IsShown())
+    move(origin - 35, 5)
     fire(numeric, "OnDragStop")
+    idle()
     assert(math.abs(origin + snap - numeric.cellX) < 0.01, "numeric preview matches the final cell")
+    start(numeric, numeric.cellX + 1, 5)
+    move(numeric.cellX + 10, 5)
+    assert(board.snapCell:IsShown())
+    combat = true
+    move(numeric.cellX + 12, 5)
+    fire(numeric, "OnDragStop")
+    combat = false
+    idle()
+    assert(math.abs(origin + snap - numeric.cellX) < 0.01, "combat cannot leave a numeric edit in the draft")
+    start(first, 5, 6)
+    move(5, 89)
+    assert(ghost:IsShown())
+    move(5, board:GetHeight() + 38)
+    assert(not ghost:IsShown(), "row previews do not cover the spacing controls below the board")
+    move(5, 89)
+    assert(ghost:IsShown())
+    fire(board, "OnHide")
+    assert(not ghost:IsShown())
+    idle()
+    order(main, primary, stamina, level, gear)
     for _, mode in ipairs({ "horizontal", "grid" }) do
         assert(route:Set("displayMode", mode))
         assert(not numeric.box.dx, "flow measurement ignores stored cell offsets")
@@ -293,6 +390,7 @@ for _, forever in ipairs({ false, true }) do
     assert(addon:RunUpdateStatsSafe())
     fire(first, "OnDragStop")
     assert(not board.IsDragging() and not route:IsDirty(), "a stale drag cannot alter a switched profile")
+    idle()
     order(main, primary, stamina, level, gear)
 
     assert(route:Set("scale", 1.7))
@@ -317,5 +415,23 @@ for _, forever in ipairs({ false, true }) do
     order(main, primary, stamina)
     assert(addon:RunUpdateStatsSafe())
     order(main, primary, stamina)
+    if not forever then
+        assert(route:SetMany({ showRating = true, showPercentage = false }))
+        button("apply")
+        assert(first.handles.r:IsShown())
+        click(first.handles.r)
+        assert(route:Set("showPercentage", true))
+        assert(first.handles.v:IsShown() and not first.handles.r:IsShown())
+        button("alignValueCenter")
+        assert(first.value.justifyH == "CENTER", "retired rating selection cannot override the visible draft value")
+        button("alignValueSideCenter")
+        assert(side.pool[1].value.justifyH == "CENTER", "the side toolbar follows the visible draft before Apply")
+        button("apply")
+        assert(first.value.justifyH == "CENTER" and side.pool[1].value.justifyH == "CENTER")
+        assert(route:SetMany({ showRating = false, showPercentage = false }))
+        button("alignValueRight")
+        assert(first.rating.justifyH == "RIGHT", "values still align with both secondary columns disabled")
+        button("cancel")
+    end
 end
 print("Retail and Forever HUD board selection, drag preview, catalog and draft checks passed")

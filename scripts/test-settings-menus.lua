@@ -150,12 +150,77 @@ for _, forever in ipairs({ false, true }) do
     check(scroll:GetVerticalScroll() == nativeBottom,
         "a settled native bottom follows native range changes")
 
-    local caption = env.StatsProDisplayModeDropdownText
+    local caption = env.StatsProLabelStyleDropdownText
     local captionPoint = caption.points[1]
     check(captionPoint and captionPoint[1] == "LEFT"
-        and captionPoint[2] == env.StatsProDisplayModeDropdown.statsProTrigger
+        and captionPoint[2] == env.StatsProLabelStyleDropdown.statsProTrigger
         and captionPoint[3] == "LEFT" and captionPoint[5] == 0,
-        "display mode text is vertically centered on the visible field")
+        "label style text is vertically centered on the visible field")
+end
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local context = addon.settingsUI.context
+    context.switchToTab(2)
+    local route = context.layoutDraft
+    local modes = { "flat", "sectioned", "split", "horizontal", "grid" }
+    local details = { "One panel", "One panel, grouped", "Two panels", "Wrap to fit", "Two columns" }
+    local labels = test.registrySnapshot().labelsByLocale
+    local right = 0
+    for index, mode in ipairs(modes) do
+        local tile = env["StatsProLayoutMode" .. index]
+        local point, x, y = tile:GetPoint()
+        check(tile:IsVisible() and tile:IsEnabled() and tile:GetParent() == env.StatsProLayoutSetup
+            and point == "TOPLEFT" and x >= right and y == 0, mode .. " has a distinct click target")
+        right = x + tile:GetWidth()
+        local anchor, owner, relative, dx, dy = tile.statsProText:GetPoint()
+        check(anchor == "CENTER" and owner == tile and relative == "TOP" and dx == 0
+            and -dy < tile:GetHeight() and -dy > tile:GetHeight() / 2
+            and tile.layoutIcon and #tile.layoutIcon > 0, mode .. " caption is centered below its diagram")
+    end
+    check(right <= env.StatsProLayoutSetup:GetWidth() + 0.01, "all five mode tiles fit on one row")
+
+    -- Exercise language changes in the open window, not just translated startup labels.
+    for _, locale in ipairs({ "enUS", "enGB", "ruRU", "deDE", "frFR", "esES", "esMX",
+        "itIT", "ptBR", "koKR", "zhCN", "zhTW" }) do
+        env.StatsProDB.account.forceLocale = locale
+        test.cacheSettings()
+        addon.profileRuntime.RefreshConfigControls()
+        local pack = labels[locale == "enGB" and "enUS" or locale]
+        for index, mode in ipairs(modes) do
+            local tile = env["StatsProLayoutMode" .. index]
+            local text = tile.statsProText
+            local title, detail = tile.statsProTooltipProvider(tile)
+            check(title and title ~= "" and title == pack[addon.hudLayout.modeLabels[mode]]
+                and text:GetText() == title and detail and detail == pack[details[index]],
+                locale .. " " .. mode .. " caption and explanation use the active language")
+            check(text:GetUnboundedStringWidth() <= text:GetWidth() and text:GetWidth() <= tile:GetWidth(),
+                locale .. " " .. mode .. " fits within its tile")
+        end
+    end
+    local function expectMode(mode, saved)
+        check(route:Get("displayMode") == mode and test.getDB("displayMode") == saved,
+            mode .. " keeps the draft separate from the applied mode")
+        for index, value in ipairs(modes) do
+            local tile = env["StatsProLayoutMode" .. index]
+            check(tile.statsProButtonRole == (value == mode and "choice" or "field"),
+                mode .. " selection is reflected on the " .. value .. " tile")
+        end
+        check(env.StatsProLayoutCategories:IsVisible() == (mode == "split"),
+            mode .. " updates category controls immediately")
+    end
+    expectMode("flat", "flat")
+    for _, index in ipairs({ 2, 3, 4, 5, 1, 3 }) do
+        fire(env["StatsProLayoutMode" .. index], "OnClick")
+        expectMode(modes[index], "flat")
+    end
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    expectMode("split", "split")
+    fire(env.StatsProLayoutMode4, "OnClick")
+    expectMode("horizontal", "split")
+    fire(env.StatsProLayoutEditorcancel, "OnClick")
+    expectMode("split", "split")
 end
 do
     local env, addon, test = fixtures.loadStatsPro('enUS', {
@@ -324,12 +389,15 @@ for _, forever in ipairs({ false, true }) do
         check(trigger.registeredClicks and trigger.registeredClicks[1] == 'LeftButtonUp',
             'dropdown toggles once on left-button release')
     end
-    local settingKeys = { StatsProDisplayModeDropdown = 'displayMode', StatsProLabelStyleDropdown = 'labelStyle',
+    local settingKeys = { StatsProLabelStyleDropdown = 'labelStyle',
         StatsProTextOutlineDropdown = 'textOutlineStyle', StatsProTargetSnapshotDropdown = 'targetSnapshot' }
-    for _, name in ipairs({ 'StatsProDisplayModeDropdown', 'StatsProLabelStyleDropdown',
-        'StatsProTextOutlineDropdown', 'StatsProLanguageDropdown', 'StatsProTargetSnapshotDropdown' }) do
-        local dropdown = env[name]
-        if dropdown then
+    for _, name in ipairs({ 'StatsProLabelStyleDropdown', 'StatsProTargetSnapshotDropdown',
+        'StatsProTextOutlineDropdown', 'StatsProLanguageDropdown' }) do
+        if not forever or name ~= 'StatsProTargetSnapshotDropdown' then
+            if name == 'StatsProLabelStyleDropdown' then addon.settingsUI.frame.SwitchToTab(2) end
+            if name == 'StatsProTextOutlineDropdown' then addon.settingsUI.frame.SwitchToTab(3) end
+            local dropdown = env[name]
+            check(dropdown and dropdown.statsProTrigger:IsVisible(), name .. ' is reachable from its tab')
             clickField(dropdown)
             check(menu.openDropdown == dropdown and menu.frame:IsShown(), name .. ' opens owned menu')
             check(menu.catcher:IsShown(), 'outside-click catcher is active')
@@ -358,9 +426,8 @@ for _, forever in ipairs({ false, true }) do
                 end
                 if alternative then
                     local expected = alternative.info.value
-                    if name == 'StatsProDisplayModeDropdown' then addon.settingsUI.frame.SwitchToTab(2) end
                     fire(alternative, 'OnClick')
-                    if name == 'StatsProDisplayModeDropdown' or name == 'StatsProLabelStyleDropdown' then
+                    if name == 'StatsProLabelStyleDropdown' then
                         check(test.getDB(settingKeys[name]) ~= expected, name .. ' selection stays in the layout draft')
                         fire(env.StatsProLayoutEditorapply, 'OnClick')
                     end
@@ -1344,9 +1411,20 @@ for _, forever in ipairs({ false, true }) do
     context.layoutDraft:Set("displayMode", "flat")
     check(countPreviewMeasurements() == 1 and not right:IsShown() and not right.handles.l:IsShown()
         and right.rowID == nil, "Flat clears pooled side rows without measuring them")
+    check(not env.StatsProLayoutEditoralignValueSideCenter:IsVisible(), "Flat hides the side toolbar")
     context.layoutDraft:Set("displayMode", "split")
     check(right:IsVisible() and right.rowID == "showItemLevel" and countPreviewMeasurements() == 2,
         "returning to Split remeasures and restores the side rows")
+    local sideCenter = env.StatsProLayoutEditoralignValueSideCenter
+    local _, _, _, sx = sideCenter:GetPoint()
+    check(sideCenter:IsVisible() and sx >= env.StatsProSplitBoardSide.x
+        and sx + sideCenter:GetWidth() <= env.StatsProSplitBoardSide.x + env.StatsProSplitBoardSide.width,
+        "both Split toolbars are available over their own columns before selecting a panel")
+    local beforeAlign = first.label.justifyH
+    fire(env.StatsProLayoutEditoralignSideCenter, "OnClick")
+    check(right.label.justifyH == "CENTER" and first.label.justifyH == beforeAlign,
+        "a direct side toolbar click changes only its own labels")
+    fire(undo, "OnClick")
     x, y = 5, 165
     drag(first, 260, 174)
     check(right.rowID == "showStamina" and not first:IsShown(), "a row can be assigned to the side by dragging")
@@ -1361,7 +1439,7 @@ for _, forever in ipairs({ false, true }) do
     x, y = env.StatsProSplitBoardSide.x + sideValue.cellX + 1, 200 - sideValue.cellY - 5
     sideValue:GetScript("OnMouseDown")(sideValue, "LeftButton")
     sideValue:GetScript("OnMouseUp")(sideValue, "LeftButton")
-    fire(env.StatsProLayoutEditoralignValueCenter, "OnClick")
+    fire(sideCenter, "OnClick")
     rowGap:SetValue(6)
     fire(apply, "OnClick")
     local mainLayout, sideLayout = addon.hudLayout.DecodePanels(db.hudLayout)
@@ -1438,15 +1516,28 @@ for _, forever in ipairs({ false, true }) do
         return frame:GetWidth() * scale <= env.UIParent:GetWidth()
             and frame:GetHeight() * scale <= env.UIParent:GetHeight()
     end
-    check(settings:GetWidth() == 500 and settings:GetHeight() == 260 and fits(settings),
+    check(settings:GetWidth() == 500 and settings:GetHeight() == 320 and fits(settings),
         "small screens fit the Settings shell while preserving its internal dimensions")
+    local function verifySharedActions(tab, ui, key)
+        context.switchToTab(tab)
+        fire(ui.disclosure, "OnClick")
+        fire(ui.buttons[key], "OnClick")
+        local points = context.scrollFrame.points
+        local available = settings:GetHeight() + points[1][3] - points[2][3]
+        check(ui.actions:IsVisible() and ui.warning.statsProWarningSurface:IsVisible()
+            and ui.apply:IsVisible() and ui.cancel:IsVisible() and available >= ui.buttons[key]:GetHeight(),
+            "a full card fits above the shared-profile actions")
+        fire(ui.cancel, "OnClick")
+    end
+    verifySharedActions(1, context.statsTab.quickSetupView, "tank")
+    verifySharedActions(3, addon.appearancePresets.ui, "midnight")
     context.switchToTab(2)
     local shellScale = settings:GetScale()
     local scroll = context.scrollFrame
     local footer = env.StatsProLayoutActions
     scroll:SetVerticalScroll(25)
     addon.settingsUI.SaveActiveScroll()
-    env.UIParent:SetSize(360, 230)
+    env.UIParent:SetSize(320, 230)
     check(addon.settingsUI.ApplyFrameSize(addon) and fits(settings) and settings:GetScale() < shellScale
         and scroll:GetVerticalScroll() == 25 and footer:IsVisible(),
         "a width-only viewport resize preserves the Layout scroll offset and action footer")

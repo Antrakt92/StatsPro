@@ -5616,8 +5616,7 @@ do
 
     local settings = activeSettings(editEnv)
     editEnv.StatsProConfigFrame.SwitchToTab(2)
-    selectDropdownValue("panel.edit.display_mode_split",
-        editEnv.StatsProDisplayModeDropdown, "split")
+    callScript("panel.edit.display_mode_split", editEnv.StatsProLayoutMode3, "OnClick")
     editEnv.StatsProLayoutEditorapply:GetScript("OnClick")(editEnv.StatsProLayoutEditorapply)
     settings.splitCharacter = false
     settings.splitItemLevel = false
@@ -5633,8 +5632,7 @@ do
     eq("panel.edit.split_empty_side.affordance_visible", state.side.visible, true)
     eq("panel.edit.split.main_affordance_visible", state.main.visible, true)
 
-    selectDropdownValue("panel.edit.display_mode_flat",
-        editEnv.StatsProDisplayModeDropdown, "flat")
+    callScript("panel.edit.display_mode_flat", editEnv.StatsProLayoutMode1, "OnClick")
     editEnv.StatsProLayoutEditorapply:GetScript("OnClick")(editEnv.StatsProLayoutEditorapply)
     settings.splitItemLevel = true
     settings.splitDefensive = true
@@ -14968,7 +14966,7 @@ do
     end
 
     local stringControls = {
-        StatsProDisplayModeDropdown = "displayMode",
+        StatsProLayoutMode1 = "displayMode",
         StatsProTargetSnapshotDropdown = "targetSnapshot",
         StatsProLabelStyleDropdown = "labelStyle",
         StatsProTextOutlineDropdown = "textOutlineStyle",
@@ -15075,9 +15073,9 @@ do
 
     local ok, err = pcall(function() badDisplayAddon:OpenConfigMenu() end)
     check("config.invalid_display_mode_recovers.open", ok, err)
-    eq("config.invalid_display_mode_recovers.caption", badDisplayEnv.StatsProDisplayModeDropdown.dropdownText, "Flat")
-    local displayEntries = runDropdownInit("config.invalid_display_mode_recovers.dropdown", badDisplayEnv.StatsProDisplayModeDropdown)
-    eq("config.invalid_display_mode_recovers.checked", checkedDropdownValue("config.invalid_display_mode_recovers", displayEntries), "flat")
+    badDisplayEnv.StatsProConfigFrame.SwitchToTab(2)
+    eq("config.invalid_display_mode_recovers.caption", badDisplayEnv.StatsProLayoutMode1.statsProText:GetText(), "Flat")
+    eq("config.invalid_display_mode_recovers.checked", badDisplayEnv.StatsProLayoutMode1.statsProButtonRole, "choice")
     eq("config.invalid_display_mode_recovers.split_check_disabled", badDisplayEnv.StatsProSplitOffensiveCheck:IsEnabled(), false)
     eq("config.invalid_display_mode_recovers.db_unchanged", activeSettings(badDisplayEnv).displayMode, "sideways")
 end
@@ -15234,8 +15232,8 @@ do
         eq(prefix .. ".checkbox_count", counts.checkbox, 42)
         eq(prefix .. ".swatch_count", counts.swatch, 18)
         eq(prefix .. ".slider_count", counts.slider, 7)
-        eq(prefix .. ".dropdown_count", counts.dropdown, 7)
-        eq(prefix .. ".button_count", counts.button, 53)
+        eq(prefix .. ".dropdown_count", counts.dropdown, 6)
+        eq(prefix .. ".button_count", counts.button, 59)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
         for _, name in ipairs({ "undo", "reset", "apply", "cancel" }) do
             local control = localeEnv["StatsProLayoutEditor" .. name]
@@ -15410,7 +15408,7 @@ do
         userInteract(prefix .. ".dependency_tooltip_leave",
             localeEnv.StatsProCritCheck, "OnLeave")
 
-        eq(prefix .. ".min_height", localeEnv.StatsProConfigFrame:GetHeight(), 260)
+        eq(prefix .. ".min_height", localeEnv.StatsProConfigFrame:GetHeight(), 320)
         check(prefix .. ".warning_reserved_fit",
             localeEnv.StatsProConfigFrame.languageWarning:GetWidth() <= 426,
             "localized warning exceeds minimum viewport width")
@@ -15703,7 +15701,7 @@ do
     local coreControls = {
         "StatsProVisibleCheck",
         "StatsProLockCheck",
-        "StatsProDisplayModeDropdown",
+        "StatsProLayoutMode1", "StatsProLayoutMode2", "StatsProLayoutMode3", "StatsProLayoutMode4", "StatsProLayoutMode5",
         "StatsProScaleSlider",
         "StatsProRefreshSlider",
     }
@@ -15813,7 +15811,7 @@ do
         exists("config.appearance_controls_exist." .. name, env[name])
     end
 
-    runDropdownInit("config.dropdown_initializers.display_mode", env.StatsProDisplayModeDropdown)
+    eq("config.layout_mode.no_duplicate_menu", env.StatsProDisplayModeDropdown, nil)
     runDropdownInit("config.dropdown_initializers.target_snapshot", env.StatsProTargetSnapshotDropdown)
     runDropdownInit("config.dropdown_initializers.label_style", env.StatsProLabelStyleDropdown)
     runDropdownInit("config.dropdown_initializers.text_outline", env.StatsProTextOutlineDropdown)
@@ -15863,12 +15861,12 @@ do
     end
 
     env.StatsProConfigFrame.SwitchToTab(2)
-    selectDropdownValue("config.dropdown_display_mode_split_writes_db", env.StatsProDisplayModeDropdown, "split")
+    userInteract("config.mode_split_writes_db", env.StatsProLayoutMode3, "OnClick")
     env.StatsProLayoutEditorapply:GetScript("OnClick")(env.StatsProLayoutEditorapply)
-    eq("config.dropdown_display_mode_split_writes_db.value", activeSettings(env).displayMode, "split")
-    eq("config.dropdown_display_mode_split_writes_db.no_flat_write",
+    eq("config.mode_split_writes_db.value", activeSettings(env).displayMode, "split")
+    eq("config.mode_split_writes_db.no_flat_write",
         rawget(env.StatsProDB, "displayMode"), flatDisplayBefore)
-    eq("config.dropdown_display_mode_split_writes_db.split_check_enabled",
+    eq("config.mode_split_writes_db.split_check_enabled",
         env.StatsProSplitOffensiveCheck:IsEnabled(), true)
 
     selectDropdownValue("config.dropdown_label_style_hidden_writes_db", env.StatsProLabelStyleDropdown, "hidden")
@@ -16143,40 +16141,33 @@ do
     local tokens = shellTest.settingsDesignSnapshot()
     local detached = shellTest.settingsDesignSnapshot()
     tokens.colors.window[1] = 0.99
-    near("config.shell.tokens.detached", detached.colors.window[1], 0.055)
+    near("config.shell.tokens.detached", detached.colors.window[1], 0.047)
     near("config.shell.tokens.window_alpha", detached.colors.window[4], 0.995)
-    near("config.shell.tokens.viewport_alpha", detached.colors.viewport[4], 0.985)
-    near("config.shell.tokens.accent_red", detached.colors.accent[1], 0.420)
-    near("config.shell.tokens.accent_green", detached.colors.accent[2], 0.650)
-    near("config.shell.tokens.accent_blue", detached.colors.accent[3], 0.820)
-    near("config.shell.tokens.positive_blue", detached.colors.positive[3], 0.820)
+    near("config.shell.tokens.viewport_alpha", detached.colors.viewport[4], 0.99)
+    assertDeepEqual("config.shell.tokens.warrior", detached.colors.accent, { .92, .74, .54, 1 })
+    assertDeepEqual("config.shell.tokens.positive", detached.colors.positive, { .344, .890, .716, 1 })
     check("config.shell.tokens.cool_navy_window",
         detached.colors.window[3] > detached.colors.window[2]
             and detached.colors.window[2] > detached.colors.window[1]
             and detached.colors.window[3] - detached.colors.window[1] >= 0.029,
         detached.colors.window)
-    check("config.shell.tokens.single_steel_blue_accent",
-        detached.colors.accent[3] > detached.colors.accent[2]
-            and detached.colors.accent[2] > detached.colors.accent[1]
-            and deepEqual(detached.colors.accent, detached.colors.positive),
-        detached.colors.accent)
+    for _, key in ipairs({ "accentMuted", "pressed", "rowHover", "rowPressed", "selected" }) do
+        for i = 1, 3 do
+            near("config.shell.tokens.class." .. key .. i, detached.colors[key][i], detached.colors.accent[i])
+        end
+    end
     check("config.shell.tokens.raised_surface_lighter",
         detached.colors.raised[1] > detached.colors.window[1]
             and detached.colors.raised[2] > detached.colors.window[2]
             and detached.colors.raised[3] > detached.colors.window[3],
         detached.colors.raised)
-    check("config.shell.tokens.profile_surface_distinct",
-        detached.colors.profile[3] - detached.colors.window[3] >= 0.13
-            and detached.colors.profile[3] > detached.colors.profile[2]
-            and detached.colors.profile[2] > detached.colors.profile[1],
-        detached.colors.profile)
     eq("config.shell.tokens.section_uses_accent_text",
         detached.typography.section.color, "textAccent")
-    check("config.shell.tokens.section_text_is_muted_blue",
-        detached.colors.textAccent[3] > detached.colors.textAccent[2]
-            and detached.colors.textAccent[2] > detached.colors.textAccent[1]
-            and detached.colors.textAccent[3] > detached.colors.textSecondary[3],
-        detached.colors.textAccent)
+    for i = 1, 3 do
+        check("config.shell.tokens.profile_surface_distinct." .. i,
+            detached.colors.profile[i] > detached.colors.window[i] and detached.colors.profile[i] < .2)
+        check("config.shell.tokens.section_text_contrast." .. i, detached.colors.textAccent[i] > .75)
+    end
     assertDeepEqual("config.shell.tokens.transparent", detached.colors.transparent, { 0, 0, 0, 0 })
     eq("config.shell.tokens.window_width", detached.geometry.windowWidth, 500)
     eq("config.shell.tokens.min_hit_target", detached.geometry.minHitTarget, 24)
@@ -16371,6 +16362,14 @@ do
         detached.colors.accent[1], detached.colors.accent[2], detached.colors.accent[3],
         detached.colors.accent[4])
     eq("config.shell.tabs.second.active_index", config.activeTabIndex, 2)
+    for i, tab in ipairs(state.tabs) do
+        check("config.shell.tab_icon." .. i, #tab.statsProGlyph >= 3)
+        eq("config.shell.tab_icon.role." .. i, tab.statsProGlyph[1].statsProColorRole,
+            i == 2 and "accent" or "textSecondary")
+    end
+    runFrameHandlers(state.tabs[2], "OnUpdate", 0.16)
+    eq("config.shell.tabs.animation_complete", state.tabs[2]:GetScript("OnUpdate"), nil)
+    near("config.shell.tabs.animation_opacity", state.tabs[2].statsProFill:GetAlpha(), 1)
     eq("config.shell.tabs.second.scroll_reset", shell.scroll:GetVerticalScroll(), 0)
     selectedTabs = 0
     for _, tab in ipairs(state.tabs) do
@@ -18137,12 +18136,12 @@ do
     check("db_compat.future_read_only.mutation_controls_registered",
         disabledMutationControls >= 60, "mutating controls were not centrally disabled")
     userInteract("db_compat.future_read_only.dropdown_tooltip",
-        futureEnv.StatsProDisplayModeDropdownButton, "OnEnter")
+        futureEnv.StatsProLayoutMode1, "OnEnter")
     eq("db_compat.future_read_only.dropdown_tooltip_text",
         futureEnv.GameTooltip.lines[1].left,
         "Compatibility mode - profiles are read-only.")
     userInteract("db_compat.future_read_only.dropdown_tooltip_leave",
-        futureEnv.StatsProDisplayModeDropdownButton, "OnLeave")
+        futureEnv.StatsProLayoutMode1, "OnLeave")
     assertRootUnchanged("db_compat.future_read_only.config_open_unchanged")
     ok, err = pcall(function() futureAddon:OpenConfigMenu() end)
     check("db_compat.future_read_only.config_close", ok, err)
@@ -18151,7 +18150,7 @@ do
 
     clickCheckbox("db_compat.future_read_only.checkbox", futureEnv.StatsProVisibleCheck, false)
     changeSlider("db_compat.future_read_only.slider", futureEnv.StatsProScaleSlider, 1.7)
-    selectDropdownValue("db_compat.future_read_only.display_mode", futureEnv.StatsProDisplayModeDropdown, "split")
+    callScript("db_compat.future_read_only.display_mode", futureEnv.StatsProLayoutMode3, "OnClick")
     selectDropdownValue("db_compat.future_read_only.target_snapshot", futureEnv.StatsProTargetSnapshotDropdown, "mythicPlusCurrent")
     selectDropdownValue("db_compat.future_read_only.label_style", futureEnv.StatsProLabelStyleDropdown, "hidden")
     selectDropdownValue("db_compat.future_read_only.outline", futureEnv.StatsProTextOutlineDropdown, "none")
@@ -21420,7 +21419,7 @@ do
         eq("profiles.ui.locales.header_link_width." .. locale,
             shellState.shell.headerLinkGroup:GetWidth(), 52)
         eq("profiles.ui.locales.layout_section_count." .. locale,
-            #shellState.sections[2], 5)
+            #shellState.sections[2], 4)
         for tabIndex, sections in ipairs(shellState.sections) do
             for sectionIndex, section in ipairs(sections) do
                 eq("profiles.ui.locales.section_casing." .. locale .. "."
@@ -26148,7 +26147,7 @@ do
     eq("config.control_design.checkbox_count", counts.checkbox, 42)
     eq("config.control_design.swatch_count", counts.swatch, 18)
     eq("config.control_design.slider_count", counts.slider, 7)
-    eq("config.control_design.dropdown_trigger_count", counts.dropdown, 7)
+    eq("config.control_design.dropdown_trigger_count", counts.dropdown, 6)
     check("config.control_design.button_count", (counts.button or 0) >= 15,
         "shared shell buttons are not registered")
     eq("config.control_design.developer_link_count", counts.developerLink, 2)
@@ -26409,9 +26408,8 @@ do
     userInteract("config.control_design.slider_leave", env.StatsProScaleSlider, "OnLeave")
 
     local dropdownTrigger = exists("config.control_design.dropdown_trigger",
-        env.StatsProDisplayModeDropdown.statsProTrigger)
+        env.StatsProLabelStyleDropdown.statsProTrigger)
     local fullBoxDropdownTriggers = {
-        env.StatsProDisplayModeDropdownButton,
         env.StatsProTargetSnapshotDropdownButton,
         env.StatsProLabelStyleDropdownButton,
         env.StatsProTextOutlineDropdownButton,
@@ -26427,13 +26425,13 @@ do
             trigger:IsMouseEnabled(), true)
     end
     eq("config.control_design.dropdown_text_reclaims_arrow_space",
-        env.StatsProDisplayModeDropdownText:GetWidth(), tokens.geometry.layoutModeWidth - 16)
+        env.StatsProLabelStyleDropdownText:GetWidth(), tokens.geometry.dropdownWidth - 16)
     eq("config.control_design.dropdown_full_box_anchor_count",
         #dropdownTrigger.points, 2)
     eq("config.control_design.dropdown_full_box_top_anchor",
         dropdownTrigger.points[1][1], "TOPLEFT")
     eq("config.control_design.dropdown_full_box_top_relative",
-        dropdownTrigger.points[1][2], env.StatsProDisplayModeDropdown)
+        dropdownTrigger.points[1][2], env.StatsProLabelStyleDropdown)
     eq("config.control_design.dropdown_full_box_top_x",
         dropdownTrigger.points[1][4], 16)
     eq("config.control_design.dropdown_full_box_top_y",
@@ -26441,7 +26439,7 @@ do
     eq("config.control_design.dropdown_full_box_bottom_anchor",
         dropdownTrigger.points[2][1], "BOTTOMRIGHT")
     eq("config.control_design.dropdown_full_box_bottom_relative",
-        dropdownTrigger.points[2][2], env.StatsProDisplayModeDropdown)
+        dropdownTrigger.points[2][2], env.StatsProLabelStyleDropdown)
     eq("config.control_design.dropdown_full_box_bottom_x",
         dropdownTrigger.points[2][4], -8)
     eq("config.control_design.dropdown_full_box_bottom_y",
@@ -26452,9 +26450,9 @@ do
     eq("config.control_design.dropdown_hover_state",
         dropdownTrigger.statsProControlState, "hover")
     eq("config.control_design.dropdown_width",
-        env.StatsProDisplayModeDropdown.dropdownWidth, tokens.geometry.layoutModeWidth)
+        env.StatsProLabelStyleDropdown.dropdownWidth, tokens.geometry.dropdownWidth)
     eq("config.control_design.dropdown_justify",
-        env.StatsProDisplayModeDropdown.dropdownJustify, "LEFT")
+        env.StatsProLabelStyleDropdown.dropdownJustify, "LEFT")
     assertColor("config.control_design.dropdown_hover_border",
         dropdownTrigger.statsProSurface.statsProBorders[1].colorTexture,
         tokens.colors.borderStrong[1], tokens.colors.borderStrong[2],
@@ -26687,7 +26685,7 @@ do
     fireEvent("appearance.presets.pew", presetEnv, "PLAYER_ENTERING_WORLD")
     local service = presetTest.appearancePresets
     local expectedOrder = {
-        "default", "classic", "modern", "minimal", "glass", "class", "compact",
+        "default", "studio", "neon", "classic", "modern", "minimal", "glass", "class", "compact",
         "clean-dark", "midnight", "monochrome", "high-contrast",
     }
     assertDeepEqual("appearance.presets.registry.order", service.order(), expectedOrder)
@@ -27020,11 +27018,13 @@ do
         presetUI.warning:GetText():find("2", 1, true) ~= nil)
     local _, _, _, _, sharedBodyY = presetUI.lowerBody:GetPoint()
     eq("appearance.presets.ui.shared_preview_body_y", sharedBodyY,
-        presetUI.warningY - 42 - presetUI.choiceBody.contentHeight - 8)
+        presetUI.compactBodyTop - presetUI.choiceBody.contentHeight - 8)
+    eq("appearance.presets.ui.shared_warning_footer", presetUI.actions:GetHeight(), 86)
     presetUI.refreshLayout(true, false)
     local _, _, _, _, unsharedBodyY = presetUI.lowerBody:GetPoint()
     eq("appearance.presets.ui.unshared_preview_body_y", unsharedBodyY,
-        presetUI.warningY - presetUI.choiceBody.contentHeight - 8)
+        presetUI.compactBodyTop - presetUI.choiceBody.contentHeight - 8)
+    eq("appearance.presets.ui.solo_footer", presetUI.actions:GetHeight(), 38)
     presetAddon.appearancePresets.RefreshUI()
     local _, _, _, _, restoredSharedBodyY = presetUI.lowerBody:GetPoint()
     eq("appearance.presets.ui.shared_preview_layout_restored",
@@ -27541,7 +27541,8 @@ do
         ui.warning:GetText(), "Changes affect 2 specializations.")
     local _, _, _, _, bodyY = sharedEnv.StatsProConfigFrame.tabContents[1].statsBody:GetPoint()
     eq("hud.presets.shared.warning_reflow", bodyY,
-        ui.warningY - 42 - ui.choiceBody.contentHeight - 8)
+        ui.compactBodyTop - ui.choiceBody.contentHeight - 8)
+    eq("hud.presets.shared.fixed_warning", ui.warning:GetParent(), ui.actions)
     ok = service.applyPreview()
     eq("hud.presets.shared.apply", ok, true)
     eq("hud.presets.shared.same_profile_reference",
@@ -27873,8 +27874,10 @@ do
             eq(name .. ".preview_forces_open", ui.choiceBody:IsShown(), true)
             eq(name .. ".preview_disables_header", ui.disclosure:IsEnabled(), false)
             eq(name .. ".preview_keeps_preference", ui.expanded, false)
-            eq(name .. ".apply_above_choices", ui.apply.points[1][5], -60)
-            check(name .. ".choices_below_actions", ui.choiceBody.points[1][5] <= -96)
+            eq(name .. ".apply_fixed", ui.apply:GetParent(), ui.actions)
+            eq(name .. ".cancel_fixed", ui.cancel:GetParent(), ui.actions)
+            eq(name .. ".footer_outside_scroll", ui.actions:GetParent(), config)
+            eq(name .. ".choices_stable", ui.choiceBody.points[1][5], -60)
             userInteract(name .. ".disabled_tooltip", ui.disclosure, "OnEnter")
             eq(name .. ".disabled_tooltip_text", env.GameTooltip.lines[1].left,
                 locale == "ruRU" and "Сначала примените или отмените предпросмотр."

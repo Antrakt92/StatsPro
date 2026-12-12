@@ -191,4 +191,146 @@ for _, forever in ipairs({ false, true }) do
     assert(addon:RunUpdateStatsSafe() and route:Selected() == id, "the preview survives a live update")
     click(cancel)
 end
-print("Retail and Forever catalogue, visibility, wrapped rows and grid checks passed")
+-- Give the shell a real position. A missing GetLeft/GetRight deliberately exercises
+-- only the inline fallback in the ordinary fixture above.
+for _, forever in ipairs({ false, true }) do
+    local combat, stamina = false, 123
+    local function stat(_, id) return 20, id == 3 and stamina or 20 + id end
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitClassToken = "DRUID", classID = 11, unitStat = stat, foreverAPIs = { UnitStat = stat },
+        specIndex = 3, getSpecializationInfo = function() return 64, "Frost", "", 0, "DAMAGER", 4 end,
+        inCombatLockdown = function() return combat end,
+    })
+    env.UIParent:SetSize(1600, 980)
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local model, db = addon.hudLayout, test.profileState().settings
+    for key in pairs(model.ids) do db[key] = false end
+    local primary = forever and "showStrength" or "showMainStat"
+    db.showStamina, db[primary] = true, true
+    db.isVisible, db.displayMode, db.labelStyle, db.splitCharacter = true, "flat", "full", false
+    db.showOffensive, db.showTertiary, db.showDefensive = false, false, false
+    test.cacheSettings()
+    assert(addon:RunUpdateStatsSafe())
+
+    -- Retain the actual preview regions rather than deriving expected content from the draft.
+    local measured, create = {}, model.NewGridMeasurement
+    model.NewGridMeasurement = function(parent, name)
+        local panel = create(parent, name)
+        measured[panel.frame] = panel
+        return panel
+    end
+    addon:OpenConfigMenu()
+    local host, left = env.StatsProConfigFrame, 52
+    function host:GetLeft() return left end
+    function host:GetRight() return left + self:GetWidth() end
+    assert(addon:RunUpdateStatsSafe())
+    local dock = assert(env.StatsProHUDPreview)
+    local main, side = assert(measured[env.StatsProPreviewMain]), assert(measured[env.StatsProPreviewSide])
+    model.NewGridMeasurement = create
+    assert(not dock:IsMouseEnabled() and not main.frame:IsMouseEnabled() and not side.frame:IsMouseEnabled())
+    local function attached(right)
+        local point, parent, edge, dx = dock:GetPoint()
+        assert(dock:IsVisible() and main.frame:IsVisible() and parent == host)
+        assert(point == (right and "LEFT" or "RIGHT") and edge == (right and "RIGHT" or "LEFT"),
+            "preview faces the settings edge with room to spare")
+        local space = right and env.UIParent:GetWidth() / host:GetScale() - host:GetRight() or left
+        assert((right and dx > 0 or not right and dx < 0) and dock:GetWidth() + math.abs(dx) <= space,
+            "preview clears the window without leaving the screen")
+    end
+    attached(true)
+    local ui = addon.settingsUI.context
+    ui.switchToTab(2)
+    local route, cancel, apply = ui.layoutDraft, env.StatsProLayoutEditorcancel, env.StatsProLayoutEditorapply
+    local live = test.panelFontState()
+    local initialLabel = live.mainFontRegions[1]:GetText()
+    assert(initialLabel:find("Stamina") and main.labelText:GetText() == initialLabel and not side.frame:IsVisible())
+    assert(route:Set("showStamina", false))
+    assert(not main.labelText:GetText():find("Stamina") and db.showStamina
+        and live.mainFontRegions[1]:GetText() == initialLabel, "editing only changes the preview")
+    ui.switchToTab(3)
+    assert(dock:IsVisible() and main.labelText:GetText() == initialLabel,
+        "Appearance uses the applied rows immediately")
+    ui.switchToTab(2)
+    assert(not main.labelText:GetText():find("Stamina"), "Layout restores its unapplied rows")
+    click(cancel)
+    assert(main.labelText:GetText() == initialLabel and not route:IsDirty())
+
+    addon.profileUI.OpenManager(true)
+    assert(addon.profileUI.manager:IsVisible() and not dock:IsVisible(),
+        "the profile manager immediately takes precedence over the dock")
+    assert(addon:RunUpdateStatsSafe() and not dock:IsVisible())
+    addon.profileUI.manager:Hide()
+    assert(addon:RunUpdateStatsSafe() and dock:IsVisible())
+    fire(env.StatsProConfigTitleDrag, "OnDragStart")
+    assert(not dock:IsVisible() and addon:RunUpdateStatsSafe() and not dock:IsVisible())
+    left = 1600 - host:GetWidth() - 52
+    fire(env.StatsProConfigTitleDrag, "OnDragStop")
+    assert(addon:RunUpdateStatsSafe())
+    attached(false)
+    click(env.StatsProLayoutMode5)
+    left = 60
+    local steady = ui.layoutTab.contentHeight
+    for _, action in ipairs({ "OnDragStart", "OnDragStop" }) do
+        fire(env.StatsProConfigTitleDrag, action)
+        assert(addon:RunUpdateStatsSafe() and ui.layoutTab.contentHeight == steady)
+    end
+    for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+        env.__fireEvent(event)
+        assert(addon:RunUpdateStatsSafe() and ui.layoutTab.contentHeight == steady,
+            "a temporary interruption must not move Grid under the cursor")
+    end
+    env.UIParent:SetWidth(host:GetWidth() + 120)
+    assert(addon:RunUpdateStatsSafe() and not dock:IsVisible() and env.StatsProLayoutProjection:IsVisible(),
+        "a narrow window falls back to the inline grid")
+    env.UIParent:SetWidth(1600)
+    assert(addon:RunUpdateStatsSafe() and not env.StatsProLayoutProjection:IsVisible())
+    attached(true)
+    click(cancel)
+
+    local saved = db.hudLayout
+    click(env.StatsProLayoutMode3)
+    assert(route:InsertStat("showStamina", { showStamina = true }, 2))
+    assert(side.frame:IsVisible() and side.labelText:GetText():find("Stamina")
+        and side.valueText:GetText():find("123") and not main.labelText:GetText():find("Stamina"))
+    stamina = 714
+    assert(addon:RunUpdateStatsSafe() and side.valueText:GetText():find("714")
+        and live.mainFontRegions[3]:GetText():find("714"), "the new sample reaches both independent renderers")
+    assert(db.displayMode == "flat" and db.hudLayout == saved and not env.StatsProDefensiveFrame:IsVisible()
+        and live.mainFontRegions[1]:GetText() == initialLabel, "live rows keep their saved positions until Apply")
+    -- InCombatLockdown can lag behind the authoritative transition.
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    assert(not dock:IsVisible(), "combat immediately suppresses the preview")
+    assert(addon:RunUpdateStatsSafe() and not dock:IsVisible(), "a late combat flag cannot reopen the dock")
+    combat = true
+    assert(addon:RunUpdateStatsSafe() and not dock:IsVisible())
+    combat = false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    assert(addon:RunUpdateStatsSafe() and side.frame:IsVisible() and route:IsDirty())
+    click(apply)
+    assert(db.displayMode == "split" and not route:IsDirty() and env.StatsProDefensiveFrame:IsVisible()
+        and live.sideFontRegions[1]:GetText() == side.labelText:GetText()
+        and live.mainFontRegions[1]:GetText() == main.labelText:GetText(), "Apply matches the two preview panels")
+    assert(route:Set(primary, false) and not main.frame:IsVisible() and side.frame:IsVisible(),
+        "the side panel can be the only populated preview")
+    assert(route:Set("showStamina", false) and not dock:IsVisible(), "empty panels leave no preview shell")
+    click(cancel)
+    assert(main.frame:IsVisible() and side.frame:IsVisible())
+    assert(route:Set("isVisible", false) and not dock:IsVisible() and env.StatsProFrame:IsVisible())
+    click(apply)
+    assert(addon:RunUpdateStatsSafe() and not dock:IsVisible() and not env.StatsProFrame:IsVisible()
+        and env.StatsProSplitBoard:IsVisible(), "hiding the HUD leaves its editor available")
+    assert(not model.previewErrors and addon.selfTest.ReadErrorCount() == 0,
+        "dock lifecycle leaves no suppressed render failures")
+    local originalStyle = model.StyleMeasurement
+    model.StyleMeasurement = function(panel, source)
+        if panel == main then error("simulated rejected preview") end
+        return originalStyle(panel, source)
+    end
+    assert(route:Set("isVisible", true) and apply:IsEnabled() and route:IsDirty()
+        and model.previewErrors == 1 and not dock:IsVisible() and not db.isVisible,
+        "preview failure leaves the draft editable and the HUD unchanged")
+    model.StyleMeasurement = originalStyle
+    assert(addon:RunUpdateStatsSafe() and dock:IsVisible() and not env.StatsProFrame:IsShown())
+    click(cancel)
+end
+print("Retail and Forever catalogue, visibility, wrapped rows, grid and HUD preview checks passed")

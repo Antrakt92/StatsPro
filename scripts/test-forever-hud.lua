@@ -1371,6 +1371,144 @@ if customColorKey then
     check(restored.r == 0.12 and restored.g == 0.34 and restored.b == 0.56,
         "custom Forever stat color survives reload")
 end
+-- First run previews role, layout and theme together. Use the actual controls:
+-- no SavedVariables writes while browsing, even on combat or a failed commit.
+do
+    local function openWelcome(forever, locale, classToken)
+        local client, subject, view = fixtures.loadStatsPro(locale or "enUS", {
+            forever = forever, statsProDB = {}, testWelcomeEnabled = true, unitClassToken = classToken,
+            unitGUID = function() return "Player-Welcome-Presets" end,
+            getSpecialization = function() return 1 end,
+            specID = 73, specName = "Protection", specRole = "TANK", primaryStat = 1,
+        })
+        client.__fireEvent("PLAYER_ENTERING_WORLD")
+        check(view.hudPresets.maybeShowWelcome(), "fresh welcome opens")
+        return client, subject, view, client.StatsProQuickSetupWelcome.statsProView
+    end
+    local function click(button)
+        check(button:IsEnabled() and button:IsVisible(), "welcome choice is interactive")
+        button.scripts.OnClick(button)
+    end
+    for _, forever in ipairs({ false, true }) do
+        local client, subject, view, ui = openWelcome(forever)
+        local frame = client.StatsProQuickSetupWelcome
+        local service, style = view.hudPresets, view.appearancePresets
+        local original = subject.presetRuntime.Clone(view.profileState().root)
+        local function unchanged()
+            return subject.presetRuntime.ValuesEqual(original, view.profileState().root)
+        end
+        check(ui.buttons.compact.statsProSelected and ui.mode.flat.statsProSelected
+            and ui.theme.default.statsProSelected, "fresh welcome reflects all three defaults")
+        click(ui.mode.split)
+        check(view.getDB("displayMode") == "split" and view.getDB("splitItemLevel")
+            and (forever or view.getDB("showItemLevel")), "Split gives Compact a second panel")
+        click(ui.theme.midnight)
+        click(ui.buttons.tank)
+        local midnight = style.definitions().midnight
+        check(ui.buttons.tank.statsProSelected and ui.mode.split.statsProSelected
+            and ui.theme.midnight.statsProSelected, "role preserves both pending choices")
+        check(view.getDB("showDefensive") and view.getDB("splitDurability")
+            and view.getDB("panelBackgroundAlpha") == midnight.panelBackgroundAlpha
+            and not style.state().active and unchanged(), "one preview changes HUD without saving")
+        click(ui.mode.sectioned)
+        check(view.getDB("displayMode") == "sectioned" and ui.theme.midnight.statsProSelected,
+            "changing mode preserves role and theme")
+        client.__fireEvent("PLAYER_REGEN_DISABLED")
+        check(not frame:IsShown() and not service.state().active and unchanged()
+            and view.getDB("displayMode") == "flat" and view.getDB("panelBackgroundAlpha") == 0,
+            "combat restores committed geometry and appearance without dismissing welcome")
+        client.__fireEvent("PLAYER_REGEN_ENABLED")
+        check(frame:IsShown() and ui.mode.flat.statsProSelected and ui.theme.default.statsProSelected,
+            "combat recovery drops every pending option")
+        style.setRuntimeFailureCount(1)
+        local ok, reason = service.startPreview("compact", { theme = "midnight" })
+        check(not ok and reason == "preview-failed" and not service.state().active and unchanged(),
+            "a rejected text style leaves neither a partial preview nor saved changes")
+        click(ui.theme.class)
+        click(ui.theme.default)
+        check(not service.state().active and unchanged(), "restoring the original theme ends preview")
+        click(ui.buttons.tank)
+        click(ui.theme.midnight)
+        click(ui.mode.split)
+        view.profileOps.setFailureStage("apply")
+        ok, reason = service.applyPreview()
+        check(not ok and reason == "apply-failed" and service.state().active and unchanged()
+            and view.getDB("panelBackgroundAlpha") == midnight.panelBackgroundAlpha,
+            "failed commit resumes all choices without a partial write")
+        view.profileOps.setFailureStage(nil)
+        click(ui.apply)
+        local saved = view.profileState().settings
+        check(not frame:IsShown() and service.state().welcomeSeen and saved.showDefensive
+            and saved.displayMode == "split" and saved.splitDurability and style.currentID() == "midnight",
+            "retry commits role, routing, palette and marker")
+        check(subject.presetRuntime.ValuesEqual(original.characters, view.profileState().root.characters)
+            and subject.presetRuntime.ValuesEqual(original.roleTemplates, view.profileState().root.roleTemplates),
+            "first run preserves player assignments")
+
+        client, subject, view, ui = openWelcome(forever)
+        click(ui.theme.midnight)
+        view.profileState().settings.appearancePresetID = "custom"
+        click(ui.mode.sectioned)
+        check(not view.hudPresets.state().active and view.getDB("displayMode") == "flat"
+            and view.profileState().settings.appearancePresetID == "custom",
+            "a stale theme marker cannot be silently adopted on the next choice")
+        click(ui.theme.class)
+        click(ui.mode.sectioned)
+        click(ui.cancel)
+        local tab = client.StatsProConfigFrame.tabContents[1].quickSetupView
+        check(view.hudPresets.state().active and tab.note:GetText():find("Class accent", 1, true)
+            and tab.note:GetText():find("Sectioned", 1, true), "Settings shows the full pending change")
+        click(tab.cancel)
+        check(not view.hudPresets.state().active and view.getDB("displayMode") == "flat"
+            and view.getDB("panelBackgroundAlpha") == 0, "Settings cancel restores all first-run choices")
+
+        client, subject, view, ui = openWelcome(forever)
+        local late, lateSubject, lateView, lateUI = openWelcome(forever, "enUS", "")
+        local classReady = false
+        late.UnitClass = function()
+            if classReady then return "Hunter", "HUNTER", 3 end
+            return nil, nil
+        end
+        click(lateUI.theme.class)
+        check(not lateView.hudPresets.state().active, "do not preview a placeholder class")
+        classReady = true
+        click(lateUI.theme.class)
+        click(lateUI.apply)
+        check(lateSubject.appearancePresets.CurrentID() == "class"
+            and lateView.profileState().settings.colors.rating.r == .71, "first-run class resolves at click")
+        local flag = view.profileState().settings.showMainStat
+        click(ui.theme.midnight)
+        click(ui.apply)
+        subject:OpenConfigMenu()
+        check(view.hudPresets.currentID() == "compact" and view.profileState().settings.showMainStat == flag,
+            "a theme-only welcome keeps the same role when opening Settings")
+
+        client, subject, view, ui = openWelcome(forever)
+        local custom = view.profileState().settings
+        custom.displayMode = "grid"
+        custom.showItemLevel = nil
+        local mainFlag = custom.showMainStat
+        click(ui.theme.midnight)
+        click(ui.apply)
+        local after = view.profileState().settings
+        check(after.displayMode == "grid" and after.showItemLevel == nil and after.showMainStat == mainFlag
+            and view.appearancePresets.currentID() == "midnight", "theme-only setup preserves custom layout and inherited flags")
+    end
+
+    for _, locale in ipairs({ "enUS", "ruRU", "deDE", "frFR", "itIT", "ptBR", "esES", "esMX",
+        "zhCN", "zhTW", "koKR" }) do
+        local _, _, _, ui = openWelcome(true, locale)
+        for _, row in ipairs({ ui.mode, ui.theme }) do
+            for _, button in pairs(row) do
+                local text = button.statsProText
+                check(text:GetText() ~= "" and text:GetStringWidth() <= text:GetWidth(),
+                    locale .. " first-run choice fits: " .. text:GetText())
+                check(button:GetHeight() >= 24 and button:GetWidth() >= 24, "welcome hit target")
+            end
+        end
+    end
+end
+
 -- Five cards must fit the standalone welcome and the expanded Settings body.
 local welcome = addon.hudPresets.BuildWelcome()
 local welcomeUI = welcome.statsProView

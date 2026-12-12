@@ -119,7 +119,7 @@ restores the usual Settings typography.
 
 Forever's starting rows follow your class. Hybrid classes can choose a role preset
 or select individual rows; presets do not infer your talent build. Applying a
-setup keeps your appearance and custom colors.
+role keeps your appearance and custom colors unless you also pick a theme.
 
 All five Forever presets include movement speed, durability and repair cost, with
 **Hide Zero** enabled. Compact, Caster and Healer include an adaptive
@@ -127,11 +127,15 @@ All five Forever presets include movement speed, durability and repair cost, wit
 on its own, it switches to the casting rate in combat and returns to the normal
 rate afterward.
 
-Click a setup to preview it before applying. Closing the first-login panel or
-pressing Escape keeps your current settings; it will not reopen at the next login.
-Quick Setup changes rows and layout while keeping your font, colors, scale and
-panel positions. It applies to the settings currently in use, including an active
-account-wide setup.
+On first login, try a role, a layout and a theme together. **Use this setup**
+saves all three choices to the active profile. Choosing **Split** with Retail
+**Compact** adds Item Level so the second panel has something to show.
+Close the window or press Escape to keep your current settings. The welcome
+window appears only once.
+
+Later, **Quick Setup** on the Stats tab changes rows and layout while keeping
+your font, colors, scale and panel positions. Changes apply to the active
+profile, including an account-wide setup.
 
 If an existing Forever profile shows only Stamina and you want the starter rows
 for your class, open **Quick Setup**, preview **Compact**, and choose
@@ -196,12 +200,13 @@ available rates in the same units as the HUD.
 - **Horizontal** places stats side by side and wraps them to fit the screen.
 - **Grid** pairs stats in two columns, falling back to one on narrow screens.
 
-In **Layout**, choose a mode from the menu or the icons beside it. Open
+In **Layout**, click one of the five layout tiles. Open
 **Add stats** to search and toggle rows. Drag a result to put it in a specific
 position. **+ Hidden** includes enabled stats that currently have no visible
 reading, so you can arrange them before they appear.
 
-Drag a row by its name or background. Hold **Ctrl** to select several rows or
+Drag a row by its name or background. The highlighted gap shows where it will
+land. Hold **Ctrl** to select several rows or
 **Shift** to select a range. In **Split**, drop the selection on the other panel
 to move it there. A dash in a category checkbox means its rows are split.
 Moving a row across groups in **Sectioned** changes the order of whole groups.
@@ -214,7 +219,12 @@ it. A change of form or combat state leaves the active profile intact.
 
 Use the alignment buttons above the columns and the gap sliders to tune spacing.
 In Flat, Sectioned and Split, drag a number sideways to adjust its position.
-Horizontal and Grid place cells automatically and show the result above the list.
+Horizontal and Grid place cells automatically.
+
+When there’s room beside Settings, **HUD Preview** shows your changes with
+your character’s current stats. In Layout, the HUD itself keeps your saved
+arrangement until you select **Apply**. The preview steps aside during combat.
+On narrow screens, Horizontal and Grid show a compact preview above the list.
 
 **Undo** reverses the last edit. **Reset Layout** clears custom placement,
 names and visibility rules. **Apply** saves the draft, including scale and
@@ -296,9 +306,10 @@ to compatible fonts for the selected language. Language applies to the whole
 account.
 
 Adjust fonts, colors and scale yourself, or expand **Appearance Presets** to
-compare sample HUDs. Try **Modern**, **Minimal**, **Glass**, **Class accent**
-or **Compact** alongside the original themes. Choose **Apply** to keep a
-theme or **Cancel preview** to return to your saved appearance.
+compare sample HUDs. Try **Studio** for soft labels and mint numbers,
+**Neon** for bright colors, or **Class accent** for numbers in your class
+color. Click a theme to preview it. **Apply** and **Cancel preview** stay
+at the bottom of the window as you scroll.
 
 Appearance themes change presentation while keeping your chosen stats, layout,
 scale and panel positions. They apply to the current character or Retail

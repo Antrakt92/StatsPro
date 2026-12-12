@@ -438,11 +438,15 @@ do
     product:OpenConfigMenu()
     local appearance = product.appearancePresets
     local sample = appearance.ui.buttons.class.statsProPresetPreview[1].value
+    assert(not appearance.StartPreview("class"), "do not save an unresolved placeholder palette")
     local blocked = false
     game.UnitClass = function()
         if blocked then error("temporarily blocked") end
         return "Hunter", "HUNTER", 3
     end
+    assert(appearance.StartPreview("class") and sample.textColor.r == .71)
+    assert(appearance.ApplyPreview())
+    assert(appearance.CurrentID() == "class", "a late identity resolves before the first class preview")
     appearance.RefreshUI()
     assert(sample.textColor.r == .71, "class accent recovers when the player identity arrives late")
     blocked = true

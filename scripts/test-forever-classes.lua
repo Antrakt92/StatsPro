@@ -129,7 +129,14 @@ for _, class in ipairs(classes) do
     checkCombatTick(restrictedBoost, "150%", "50%")
     runSpeed, inCombat = 7, false
     env.__fireEvent("PLAYER_REGEN_ENABLED")
-    for _, id in ipairs(test.hudPresets.order()) do
+    -- The starter is already Compact. Check that selecting it is a no-op,
+    -- then preview every role from a genuinely different state.
+    check(test.hudPresets.currentID() == "compact", class .. " starts in Compact")
+    local unchanged, reason = test.hudPresets.startPreview("compact")
+    check(not unchanged and reason == "no-change", class .. " recognizes the starter")
+    local roles = test.hudPresets.order()
+    for i = 1, #roles do
+        local id = roles[i % #roles + 1]
         check(test.hudPresets.startPreview(id), class .. " previews " .. id)
         check(test.hudPresets.applyPreview(), class .. " applies " .. id)
         check(test.hudPresets.currentID() == id, class .. " detects " .. id)

@@ -421,22 +421,33 @@ function addon.InstallLayoutModel(issecretvalue)
 
 end
 
+-- Mode and alignment strips use the same selected state. Reserve the solid
+-- action style for Apply.
+local function markChoice(button, selected, inactive)
+    local role = selected and "choice" or inactive or "quiet"
+    if button.statsProButtonRole == role then return false end
+    button.statsProButtonRole = role
+    addon.settingsDesign.RefreshShellButton(button)
+    return true
+end
+
 -- The editor shares the runtime model and renderer supplied by StatsPro.lua.
 function addon.InstallLayoutEditor(runtime)
     local cached, mainPanel, defensivePanel = runtime.cached, runtime.mainPanel, runtime.defensivePanel
     local L, GetDB, PrintMsg = runtime.L, runtime.GetDB, runtime.PrintMsg
     local SAFE_NUM, issecretvalue, MeasuredOrCached = runtime.SAFE_NUM, runtime.issecretvalue, runtime.MeasuredOrCached
     local RegisterConfigFont, NormalizeLabelStyle = runtime.RegisterConfigFont, runtime.NormalizeLabelStyle
-    local CursorSection, PushLocalizedLabel, PushRefresher = runtime.CursorSection, runtime.PushLocalizedLabel, runtime.PushRefresher
+    local PushLocalizedLabel, PushRefresher = runtime.PushLocalizedLabel, runtime.PushRefresher
     local BuildRenderBlocks, NewRenderBucket, RenderBucket = runtime.BuildRenderBlocks, runtime.NewRenderBucket, runtime.RenderBucket
     local ApplyDraftSettings, WithDraft = runtime.ApplyDraftSettings, runtime.WithDraft
 
+    local toolbarHeight, spacingPad = 28, 6
     -- Side-by-side controls use individual rows so long captions and their values
     -- remain aligned independently of the live HUD's multiline rendering.
     function addon.hudLayout.BuildRowBoard(editor, width, wheel, point, writable, actions)
-        local model = addon.hudLayout
+        local model, style = addon.hudLayout, addon.settingsDesign
         local board = CreateFrame("Frame", "StatsProSplitBoard", editor)
-        board:SetPoint("TOPLEFT", editor, "TOPLEFT", 0, -75)
+        board:SetPoint("TOPLEFT", editor, "TOPLEFT", 0, -toolbarHeight)
         wheel(board)
         local half = math.floor((width - 14) / 2)
         local rowHeight, top = 23, 24
@@ -469,25 +480,69 @@ function addon.InstallLayoutEditor(runtime)
         -- A mouse hook on a full-board frame can make the decorative layer
         -- intercept the cells. Keep the insertion line a mouse-transparent region.
         local marker = board:CreateTexture(nil, "OVERLAY")
-        marker:SetColorTexture(0.61, 0.84, 1, 0.95)
+        style.SetTextureSurfaceColor(marker, "accent")
         marker:SetHeight(2)
         marker:Hide()
-        local function previewRow(panel, row, shift, alpha)
-            row:SetAlpha(alpha)
-            if (row.previewShift or 0) == shift then return end
-            row.previewShift = shift
+        local snapCell, snapGuide = board:CreateTexture(nil, "OVERLAY"), board:CreateTexture(nil, "OVERLAY")
+        board.snapCell, board.snapGuide = snapCell, snapGuide
+        style.SetTextureSurfaceColor(snapCell, "accentMuted")
+        style.SetTextureSurfaceColor(snapGuide, "accent")
+        local function hideSnap()
+            snapCell:Hide()
+            snapGuide:Hide()
+        end
+        hideSnap()
+        local function showSnap(panel, left, y, span, align)
+            -- Follow the resolved aligned edge, even if an adjacent label
+            -- stopped the value short of the cursor.
+            local edge = left + model.AlignOffset(align, span)
+            snapCell:ClearAllPoints()
+            snapCell:SetPoint("TOPLEFT", board, "TOPLEFT", panel.x + left, -y)
+            snapCell:SetSize(span, rowHeight)
+            snapCell:Show()
+            snapGuide:ClearAllPoints()
+            snapGuide:SetPoint("TOPLEFT", board, "TOPLEFT", panel.x + edge, -top)
+            snapGuide:SetSize(1, (#panel.rows - 1) * panel.pitch + rowHeight)
+            snapGuide:Show()
+        end
+
+        -- Hit testing and the drop always use the final slot. Only the
+        -- neighboring rows ease into place, with no timer after release.
+        local function positionRow(row, shift)
+            if (row.renderShift or 0) == shift then return end
+            row.renderShift = shift
             row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -row.boardTop - shift)
+            row:SetPoint("TOPLEFT", row:GetParent(), "TOPLEFT", 0, -row.boardTop - shift)
             for _, handle in pairs(row.handles) do
                 if handle:IsShown() then placeCell(handle, handle.cellX, handle.cellY + shift) end
             end
+        end
+        local function previewRow(row, shift, alpha, motion)
+            row:SetAlpha(alpha)
+            row.previewShift = shift
+            local current = row.renderShift or 0
+            if motion and alpha == 1 and current ~= shift then
+                motion[row] = current
+            else
+                positionRow(row, shift)
+            end
+        end
+        local function advanceRows(elapsed)
+            local motion = gesture.motion
+            if not motion or not elapsed then return end
+            gesture.elapsed = gesture.elapsed + elapsed
+            local t = math.min(1, gesture.elapsed / 0.09)
+            for row, from in pairs(motion) do
+                positionRow(row, row.previewShift + (from - row.previewShift) * (1 - t)^3)
+            end
+            if t == 1 then gesture.motion = nil end
         end
 
         local function clearDrag()
             if gesture then
                 for _, panel in ipairs(panels) do
                     for _, row in ipairs(panel.pool) do
-                        previewRow(panel, row, 0, 1)
+                        previewRow(row, 0, 1)
                     end
                 end
             end
@@ -496,6 +551,7 @@ function addon.InstallLayoutEditor(runtime)
             if movingCell then placeText(movingCell.handle, 0, 0) end
             movingCell = nil
             board:SetScript("OnUpdate", nil)
+            hideSnap()
             marker:Hide()
         end
         local function closeName()
@@ -511,6 +567,7 @@ function addon.InstallLayoutEditor(runtime)
         end
         board:SetScript("OnHide", board.CancelDrag)
         function board.IsDragging() return gesture ~= nil or movingCell ~= nil end
+        function board.NumericColumn(side) return panels[side].numericColumn end
         function board.AlignmentGeometry(side)
             local panel = panels[side]
             return panel.x, panel.width, panel.columnCenters
@@ -590,6 +647,7 @@ function addon.InstallLayoutEditor(runtime)
             local source = gesture
             if source.preview == plan and source.drawn then return end
             source.preview, source.drawn = plan, true
+            source.motion, source.elapsed = {}, 0
             for _, ghost in ipairs(ghosts) do ghost:Hide() end
             source.ghostCount = 0
             marker:Hide()
@@ -615,7 +673,7 @@ function addon.InstallLayoutEditor(runtime)
                     local row = panel.pool[index]
                     if side == source.side and removed[item.id] then
                         skip = skip + 1
-                        previewRow(panel, row, 0, target and 0 or 0.32)
+                        previewRow(row, 0, target and 0 or 0.32)
                         source.ghostCount = source.ghostCount + 1
                         local ghost = createGhost(source.ghostCount, row)
                         ghost.offset = (index - source.index) * panel.pitch
@@ -632,7 +690,7 @@ function addon.InstallLayoutEditor(runtime)
                             if slot < 1 or slot > capacity then alpha = 0
                             else shift = (slot - index) * panel.pitch end
                         end
-                        previewRow(panel, row, shift, alpha)
+                        previewRow(row, shift, alpha, source.motion)
                     end
                 end
             end
@@ -642,19 +700,17 @@ function addon.InstallLayoutEditor(runtime)
             local x, y = point(elapsed, board)
             local targetSide, _, _, plan = destination(x, y)
             previewDrop(targetSide, plan)
+            advanceRows(elapsed)
             local source, slot = panels[gesture.side], panels[targetSide]
             for i = 1, gesture.ghostCount do
                 local ghost = ghosts[i]
-                if x and (not ghost.slot or ghost.slot + rowHeight <= board:GetHeight()) then
+                local offset = ghost.slot or (y and (y - gesture.grabY + ghost.offset))
+                if x and offset >= top and offset + rowHeight <= board:GetHeight() then
                     local left = source.x + (board.split and x - gesture.x or 0)
                     left = math.max(0, math.min(board:GetWidth() - source.width, left))
-                    local aligned = slot and ghost.slot + rowHeight <= board:GetHeight()
-                    local offset = ghost.slot or (y - gesture.grabY + ghost.offset)
                     ghost:ClearAllPoints()
                     ghost:SetPoint("TOPLEFT", board, "TOPLEFT", slot and slot.x or left, -offset)
                     ghost.background:SetWidth(slot and slot.width or source.width)
-                    ghost.background:SetColorTexture(0.13, 0.26, 0.39, aligned and 0.97 or 0.64)
-                    if aligned then ghost.edge:Show() else ghost.edge:Hide() end
                     ghost:Show()
                     ghost:EnableMouse(false)
                 else
@@ -681,12 +737,30 @@ function addon.InstallLayoutEditor(runtime)
                 rowGhost:SetFrameLevel(board:GetFrameLevel() + 5)
                 rowGhost.background = rowGhost:CreateTexture(nil, "BACKGROUND")
                 rowGhost.background:SetPoint("TOPLEFT")
+                style.SetTextureSurfaceColor(rowGhost.background, "raised", 1)
+                rowGhost.tint = rowGhost:CreateTexture(nil, "ARTWORK")
+                rowGhost.tint:SetAllPoints(rowGhost.background)
+                style.SetTextureSurfaceColor(rowGhost.tint, "selected")
                 rowGhost.edge = rowGhost:CreateTexture(nil, "OVERLAY")
                 rowGhost.edge:SetPoint("TOPLEFT", rowGhost.background, "TOPLEFT")
                 rowGhost.edge:SetPoint("TOPRIGHT", rowGhost.background, "TOPRIGHT")
-                rowGhost.edge:SetHeight(2)
-                rowGhost.edge:SetColorTexture(0.61, 0.84, 1, 1)
+                rowGhost.edge:SetHeight(1)
+                style.SetTextureSurfaceColor(rowGhost.edge, "accent")
+                rowGhost.base = rowGhost:CreateTexture(nil, "OVERLAY")
+                rowGhost.base:SetPoint("BOTTOMLEFT", rowGhost.background, "BOTTOMLEFT")
+                rowGhost.base:SetPoint("BOTTOMRIGHT", rowGhost.background, "BOTTOMRIGHT")
+                rowGhost.base:SetHeight(1)
+                style.SetTextureSurfaceColor(rowGhost.base, "accent")
+                rowGhost.spine = rowGhost:CreateTexture(nil, "OVERLAY")
+                rowGhost.spine:SetPoint("TOPLEFT")
+                rowGhost.spine:SetSize(3, rowHeight)
+                style.SetTextureSurfaceColor(rowGhost.spine, "accent")
+                rowGhost.outline = { rowGhost.edge, rowGhost.base, rowGhost.spine, rowGhost.tint }
                 rowGhost.labels = { l = text(rowGhost, "LEFT"), r = text(rowGhost, "LEFT"), v = text(rowGhost, "LEFT") }
+            end
+            rowGhost:SetAlpha(gesture.preview and 1 or 0.65)
+            for _, edge in ipairs(rowGhost.outline) do
+                if gesture.preview then edge:Show() else edge:Hide() end
             end
             rowGhost.background:SetSize(row:GetWidth(), rowHeight)
             for key, label in pairs(rowGhost.labels) do
@@ -752,6 +826,32 @@ function addon.InstallLayoutEditor(runtime)
             input:HighlightText()
         end
 
+        -- The row and its independently positioned buttons share one hover
+        -- surface. Crossing a column boundary must not flash the whole row.
+        local function fadeHover(row, elapsed)
+            local delta = math.min(1, elapsed / 0.075)
+            local current = row.hover:GetAlpha()
+            local alpha = row.hovered and math.min(1, current + delta) or math.max(0, current - delta)
+            row.hover:SetAlpha(alpha)
+            if alpha == 1 or alpha == 0 then row:SetScript("OnUpdate", nil) end
+        end
+        local function clearHover(row)
+            row.hovered = false
+            row.hover:SetAlpha(0)
+            row:SetScript("OnUpdate", nil)
+        end
+        local function hoverTarget(button, row)
+            button:SetScript("OnEnter", function()
+                if board.IsDragging() then return end
+                row.hovered = true
+                row:SetScript("OnUpdate", fadeHover)
+            end)
+            button:SetScript("OnLeave", function()
+                if not row.hovered then return end
+                row.hovered = false
+                row:SetScript("OnUpdate", fadeHover)
+            end)
+        end
         local function newCell(panel, side, row, region, key)
             local handle = CreateFrame("Button", row:GetName() .. key:upper(), panel)
             handle:SetFrameLevel(row:GetFrameLevel() + 1)
@@ -760,8 +860,7 @@ function addon.InstallLayoutEditor(runtime)
             placeText(handle, 0, 0)
             handle:RegisterForDrag("LeftButton")
             wheel(handle)
-            handle:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
-            handle:GetHighlightTexture():SetVertexColor(0.25, 0.46, 0.65, 0.24)
+            hoverTarget(handle, row)
             local function click()
                 if not writable() or not row.rowID or not actions.select(side, row.rowID, key) then
                     lastClick = nil
@@ -791,6 +890,7 @@ function addon.InstallLayoutEditor(runtime)
                 lastClick = nil
                 movingCell = { handle = handle, id = row.rowID, x = pressed[3], y = pressed[4],
                     offset = handle.box and handle.box.dx or 0 }
+                clearHover(row)
                 pressed = nil
             end
             local function update(_, elapsed)
@@ -817,6 +917,7 @@ function addon.InstallLayoutEditor(runtime)
                 local target = x and x >= panel.x and x <= panel.x + panel.width and math.floor((y - top) / panel.pitch) + 1
                 if moved.reorder == nil or not panel.rows[target] then
                     moved.target, moved.snap = nil, nil
+                    hideSnap()
                     placeText(handle, 0, 0)
                     return
                 end
@@ -831,10 +932,12 @@ function addon.InstallLayoutEditor(runtime)
                 if applied then
                     local fit, origin = projection(panel, geometry)
                     local nextX = origin + (placed.x + placed.hitOffset) * fit
-                    local widthChange = math.max(1, placed.hitWidth * fit) - handle:GetWidth()
-                    nextX = nextX + model.AlignOffset(placed.spec.align, widthChange)
-                    placeText(handle, nextX - handle.cellX, top + (target - 1) * panel.pitch - handle.cellY)
+                    local nextY, span = top + (target - 1) * panel.pitch, math.max(1, placed.hitWidth * fit)
+                    showSnap(panel, nextX, nextY, span, placed.spec.align)
+                    nextX = nextX + model.AlignOffset(placed.spec.align, span - handle:GetWidth())
+                    placeText(handle, nextX - handle.cellX, nextY - handle.cellY)
                 else
+                    hideSnap()
                     placeText(handle, 0, 0)
                 end
             end
@@ -881,15 +984,18 @@ function addon.InstallLayoutEditor(runtime)
             wheel(row)
             local backdrop = row:CreateTexture(nil, "BACKGROUND")
             backdrop:SetAllPoints(row)
-            backdrop:SetColorTexture(0.12, 0.18, 0.25, index % 2 == 0 and 0.54 or 0.38)
-            row:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
-            local hover = row:GetHighlightTexture()
-            hover:SetVertexColor(0.25, 0.46, 0.65, 0.24)
+            style.SetTextureSurfaceColor(backdrop, "raised", index % 2 == 0 and 0.68 or 0.43)
+            row.hover = row:CreateTexture(nil, "ARTWORK")
+            row.hover:SetAllPoints(row)
+            style.SetTextureSurfaceColor(row.hover, "rowHover")
+            clearHover(row)
+            hoverTarget(row, row)
+            row:SetScript("OnHide", clearHover)
             local divider = row:CreateTexture(nil, "ARTWORK")
             divider:SetPoint("TOPLEFT")
             divider:SetPoint("TOPRIGHT")
             divider:SetHeight(1)
-            divider:SetColorTexture(0.35, 0.53, 0.7, 0.8)
+            style.SetTextureSurfaceColor(divider, "separator")
             row.divider = divider
             row.label, row.rating, row.value = text(row, "LEFT"), text(row, "RIGHT"), text(row, "RIGHT")
             row.handles = {
@@ -899,18 +1005,30 @@ function addon.InstallLayoutEditor(runtime)
             }
             local selected = row:CreateTexture(nil, "ARTWORK")
             selected:SetAllPoints(row)
-            selected:SetColorTexture(0.24, 0.49, 0.69, 0.28)
+            style.SetTextureSurfaceColor(selected, "selected")
             selected:Hide()
             row.selection = selected
-            local grip = row:CreateTexture(nil, "ARTWORK")
-            grip:SetPoint("LEFT", row, "LEFT", 5, 0)
-            grip:SetSize(2, 9)
-            grip:SetColorTexture(0.35, 0.53, 0.7, 0.6)
+            row.indicator = row:CreateTexture(nil, "ARTWORK")
+            row.indicator:SetPoint("LEFT")
+            row.indicator:SetSize(2, rowHeight - 2)
+            style.SetTextureSurfaceColor(row.indicator, "accent")
+            row.numericFocus = row:CreateTexture(nil, "ARTWORK")
+            row.numericFocus:SetHeight(1)
+            style.SetTextureSurfaceColor(row.numericFocus, "accent")
+            for dx = 4, 7, 3 do
+                for dy = -4, 4, 4 do
+                    local dot = row:CreateTexture(nil, "ARTWORK")
+                    dot:SetPoint("LEFT", row, "LEFT", dx, dy)
+                    dot:SetSize(2, 2)
+                    style.SetTextureSurfaceColor(dot, "textMuted", 0.85)
+                end
+            end
             row:SetScript("OnClick", function(self)
                 if writable() and self.rowID then actions.select(side, self.rowID, "l") end
             end)
             local function start()
                 if not writable() or not pressed or not pressed[3] or pressed[1] ~= row or pressed[2] ~= row.rowID then return end
+                clearHover(row)
                 beginRow(row, side, pressed[3], pressed[4])
                 pressed = nil
                 board:SetScript("OnUpdate", drawDrop)
@@ -986,8 +1104,7 @@ function addon.InstallLayoutEditor(runtime)
                 panel.empty:SetPoint("TOPLEFT", 5, -top - 4)
                 if visible then panel:Show() else panel:Hide() end
                 if split then panel.titleButton:Show() else panel.titleButton:Hide() end
-                panel.title:SetTextColor(0.55, 0.72, 0.86, 1)
-                if side == activePanel then panel.title:SetTextColor(0.94, 0.97, 1, 1) end
+                style.SetRegionColor(panel.title, side == activePanel and "accent" or "textSecondary")
                 if #panel.rows ~= #rows then changed = true end
                 for index, row in ipairs(rows) do
                     if not panel.rows[index] or panel.rows[index].id ~= row.id then changed = true; break end
@@ -1015,7 +1132,7 @@ function addon.InstallLayoutEditor(runtime)
                     local rowY = top + (index - 1) * panel.pitch
                     if row.boardTop ~= rowY then
                         row:ClearAllPoints()
-                        row:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -rowY - (row.previewShift or 0))
+                        row:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -rowY - (row.renderShift or 0))
                         row.boardTop = rowY
                     end
                     if index > 1 and rows[index - 1].block.sectionKey ~= b.sectionKey then
@@ -1040,7 +1157,13 @@ function addon.InstallLayoutEditor(runtime)
                     end
                     row.editName = item.customName or (not issecretvalue(label) and label
                         :gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub(":$", "") or L(model.ids[item.id]))
-                    if panel.selected and panel.selected[item.id] then row.selection:Show() else row.selection:Hide() end
+                    if panel.selected and panel.selected[item.id] then
+                        row.selection:Show()
+                        row.indicator:Show()
+                    else
+                        row.selection:Hide()
+                        row.indicator:Hide()
+                    end
                     row:Show()
                 end
                 local hideLabels = NormalizeLabelStyle(cached.labelStyle) == "hidden"
@@ -1053,6 +1176,9 @@ function addon.InstallLayoutEditor(runtime)
                 panel.left = left
                 local offset
                 panel.fit, offset = projection(panel, geometry)
+                -- Resolve against this draft while its visibility settings are in scope.
+                -- Only a selected cell still present in the projection can override it.
+                panel.numericColumn = (cached.showPercentage or ratingPayloadIsValue) and "v" or "r"
                 panel.columnCenters = {}
                 for index, spec in ipairs(geometry and geometry.columns or {}) do
                     if spec.width > 0 then
@@ -1067,6 +1193,7 @@ function addon.InstallLayoutEditor(runtime)
                     elseif row:GetWidth() ~= panelWidth then
                         row:SetWidth(panelWidth)
                     end
+                    row.numericFocus:Hide()
                     for key, handle in pairs(row.handles) do
                         local boxes = item and positions and positions[item.id]
                         local box = boxes and boxes[key]
@@ -1083,7 +1210,15 @@ function addon.InstallLayoutEditor(runtime)
                             handle:SetSize(span, rowHeight)
                             handle.text:SetJustifyH(box and box.spec.align or "LEFT")
                             handle.text:SetJustifyV("MIDDLE")
-                            placeCell(handle, x, y + (row.previewShift or 0))
+                            placeCell(handle, x, y + (row.renderShift or 0))
+                            if key ~= "l" and selectedCell and selectedCell.panel == side
+                                and selectedCell.id == item.id and selectedCell.key == key then
+                                panel.numericColumn = key
+                                row.numericFocus:ClearAllPoints()
+                                row.numericFocus:SetPoint("BOTTOMLEFT", handle, "BOTTOMLEFT", 0, 1)
+                                row.numericFocus:SetPoint("BOTTOMRIGHT", handle, "BOTTOMRIGHT", 0, 1)
+                                row.numericFocus:Show()
+                            end
                             handle.text:Show()
                             handle:Show()
                         end
@@ -1102,8 +1237,6 @@ function addon.InstallLayoutEditor(runtime)
 
     function addon.hudLayout.BuildEditor(context, cursor)
         local model, style = addon.hudLayout, addon.settingsDesign
-        CursorSection(cursor, "HUD Layout Editor")
-        cursor.y = cursor.y + 4
         local editor = CreateFrame("Frame", "StatsProLayoutEditor", context.layoutEditorParent)
         local width = context.scrollChildWidth - 2 * cursor.padX
         editor:SetSize(width, 120)
@@ -1143,7 +1276,6 @@ function addon.InstallLayoutEditor(runtime)
         end
         local spacing = CreateFrame("Frame", nil, editor)
         spacing:SetSize(width, 45)
-        spacing:SetPoint("TOPLEFT", editor, "TOPLEFT")
 
         local function encode()
             if not keepSide and routing.displayMode ~= "split" then return model.Encode(layouts[1]) end
@@ -1355,7 +1487,7 @@ function addon.InstallLayoutEditor(runtime)
             return x, y
         end
 
-        local function styleMeasurement(preview, source)
+        function model.StyleMeasurement(preview, source)
             if source.appliedFont and (preview.appliedFont ~= source.appliedFont
                 or preview.appliedSize ~= source.appliedSize or preview.appliedFontFlags ~= source.appliedFontFlags) then
                 local applied = true
@@ -1366,9 +1498,14 @@ function addon.InstallLayoutEditor(runtime)
                 if applied then
                     preview.appliedFont, preview.appliedSize, preview.appliedFontFlags =
                         source.appliedFont, source.appliedSize, source.appliedFontFlags
-                    preview.cachedLabelW, preview.cachedRatingW, preview.cachedValueW = nil, nil, nil
-                    preview.cachedLabelH, preview.cachedRatingH, preview.cachedValueH = nil, nil, nil
+                else
+                    preview.appliedFont = nil
                 end
+                preview.cachedLabelW, preview.cachedRatingW, preview.cachedValueW = nil, nil, nil
+                preview.cachedLabelH, preview.cachedRatingH, preview.cachedValueH = nil, nil, nil
+                preview.cachedRepairW, preview.cachedRepairLabelW = nil, nil
+                preview.cachedRepairH, preview.cachedRepairLabelH = nil, nil
+                preview.heightDirty = true
             end
             preview:ApplyTextAlpha(cached.textAlpha or 1)
             preview.backgroundTexture:SetColorTexture(0, 0, 0, cached.panelBackgroundAlpha or 0)
@@ -1380,7 +1517,7 @@ function addon.InstallLayoutEditor(runtime)
                 surface = model.NewGridMeasurement(editor, "StatsProLayoutMeasure" .. panel)
                 measurements[panel] = surface
             end
-            styleMeasurement(surface, panel == 2 and defensivePanel or mainPanel)
+            model.StyleMeasurement(surface, panel == 2 and defensivePanel or mainPanel)
             local layout = previewLayout or layouts[panel]
             if model.IsFlow(routing.displayMode) and next(layout.cells) then
                 layout = addon.profileRuntime.ShallowCopy(layout)
@@ -1683,39 +1820,68 @@ function addon.InstallLayoutEditor(runtime)
             return button
         end
 
-        local function numericColumn()
-            if not addon.forever.enabled and routing.showRating ~= routing.showPercentage then
-                return routing.showRating and "r" or "v"
+        local alignmentButtons = {}
+        for side, suffix in ipairs({ "", "Side" }) do
+            local controls = {}
+            alignmentButtons[side] = controls
+            for group, prefix in ipairs({ "align", "alignValue" }) do
+                for index, label in ipairs({ "Left", "Center", "Right" }) do
+                    local direction = label:upper()
+                    local function column() return group == 1 and "l" or board.NumericColumn(side) end
+                    local button = action(prefix .. suffix .. label, nil, editor, 0, 0, 24, function()
+                            local before = snapshot()
+                            if activePanel ~= side then activePanel, selectedCell = side, nil end
+                            layouts[side][model.alignmentField[column()]] = direction
+                            remember(before)
+                        end)
+                    button.layoutIcon = {}
+                    for line, size in ipairs({ 14, 8, 12 }) do
+                        local bar = button:CreateTexture(nil, "OVERLAY")
+                        button.layoutIcon[line] = bar
+                        bar:SetSize(size, 1)
+                        local offset = direction == "LEFT" and (size - 14) / 2
+                            or (direction == "RIGHT" and (14 - size) / 2 or 0)
+                        bar:SetPoint("CENTER", button, "CENTER", offset, 6 - line * 3)
+                    end
+                    style.AttachTooltip(button, function()
+                        local key = column()
+                        return string.format(L("Align: %s"), L(key == "l" and "Stats" or (key == "r" and "Rating" or "Values"))), L(label)
+                    end)
+                    controls[#controls + 1] = { button = button, direction = direction, column = column,
+                        group = group, index = index }
+                end
             end
-            if selectedCell and selectedCell.key == "r" then return "r" end
-            if selectedCell and selectedCell.key == "v" then return "v" end
-            return cached.showPercentage and "v" or model.RatingPayloadColumn()
         end
 
-        local alignmentButtons = {}
-        for group, prefix in ipairs({ "align", "alignValue" }) do
-            for index, label in ipairs({ "Left", "Center", "Right" }) do
-                local direction = label:upper()
-                local function column() return group == 1 and "l" or numericColumn() end
-                local button = action(prefix .. label, nil, editor, 0, -48, 24, function()
-                        local before = snapshot()
-                        layouts[activePanel][model.alignmentField[column()]] = direction
-                        remember(before)
-                    end)
-                for line, size in ipairs({ 14, 8, 12 }) do
-                    local bar = button:CreateTexture(nil, "OVERLAY")
-                    bar:SetSize(size, 1)
-                    local offset = direction == "LEFT" and (size - 14) / 2
-                        or (direction == "RIGHT" and (14 - size) / 2 or 0)
-                    bar:SetPoint("CENTER", button, "CENTER", offset, 6 - line * 3)
-                    bar:SetColorTexture(0.82, 0.9, 1, 1)
+        -- Keep each panel's toolbar above its own columns, even when selection moves.
+        local function updateAlignment(side, visible)
+            local controls = alignmentButtons[side]
+            if not visible then
+                for _, entry in ipairs(controls) do
+                    if entry.button:IsShown() then entry.button:Hide() end
                 end
-                style.AttachTooltip(button, function()
-                    local key = column()
-                    return string.format(L("Align: %s"), L(key == "l" and "Stats" or (key == "r" and "Rating" or "Values"))), L(label)
-                end)
-                alignmentButtons[#alignmentButtons + 1] = { button = button, direction = direction, column = column,
-                    group = group, index = index }
+                return
+            end
+            local panelX, panelWidth, centers = board.AlignmentGeometry(side)
+            local labelCenter = centers.l or panelWidth * 0.30
+            local valueCenter = centers[board.NumericColumn(side)] or panelWidth * 0.80
+            local groupWidth = 76
+            local labelX = math.max(0, math.min(panelWidth - 2 * groupWidth - 4, labelCenter - groupWidth / 2))
+            local valueX = math.max(labelX + groupWidth + 4, math.min(panelWidth - groupWidth, valueCenter - groupWidth / 2))
+            for _, entry in ipairs(controls) do
+                local button = entry.button
+                if not button:IsShown() then button:Show() end
+                local alignment = model.ColumnAlignment(layouts[side], entry.column())
+                local x = panelX + (entry.group == 1 and labelX or valueX) + (entry.index - 1) * 26
+                if button.alignmentX ~= x then
+                    button.alignmentX = x
+                    button:ClearAllPoints()
+                    button:SetPoint("TOPLEFT", editor, "TOPLEFT", x, 0)
+                end
+                local on = alignment == entry.direction
+                if markChoice(button, on) then
+                    for _, line in ipairs(button.layoutIcon) do line:SetHeight(on and 2 or 1) end
+                end
             end
         end
 
@@ -1891,6 +2057,7 @@ function addon.InstallLayoutEditor(runtime)
             move = moveRow, moveCell = moveCell, select = selectCell, rename = rename,
             measure = measure, selectPanel = selectPanel,
         })
+        spacing:SetPoint("TOPLEFT", board, "BOTTOMLEFT", 0, -spacingPad)
         refresh = function(nextBlocks)
             if not editor:IsVisible() then return end
             syncOwner()
@@ -1903,6 +2070,7 @@ function addon.InstallLayoutEditor(runtime)
                     break
                 end
             end
+            if model.PreviewDraft then model.PreviewDraft(sample, routing, layouts) end
             if includeHidden or sample ~= blocks then sample = withHidden(sample) end
             local mode = routing.displayMode or "flat"
             local split = mode == "split"
@@ -1922,26 +2090,10 @@ function addon.InstallLayoutEditor(runtime)
                 return board.Refresh(visibleRows[1], visibleRows[2], layouts[1], layouts[2],
                     split, model.GroupsRows(mode, routing), selectedCell, activePanel, model.IsFlow(mode))
             end)
-            local editorHeight = 75 + height
+            local editorHeight = toolbarHeight + height + spacingPad + spacing:GetHeight()
             if editor:GetHeight() ~= editorHeight then editor:SetHeight(editorHeight) end
-            local panelX, panelWidth, centers = board.AlignmentGeometry(activePanel)
-            local labelCenter = centers.l or panelWidth * 0.30
-            local valueCenter = centers[numericColumn()] or panelWidth * 0.80
-            local groupWidth = 76
-            local labelX = math.max(0, math.min(panelWidth - 2 * groupWidth - 4, labelCenter - groupWidth / 2))
-            local valueX = math.max(labelX + groupWidth + 4, math.min(panelWidth - groupWidth, valueCenter - groupWidth / 2))
-            for _, entry in ipairs(alignmentButtons) do
-                local button = entry.button
-                local alignment = model.ColumnAlignment(layouts[activePanel], entry.column())
-                local x = panelX + (entry.group == 1 and labelX or valueX) + (entry.index - 1) * 26
-                if button.alignmentX ~= x then
-                    button.alignmentX = x
-                    button:ClearAllPoints()
-                    button:SetPoint("TOPLEFT", editor, "TOPLEFT", x, -48)
-                end
-                button.statsProButtonRole = alignment == entry.direction and "primary" or "field"
-                style.RefreshShellButton(button)
-            end
+            updateAlignment(1, true)
+            updateAlignment(2, split)
             for _, sync in pairs(sliders) do sync() end
             local canUndo = #history > 0
             local dirty = encode() ~= baseline or routingChanged()
@@ -2159,14 +2311,14 @@ function addon.InstallWorkspace(runtime)
         local preview, source
         return function(mode, top)
             local rows, layout, routing = route:FlowRows()
-            if not model.IsFlow(mode) or #rows == 0 then
+            if not model.IsFlow(mode) or #rows == 0 or model.useDock then
                 if preview then preview.frame:Hide() end
                 return 0
             end
             if not preview then
                 source = runtime.panel
                 preview = model.NewGridMeasurement(parent, "StatsProLayoutProjection")
-                preview.backgroundTexture:SetColorTexture(0.06, 0.11, 0.16, 0.85)
+                addon.settingsDesign.SetTextureSurfaceColor(preview.backgroundTexture, "raised", 0.85)
             end
             preview.previewLayout = layout
             preview.appliedFont, preview.appliedSize, preview.appliedFontFlags =
@@ -2245,18 +2397,17 @@ function addon.InstallCatalogue(runtime)
         control:SetSize(w, h)
         return control
     end
-    local function mark(buttonFrame, on)
-        buttonFrame.statsProButtonRole = on and "primary" or "field"
-        style.RefreshShellButton(buttonFrame)
-    end
     local function statName(route, id)
         local main = id == "showMainStat" and ui.StatSearchMain()
         return route:CustomName(id) or L(main and main.label or model.ids[id])
     end
+    local modeHeight, actionHeight = 42, 25
+    local actionTop = modeHeight + 6
+    local listTop = actionTop + actionHeight + 8
     local function buildList(parent, route, width)
         local list = CreateFrame("Frame", "StatsProLayoutCatalog", parent)
         list:SetSize(width, 112)
-        list:SetPoint("TOPLEFT", 0, -66)
+        list:SetPoint("TOPLEFT", 0, -listTop)
         list:Hide()
         local search = CreateFrame("Frame", nil, list)
         search:SetSize(width - 234, 24)
@@ -2302,7 +2453,7 @@ function addon.InstallCatalogue(runtime)
         local function refresh()
             if not list:IsShown() or dragging then return end
             hidden:SetText((route:IncludeHidden() and "– " or "+ ") .. L("Hidden"))
-            mark(hidden, route:IncludeHidden())
+            markChoice(hidden, route:IncludeHidden(), "field")
             local raw = input:GetText()
             if not addon.dbRuntime.IsCleanType(raw, "string") then return end
             local query = ui.StatsSearchKey(raw)
@@ -2336,8 +2487,8 @@ function addon.InstallCatalogue(runtime)
                 if id then
                     tile:Show()
                     local on = enabled(route, id)
-                    tile:SetText((on and "|cff72cafc–|r  " or "+  ") .. statName(route, id))
-                    mark(tile, on)
+                    tile:SetText((on and "–  " or "+  ") .. statName(route, id))
+                    markChoice(tile, on)
                 else tile:Hide() end
             end
         end
@@ -2398,26 +2549,30 @@ function addon.InstallCatalogue(runtime)
             if mode == "grid" then return L("Two columns") end
             return L("One panel")
         end
+        local modePitch = (width + 4) / #modes
         for index, option in ipairs(modes) do
-            local icon = button(setup, "Mode" .. index, width - 146 + (index - 1) * 30, -3, 27, 24)
+            local icon = button(setup, "Mode" .. index, (index - 1) * modePitch, 0, modePitch - 4, modeHeight)
             icons[option.value] = icon
-            ui.dropdownMenu.ShowLayoutIcon(icon, option.value, true)
+            ui.dropdownMenu.ShowLayoutIcon(icon, option.value)
+            icon.statsProText:ClearAllPoints()
+            icon.statsProText:SetPoint("CENTER", icon, "TOP", 0, -31)
+            icon.statsProText:SetWidth(modePitch - 10)
             icon:SetScript("OnClick", function() route:Set("displayMode", option.value) end)
             style.RegisterMutationControl(icon)
             style.AttachTooltip(icon, function() return style.DisabledControlTooltip(icon) or L(option.label), modeText(option.value) end)
         end
         local projection = model.FlowProjection(setup, route, width)
         local list, refreshList = buildList(setup, route, width)
-        local add = button(setup, "Add", 0, -33, 118, 25, "button")
+        local add = button(setup, "Add", 0, -actionTop, 118, actionHeight, "button")
         local hint = setup:CreateFontString(nil, "OVERLAY")
         style.ApplyTextRole(hint, "metadata")
-        hint:SetPoint("TOPLEFT", 128, -39)
+        hint:SetPoint("LEFT", add, "RIGHT", 10, 0)
         hint:SetWidth(width - 131)
         hint:SetJustifyH("LEFT")
         hint:SetWordWrap(false)
-        local fix = button(setup, "RestoreValues", 126, -33, width - 126, 25)
+        local fix = button(setup, "RestoreValues", 126, -actionTop, width - 126, actionHeight)
         fix:SetScript("OnClick", function() route:Set("showPercentage", true) end)
-        local hide = button(setup, "HideStat", width - 68, -33, 68, 25)
+        local hide = button(setup, "HideStat", width - 68, -actionTop, 68, actionHeight)
         local selected, selectedID
         hide:SetText(L("Hide"))
         fix:SetText(L("Show Percentage"))
@@ -2439,7 +2594,7 @@ function addon.InstallCatalogue(runtime)
         end
         local function ruleKey() return (selected and route:Rule(selected)) or "always" end
         local rule, name = ui.CreateSimpleDropdownRow(setup, nil, "StatsProLayoutVisibility", "Always",
-            ruleOptions, { padX = 0, y = -32 }, ruleKey,
+            ruleOptions, { padX = 0, y = 1 - actionTop }, ruleKey,
             function(value)
                 if selected and selectedID == selected then
                     if value == "always" then value = nil end
@@ -2448,7 +2603,7 @@ function addon.InstallCatalogue(runtime)
                 CloseDropDownMenus()
             end, nil, 130)
         rule:ClearAllPoints()
-        rule:SetPoint("TOPLEFT", width - 246, -31 + runtime.yOffset)
+        rule:SetPoint("TOPLEFT", width - 246, 2 - actionTop + runtime.yOffset)
         name:ClearAllPoints()
         name:SetPoint("LEFT", add, "RIGHT", 8, 0)
         name:SetWidth(width - 368)
@@ -2466,12 +2621,18 @@ function addon.InstallCatalogue(runtime)
         style.RegisterMutationControl(hide)
         style.AttachTooltip(hide, function() return selected and statName(route, selected), L("Hide") end)
         style.RegisterMutationControl(fix)
+        local modeLocale
         return function(mode)
-            for value, icon in pairs(icons) do mark(icon, value == mode) end
+            local locale = runtime.locale()
+            for value, icon in pairs(icons) do
+                if modeLocale ~= locale then icon:SetText(L(model.modeLabels[value])) end
+                markChoice(icon, value == mode, "field")
+            end
+            modeLocale = locale
             add:SetText((list:IsShown() and "–  " or "+  ") .. L("Add stats"))
-            mark(add, list:IsShown())
+            markChoice(add, list:IsShown(), "field")
             refreshList()
-            local base = list:IsShown() and 182 or 65
+            local base = listTop + (list:IsShown() and list:GetHeight() + 4 or 0)
             local height = base + projection(mode, base)
             if setup:GetHeight() ~= height then setup:SetHeight(height); resize() end
             local missing = not addon.forever.enabled and not route:Get("showRating") and not route:Get("showPercentage")

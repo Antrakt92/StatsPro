@@ -1,0 +1,158 @@
+-- Run with Lua 5.1 from the repository root.
+local fixtures = assert(loadfile("scripts/smoke.lua"))("fixtures")
+local function click(control)
+    return assert(control:GetScript("OnClick"))(control, "LeftButton")
+end
+local function start(forever, root, locale)
+    local state = { time = 0, stamina = 50 }
+    local function stat(_, id)
+        if id == 3 then return state.stamina, state.stamina end
+    end
+    local env, addon, test = fixtures.loadStatsPro(locale or "enUS", {
+        statsProDB = root or { showStamina = true, showMainStat = false, showOffensive = false,
+            showTertiary = false, showDefensive = false, showItemLevel = false, showDurability = false,
+            showRepairCost = false },
+        unitGUID = function() return "Player-1" end, getTime = function() return state.time end,
+        forever = forever, foreverAPIs = { UnitStat = stat }, unitStat = stat, specIndex = 3,
+        getSpecializationInfo = function() return 64, "Frost", "", 0, "DAMAGER", 4 end,
+        getInventoryItemDurability = function(slot)
+            if slot == 1 then return 90, 100 end
+            if slot == 2 then return 10, 100 end
+        end,
+        inCombatLockdown = function() return state.combat == true end,
+        issecretvalue = function(value) return rawequal(value, 654321) or rawequal(value, 654322) end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local function tick(time, value)
+        state.time, state.stamina = time, value
+        assert(addon:RunUpdateStatsSafe())
+    end
+    test.profileState().account.showStatChanges = true
+    test.cacheSettings()
+    tick(0, 50)
+    return env, addon, test, tick, state
+end
+
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test, tick, state = start(forever)
+    local compare = addon.smartCompare
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED")
+    tick(.3, 54)
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED")
+    tick(.7, 58)
+    assert(not env.StatsProCompareToast, "coalesce equipment changes")
+    tick(1, 62)
+    local toast = env.StatsProCompareToast
+    assert(toast:IsShown() and toast.rows[1][1]:GetText() == "Stamina")
+    assert(toast.rows[1][2]:GetText() == "50" and toast.rows[1][3]:GetText() == "62")
+    assert(toast.rows[1][4]:GetText() == "+12", "first and last clean sample")
+    compare.Open()
+    local frame = env.StatsProCompare
+    assert(frame:IsShown() and not toast:IsShown() and frame.rows[1][4]:GetText() == "+12")
+    local function save(name)
+        env.StatsProCompareName:SetText(name)
+        click(env.StatsProCompareSave)
+    end
+    local spec = forever and 1 or 64
+    local function records()
+        local refs = test.profileState().characters["Player-1"].statReferences
+        return refs and refs[spec]
+    end
+    save("invalid|name")
+    assert(not records())
+    local original = test.profileState().characters
+    test.profileOps.setFailureStage("commit")
+    save("Rollback")
+    assert(test.profileState().characters == original and not records(), "failed save preserves character identity")
+    save("PvP")
+    assert(records()[1].name == "PvP" and records()[1].data["showStamina.number"] == 62)
+    tick(1.5, 58)
+    assert(frame.rows[1][4]:GetText() == "-4", "saved reference stays pinned")
+    save("PvP")
+    assert(#records() == 1, "duplicate cannot overwrite")
+    save("Арена")
+    save("副本")
+    save("전장")
+    save("Overflow")
+    assert(#records() == 4 and records()[2].name == "Арена")
+    click(env.StatsProCompareNext)
+    assert(frame.rows[1][4]:GetText() == "+8", "compare to original")
+    click(env.StatsProCompareNext)
+    assert(frame.rows[1][4]:GetText() == "-4")
+    click(env.StatsProCompareDelete)
+    assert(#records() == 4, "require confirmation")
+    click(env.StatsProCompareDelete)
+    assert(#records() == 3 and records()[1].name == "Арена")
+    click(env.StatsProCompareClose)
+    addon:OpenConfigMenu()
+    addon.settingsUI.context.switchToTab(2)
+    click(env.StatsProCompareOpen)
+    assert(frame:IsShown(), "open from Layout")
+    state.combat = true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    assert(not compare.open and not frame:IsShown() and not toast:IsShown())
+    compare.Open()
+    assert(not frame:IsShown())
+    state.combat = false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    tick(2.1, 30)
+    assert(not toast:IsShown(), "no combat bridge")
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED")
+    tick(2.4, nil)
+    tick(2.9, 40)
+    assert(not toast:IsShown(), "a missing live reading breaks the comparison")
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED")
+    test.cacheSettings()
+    tick(3.6, 70)
+    assert(not toast:IsShown(), "settings change breaks the comparison")
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED")
+    tick(4.3, 75)
+    assert(toast:IsShown())
+    toast:GetScript("OnUpdate")(toast, 6.1)
+    assert(not toast:IsShown())
+    local fresh, other, otherTest, update = start(forever, env.StatsProDB, "ruRU")
+    otherTest.profileState().account.showStatChanges = false
+    otherTest.cacheSettings()
+    other.smartCompare.Open()
+    click(fresh.StatsProCompareNext)
+    assert(fresh.StatsProCompare.rows[1][4]:GetText() == "-8", "reload keeps named personal references")
+    fresh.__fireEvent("PLAYER_EQUIPMENT_CHANGED")
+    update(.7, 100)
+    assert(fresh.StatsProCompare.rows[1][4]:GetText() == "+42" and not fresh.StatsProCompareToast,
+        "manual comparison works without automatic toasts")
+    update(1, 654321)
+    assert(fresh.StatsProCompare.rows[1][4]:GetText() == "", "restricted value never compared")
+    update(1.3, 654322)
+    assert(fresh.StatsProCompare.rows[1][4]:GetText() == "", "second restricted value never compared")
+    update(1.7, 77)
+    assert(fresh.StatsProCompare.rows[1][4]:GetText() == "+19")
+
+    -- Same equipment, two different measures. Never report a loss just
+    -- because the active profile shows the worst slot instead of the mean.
+    local gear, runtime, harness = start(forever)
+    local settings = harness.profileState().settings
+    for id in pairs(runtime.hudLayout.ids) do settings[id] = false end
+    settings.showDurability = true
+    local function inspect(worst)
+        settings.useWorstDurability = worst
+        harness.cacheSettings()
+        runtime.durabilityRuntime.MarkDirty()
+        assert(runtime:RunUpdateStatsSafe())
+        gear.SlashCmdList.STATSPRO("compare")
+        assert(gear.StatsProCompare:IsShown())
+        return gear.StatsProCompare.rows[1]
+    end
+    assert(inspect(false)[3]:GetText() == "50.0%")
+    gear.StatsProCompareName:SetText("Average")
+    click(gear.StatsProCompareSave)
+    click(gear.StatsProCompareClose)
+    local row = inspect(true)
+    assert(row[3]:GetText() == "10.0%")
+    click(gear.StatsProCompareNext)
+    assert(row[4]:GetText() == "", "average and worst durability cannot be compared")
+    click(gear.StatsProCompareClose)
+    inspect(false)
+    click(gear.StatsProCompareNext)
+    assert(row[2]:GetText() == "50.0%" and row[3]:GetText() == "50.0%" and row[4]:GetText() == "0.0%")
+end
+print("StatsPro Smart Compare: PASS")

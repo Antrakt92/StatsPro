@@ -5410,6 +5410,7 @@ addon.dbRuntime = {
         accountWideProfileID = true,
         -- Optional picker preference, excluded from profile transfer/settings.
         fontFavorites = true,
+        focusKey = true,
         savedStyleA = true, savedStyleB = true,
         namedSetups = true,
         sharedFontsNotice = true,
@@ -9612,6 +9613,8 @@ do
         return selected
     end
 
+    hud.ResolveSelection = resolve
+
     function hud.Cache(settings)
         local options
         for _, area in ipairs(hud.areas) do
@@ -9703,6 +9706,8 @@ local function CacheSettings()
     cached.updateInterval = GetNumberDB("updateInterval")
     cached.reduceMotion = GetBoolDB("reduceMotion")
     cached.showStatChanges = GetBoolDB("showStatChanges")
+    local focusKey = addon.dbRuntime.GetAccount().focusKey
+    cached.focusKey = addon.dbRuntime.IsCleanType(focusKey, "string") and focusKey or ""
     cached.readingGeneration = (cached.readingGeneration or 0) + 1
     cached.fontSize = GetNumberDB("fontSize")
     cached.scale = GetNumberDB("scale")
@@ -10692,6 +10697,7 @@ function Panel:New(globalName, dbKeyPrefix)
             end
         end)
         overlay:SetScript("OnLeave", function(f)
+            if addon.focus.hover == f then addon.focus.hover = nil end
             if panel.foreverHoverOwner == f then panel.foreverHoverOwner = nil end
             local tooltip = addon.archonTargets.tooltip
             if tooltip and tooltip:GetOwner() == f then tooltip:Hide() end
@@ -11313,6 +11319,15 @@ function addon.archonTargets.GetTooltip()
         self.lines[#self.lines + 1] = { left = left, right = right, isDouble = true,
             leftColor = { lr, lg, lb }, rightColor = { rr, rg, rb } }
     end
+    tooltip:SetScript("OnHide", function()
+        if tooltip.revealTime then
+            tooltip:SetScript("OnUpdate", nil)
+            tooltip.revealTime = nil
+            tooltip:SetAlpha(1)
+        end
+        addon.focus.Clear()
+        addon.focus.auto, tooltip.links = nil, nil
+    end)
     tooltip.Layout = addon.archonTargets.LayoutTooltip
     tooltip:Hide()
     addon.archonTargets.tooltip = tooltip
@@ -11729,13 +11744,17 @@ function addon.archonTargets.ShowTooltip(anchor, meta)
     if meta.currentPctIsProxy and meta.currentPctSourceLabel then
         tooltip:AddLine(L(meta.currentPctSourceLabel), TOOLTIP_LABEL_COLOR[1], TOOLTIP_LABEL_COLOR[2], TOOLTIP_LABEL_COLOR[3])
     end
+    tooltip.links = nil
     local overview, hint
     local visualComparison = comparisonState == "exact" and hasComparison and not displayIsSecret
         and not liveRatingIsSecret and not meta.currentPctIsProxy and meta.target > 0
     if visualComparison and meta.overviewTargets and type(IsShiftKeyDown) == "function" then
         local held = safeCall(IsShiftKeyDown)
         if addon.dbRuntime.IsCleanType(held, "boolean") then
-            if held then overview = addon.archonTargets.AddRatingOverview(tooltip, meta) else hint = true end
+            if held or addon.focus.active then
+                overview = addon.archonTargets.AddRatingOverview(tooltip, meta)
+                if overview then tooltip.links = { crit=true, haste=true, mastery=true, versatility=true } end
+            else hint = true end
         end
     end
     if not overview then
@@ -11768,6 +11787,7 @@ function addon.archonTargets.ShowTooltip(anchor, meta)
     end
     addon.settingsDesign.FitRootFrame(tooltip)
     addon.archonTargets.PlaceTooltip(tooltip, anchor)
+    addon.focus.Paint(tooltip)
     return true
 end
 
@@ -11850,7 +11870,9 @@ function addon.statTooltips.ShowDetails(anchor, meta)
     local tooltip = addon.archonTargets.GetTooltip()
     local previousLines = tooltip.lines
     tooltip.lines = {}
+    local links = {}
     local function add(label, value, style)
+        if meta.state == "clean" then addon.focus.Link(links, meta.key, label, value) end
         if value == nil then
             tooltip:AddLine(L(label), 0.72, 0.80, 0.90)
         elseif style == "rate" then
@@ -11875,6 +11897,7 @@ function addon.statTooltips.ShowDetails(anchor, meta)
         if tooltip:GetOwner() == anchor then tooltip:Hide() end
         return false
     end
+    tooltip.links = links
     tooltip:SetOwner(anchor)
     addon.statTooltips.ApplyFont(tooltip, cached.activeLabelsLocale)
     if tooltip.layoutReusable and tooltip:IsShown()
@@ -11886,6 +11909,7 @@ function addon.statTooltips.ShowDetails(anchor, meta)
     end
     addon.settingsDesign.FitRootFrame(tooltip)
     addon.archonTargets.PlaceTooltip(tooltip, anchor)
+    addon.focus.Paint(tooltip)
     return true
 end
 
@@ -11906,7 +11930,7 @@ function Panel:ApplyTooltipRows(targetRows, lineCount, movedCells, sectionGaps)
     -- Forever tracks the pointer even when details are temporarily unavailable.
     -- Retail refreshes only an open comparison. Neither follows a recycled row.
     local hoverOwner = openOwner
-    if forever then hoverOwner = self.foreverHoverOwner end
+    if forever then hoverOwner = self.foreverHoverOwner or addon.focus.auto end
     lineCount = lineCount or 0
     local count = math.min(targetRows and #targetRows or 0, lineCount)
     local total = count + (movedCells and #movedCells or 0)
@@ -11918,6 +11942,7 @@ function Panel:ApplyTooltipRows(targetRows, lineCount, movedCells, sectionGaps)
     end
     for i, overlay in pairs(self.tooltipOverlays) do
         if type(targetAt(i)) ~= "table" then
+            if addon.focus.hover == overlay then addon.focus.hover = nil end
             if hoverOwner == overlay then self.foreverHoverOwner = nil end
             if openOwner == overlay then tooltip:Hide() end
             if overlay.statsProTargetMeta then
@@ -11955,6 +11980,10 @@ function Panel:ApplyTooltipRows(targetRows, lineCount, movedCells, sectionGaps)
             end
             if not previousMeta then
                 overlay:SetScript("OnEnter", function(f)
+                    local floating = addon.archonTargets.tooltip
+                    if floating and addon.focus.auto and addon.focus.auto ~= f
+                        and floating:GetOwner() == addon.focus.auto then floating:Hide() end
+                    addon.focus.auto, addon.focus.hover = nil, f
                     if forever then self.foreverHoverOwner = f end
                     showTooltip(f, f.statsProTargetMeta)
                 end)
@@ -12256,12 +12285,14 @@ function Panel:PlaceCells(bucket, layout, geometry)
     for _, box in ipairs(occupied) do
         local alias = box.key == "l" and geometry.aliases and geometry.aliases[box.id]
         if alias then box.labelFace = alias.path end
-        if alias or (box.column and (compactSections or box.dx)) then placed[#placed + 1] = box end
+        local scale = bucket.scales and bucket.scales[box.row]
+        if scale and box.column then box.scale = scale end
+        if alias or (box.column and (compactSections or box.dx or scale)) then placed[#placed + 1] = box end
         if box.column then
             if box.dx then
                 moved[#moved + 1] = box
             end
-            if (alias or box.dx) and not compactSections then
+            if (alias or box.dx or scale) and not compactSections then
                 mask[box.column] = mask[box.column] or {}
                 mask[box.column][box.row] = "\194\160"
             end
@@ -12288,9 +12319,10 @@ function Panel:PlaceCells(bucket, layout, geometry)
             self.cellRegions[index] = region
         end
         local face = cell.labelFace or font
-        if face and size and (face ~= region.statsProCellFont or size ~= region.statsProCellSize
-            or flags ~= region.statsProCellFlags) and addon.fontRuntime.setRegionFont(region, face, size, flags) then
-            region.statsProCellFont, region.statsProCellSize, region.statsProCellFlags = face, size, flags
+        local cellSize = cell.scale and size and math.max(6, math.floor(size * cell.scale + .5)) or size
+        if face and cellSize and (face ~= region.statsProCellFont or cellSize ~= region.statsProCellSize
+            or flags ~= region.statsProCellFlags) and addon.fontRuntime.setRegionFont(region, face, cellSize, flags) then
+            region.statsProCellFont, region.statsProCellSize, region.statsProCellFlags = face, cellSize, flags
         end
         -- Use one natural-width anchor so a protected update can still render
         -- all its digits when its last clean measurement was narrower.
@@ -12343,6 +12375,8 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     local layout = self.previewLayout
         or (self.dbKeyPrefix == "defensive_" and cached.sideHUDLayout or cached.hudLayout)
     local rowGap = layout and layout.rowGap or 0
+    local multiplier = cellBucket and cellBucket.maxScale or 1
+    if multiplier > 1 then rowGap = rowGap + math.ceil((self.appliedSize or cached.fontSize) * (multiplier - 1)) + 1 end
     local model = addon.hudLayout
     local align = model.ColumnAlignment(layout, "l")
     local ratingKey = model.RatingPayloadColumn()
@@ -12415,6 +12449,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
             -- room for the fractional glyph advance on the scaled frame.
             if aliasWidth then labelW = math.max(labelW, aliasWidth) end
             if self.welcomeSample and labelW > 0 then labelW = math.ceil(labelW * 1.06) + 2 end
+            if multiplier > 1 and labelW > 0 then labelW = math.ceil(labelW * multiplier) + 2 end
             local naturalLabelW = labelW
             labelW = model.ColumnWidth(layout, "l", naturalLabelW)
             self:ApplyWidth(self.labelText, "lastLabelWidth", labelW, naturalLabelW)
@@ -12437,6 +12472,10 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     -- keeps its natural width so a live proc can grow.
     local widths = layout and layout.widths
     local fitRating = ratingAlign ~= "RIGHT" or (addon.forever.enabled and widths and (widths[ratingKey] or 0) > 0)
+    if multiplier > 1 then
+        if ratingW > 0 then ratingW = math.ceil(ratingW * multiplier) + 2 end
+        if valueW > 0 then valueW = math.ceil(valueW * multiplier) + 2 end
+    end
     local naturalRatingW, naturalValueW = ratingW, valueW
     ratingW = model.ColumnWidth(layout, ratingKey, naturalRatingW)
     valueW = model.ColumnWidth(layout, "v", naturalValueW)
@@ -12589,8 +12628,10 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         hasRating and ratingLeft or 0, hasValue and valueLeft or 0)
     local totalW = math.max(statWidth, labelW > 0 and (labelShift + labelW) or 0,
         hasRating and (ratingLeft + ratingW) or 0, hasValue and (valueLeft + valueW) or 0) - origin
-    totalW = math.max(totalW, repairTotal)
-    local height = lineCount * lineH - (hasRows and rowGap or 0) + repairH
+    local inset = cellBucket and cellBucket.inset or 0
+    origin = origin - inset
+    totalW = math.max(totalW + inset, repairTotal)
+    local height = lineCount * lineH - (hasRows and layout and layout.rowGap or 0) + repairH
         + model.RowY(lineCount + (hasRepair and not repairIndex and 1 or 0), 0, sectionGaps)
     local movedTargets
     local repairWidth = self.lastRenderedRepairW or 0
@@ -12836,6 +12877,158 @@ end
 local mainPanel      = Panel:New("StatsProFrame",          "")
 local defensivePanel = Panel:New("StatsProDefensiveFrame", "defensive_")
 
+-- Focus shares the tooltip's validated breakdown. Only edges which actually
+-- produced a contribution in this reading may light up another HUD row.
+do
+    local focus = { marks = {} }
+    addon.focus = focus
+    local edges = {
+        ["Melee attack power"] = { "AttackPower" },
+        ["Ranged attack power"] = { "RangedAttackPower" },
+        ["Attack power from Strength"] = { "Strength" },
+        ["Attack power from Agility"] = { "Agility" },
+        ["Physical Crit from Agility"] = { "Agility", "MeleeCrit", "RangedCrit" },
+        ["Spell Crit from Intellect"] = { "Intellect", "SpellCrit" },
+        ["Base Armor from Agility"] = { "Agility", "Armor" },
+        ["Dodge from Agility"] = { "Agility", "Dodge" },
+        ["Block Value from Strength"] = { "Strength", "BlockValue" },
+    }
+    function focus.Link(links, key, label, value)
+        local related = edges[label]
+        if not related or not addon.dbRuntime.IsCleanType(value, "string") or not value:find("[1-9]") then return end
+        -- A shared source does not imply a link between the two crit totals.
+        if key == "MeleeCrit" or key == "RangedCrit" then links.Agility = true; return end
+        for _, name in ipairs(related) do
+            if name ~= key then links[name] = true end
+        end
+    end
+
+    function focus.Clear()
+        for overlay in pairs(focus.marks) do
+            overlay.linkFill:Hide()
+            overlay.linkEdge:Hide()
+            focus.marks[overlay] = nil
+        end
+    end
+
+    local function light(overlay, active)
+        if not overlay.linkFill then
+            local fill = overlay:CreateTexture(nil, "BACKGROUND")
+            fill:SetAllPoints()
+            local edge = overlay:CreateTexture(nil, "BORDER")
+            edge:SetPoint("TOPLEFT", -3, 0)
+            edge:SetPoint("BOTTOMLEFT", -3, 0)
+            edge:SetWidth(2)
+            overlay.linkFill, overlay.linkEdge = fill, edge
+        end
+        local r, g, b = .35, .91, .79
+        if active then r, g, b = 1, .78, .35 end
+        overlay.linkFill:SetColorTexture(r, g, b, active and .14 or .09)
+        overlay.linkEdge:SetColorTexture(r, g, b, .95)
+        overlay.linkFill:Show()
+        overlay.linkEdge:Show()
+        focus.marks[overlay] = true
+    end
+
+    local panels = { mainPanel, defensivePanel }
+    function focus.Paint(tooltip)
+        focus.Clear()
+        local owner = tooltip:GetOwner()
+        if not owner or not tooltip:IsShown() or not tooltip.links or not next(tooltip.links)
+            or addon.hudPresets.combatState or addon.profileRuntime.ReadCombatState() ~= false then return end
+        for _, panel in ipairs(panels) do
+            if panel:IsShown() and not panel.draftSuppressed then
+                for _, row in pairs(panel.tooltipOverlays) do
+                    local meta = row.statsProTargetMeta
+                    if meta and row:IsShown() and (row == owner or
+                        (meta.state == "clean" and tooltip.links[meta.key]) or
+                        (meta.comparisonState == "exact" and tooltip.links[meta.statKey])) then
+                        light(row, row == owner)
+                    end
+                end
+            end
+        end
+    end
+
+    local function held()
+        local key = cached.focusKey
+        local fn = key == "ALT" and IsAltKeyDown or key == "CTRL" and IsControlKeyDown
+            or key == "SHIFT" and IsShiftKeyDown
+        return fn and addon.profileRuntime.ReadBooleanDecision(fn) == true
+    end
+
+    function focus.Stop()
+        local tooltip = addon.archonTargets.tooltip
+        if focus.auto and tooltip and tooltip:GetOwner() == focus.auto then tooltip:Hide() end
+        focus.auto, focus.active = nil, false
+        focus.Clear()
+    end
+
+    local function reveal(frame, elapsed)
+        frame.revealTime = frame.revealTime + elapsed
+        if cached.reduceMotion or frame.revealTime >= .12 then
+            frame.revealTime = nil
+            frame:SetAlpha(1)
+            frame:SetScript("OnUpdate", nil)
+        else
+            frame:SetAlpha(.6 + frame.revealTime / .3)
+        end
+    end
+
+    function focus.Refresh()
+        local tooltip = addon.archonTargets.tooltip
+        local host = addon.settingsUI and addon.settingsUI.frame
+        local allowed = cached.isVisible and not addon.hudPresets.combatState
+            and not addon.hudLayout.canvasActive and not (host and host:IsVisible())
+            and not addon.hudPresets.session and not addon.appearancePresets.session
+            and not addon.profileRuntime.transitioning and not addon.profileRuntime.forceReapply
+            and not mainPanel.dragActive and not defensivePanel.dragActive
+        if not allowed then return focus.Stop() end
+        local on = held() and addon.profileRuntime.ReadCombatState() == false or false
+        local changed = on ~= focus.active
+        focus.active = on
+        if not on and focus.auto then focus.Stop() end
+        if tooltip and tooltip:IsShown() then
+            local owner = tooltip:GetOwner()
+            if owner and owner.statsProTargetMeta and changed and not addon.forever.enabled then
+                addon.statTooltips.Show(owner, owner.statsProTargetMeta)
+            elseif tooltip.links then
+                focus.Paint(tooltip)
+            end
+            return
+        end
+        if not on then return end
+        if focus.hover and focus.hover:IsVisible() then return end
+        -- Overlay indexes can be sparse (headers and currency have no tooltip).
+        -- Only search when the key is down and there is no active owner.
+        for _, panel in ipairs(panels) do
+            if panel:IsShown() and not panel.draftSuppressed then
+                local candidates = {}
+                for i, row in pairs(panel.tooltipOverlays) do
+                    local meta = row.statsProTargetMeta
+                    if meta and row:IsShown() and (meta.state == "clean" or meta.comparisonState == "exact") then
+                        candidates[#candidates + 1] = i
+                    end
+                end
+                table.sort(candidates)
+                for _, i in ipairs(candidates) do
+                    local row = panel.tooltipOverlays[i]
+                    if addon.statTooltips.Show(row, row.statsProTargetMeta) then
+                        focus.auto = row
+                        local card = addon.archonTargets.tooltip
+                        if card and not cached.reduceMotion then
+                            card.revealTime = 0
+                            card:SetAlpha(.6)
+                            card:SetScript("OnUpdate", reveal)
+                        end
+                        return
+                    end
+                end
+            end
+        end
+    end
+end
+
 -- A handle moves the live frame behind its draft. Measure the visible mirrors
 -- in UIParent units, including their own zoom, without fighting StartMoving.
 do
@@ -12965,9 +13158,33 @@ do
             or not pcall(frame.SetUserPlaced, frame, true) then
             frame:ClearAllPoints()
             frame:SetPoint(p, relative, rp, x, y)
+            return false
         elseif reanchor then
             addon.hudLayout.AnchorDraft(draft, panel, p)
         end
+        return true
+    end
+
+    -- Keep the selected panel fixed. Reflect its inner edge, not its left
+    -- corner, so long captions on the other side keep the central gap.
+    function addon.hudLayout.MirrorPanels(side)
+        local panel = side and mainPanel or defensivePanel
+        local mirrors, i = addon.hudLayout.screenPanels, side and 2 or 1
+        if not mirrors or mainPanel.dragActive or defensivePanel.dragActive or not canAlign(panel, "split") then return false end
+        local settings = addon.dbRuntime.GetWritableSettings(false)
+        local s, w, h = UIParent:GetEffectiveScale(), UIParent:GetWidth(), UIParent:GetHeight()
+        if not settings or not clean(s) or s <= 0 or not clean(w) or not clean(h) then return false end
+        local x, y, width, height = bounds(mirrors[i], s)
+        local left, bottom, pw, ph = bounds(mirrors[3 - i], s)
+        if not x or not left or pw > w or ph > h then return false end
+        local target = x + width / 2 < w / 2 and w - x - width or w - x - pw
+        local top = math.max(ph, math.min(h, y + height))
+        if target < 0 or target + pw > w or (target < x + width and target + pw > x) then return false end
+        if math.abs(target - left) <= .001 and math.abs(top - ph - bottom) <= .001 then return true end
+        if not move(panel, "split", target - left, top - ph - bottom) then return false end
+        panel:SavePosition(settings)
+        panel:ApplyViewportFit()
+        return true
     end
 
     function Panel:StopAlignment()
@@ -13706,7 +13923,8 @@ local function PushRow(labels, ratings, values, label, rating, value, id, readin
     if labels.layoutIDs then labels.layoutIDs[#labels] = id end
     -- Only current, finite samples cross into the optional instruments.
     -- The displayed strings may stay protected, stale, or formatted for another unit.
-    if id and (cached.showStatChanges or cached.tactical) and SAFE_NUM.IsCleanFiniteNumber(reading) then
+    if id and (cached.showStatChanges or cached.tactical or addon.smartCompare.open or (cached.hudLayout and cached.hudLayout.visuals)
+        or (addon.hudLayout.IsEditorVisible and addon.hudLayout.IsEditorVisible())) and SAFE_NUM.IsCleanFiniteNumber(reading) then
         local samples = labels.readings or {}
         labels.readings = samples
         samples[id] = { value = reading, unit = unit }
@@ -13780,7 +13998,7 @@ local function PushItemLevelRow(labels, ratings, values)
         -- that column and omit whitespace so the numbers cannot wrap apart.
         rStr, vStr = RouteValueOnly(equippedText .. "|cff808080|||r" .. overallText)
     end
-    PushRow(labels, ratings, values, label, rStr, vStr, "showItemLevel")
+    PushRow(labels, ratings, values, label, rStr, vStr, "showItemLevel", cached.itemLevelComplete and equipped)
 end
 
 function addon.forever.ReadHUDRow(definition, sample)
@@ -13921,8 +14139,8 @@ function addon.forever.BuildLines(group, labels, ratings, values, hideZero, tool
                     if not formatted then rendered = "|cff" .. valueColor .. unavailable .. "|r" end
                     local rCol, vCol = RouteValueOnly(rendered)
                     PushRow(labels, ratings, values, FormatLabel(color, label), rCol, vCol, definition.showKey,
-                        formatted and not placeholder and displayState == "clean" and not isMovement and value or nil,
-                        definition.kind == "percent" and "pct2" or group == "utility" and "rate" or nil)
+                        formatted and not placeholder and displayState == "clean" and value or nil,
+                        isMovement and "pct1" or definition.kind == "percent" and "pct2" or group == "utility" and "rate" or nil)
                     if tooltipRows and definition.key == "MovementSpeed" then
                         tooltipRows[#labels] = false
                     elseif tooltipRows then
@@ -14309,7 +14527,7 @@ local function BuildTertiaryLines(labels, ratings, values, tooltipRows)
                 if format ~= "r" and cached.showPercentage then reading, unit = currentPercent, "pct1" end
                 PushRow(labels, ratings, values,
                     FormatLabel(statColor, def.label),
-                    rStr, vStr, def.showKey, visibilityKey and def.colorKey ~= "speed" and reading, unit)
+                    rStr, vStr, def.showKey, visibilityKey and reading, unit)
             end
         end
     end
@@ -14633,8 +14851,121 @@ do
         texture:Show()
     end
 
+    -- Each bucket can be projected to two different frames. Decorate once,
+    -- before measurement. Never parse formatted or fallback display text.
+    function styles.PrepareRows(bucket)
+        local layout = bucket.rowStyle
+        if not layout or bucket.prepared or not (layout.visuals or layout.styles) then return end
+        bucket.prepared = true
+        for i = 1, #bucket.labels do
+            local id = bucket.layoutIDs[i]
+            local code = layout.visuals and layout.visuals[id]
+            local custom = layout.styles and layout.styles[id]
+            local goal = layout.goals and layout.goals[id]
+            local sample = bucket.readings and bucket.readings[id]
+            if code == "number" or code == "icon" then
+                bucket.labels[i] = "\194\160"
+            end
+            if code == "icon" or code == "ring" then
+                bucket.insets = bucket.insets or {}
+                bucket.insets[i] = true
+            elseif code == "goal" and goal and sample then
+                local pct = sample.unit == "pct1" or sample.unit == "pct2"
+                local text = string.format("%.2f", goal):gsub("0+$", ""):gsub("%.$", "")
+                local suffix = " |cff92aabf/ " .. text .. (pct and "%" or "") .. "|r"
+                if id == "showItemLevel" then
+                    -- The gauge measures the equipped item level. Place its goal
+                    -- beside that number even when the pair spans two columns.
+                    local col = addon.hudLayout.HasCellText(bucket.ratings[i]) and bucket.ratings or bucket.values
+                    if not issecretvalue(col[i]) then
+                        col[i] = col[i]:gsub("|r", function() return "|r" .. suffix end, 1)
+                    end
+                else
+                    local col = IsDualColMode() and addon.hudLayout.HasCellText(bucket.values[i])
+                        and bucket.values or bucket.ratings
+                    col[i] = col[i] .. suffix
+                end
+            elseif code == "delta" then
+                bucket.trackChanges = true
+            end
+            if custom and custom.scale ~= 100 then
+                bucket.scales = bucket.scales or {}
+                bucket.scales[i] = custom.scale / 100
+                bucket.maxScale = math.max(bucket.maxScale or 1, bucket.scales[i])
+                bucket.cellLayout = true
+            end
+        end
+        if bucket.insets then bucket.inset = math.ceil((cached.fontSize or 14) * (bucket.maxScale or 1)) + 5 end
+    end
+
+    -- Seven-pixel glyphs keep icons legible at small HUD sizes without relying
+    -- on a particular typeface or loading spell textures from the client.
+    local shapes = {
+        blade = { "     ##", "    ###", "   ### ", "# ###  ", " ###   ", " ## #  ", "#      " },
+        shield = { "  ###  ", "##   ##", "#     #", "#     #", " #   # ", "  # #  ", "   #   " },
+        heart = { " ## ## ", "#######", "#######", " ##### ", "  ###  ", "   #   " },
+        bolt = { "   ### ", "  ###  ", " ###   ", " ##### ", "   ##  ", "  ##   ", " #     " },
+        star = { "   #   ", "   #   ", "  ###  ", "#######", "  ###  ", "   #   ", "   #   " },
+        arrow = { "   #   ", "  ###  ", " ##### ", "## # ##", "   #   ", "   #   ", "   #   " },
+        target = { "  ###  ", " #   # ", "#     #", "#  #  #", "#     #", " #   # ", "  ###  " },
+        gem = { "  ###  ", " #   # ", "#  #  #", "  ###  ", "  ###  ", "   #   ", "   #   " },
+    }
+    local function glyph(id)
+        if id:find("Crit") or id:find("Hit") then return shapes.target end
+        if id:find("Haste") or id:find("Speed") then return shapes.bolt end
+        if id:find("Power") or id == "showStrength" then return shapes.blade end
+        if id:find("Regen") or id == "showStamina" or id == "showLeech" then return shapes.heart end
+        if id == "showAgility" or id == "showMainStat" then return shapes.arrow end
+        if id == "showItemLevel" or id == "showMastery" then return shapes.gem end
+        if id == "showDurability" or addon.hudLayout.sectionsByID[id] == "Defensive" then return shapes.shield end
+        return shapes.star
+    end
+
+    local function clearExtras(tile)
+        if tile.extras then for _, part in ipairs(tile.extras) do part:Hide() end end
+    end
+
+    local function details(tile, frame, x, y, w, h, style, code, id, percent, inset)
+        local count = 0
+        local color = cached.colorStrings[addon.hudLayout.statColors[id]] or "72dfc4"
+        local r, g, b = tonumber(color:sub(1,2),16)/255, tonumber(color:sub(3,4),16)/255, tonumber(color:sub(5,6),16)/255
+        local function line(px, py, width, height, alpha)
+            count = count + 1
+            if not tile.extras then tile.extras = {} end
+            strip(tile.extras, count, frame, "BORDER", 4, frame, px, py, width, height, r, g, b, alpha)
+        end
+        if style and style.border then
+            line(x-2, y, w+4, 1, .6)
+            line(x-2, y+h-1, w+4, 1, .6)
+            line(x-2, y, 1, h, .6)
+            line(x+w+1, y, 1, h, .6)
+        end
+        if inset then
+            local size = math.max(7, math.min(inset - 4, h - 1))
+            local cx, cy = x + inset / 2 - 1, y + h / 2
+            if code == "ring" then
+                if percent then
+                    local step = math.max(1, size * .15)
+                    for n = 0, 15 do
+                        local angle = n * math.pi / 8
+                        line(cx + math.sin(angle)*size*.41 - step/2, cy - math.cos(angle)*size*.41 - step/2,
+                            step, step, n < math.floor(percent * .16 + .5) and 1 or .24)
+                    end
+                end
+            else
+                local step = size / 7
+                for row, pattern in ipairs(glyph(id)) do
+                    for a, endAt in pattern:gmatch("()#+()") do
+                        line(cx + (a - 4.5) * step, cy + (row - 4.5) * step, step * (endAt - a), step, .96)
+                    end
+                end
+            end
+        end
+        if tile.extras then for i = count + 1, #tile.extras do tile.extras[i]:Hide() end end
+    end
+
     local hues = { { .36, .86, 1 }, { .66, .55, 1 }, { .31, .94, .72 }, { 1, .72, .37 } }
-    function styles.PaintTile(panel, i, x, y, width, height, percent, sample)
+    function styles.PaintTile(panel, i, x, y, width, height, percent, sample, code, custom, stat, inset)
         local frame, id = panel.frame, panel.statsProSkinID
         local anchor = sample and panel.backgroundTexture or frame
         local layer = sample and "ARTWORK" or "BORDER"
@@ -14642,19 +14973,24 @@ do
         if not tiles then tiles = {}; panel.statTiles = tiles end
         local tile = tiles[i]
         if not tile then tile = {}; tiles[i] = tile end
-        tile.percent = percent
+        tile.percent, tile.code, tile.custom, tile.stat, tile.inset = percent, code, custom, stat, inset
         local hue = hues[(i-1) % #hues + 1]
         local w, h = width + 4, math.max(1, height - 1)
-        if id == "tiles" then
-            strip(tile, "base", frame, layer, 1, anchor, x - 2, y, w, h, .09, .14, .23, .95)
+        local opacity = custom and custom.opacity and custom.opacity / 100
+        local meter = code == "bar" or code == "goal"
+        if code == "card" or (id == "tiles" and not meter) then
+            strip(tile, "base", frame, layer, 1, anchor, x - 2, y, w, h, .09, .14, .23, opacity or .95)
             strip(tile, "mark", frame, layer, 2, anchor, x - 3, y, 2, h, hue[1], hue[2], hue[3], 1)
         else
-            strip(tile, "base", frame, layer, 1, anchor, x - 2, y, w, h, .22, .58, .50, .09)
-            if percent and percent > 0 and percent <= 100 then
+            local bar = meter or (id == "tactical" and not code)
+            strip(tile, "base", frame, layer, 1, anchor, x - 2, y, w, h, .07, .16, .21, opacity or (bar and .23 or 0))
+            if bar and percent and percent > 0 and percent <= 100 then
                 strip(tile, "mark", frame, layer, 2, anchor, x - 2, y,
                     math.max(1, w * percent / 100), h, .19, .92, .68, .18)
             elseif tile.mark then tile.mark:Hide() end
         end
+        if custom or inset then details(tile, frame, x, y, width, h, custom, code, stat, percent, inset)
+        elseif tile.extras then clearExtras(tile) end
     end
 
     local function hideAfter(panel, count)
@@ -14663,6 +14999,7 @@ do
                 local tile = panel.statTiles[i]
                 if tile.base:IsShown() then tile.base:Hide() end
                 if tile.mark then tile.mark:Hide() end
+                clearExtras(tile)
             end
         end
     end
@@ -14764,7 +15101,8 @@ do
 
     local function rowBounds(panel, i, lines, gaps)
         local y = addon.hudLayout.RowY(i, panel.lastLineH, gaps)
-        local height = panel.lastLineH - (panel.lastLayoutRowGap or 0)
+        local layout = panel.previewLayout or (panel == defensivePanel and cached.sideHUDLayout or cached.hudLayout)
+        local height = panel.lastLineH - (layout and layout.rowGap or 0)
         if i > lines then
             y = y + (i > 1 and 1 or 0)
             height = panel.lastFrameHeight - y
@@ -14779,7 +15117,7 @@ do
             for _, badge in pairs(panel.flashes) do badge:Hide() end
         end
         local skin = panel.statsProSkinID
-        if not panel.statTiles or (skin ~= "tiles" and skin ~= "tactical") then
+        if not panel.statTiles or (skin ~= "tiles" and skin ~= "tactical" and not panel.hasRowStyles) then
             hideAfter(panel, 0)
             return
         end
@@ -14790,7 +15128,8 @@ do
             local tile = panel.statTiles[i]
             if tile and tile.base:IsShown() then
                 local y, height = rowBounds(panel, i, lines, gaps)
-                styles.PaintTile(panel, i, 0, y, panel.lastFrameWidth, height, tile.percent)
+                styles.PaintTile(panel, i, 0, y, panel.lastFrameWidth, height, tile.percent, nil,
+                    tile.code, tile.custom, tile.stat, tile.inset)
             end
         end
         hideAfter(panel, count)
@@ -14798,8 +15137,9 @@ do
 
     function styles.RenderTiles(panel, bucket, cells)
         local skin = panel.statsProSkinID
-        local paint = skin == "tiles" or skin == "tactical"
-        local track = cached.showStatChanges and (panel == mainPanel or panel == defensivePanel)
+        panel.hasRowStyles = bucket.prepared
+        local paint = skin == "tiles" or skin == "tactical" or bucket.prepared
+        local track = (cached.showStatChanges or bucket.trackChanges) and (panel == mainPanel or panel == defensivePanel)
             and not panel.draftSuppressed and not addon.hudPresets.session and not styles.session
             and not addon.profileRuntime.transitioning and not addon.profileRuntime.forceReapply
         if not track and not paint then
@@ -14817,17 +15157,25 @@ do
             local cell = cells and cells[i]
             local id = bucket.layoutIDs[i]
             local sample = bucket.readings and bucket.readings[id]
+            local layout = bucket.rowStyle
+            local code = layout and layout.visuals and layout.visuals[id]
             local y, h
             if cell then y, h = cell.y, math.max(1, cell.hitHeight)
             else y, h = rowBounds(panel, i, #bucket.labels, bucket.sectionGaps) end
             if paint then
                 local pct = sample and (sample.unit == "pct1" or sample.unit == "pct2") and sample.value
+                if sample and (code == "bar" or code == "goal" or code == "ring") then
+                    local limit = layout.goals and layout.goals[id] or 100
+                    pct = math.min(limit, math.max(0, sample.value)) / limit * 100
+                end
                 styles.PaintTile(panel, i, cell and cell.hitX or 0, y,
-                    cell and cell.hitWidth or panel.lastFrameWidth, h, pct)
+                    cell and cell.hitWidth or panel.lastFrameWidth, h, pct, nil, code,
+                    layout and layout.styles and layout.styles[id], id, bucket.insets and bucket.insets[i] and bucket.inset)
             end
             local badge = panel.flashes and panel.flashes[i]
             local last = stable and previous and previous[i]
-            if current and sample then
+            local quiet = id == "showMovementSpeed" or id == "showSpeed" or id == "showItemLevel"
+            if current and sample and ((cached.showStatChanges and not quiet) or code == "delta") then
                 local value = rounded(sample.value, sample.unit)
                 current[i] = { id = id, unit = sample.unit, value = value, x = cell and cell.hitX, y = y }
                 if last and last.id == id and last.unit == sample.unit and last.x == current[i].x
@@ -14849,6 +15197,7 @@ end
 
 local function RenderBucket(panel, bucket)
     if BucketHasContent(bucket) then
+        addon.appearancePresets.PrepareRows(bucket)
         if not panel.previewLayout and addon.hudLayout.IsFlow(cached.displayMode) then
             return addon.hudLayout.RenderFlow(panel, bucket)
         end
@@ -14865,7 +15214,7 @@ local function RenderBucket(panel, bucket)
             bucket.repairLabelStr,
             bucket.targetRows,
             bucket.repairIndex,
-            (bucket.cellLayout or bucket.sectionGaps or panel.previewLayout
+            (bucket.cellLayout or bucket.inset or bucket.sectionGaps or panel.previewLayout
                 and addon.hudLayout.IsEditorVisible and addon.hudLayout.IsEditorVisible()) and bucket)
         addon.appearancePresets.RenderTiles(panel, bucket)
     else
@@ -14972,7 +15321,8 @@ end
 local function RouteRenderBlocks(blocks, mode, splitSelection, labelStyle, layout, sideLayout, forEditor)
     local mainBucket = NewRenderBucket()
     local sideBucket = NewRenderBucket()
-    local instruments = cached.showStatChanges or cached.tactical
+    mainBucket.rowStyle, sideBucket.rowStyle = layout, layout
+    local instruments = cached.showStatChanges or cached.tactical or addon.smartCompare.open or (layout and layout.visuals)
     mainBucket.collectIDs, sideBucket.collectIDs = forEditor or instruments, forEditor or instruments
     if instruments then
         local samples = {}
@@ -15056,6 +15406,8 @@ local function UpdateStats()
 
     local showHUD = cached.isVisible ~= false
     if not showHUD then
+        addon.smartCompare.Reset()
+        addon.focus.Stop()
         local welcome = addon.hudPresets.welcome
         if welcome and welcome:IsVisible() then welcome:RefreshSample() end
         mainPanel:Hide()
@@ -15096,6 +15448,8 @@ local function UpdateStats()
         else
             defensivePanel:Hide()
         end
+        addon.focus.Refresh()
+        addon.smartCompare.Sample(mainBucket, sideBucket)
         local welcome = addon.hudPresets.welcome
         if welcome and welcome:IsVisible() then
             welcome:RefreshSample(mainBucket, sideBucket)
@@ -15428,6 +15782,7 @@ local EVENT_HANDLERS = {
     GET_ITEM_INFO_RECEIVED      = addon.durabilityRuntime.OnItemDataReady,
     ITEM_DATA_LOAD_RESULT       = addon.durabilityRuntime.OnItemDataReady,
     PLAYER_EQUIPMENT_CHANGED    = function()
+        addon.smartCompare.Changed()
         if addon.forever.enabled then
             addon.forever.InvalidateStatContext()
             timeSinceLastUpdate = cached.updateInterval or 0.5
@@ -15525,6 +15880,8 @@ local EVENT_HANDLERS = {
         end
     end,
     PLAYER_REGEN_DISABLED       = function()
+        addon.smartCompare.Reset()
+        addon.focus.Stop()
         if addon.forever.enabled then
             addon.forever.NoteRegenCombatTransition(true)
             addon.forever.pendingHUDZeros = {}
@@ -15568,8 +15925,12 @@ if addon.forever.enabled then
         addon.forever.compoundForm = form
         onForeverStatContextChanged()
     end
-else
+end
+
+do
     EVENT_HANDLERS.MODIFIER_STATE_CHANGED = function(key)
+        if cached.focusKey and cached.focusKey ~= "" then addon.focus.Refresh() end
+        if addon.forever.enabled then return end
         local tooltip = addon.archonTargets.tooltip
         if not tooltip or not tooltip:IsShown() or not addon.dbRuntime.IsCleanType(key, "string") then return end
         local owner = tooltip:GetOwner()
@@ -24097,13 +24458,211 @@ do
     end
 end
 
+do
+    local extras = {
+        enUS = { "Focus key", "Hover only", "Share design", "Colors and style for Retail and Forever", "Hold to show stat details outside combat." },
+        deDE = { "Fokustaste", "Nur Maus", "Design teilen", "Farben und Stil für Retail und Forever", "Außerhalb des Kampfes für Details gedrückt halten." },
+        esES = { "Tecla de enfoque", "Solo ratón", "Compartir diseño", "Colores y estilo para Retail y Forever", "Mantén pulsada la tecla fuera de combate para ver detalles." },
+        frFR = { "Touche de focus", "Survol seul", "Partager le style", "Couleurs et style pour Retail et Forever", "Maintenez la touche hors combat pour voir les détails." },
+        itIT = { "Tasto dettagli", "Solo mouse", "Condividi stile", "Colori e stile per Retail e Forever", "Tieni premuto fuori dal combattimento per i dettagli." },
+        ptBR = { "Tecla de foco", "Apenas mouse", "Compartilhar estilo", "Cores e estilo para Retail e Forever", "Segure fora de combate para exibir detalhes." },
+        ruRU = { "Клавиша фокуса", "Только наведение", "Поделиться стилем", "Цвета и стиль для Retail и Forever", "Удерживай вне боя, чтобы увидеть подробности." },
+        koKR = { "집중 키", "마우스만", "스타일 공유", "Retail 및 Forever 색상과 스타일", "비전투 중 길게 눌러 세부 정보를 표시합니다." },
+        zhCN = { "聚焦按键", "仅悬停", "分享样式", "适用于 Retail 和 Forever 的配色和样式", "非战斗时按住以显示属性详情。" },
+        zhTW = { "聚焦按鍵", "僅滑鼠停留", "分享樣式", "適用於 Retail 和 Forever 的配色與樣式", "非戰鬥時按住以顯示屬性詳情。" },
+    }
+    extras.esMX = extras.esES
+    for locale, entries in pairs(extras) do
+        for index, key in ipairs(extras.enUS) do LABELS_BY_LOCALE[locale][key] = entries[index] end
+    end
+end
+
+do
+    local hud, model = addon.contextHUD, addon.hudLayout
+    local labels = {
+        enUS = { "Row preview", "World", "Rest area", "Off in this area", "Panel off", "Uses your current form and gear. Zero or unavailable values may still hide rows." },
+        deDE = { "Zeilenvorschau", "Welt", "Ruhezone", "Gebietsauswahl", "Panel aus", "Aktuelle Gestalt und Ausrüstung. Nullwerte oder fehlende Werte können Zeilen ausblenden." },
+        esES = { "Vista de filas", "Mundo", "Descanso", "Selección de zona", "Panel desactivado", "Con tu forma y equipo actuales. Los valores nulos o no disponibles pueden ocultar filas." },
+        frFR = { "Aperçu des lignes", "Monde", "Repos", "Sélection de zone", "Panneau masqué", "Forme et équipement actuels. Les valeurs nulles ou indisponibles peuvent masquer des lignes." },
+        itIT = { "Anteprima righe", "Mondo", "Riposo", "Selezione zona", "Pannello nascosto", "Forma ed equipaggiamento attuali. I valori a zero o non disponibili possono nascondere le righe." },
+        ptBR = { "Prévia das linhas", "Mundo", "Descanso", "Seleção da área", "Painel oculto", "Usa a forma e o equipamento atuais. Valores zerados ou indisponíveis podem ocultar linhas." },
+        ruRU = { "Видимость строк", "Мир", "Отдых", "Отключено в этой зоне", "Панель скрыта", "Для текущей формы и экипировки. Нулевые или недоступные значения могут скрыть строки." },
+        koKR = { "행 미리 보기", "야외", "휴식", "지역 설정", "패널 숨김", "현재 변신과 장비를 기준으로 합니다. 값이 0이거나 확인할 수 없으면 행이 숨겨질 수 있습니다." },
+        zhCN = { "属性行预览", "野外", "休息区", "区域设置", "面板已隐藏", "使用当前形态和装备。数值为零或不可用时，属性行仍可能隐藏。" },
+        zhTW = { "屬性列預覽", "野外", "休息區", "區域設定", "面板已隱藏", "依目前形態與裝備預覽。數值為零或無法取得時，屬性列仍可能隱藏。" },
+    }
+    labels.esMX = labels.esES
+    for locale, entries in pairs(labels) do
+        for index, key in ipairs(labels.enUS) do LABELS_BY_LOCALE[locale][key] = entries[index] end
+    end
+    local zones = { contextWorld = "none", contextDungeon = "party", contextRaid = "raid",
+        contextPvP = "pvp", contextRest = "none" }
+    local requirements = { combat = "In combat", rest = "Out of combat", dungeon = "Dungeon",
+        raid = "Raid", pvp = "Arena / BG", damaged = "Gear damaged" }
+    local applicability = {}
+    if not addon.forever.enabled then
+        for _, def in ipairs(DEFENSIVE_STATS) do applicability[def.showKey] = def.appliesFn end
+    end
+
+    -- Project the draft without touching live caches, reading stats or temporarily
+    -- switching profiles. Zone selections do not replace the two rating switches.
+    function hud.PreviewRows(route, area, combat)
+        local selection = hud.ResolveSelection(route:Get(area))
+        local columnsOff = not route:Get("showRating") and not route:Get("showPercentage")
+        local projected = { Get = function(_, key)
+            -- Include selected rated rows so we can explain two hidden columns.
+            if key == "showPercentage" then return true end
+            if not selection or key == "showRating" then return route:Get(key) end
+            return selection[key] == true
+        end }
+        local candidates, rules, excluded = {}, {}, {}
+        local panelOff = route:Get("isVisible") == false
+        for _, id in ipairs(model.catalogIDs) do
+            local enabled = model.IsStatEnabled(projected, id)
+            if enabled or (selection and model.IsStatEnabled(route, id)) then
+                local row = { id = id }
+                if panelOff then row.reason = L("Panel off")
+                elseif not enabled then row.reason = L("Off in this area")
+                elseif columnsOff and model.IsRated(id) then row.reason = L("Rating") .. " / % " .. L("Hidden")
+                elseif applicability[id] and not applicability[id]() then row.reason = L("Unavailable") end
+                if row.reason then
+                    excluded[#excluded + 1] = row
+                else
+                    rules[id] = route:Rule(id)
+                    candidates[#candidates + 1] = row
+                end
+            end
+        end
+        local result = model.VisibleRows(candidates, rules, { combat = combat, zone = zones[area] })
+        local count, visible = #result, {}
+        for _, row in ipairs(result) do visible[row.id] = true end
+        for _, row in ipairs(candidates) do
+            if not visible[row.id] then
+                local rule = rules[row.id]
+                local required = requirements[rule] and L(requirements[rule]) or (L("Form") .. " " .. rule:sub(5))
+                row.reason = string.format(L("Requires %s."), '"' .. required .. '"')
+                result[#result + 1] = row
+            end
+        end
+        for _, row in ipairs(excluded) do result[#result + 1] = row end
+        return result, count
+    end
+
+    function hud.BuildSituationPreview(parent, cursor, route)
+        local style = addon.settingsDesign
+        local width, size = parent:GetWidth() - 2 * cursor.padX, 6
+        local preview = CreateFrame("Frame", "StatsProSituation", parent, "BackdropTemplate")
+        preview:SetPoint("TOPLEFT", cursor.padX, cursor.y - 4)
+        preview:SetSize(width, 112 + size * 20)
+        style.ApplySurface(preview, "viewport")
+        CursorAdvance(cursor, preview:GetHeight() + 4)
+        local function button(id, x, y, w)
+            local b = style.CreateShellButton(preview, "StatsProSituation" .. id, "field", "controlMetadata")
+            b:SetPoint("TOPLEFT", x, y)
+            b:SetSize(w, 24)
+            return b
+        end
+        local function caption(role, x, y, w, align)
+            local text = preview:CreateFontString(nil, "OVERLAY")
+            style.ApplyTextRole(text, role)
+            text:SetPoint("TOPLEFT", x, y)
+            text:SetSize(w, 20)
+            text:SetJustifyH(align or "LEFT")
+            text:SetWordWrap(false)
+            return text
+        end
+        local title = caption("section", 10, -10, width - 260)
+        local toggle = button("Combat", width - 246, -8, 118)
+        local prev = button("Previous", width - 114, -8, 28)
+        local pages = caption("metadata", width - 85, -10, 48, "CENTER")
+        local nextPage = button("Next", width - 36, -8, 28)
+        prev:SetText("<")
+        nextPage:SetText(">")
+        local selected, fighting, page = "contextWorld", false, 1
+        local tabs, slots = {}, {}
+        local tabLabels = { "World", "Dungeon", "Raid", "PvP", "Rest area" }
+        local function selectButton(control, active)
+            control.statsProButtonRole = active and "choice" or "field"
+            style.RefreshShellButton(control)
+        end
+        local note = caption("controlMetadata", 10, -68 - size * 20, width - 20)
+        note:SetHeight(36)
+        note:SetWordWrap(true)
+        local empty = caption("metadata", 10, -58 - size * 10, width - 20, "CENTER")
+        local function refresh()
+            local rows, count = hud.PreviewRows(route, selected, fighting)
+            local total = math.max(1, math.ceil(#rows / size))
+            page = math.min(page, total)
+            title:SetText(L("Row preview") .. "   " .. count .. "/" .. #rows)
+            toggle:SetText(L("In combat"))
+            selectButton(toggle, fighting)
+            for index, area in ipairs(hud.areas) do
+                tabs[index]:SetText(L(tabLabels[index]))
+                selectButton(tabs[index], selected == area[1])
+            end
+            pages:SetText(page .. " / " .. total)
+            if total > 1 then
+                pages:Show()
+                prev:Show()
+                nextPage:Show()
+                if page > 1 then prev:Enable() else prev:Disable() end
+                if page < total then nextPage:Enable() else nextPage:Disable() end
+            else
+                pages:Hide()
+                prev:Hide()
+                nextPage:Hide()
+            end
+            note:SetText(L(labels.enUS[6]))
+            empty:SetText(#rows == 0 and L("No visible stats") or "")
+            for index, slot in ipairs(slots) do
+                local row = rows[(page - 1) * size + index]
+                if row then
+                    local id = row.id
+                    style.StyleAlias(slot.name, route:CustomName(id), "metadata")
+                    slot.name:SetText(model.StatName(route, id))
+                    local side = route:Get("displayMode") == "split" and route:AssignedSide(id)
+                    if row.reason then
+                        style.SetRegionColor(slot.name, "textMuted")
+                        style.SetRegionColor(slot.state, "warning")
+                    else
+                        local c = route:Color(model.statColors[id])
+                        slot.name:SetTextColor(c.r, c.g, c.b)
+                        style.SetRegionColor(slot.state, "textSecondary")
+                    end
+                    slot.state:SetText(row.reason or L(side and "Side Panel" or "Main Panel"))
+                else
+                    slot.name:SetText("")
+                    slot.state:SetText("")
+                end
+            end
+        end
+        local pitch = (width - 12) / #hud.areas
+        for i, area in ipairs(hud.areas) do
+            local key = area[1]
+            local tab = button(key, 8 + (i - 1) * pitch, -38, pitch - 4)
+            tab:SetScript("OnClick", function() selected, page = key, 1; refresh() end)
+            style.AttachTooltip(tab, function() return L(area[2]) end)
+            tabs[i] = tab
+        end
+        for i = 1, size do
+            local y = -66 - (i - 1) * 20
+            slots[i] = { name = caption("metadata", 12, y, width / 2 - 16),
+                state = caption("metadata", width / 2 + 4, y, width / 2 - 16, "RIGHT") }
+        end
+        toggle:SetScript("OnClick", function() fighting, page = not fighting, 1; refresh() end)
+        prev:SetScript("OnClick", function() page = math.max(1, page - 1); refresh() end)
+        nextPage:SetScript("OnClick", function() page = page + 1; refresh() end)
+        return refresh
+    end
+end
+
 function addon.contextHUD.Build(parent, cursor, route, resize)
     local hud, style = addon.contextHUD, addon.settingsDesign
     local header = style.CreateShellButton(parent, "StatsProAutoRows", "field")
     header:SetPoint("TOPLEFT", cursor.padX, cursor.y - 6)
     header:SetSize(parent:GetWidth() - 2 * cursor.padX, 30)
     CursorAdvance(cursor, 36)
-    local panel, height
+    local panel, height, refreshSituation
     local rows, opacity = {}, {}
     local options = { { label = "Profile rows", value = "profile" } }
     for _, id in ipairs(addon.hudPresets.order) do
@@ -24130,6 +24689,7 @@ function addon.contextHUD.Build(parent, cursor, route, resize)
             count, #hud.areas, expanded and "-" or "+"))
         if expanded then
             for _, row in ipairs(rows) do row.update() end
+            if refreshSituation then refreshSituation() end
         end
     end
 
@@ -24163,6 +24723,7 @@ function addon.contextHUD.Build(parent, cursor, route, resize)
         for _, area in ipairs(hud.areas) do add(area[1], area[2], rowChoices) end
         add("contextOpacity", "Opacity out of combat", opacity)
         AlignDropdownFields(rows, parent:GetWidth(), cursor.padX)
+        refreshSituation = hud.BuildSituationPreview(panel, cd, route)
         height = -cd.y
         panel:SetHeight(height)
         style.RefreshMutationControls()
@@ -24174,6 +24735,431 @@ function addon.contextHUD.Build(parent, cursor, route, resize)
     end)
     PushLocalizedLabel(refresh)
     return refresh
+end
+
+-- Compare the same finite, live readings used by the HUD. Gear changes are
+-- only a time boundary: buffs and other effects can change during that window.
+do
+    local function installComparison()
+        local compare, design, ops = {}, addon.settingsDesign, addon.profileOps
+        addon.smartCompare = compare
+        local clean = SAFE_NUM.IsCleanFiniteNumber
+        local labels = {
+            enUS = { "Compare stats", "Before gear change", "At opening", "Before", "Now", "Change", "Save", "Delete", "Confirm", "Name this snapshot", "Enter a new name (1–24 characters).", "Four snapshots saved. Delete one to save another.", "No comparable readings.", "Visible stats only. Buffs count too.", "Changes after gear swap" },
+            ruRU = { "Сравнить", "До смены экипировки", "При открытии", "Было", "Сейчас", "Разница", "Сохранить", "Удалить", "Подтвердить", "Название снимка", "Введите новое имя от 1 до 24 символов.", "Сохранено четыре снимка. Удалите один, чтобы добавить новый.", "Нет данных для сравнения.", "Только видимые статы. Бафы тоже учитываются.", "Изменения после смены экипировки" },
+            deDE = { "Werte vergleichen", "Vor Ausrüstungswechsel", "Beim Öffnen", "Vorher", "Jetzt", "Differenz", "Speichern", "Löschen", "Bestätigen", "Name der Momentaufnahme", "Neuen Namen eingeben (1–24 Zeichen).", "Vier Einträge gespeichert. Bitte einen löschen.", "Keine vergleichbaren Werte.", "Nur sichtbare Werte, inklusive Stärkungseffekte.", "Nach Ausrüstungswechsel" },
+            frFR = { "Comparer", "Avant le changement d’équipement", "À l’ouverture", "Avant", "Actuel", "Écart", "Enregistrer", "Supprimer", "Confirmer", "Nom de l’instantané", "Nouveau nom requis (1 à 24 caractères).", "Quatre instantanés enregistrés. Supprimez-en un.", "Aucune valeur comparable.", "Caractéristiques visibles, bonus compris.", "Après le changement d’équipement" },
+            esES = { "Comparar", "Antes de cambiar equipo", "Al abrir", "Antes", "Ahora", "Cambio", "Guardar", "Eliminar", "Confirmar", "Nombre de la captura", "Usa un nombre nuevo de 1 a 24 caracteres.", "Hay cuatro capturas. Elimina una para guardar otra.", "Sin datos comparables.", "Solo estadísticas visibles, incluidas las mejoras.", "Tras cambiar equipo" },
+            itIT = { "Confronta", "Prima del cambio di equipaggiamento", "All’apertura", "Prima", "Ora", "Variazione", "Salva", "Elimina", "Conferma", "Nome dell’istantanea", "Inserisci un nuovo nome (1–24 caratteri).", "Quattro istantanee salvate. Eliminane una.", "Nessun dato confrontabile.", "Solo statistiche visibili, bonus inclusi.", "Dopo il cambio di equipaggiamento" },
+            ptBR = { "Comparar", "Antes da troca de equipamento", "Ao abrir", "Antes", "Agora", "Diferença", "Salvar", "Excluir", "Confirmar", "Nome do registro", "Digite um novo nome (1–24 caracteres).", "Quatro registros salvos. Exclua um antes de salvar.", "Sem valores comparáveis.", "Apenas atributos visíveis, incluindo bônus.", "Após a troca de equipamento" },
+            koKR = { "능력치 비교", "장비 변경 전", "창을 열 때", "이전", "현재", "변화", "저장", "삭제", "확인", "기록 이름", "새 이름을 입력하세요 (1~24자).", "기록이 4개입니다. 하나를 삭제하세요.", "비교할 수치가 없습니다.", "표시된 능력치만 비교하며 강화 효과를 포함합니다.", "장비 변경 후 변화" },
+            zhCN = { "对比属性", "更换装备前", "打开时", "之前", "现在", "变化", "保存", "删除", "确认", "快照名称", "请输入新名称（1–24个字符）。", "已有四个快照，请先删除一个。", "没有可比较的数值。", "仅比较显示的属性，包含增益效果。", "更换装备后的变化" },
+            zhTW = { "比較屬性", "更換裝備前", "開啟時", "之前", "現在", "變化", "儲存", "刪除", "確認", "快照名稱", "請輸入新名稱（1–24個字元）。", "已有四個快照，請先刪除一個。", "沒有可比較的數值。", "只比較顯示的屬性，包含增益效果。", "更換裝備後的變化" },
+        }
+        labels.esMX = labels.esES
+        local function text(i)
+            return (labels[cached.activeLabelsLocale] or labels.enUS)[i]
+        end
+
+        local dialog, toast, previous, pending, lastSwap
+        local formats = { pct1 = "%.1f%%", pct2 = "%.2f%%", rate = "%.2f", number = "%.0f" }
+        local function read(main, side, guid, spec, now)
+            local data, order = {}, {}
+            local function collect(bucket)
+                for _, id in ipairs(bucket.layoutIDs) do
+                    local sample = bucket.readings and bucket.readings[id]
+                    if sample and addon.hudLayout.ids[id] and id ~= "showItemLevel"
+                        and id ~= "showMovementSpeed" and id ~= "showSpeed"
+                        and clean(sample.value) and math.abs(sample.value) < 1e9 then
+                        local unit = sample.unit or "number"
+                        -- Keep display units in the identity. Never compare a rating with a percentage.
+                        local key = id .. "." .. unit
+                        if id == "showDurability" then
+                            key = key .. (cached.useWorstDurability and ".worst" or ".average")
+                        end
+                        local decimals = unit == "number" and 1 or unit == "pct1" and 10 or 100
+                        local quantized = tonumber(string.format(decimals == 10 and "%.1f"
+                            or decimals == 100 and "%.2f" or "%d", sample.value))
+                        data[key] = math.floor(quantized * decimals + .5)
+                        order[#order + 1] = { key = key, id = id, unit = unit, decimals = decimals }
+                    end
+                end
+            end
+            collect(main)
+            collect(side)
+            return { data = data, order = order, guid = guid, spec = spec, time = now,
+                generation = cached.readingGeneration, area = cached.activeHUDContext }
+        end
+
+        local function rowsFor(before, current, changesOnly)
+            local rows = {}
+            for _, row in ipairs(current.order) do
+                local old, value = before[row.key], current.data[row.key]
+                if clean(old) and math.abs(old) <= 1e11 and (old ~= value or not changesOnly) then
+                    local fmt, scale = formats[row.unit], row.decimals
+                    local delta = value - old
+                    local primary = row.id == "showMainStat" and addon.settingsUI.StatSearchMain()
+                    rows[#rows + 1] = {
+                        L(row.id == "showDurability" and (cached.useWorstDurability and "Lowest Durability" or "Average Durability")
+                            or primary and primary.label or addon.hudLayout.ids[row.id]),
+                        string.format(fmt, old / scale), string.format(fmt, value / scale),
+                        (delta > 0 and "+" or "") .. string.format(fmt, delta / scale),
+                        delta == 0 and "textMuted" or delta > 0 and "positive" or "danger",
+                    }
+                end
+            end
+            return rows
+        end
+
+        local function caption(frame, role, x, y, width, align)
+            local fs = frame:CreateFontString(nil, "OVERLAY")
+            design.ApplyTextRole(fs, role)
+            fs:SetPoint("TOPLEFT", x, -y)
+            fs:SetSize(width, 19)
+            fs:SetJustifyH(align or "LEFT")
+            fs:SetWordWrap(false)
+            fs:SetMaxLines(1)
+            return fs
+        end
+        local function card(name, count, y)
+            local frame = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
+            frame:Hide()
+            frame:SetClampedToScreen(true)
+            design.ApplySurface(frame, "window")
+            local line = frame:CreateTexture(nil, "ARTWORK")
+            line:SetPoint("TOPLEFT", 13, -y + 3)
+            line:SetSize(428, 1)
+            design.ApplySeparator(line)
+            frame.title = caption(frame, "section", 14, 8, 390)
+            frame.rows = {}
+            for i = 1, count do
+                local top = y + (i-1)*21
+                frame.rows[i] = { caption(frame, "body", 14, top, 174), caption(frame, "metadata", 192, top, 78, "RIGHT"),
+                    caption(frame, "body", 274, top, 78, "RIGHT"), caption(frame, "body", 356, top, 84, "RIGHT") }
+            end
+            -- Cards can predate the first Settings build, which resets the font registry.
+            function frame:Paint(rows, offset)
+                for i, cells in ipairs(self.rows) do
+                    local row = rows[offset+i]
+                    for col, font in ipairs(cells) do
+                        if not localizedConfigFonts[font] then design.ApplyTextRole(font, font.statsProTextRole) end
+                        font:SetText(row and row[col] or "")
+                    end
+                    if row then design.SetRegionColor(cells[4], row[5]) end
+                end
+            end
+            return frame
+        end
+
+        local function notify(rows)
+            if not toast then
+                toast = card("StatsProCompareToast", 4, 33)
+                toast:SetPoint("TOP", UIParent, "TOP", 0, -72)
+                toast:EnableMouse(false)
+                toast.hint = caption(toast, "metadata", 14, 0, 426)
+                toast:SetScript("OnUpdate", function(self, elapsed)
+                    self.remaining = self.remaining - elapsed
+                    if self.remaining <= 0 then self:Hide()
+                    elseif not cached.reduceMotion then self:SetAlpha(math.min(1, self.remaining * 2)) end
+                end)
+            end
+            local height = 62 + math.min(4, #rows)*21
+            toast:SetSize(454, height)
+            design.FitRootFrame(toast)
+            design.ApplyTextRole(toast.title, "section")
+            design.ApplyTextRole(toast.hint, "metadata")
+            toast.title:SetText(text(15))
+            toast.hint:ClearAllPoints()
+            toast.hint:SetPoint("BOTTOMLEFT", 14, 6)
+            toast.hint:SetText((#rows > 4 and "+" .. (#rows-4) .. "     " or "") .. "/ss compare")
+            toast:Paint(rows, 0)
+            toast.remaining = 6
+            toast:SetAlpha(1)
+            toast:Show()
+        end
+
+        local function unavailable()
+            return addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false
+                or cached.isVisible == false or addon.hudLayout.canvasActive or addon.appearancePresets.session
+                or addon.hudPresets.session or addon.profileRuntime.transitioning or addon.profileRuntime.forceReapply
+                or addon.profileRuntime.BlocksUserWrites() or addon.dbRuntime.readOnly
+                or (addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown())
+                or (addon.profileUI.manager and addon.profileUI.manager:IsShown())
+                or (addon.hudPresets.welcome and addon.hudPresets.welcome:IsShown())
+        end
+
+        function compare.Reset()
+            previous, pending, lastSwap = nil, nil, nil
+            if toast then toast:Hide() end
+            if compare.open and dialog.start then dialog:Hide() end
+        end
+
+        function compare.Changed()
+            if not cached.showStatChanges then return end
+            if not previous or unavailable() then return compare.Reset() end
+            local now = GetTime()
+            if not clean(now) or now < previous.time or now - previous.time > 2 then return compare.Reset() end
+            -- One set swap may generate an event per slot. Hold the original sample.
+            pending = { before = pending and pending.before or { data = addon.profileRuntime.ShallowCopy(previous.data) }, ready = now + .55 }
+            lastSwap = nil
+            if toast then toast:Hide() end
+        end
+
+        function compare.Sample(main, side)
+            if not cached.showStatChanges and not compare.open then
+                if previous then compare.Reset() end
+                return
+            end
+            local guid, spec = ops.ReadCleanActiveContext()
+            local now = GetTime()
+            if not guid or not clean(now) or unavailable() then return compare.Reset() end
+            if previous and (previous.guid ~= guid or previous.spec ~= spec
+                or previous.area ~= cached.activeHUDContext or previous.generation ~= cached.readingGeneration
+                or now < previous.time or now - previous.time > 3) then compare.Reset() end
+            previous = read(main, side, guid, spec, now)
+            if pending then
+                if now >= pending.ready then
+                    local rows = rowsFor(pending.before.data, previous, true)
+                    if #rows > 0 then
+                        lastSwap = pending.before
+                        if not compare.open then notify(rows) end
+                    end
+                    pending = nil
+                else
+                    for key in pairs(pending.before.data) do
+                        if not previous.data[key] then pending.before.data[key] = nil end
+                    end
+                end
+            end
+            if compare.open and dialog.start then dialog:Refresh() end
+        end
+
+        local function button(parent, name, x, y, width, role, action)
+            local control = design.CreateShellButton(parent, "StatsProCompare" .. name, role)
+            control:SetSize(width, 26)
+            control:SetPoint("TOPLEFT", x, -y)
+            control:SetScript("OnClick", action)
+            return control
+        end
+
+        local function build()
+            local firstFont = #localizedConfigFonts + 1
+            local frame = card("StatsProCompare", 8, 92)
+            frame:SetSize(454, 350)
+            frame:SetPoint("CENTER")
+            frame:SetFrameStrata("DIALOG")
+            frame:EnableMouse(true)
+            frame:SetMovable(true)
+            frame:RegisterForDrag("LeftButton")
+            frame:SetScript("OnDragStart", frame.StartMoving)
+            frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+            local close = CreateFrame("Button", "StatsProCompareClose", frame, "UIPanelCloseButton")
+            close:SetPoint("TOPRIGHT", -5, -5)
+            design.StyleCloseButton(close)
+            close:SetScript("OnClick", function() frame:Hide() end)
+            local refName = caption(frame, "body", 54, 37, 344, "CENTER")
+            local before = caption(frame, "metadata", 192, 65, 78, "RIGHT")
+            local now = caption(frame, "metadata", 274, 65, 78, "RIGHT")
+            local diff = caption(frame, "metadata", 356, 65, 84, "RIGHT")
+            local status = caption(frame, "metadata", 14, 267, 424)
+            local count = caption(frame, "metadata", 14, 65, 170)
+            local input = CreateFrame("EditBox", "StatsProCompareName", frame)
+            input:SetSize(206, 26)
+            input:SetPoint("TOPLEFT", 14, -306)
+            input:EnableMouse(true)
+            if input.SetTextInsets then input:SetTextInsets(8, 8, 0, 0) end
+            if input.SetAutoFocus then input:SetAutoFocus(false) end
+            if input.SetMaxLetters then input:SetMaxLetters(24) end
+            design.CreateTextureSurface(input, "raised"):SetAllPoints(input)
+            RegisterConfigFont(input, 12, nil, "setupName", true)
+            local placeholder = caption(input, "metadata", 8, 3, 184)
+            input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+            input:SetScript("OnTextChanged", function(self)
+                local value = self:GetText()
+                if not addon.dbRuntime.IsCleanType(value, "string") or value ~= "" then placeholder:Hide()
+                else placeholder:Show() end
+            end)
+            local expected, refs, current, offset, confirming, message
+            local function selectRef(index)
+                current, offset, confirming, message = index, 0, nil, nil
+                frame:Refresh()
+            end
+            local function choose(direction)
+                if compare.open then selectRef((current + direction) % #refs) end
+            end
+            local function load(index)
+                local guid, spec = previous.guid, previous.spec
+                expected = addon.profileUI.CaptureExpected(guid, spec)
+                refs = { frame.start }
+                local saved = expected.characterRef and rawget(expected.characterRef, "statReferences")
+                local slots = addon.dbRuntime.IsCleanTable(saved) and rawget(saved, spec)
+                if addon.dbRuntime.IsCleanTable(slots) then
+                    for i = 1, 4 do
+                        local ref = rawget(slots, i)
+                        if addon.dbRuntime.IsCleanTable(ref) and ops.NormalizeNameShape(ref.name, 24)
+                            and addon.dbRuntime.IsCleanTable(ref.data) then refs[#refs+1] = ref end
+                    end
+                end
+                selectRef(index and math.min(index, #refs-1) or 0)
+            end
+            local prev = button(frame, "Previous", 14, 34, 32, "field", function() choose(-1) end)
+            local nextRef = button(frame, "Next", 408, 34, 32, "field", function() choose(1) end)
+            prev:SetText("<")
+            nextRef:SetText(">")
+            local function mutate(remove)
+                if not compare.open or unavailable() or not previous or not expected then return end
+                local guid, spec = ops.ReadCleanActiveContext()
+                if not guid or not spec or guid ~= expected.guid or spec ~= expected.specID or not expected.characterRef then
+                    return compare.Reset()
+                end
+                if remove and current == 0 then return end
+                if remove and not confirming then
+                    confirming = true
+                    frame:Refresh()
+                    return
+                end
+                local name
+                if not remove then
+                    if #refs >= 5 then message = text(12); frame:Refresh(); return end
+                    name = ops.NormalizeNameShape(input:GetText(), 24)
+                    for i = 2, #refs do if refs[i].name == name then name = nil end end
+                    if not name then message = text(11); frame:Refresh(); return end
+                    local sample = previous
+                    if not addon:RunUpdateStatsSafe() or not compare.open or not previous or previous == sample
+                        or not next(previous.data) then message = text(13); status:SetText(message); return end
+                end
+                local ok, reason = ops.Execute(expected, function(root)
+                    local character = root.characters[guid]
+                    local saved = character.statReferences
+                    if saved ~= nil and not addon.dbRuntime.IsCleanTable(saved) then return nil, "invalid" end
+                    local existing = saved and saved[spec]
+                    if existing ~= nil and not addon.dbRuntime.IsCleanTable(existing) then return nil, "invalid" end
+                    local list = {}
+                    for index in pairs(existing or {}) do
+                        if type(index) ~= "number" or index < 1 or index >= #refs or index % 1 ~= 0 then
+                            return nil, "invalid"
+                        end
+                    end
+                    for i, record in ipairs(existing or {}) do
+                        if record ~= refs[i+1] then return nil, "stale" end
+                        if not remove or i ~= current then list[#list+1] = record end
+                    end
+                    if #list ~= #refs - (remove and 2 or 1) then return nil, "stale" end
+                    if not remove then list[#list+1] = { name = name, data = addon.profileRuntime.ShallowCopy(previous.data) } end
+                    local clone = addon.profileRuntime.ShallowCopy
+                    local tx = ops.NewTransaction(root)
+                    local characters, updated = clone(root.characters), clone(character)
+                    local slots = clone(saved or {})
+                    slots[spec] = #list > 0 and list or nil
+                    updated.statReferences = next(slots) and slots or nil
+                    characters[guid] = updated
+                    tx.characters = characters
+                    return tx
+                end)
+                if not ok then
+                    -- Rollback may advance the registry generation. Refresh the selection
+                    -- for a manual retry, never replay a failed save or delete.
+                    if compare.open and previous and not unavailable()
+                        and guid == addon.profileRuntime.activeGUID and spec == addon.profileRuntime.activeSpecID then
+                        load()
+                    end
+                    message = addon.profileUI.OperationErrorText(reason)
+                    status:SetText(message)
+                    return
+                end
+                input:ClearFocus()
+                input:SetText("")
+                load(remove and 0 or #refs)
+            end
+            local save = button(frame, "Save", 226, 306, 104, "primary", function() mutate(false) end)
+            local remove = button(frame, "Delete", 336, 306, 104, "destructive", function() mutate(true) end)
+            input:SetScript("OnEnterPressed", function() mutate(false) end)
+            frame:EnableMouseWheel(true)
+            frame:SetScript("OnMouseWheel", function(_, delta)
+                if not compare.open then return end
+                offset = math.max(0, offset - delta)
+                frame:Refresh()
+            end)
+            function frame:Refresh()
+                local ref = refs[current+1]
+                local rows = rowsFor(ref.data, previous)
+                offset = math.min(offset, math.max(0, #rows-8))
+                frame:Paint(rows, offset)
+                local n = #rows
+                count:SetText(n > 8 and string.format("%d–%d / %d", offset+1, offset+8, n) or "")
+                design.StyleAlias(refName, ref.name, "body")
+                refName:SetText((ref.name or text(ref.caption)) .. "    " .. (current + 1) .. "/" .. #refs)
+                remove:SetText(text(confirming and 9 or 8))
+                if current > 0 then remove:Enable() else remove:Disable() end
+                if #refs > 1 then prev:Enable(); nextRef:Enable() else prev:Disable(); nextRef:Disable() end
+                if #refs < 5 and next(previous.data) then save:Enable() else save:Disable() end
+                status:SetText(message or text(n == 0 and 13 or #refs >= 5 and 12 or 14))
+            end
+            local fonts = { unpack(localizedConfigFonts, firstFont) }
+            function frame:Start()
+                if not localizedConfigFonts[frame.title] then
+                    for _, entry in ipairs(fonts) do
+                        RegisterConfigFont(entry.fs, entry.size, entry.flags, entry.roleKey, entry.nameText)
+                    end
+                end
+                frame.title:SetText("StatsPro    /    " .. text(1))
+                before:SetText(text(4))
+                now:SetText(text(5))
+                diff:SetText(text(6))
+                placeholder:SetText(text(10))
+                placeholder:Show()
+                input:SetText("")
+                save:SetText(text(7))
+                local prior = pending and pending.before or lastSwap
+                frame.start = { data = prior and addon.profileRuntime.ShallowCopy(prior.data) or previous.data,
+                    caption = prior and 2 or 3 }
+                load()
+                design.FitRootFrame(frame)
+                local host = addon.settingsUI.frame
+                if host and host:IsShown() then
+                    frame:SetFrameLevel(host:GetFrameLevel()+80)
+                    addon.profileUI.RemoveSpecialFrame("StatsProConfigFrame")
+                end
+                addon.profileUI.PushSpecialFrame("StatsProCompare")
+            end
+            frame:SetScript("OnHide", function()
+                input:ClearFocus()
+                compare.open, frame.start, refs, expected = nil, nil, nil, nil
+                addon.profileUI.RemoveSpecialFrame("StatsProCompare")
+                local host = addon.settingsUI.frame
+                if host and host:IsShown() then
+                    addon.profileUI.DeferSpecialFrameRestore("StatsProConfigFrame", function()
+                        return host:IsShown() and not compare.open and not addon.hudLayout.canvasActive
+                            and not (addon.profileUI.manager and addon.profileUI.manager:IsShown())
+                    end)
+                end
+            end)
+            return frame
+        end
+
+        function compare.Open()
+            if compare.open then return dialog:Hide() end
+            if unavailable() then return PrintMsg(text(13)) end
+            if toast then toast:Hide() end
+            if not dialog then dialog = build() end
+            compare.open = true
+            dialog:Show()
+            if not addon:RunUpdateStatsSafe() or not previous or not compare.open then
+                dialog:Hide()
+                return PrintMsg(text(13))
+            end
+            dialog:Start()
+        end
+
+        function compare.AddButton(parent, cursor)
+            local control = button(parent, "Open", parent:GetWidth()-cursor.padX-142,
+                -cursor.y, 142, "field", compare.Open)
+            control.statsProBlocksInCombat = true
+            design.RegisterMutationControl(control)
+            PushLocalizedLabel(function() control:SetText(text(1)) end)
+        end
+    end
+    installComparison()
 end
 
 function addon.settingsUI.BuildLayoutTab(self, context)
@@ -24332,8 +25318,28 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         "Reduce motion", "reduceMotion", cd.padX, cd.y, nil, 320)
     CursorAdvance(cd, 22)
     CreateCheckbox(layoutTab, "StatsProChangesCheck",
-        "Show stat changes", "showStatChanges", cd.padX, cd.y, nil, 390)
-    CursorAdvance(cd, 22)
+        "Show stat changes", "showStatChanges", cd.padX, cd.y, nil, 245)
+    addon.smartCompare.AddButton(layoutTab, cd)
+    CursorAdvance(cd, 32)
+    local focusDropdown, _, refreshFocus
+    focusDropdown, _, refreshFocus = addon.settingsUI.CreateSimpleDropdownRow(layoutTab, layoutDropdownRows,
+        "StatsProFocusKey", "Focus key", {
+            { label = "Hover only", value = "" }, { label = "Alt", value = "ALT" },
+            { label = "Ctrl", value = "CTRL" }, { label = "Shift", value = "SHIFT" },
+        }, cd, function() return cached.focusKey end, function(key)
+            local root = addon.dbRuntime.GetWritableRoot(true)
+            if root and addon.profileRuntime.ReadCombatState() == false then
+                root.account.focusKey = key ~= "" and key or nil
+                cached.focusKey = key
+                addon.focus.Stop()
+                refreshFocus()
+            end
+            CloseDropDownMenus()
+        end)
+    addon.settingsDesign.AttachTooltip(focusDropdown.statsProTrigger, function()
+        return L("Focus key"), L("Hold to show stat details outside combat.")
+    end)
+    CursorAdvance(cd, 6)
     CreateConfigSlider(layoutTab, "StatsProRefreshSlider",
         "Refresh Rate (sec):", "updateInterval", cd,
         0.1, 1.0, 0.05, "0.1s", "1.0s", "%.2f",
@@ -25402,18 +26408,173 @@ do
         return { id = id, payload = payload }
     end
 
+    -- SPD1 is a design, never a profile. Named themes travel by ID and
+    -- resolve the recipient's class accent. Custom colors retain full precision.
+    -- The wire order is fixed independently of future profile schema changes.
+    local fields = { "fontSize", "textAlpha", "panelBackgroundAlpha", "textOutlineStyle",
+        "matchValueColorToStat", "useAutoColorDurability" }
+    local function channels(names)
+        for name in names:gmatch("%a+") do
+            for _, channel in ipairs({ "r", "g", "b" }) do
+                fields[#fields + 1] = "colors." .. name .. "." .. channel
+            end
+        end
+    end
+    channels("crit haste mastery versatility rating percentage leech avoidance speed mainStat stamina itemLevel "
+        .. "dodge parry block armor stagger durability")
+    local common = #fields
+    channels("foreverStrength foreverAgility foreverIntellect foreverSpirit foreverAttackPower foreverHit "
+        .. "foreverExpertise foreverRegen foreverHealing foreverSpellPenetration foreverArmorPenetration foreverDefense "
+        .. "foreverHoly foreverFire foreverNature foreverFrost foreverShadow foreverArcane "
+        .. "foreverResistanceHoly foreverResistanceFire foreverResistanceNature foreverResistanceFrost "
+        .. "foreverResistanceShadow foreverResistanceArcane")
+
+    function presets.EncodeDesign(settings)
+        if not addon.dbRuntime.IsCleanTable(settings) then return end
+        local id = presets.CurrentID(settings)
+        local body = "@" .. id
+        if id == "custom" then
+            local parts = {}
+            for i = 1, addon.forever.enabled and #fields or common do
+                local field = transfer.fieldByID[fields[i]]
+                if not field or field.section ~= "appearance" then return end
+                parts[i] = transfer.EncodeFieldValue(field, transfer.ReadField(settings, field))
+            end
+            body = table.concat(parts, ",")
+        end
+        return "SPD1:" .. transfer.Adler32(body) .. ":" .. transfer.Base64Encode(body)
+    end
+
+    function presets.ReadDesign(code)
+        if not addon.dbRuntime.IsCleanType(code, "string") or #code > 8192 then return end
+        local checksum, encoded = code:match("^SPD1:(%x%x%x%x%x%x%x%x):([%w+/=]+)$")
+        local body = encoded and transfer.Base64Decode(encoded)
+        if not body or transfer.Adler32(body) ~= checksum then return end
+        local id = body:match("^@([a-z0-9%-]+)$")
+        if id then
+            local theme = presets.definitions[id]
+            if theme then return { id = id, payload = presets.BuildCandidate(theme) } end
+            return
+        end
+        local settings, count = { colors = {} }, 0
+        local extraColor = { kind = "color" }
+        for token in (body .. ","):gmatch("([^,]*),") do
+            count = count + 1
+            if count > #fields or token == "" or #token > 32 then return end
+            local field = transfer.fieldByID[fields[count]]
+            if not field and (count <= common or addon.forever.enabled) then return end
+            -- Retail still validates Forever-only channels, then skips them.
+            local value, valid = transfer.DecodeFieldValue(field or extraColor, token)
+            if not valid then return end
+            if field then
+                if field.kind == "color" then
+                    local name = field.color
+                    settings.colors[name] = settings.colors[name] or {}
+                    settings.colors[name][field.channel] = value
+                elseif presets.allowlist[field.id] then
+                    settings[field.id] = value
+                else
+                    return
+                end
+            end
+        end
+        if count ~= common and count ~= #fields then return end
+        if addon.forever.enabled and count == common then
+            -- A custom Retail palette leaves the recipient's Forever colors alone.
+            local current = addon.dbRuntime.GetActiveSettings()
+            for i = common + 1, #fields do
+                local field = transfer.fieldByID[fields[i]]
+                local name = field.color
+                settings.colors[name] = settings.colors[name] or {}
+                settings.colors[name][field.channel] = transfer.ReadField(current, field)
+            end
+        end
+        local payload = addon.presetRuntime.CapturePayload(presets, settings)
+        if payload then return { id = "custom", payload = payload } end
+    end
+
+    local function displayedSettings()
+        local session = presets.session
+        if not session then return addon.dbRuntime.GetActiveSettings() end
+        if not addon.presetRuntime.SessionIsCurrent(presets, session) then return end
+        local settings = addon.profileRuntime.ShallowCopy(session.candidate)
+        settings.appearancePresetID = session.presetID
+        return settings
+    end
+
+    function presets.BuildSharing(parent, cursor)
+        local style = addon.settingsDesign
+        local input = CreateFrame("EditBox", "StatsProDesignCode", parent)
+        input:SetSize(148, 28)
+        input:SetPoint("TOPLEFT", cursor.padX + 164, cursor.y)
+        input:EnableMouse(true)
+        if input.SetTextInsets then input:SetTextInsets(7, 7, 0, 0) end
+        if input.SetAutoFocus then input:SetAutoFocus(false) end
+        if input.SetMaxLetters then input:SetMaxLetters(8193) end
+        style.CreateTextureSurface(input, "raised"):SetAllPoints(input)
+        RegisterConfigFont(input, 11, nil, "transferInput")
+        local placeholder = input:CreateFontString(nil, "OVERLAY")
+        style.ApplyTextRole(placeholder, "metadata")
+        placeholder:SetPoint("CENTER")
+        placeholder:SetText("SPD1:…")
+        input:SetScript("OnTextChanged", function(self)
+            local value = self:GetText()
+            if addon.dbRuntime.IsCleanType(value, "string") and value == "" then placeholder:Show() else placeholder:Hide() end
+        end)
+        input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+        input:SetScript("OnEditFocusGained", function() placeholder:Hide() end)
+        input:SetScript("OnHide", function(self)
+            self:ClearFocus()
+            self:SetText("")
+            placeholder:Show()
+        end)
+        local share = style.CreateShellButton(parent, "StatsProShareDesign", "field", "metadata")
+        share:SetSize(158, 28)
+        share:SetPoint("TOPLEFT", cursor.padX, cursor.y)
+        local preview = style.CreateShellButton(parent, "StatsProPreviewDesign", "field", "metadata")
+        preview:SetSize(108, 28)
+        preview:SetPoint("TOPLEFT", cursor.padX + 318, cursor.y)
+        PushLocalizedLabel(function()
+            share:SetText(L("Share design"))
+            preview:SetText(L("Preview"))
+        end)
+        style.AttachTooltip(share, function()
+            return L("Share design"), L("Colors and style for Retail and Forever")
+        end)
+        share:SetScript("OnClick", function()
+            if not share:IsVisible() or addon.hudPresets.CombatIsBlocked() or not presets.EndTryOn() then return end
+            local code = presets.EncodeDesign(displayedSettings())
+            if not code or not presets.ReadDesign(code) then return end
+            placeholder:Hide()
+            input:SetText(code)
+            input:SetFocus()
+            input:HighlightText()
+            PrintMsg(L("Export string ready. Select it, then press Ctrl+C to copy."))
+        end)
+        local function try()
+            if not preview:IsVisible() or addon.hudPresets.CombatIsBlocked()
+                or not addon.hudLayout.CanReplaceSettings() or not presets.EndTryOn() then return end
+            local entry = presets.ReadDesign(input:GetText())
+            if not entry then
+                PrintMsg(L("The profile string is invalid or damaged."))
+                return
+            end
+            input:ClearFocus()
+            local ok, reason = addon.presetRuntime.StartPreview(presets, entry.id, nil, entry)
+            addon.presetRuntime.ReportStartResult(ok, reason)
+        end
+        input:SetScript("OnEnterPressed", try)
+        preview:SetScript("OnClick", try)
+        CursorAdvance(cursor, 28)
+    end
+
     local function save(slot, key, button)
         if not button:IsVisible() or addon.hudPresets.CombatIsBlocked()
             or addon.profileRuntime.ReadCombatState() ~= false or not presets.EndTryOn() then return end
         local root = addon.dbRuntime.GetWritableRoot(true)
         if not root or addon.hudPresets.session or addon.profileOps.inProgress then return end
-        local session = presets.session
-        if session and not addon.presetRuntime.SessionIsCurrent(presets, session) then return end
-        local settings = addon.dbRuntime.GetActiveSettings()
-        if session then
-            settings = addon.profileRuntime.ShallowCopy(session.candidate)
-            settings.appearancePresetID = session.presetID
-        end
+        local settings = displayedSettings()
+        if not settings then return end
         local code = transfer.Serialize(slot, settings, { appearance = true })
         if not code or not read(code) then return end
         local previous = rawget(root.account, key)
@@ -25532,6 +26693,7 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         context.scrollFrame:HookScript("OnVerticalScroll", stopTryOn)
 
         presetUI.refreshBookmarks = self.appearancePresets.BuildBookmarks(choiceBody, cd)
+        self.appearancePresets.BuildSharing(choiceBody, cd)
         local headings = { studio = "Frames & accents", minimal = "Essentials" }
         local order = self.appearancePresets.order
         for index, presetID in ipairs(order) do
@@ -29178,6 +30340,8 @@ SlashCmdList["STATSPRO"] = function(msg)
         if SetVisible(newState) then
             PrintMsg(L(newState and "Stats panel shown" or "Stats panel hidden"))
         end
+    elseif arg == "compare" and rest == "" then
+        addon.smartCompare.Open()
     elseif arg == "edit" and rest == "" then
         addon:ToggleHUDEditor()
     elseif arg == "setup" and rest == "" then

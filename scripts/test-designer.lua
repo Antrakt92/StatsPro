@@ -1,0 +1,310 @@
+local fixtures = assert(loadfile("scripts/smoke.lua"))("fixtures")
+local function fire(button, event, ...)
+    return assert(button:GetScript(event))(button, ...)
+end
+local function click(button)
+    assert(button:IsVisible() and button:IsEnabled(), button:GetName())
+    fire(button, "OnClick", "LeftButton")
+end
+local function origin(frame, x, y)
+    frame.GetLeft = function() return x end
+    frame.GetTop = function() return y end
+    frame.GetBottom = function() return y - frame:GetHeight() end
+    frame.GetEffectiveScale = function() return 1 end
+end
+
+for _, forever in ipairs({ false, true }) do
+    local combat = false
+    local function stat(_, index) return 20, 20 + index end
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitStat = stat, foreverAPIs = { UnitStat = stat, GetMeleeHaste = function() return 7 end },
+        specIndex = 3, getSpecializationInfo = function() return 64, "Frost", "", 0, "DAMAGER", 4 end,
+        getInventoryItemDurability = function(slot) if slot == 1 then return 75, 100 end end,
+        getAverageItemLevel = function() return 30, 28 end,
+        inCombatLockdown = function() return combat end,
+    })
+    local ctrl = false
+    env.IsControlKeyDown = function() return ctrl end
+    origin(env.UIParent, 0, 1000)
+    env.UIParent:SetSize(1620, 1000)
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db, model = test.profileState().settings, addon.hudLayout
+    local primary = forever and "showStrength" or "showMainStat"
+    local key = model.statColors[primary]
+    for id in pairs(model.ids) do db[id] = false end
+    db.displayMode, db.labelStyle, db.showStamina, db[primary] = "split", "full", true, true
+    db.isVisible, db.isLocked, db.splitCharacter = true, false, false
+    db.showDurability, db.showItemLevel, db.splitItemLevel, db.splitDurability = true, true, true, false
+    db.showRating, db.showPercentage = true, true
+    local function decode(extra)
+        return model.DecodePanels("R:0:6:" .. extra)
+    end
+    for _, bad in ipairs({ "?showStamina.bad", "?showStamina.goal", "?showStamina.goal$showStamina.0",
+        "?showStamina.goal$showStamina.012", "?showStamina.bar$showStamina.1234567890", "?showStamina.card$showStamina.4",
+        "?showStamina.bar,showStamina.bar", "?showRepairCost.bar", "?showBroken.bar", "*showStamina.200",
+        "*showStamina.112", "*showStamina.001", "*showStamina.311,", "*showStamina.xyz", ";L:0:6:?showStamina.card" }) do
+        assert(not decode(bad), bad)
+    end
+    local main, side = assert(decode("!showStamina.rest?showStamina.goal$showStamina.1234*showStamina.351^showStamina.A?!$*"))
+    assert(main.goals.showStamina == 12.34 and main.styles.showStamina.border)
+    assert(main.styles.showStamina.scale == 125 and main.styles.showStamina.opacity == 100)
+    assert(not side.styles and not side.goals and not side.visuals and main.names.showStamina == "A?!$*")
+    local transfer = addon.profileTransfer
+    local sections, info = { layout = true }, { hudLayout = model.EncodePanels(main, side) }
+    assert(transfer.Parse(assert(transfer.Serialize("Design", info, sections))))
+    local layout = model.Default()
+    layout.cells.showStamina = { l = { x = -4, y = 0, grid = true } }
+    db.hudLayout = model.Encode(layout)
+    test.cacheSettings()
+    assert(addon:RunUpdateStatsSafe())
+    addon:OpenConfigMenu()
+    local ui = addon.settingsUI.context
+    ui.switchToTab(2)
+    local route = ui.layoutDraft
+    local function rowFor(id)
+        for _, row in ipairs(env.StatsProSplitBoardMain.pool) do
+            if row.rowID == id then return row end
+        end
+        error("Missing " .. id)
+    end
+    local apply, undo, redo = env.StatsProLayoutEditorapply, env.StatsProLayoutEditorundo, env.StatsProLayoutEditorredo
+    click(rowFor("showStamina"))
+    click(env.StatsProLayoutStyle)
+    local menu, input = env.StatsProRowStyles, env.StatsProRowTarget
+    assert(menu:IsVisible() and input:GetText() == "100")
+    input:SetFocus()
+    assert(input.highlightedText == "100", "typing a new goal replaces the displayed default")
+    assert(menu.targetLabel:GetText() == "Target")
+    assert(not route:SetVisual("showStamina", "goal", math.huge))
+    assert(not route:SetVisual("showStamina", "bar", 0/0))
+    assert(not route:SetVisual("showStamina", "bar", 1.234))
+    assert(not route:SetVisual("showStamina", "card", 12))
+    assert(not route:SetVisual(primary, "card"))
+    assert(not route:SetVisual("showStamina", "bogus"))
+    input:SetText("0")
+    click(env.StatsProRowStyle4)
+    assert(not route:IsDirty())
+    input:SetText("78,25")
+    click(env.StatsProRowStyle8)
+    assert(route:Visual("showStamina") == "ring" and route:Goal("showStamina") == 78.25)
+    click(env.StatsProRowBorder)
+    click(env.StatsProRowSize)
+    click(env.StatsProRowOpacity)
+    local spec = route:Style("showStamina")
+    assert(spec.border and spec.scale == 125 and spec.opacity == 0)
+    click(env.StatsProRowAlign)
+    assert(not menu:IsVisible())
+    assert(route:SetColor("showStamina", { r = .11, g = .22, b = .33 }))
+    click(env.StatsProLayoutStyle)
+    click(env.StatsProRowCopy)
+    click(rowFor(primary))
+    assert(route:CycleLook("scale"))
+    ctrl = true
+    click(rowFor("showDurability"))
+    ctrl = false
+    assert(#route:SelectedIDs() == 2)
+    click(env.StatsProLayoutStyle)
+    assert(not env.StatsProRowCopy:IsEnabled())
+    -- One click sets a single size even if the group starts out mixed.
+    click(env.StatsProRowSize)
+    assert(route:Style(primary).scale == route:Style("showDurability").scale, "mixed group must converge")
+    click(undo)
+    click(undo)
+    click(env.StatsProLayoutStyle)
+    assert(menu.targetLabel:GetText() == "Target", "mixed units must not claim a percentage for every target")
+    click(env.StatsProRowPaste)
+    assert(not menu:IsVisible() and route:Visual(primary) == "ring" and route:Goal("showDurability") == 78.25)
+    if key then assert(route:Color(key).r == .11) end
+    click(undo)
+    assert(not route:Visual(primary) and not route:Style("showDurability") and not route:Goal(primary))
+    click(redo)
+    click(apply)
+    local saved = assert(model.DecodePanels(db.hudLayout))
+    assert(saved.styles[primary].scale == 125 and saved.goals.showDurability == 78.25 and not saved.cells.showStamina)
+    click(rowFor("showStamina"))
+    click(env.StatsProLayoutStyle)
+    click(rowFor(primary))
+    assert(not menu:IsVisible())
+    click(env.StatsProLayoutStyle)
+    combat = true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    assert(not route:PasteStyle() and not route:SetVisual(primary, "icon") and not route:IsDirty())
+    assert(not menu:IsVisible())
+    combat = false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    click(rowFor(primary))
+    ctrl = true
+    click(rowFor("showStamina"))
+    ctrl = false
+    click(env.StatsProEditHUD)
+    click(env.StatsProCanvasStyle)
+    click(env.StatsProRowStyle7)
+    assert(addon:RunUpdateStatsSafe() and menu:IsVisible(), "refresh cannot close a multi-selection")
+    assert(route:Visual(primary) == "icon" and route:Visual("showStamina") == "icon")
+    click(undo)
+    assert(not route:IsDirty() and not menu:IsShown())
+    local mirror = env.StatsProCanvasMirror
+    assert(mirror:IsVisible())
+    origin(env.StatsProHUDMainDraft, 400, 700)
+    origin(env.StatsProHUDSideDraft, 900, 600)
+    origin(env.StatsProFrame, 400, 700)
+    origin(env.StatsProDefensiveFrame, 900, 600)
+    local previous, fixed = db.defensive_xOfs, db.xOfs
+    click(mirror)
+    assert(db.defensive_xOfs ~= previous and db.xOfs == fixed, "mirror updates only the other panel")
+    click(env.StatsProCanvasBack)
+    -- Verify all three rendering paths: the compact layout projection, the
+    -- on-screen draft and the saved HUD after applying the very same changes.
+    local observed, render = {}, model.RenderFlow
+    local function expectItemLevel(text, source)
+        -- The progress value is equipped item level. Color codes, escaped
+        -- pipes and spacing vary between the dual and compact displays.
+        local plain = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("||", "|"):gsub("%s+", "")
+        assert(plain == "28/30|30", source .. " expected 28 / 30 | 30, got " .. text)
+    end
+    model.RenderFlow = function(panel, bucket)
+        render(panel, bucket)
+        observed[panel.frame:GetName()] = panel
+    end
+    for _, mode in ipairs({ "horizontal", "grid" }) do
+        assert(route:Set("displayMode", mode))
+        click(rowFor("showItemLevel"))
+        assert(route:SetVisual("showItemLevel", "goal", 30))
+        click(rowFor("showStamina"))
+        click(env.StatsProLayoutStyle)
+        input:SetText("65.25")
+        click(env.StatsProRowStyle4)
+        assert(route:Goal("showStamina") == 65.25)
+        click(env.StatsProRowClose)
+        local function checkFlow(name)
+            local panel = assert(observed[name], name)
+            local bucket = panel.flowBucket
+            assert(bucket.prepared and bucket.maxScale == 1.25)
+            local goal, inset, item
+            for i, id in ipairs(bucket.layoutIDs) do
+                local tile = panel.flowTiles[i]
+                if id == "showStamina" then
+                    local text = (tile.r and tile.r:GetText() or "") .. (tile.v and tile.v:GetText() or "")
+                    assert(text:find("/ 65.25", 1, true), name .. " missing goal in " .. tostring(text))
+                    goal = true
+                elseif id == "showItemLevel" then
+                    expectItemLevel((tile.r and tile.r:IsShown() and tile.r:GetText() or "")
+                        .. (tile.v and tile.v:IsShown() and tile.v:GetText() or ""), mode .. " " .. name)
+                    item = true
+                elseif id == primary then
+                    assert(bucket.insets[i] and bucket.inset > 0)
+                    local _, _, _, x = tile.l:GetPoint()
+                    assert(x >= bucket.inset)
+                    inset = true
+                end
+            end
+            assert(goal and inset and item)
+        end
+        checkFlow("StatsProLayoutProjection")
+        checkFlow("StatsProHUDMainDraft")
+        click(apply)
+        checkFlow("StatsProFrame")
+        assert(not route:IsDirty() and model.DecodePanels(db.hudLayout).goals.showStamina == 65.25)
+        click(rowFor(primary))
+        click(env.StatsProLayoutStyle)
+        click(env.StatsProRowStyle7)
+        local draft = observed.StatsProHUDMainDraft
+        local tile = draft.flowTiles[1]
+        assert(not tile.l or not tile.l:IsShown(), "icon replaces the label")
+        click(env.StatsProLayoutEditorcancel)
+        assert(not menu:IsShown() and route:Visual(primary) == "ring")
+        checkFlow("StatsProHUDMainDraft")
+    end
+    model.RenderFlow = render
+    local samples, draw = {}, addon.appearancePresets.RenderTiles
+    addon.appearancePresets.RenderTiles = function(panel, bucket, cells)
+        draw(panel, bucket, cells)
+        for i, id in ipairs(bucket.layoutIDs) do
+            if id == "showItemLevel" then samples[panel.frame:GetName()] = bucket.ratings[i] .. bucket.values[i] end
+        end
+    end
+    assert(route:Set("displayMode", "flat"))
+    for _, rating in ipairs(forever and { true } or { true, false }) do
+        if not rating then
+            samples = {}
+            assert(route:Set("showRating", false))
+        end
+        expectItemLevel(assert(samples.StatsProHUDMainDraft), "flat draft")
+        click(apply)
+        expectItemLevel(assert(samples.StatsProFrame), "flat live")
+    end
+    addon.appearancePresets.RenderTiles = draw
+    local haste = forever and "showMeleeHaste" or "showHaste"
+    assert(route:SetMany({ showOffensive = true, [haste] = true }))
+    assert(route:SetIncludeHidden(true))
+    click(rowFor(haste))
+    click(env.StatsProLayoutStyle)
+    assert(menu.targetLabel:GetText() == "Target (%)")
+    if not forever then
+        assert(route:Set("showRating", true))
+        assert(route:SetFormat(haste, "r"))
+        assert(menu.targetLabel:GetText() == "Target (Rating)")
+        assert(route:Set("showRating", false))
+        assert(menu.targetLabel:GetText() == "Target (%)", "active single-column mode overrides a saved format")
+    end
+    click(env.StatsProLayoutEditorcancel)
+    assert(not route:IsDirty() and not model.previewErrors and addon.selfTest.ReadErrorCount() == 0)
+end
+-- Two successive restricted Haste values must continue to reach the label.
+-- Only the decoration is suspended, including the first delta on recovery.
+do
+    local percent = 16
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        getHaste = function() return percent end,
+        setFormattedText = function(_, format, value) return string.format(format, value) end,
+        issecretvalue = function(value) return value == 31.7 or value == 65.8 end,
+    })
+    local panel, rows
+    local styles, model = addon.appearancePresets, addon.hudLayout
+    local render = styles.RenderTiles
+    styles.RenderTiles = function(owner, bucket, cells)
+        if owner.frame == env.StatsProFrame then panel, rows = owner, bucket end
+        return render(owner, bucket, cells)
+    end
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    for id in pairs(model.ids) do db[id] = false end
+    db.showOffensive, db.showHaste, db.showPercentage, db.showRating = true, true, true, true
+    db.splitOffensive = false
+    env.StatsProDB.account.showStatChanges = true
+    local function verify(value, code)
+        percent = value
+        assert(addon:RunUpdateStatsSafe())
+        local index
+        for i, id in pairs(rows.layoutIDs) do if id == "showHaste" then index = i end end
+        local tile = assert(panel.statTiles[assert(index)])
+        assert(tile.code == code)
+        assert(rows.values[index]:find(string.format("%.1f%%", value), 1, true))
+        if value == 31.7 or value == 65.8 then
+            assert(not tile.percent and not panel.readings[index])
+            if code == "ring" then
+                -- Four strokes belong to the outline, independent of the reading.
+                assert(not tile.extras[5] or not tile.extras[5]:IsShown())
+            elseif code == "bar" or code == "goal" then
+                assert(not tile.mark or not tile.mark:IsShown())
+            end
+        else
+            assert(tile.percent)
+        end
+        assert(not panel.flashes or not panel.flashes[index] or not panel.flashes[index]:IsShown())
+    end
+    for _, mode in ipairs({ "flat", "split", "sectioned", "horizontal", "grid" }) do
+        for _, code in ipairs(model.VisualStyles) do
+            for _, scale in ipairs({ 80, 100, 125 }) do
+                local layout = model.Default()
+                layout.visuals = { showHaste = code }
+                layout.styles = { showHaste = { scale = scale, border = true, opacity = 25 } }
+                if code == "ring" or code == "bar" or code == "goal" then layout.goals = { showHaste = 30 } end
+                db.displayMode, db.hudLayout = mode, model.Encode(layout)
+                test.cacheSettings()
+                for _, value in ipairs({ 16, 31.7, 65.8, 28 }) do verify(value, code) end
+            end
+        end
+    end
+end
+print("Retail and Forever row styles, goals, synchronized spacing, restricted samples and brush checks passed")

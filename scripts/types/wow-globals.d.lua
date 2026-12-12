@@ -68,6 +68,9 @@ IsResting = nil
 IsControlKeyDown = nil
 
 ---@type (fun(): boolean)?
+IsAltKeyDown = nil
+
+---@type (fun(): boolean)?
 IsShiftKeyDown = nil
 
 ---@type (fun(): number, number)?

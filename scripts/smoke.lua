@@ -15281,8 +15281,8 @@ do
         eq(prefix .. ".value_color_narrow_full_text", tooltip, caption:GetText())
         eq(prefix .. ".swatch_count", counts.swatch, 19)
         eq(prefix .. ".slider_count", counts.slider, 7)
-        eq(prefix .. ".dropdown_count", counts.dropdown, 6)
-        eq(prefix .. ".button_count", counts.button, 70)
+        eq(prefix .. ".dropdown_count", counts.dropdown, 7)
+        eq(prefix .. ".button_count", counts.button, 74)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
         for _, name in ipairs({ "undo", "reset", "apply", "cancel" }) do
             local control = localeEnv["StatsProLayoutEditor" .. name]
@@ -15443,7 +15443,11 @@ do
                 end
             elseif kind == "button" and frame.statsProText then
                 local name = frame:GetName() or ""
-                if name:match("^StatsProLayoutEditoralign") or name:match("^StatsProLayoutMode%d$") then
+                if name == "StatsProLayoutStyle" then
+                    local title, hint = frame.statsProTooltipProvider(frame)
+                    check(prefix .. ".style_tooltip." .. index, type(title) == "string" and title ~= ""
+                        and type(hint) == "string" and hint ~= "" and frame:GetScript("OnClick"))
+                elseif name:match("^StatsProLayoutEditoralign") or name:match("^StatsProLayoutMode%d$") then
                     local title = frame.statsProTooltipProvider(frame)
                     check(prefix .. ".alignment_tooltip." .. index, type(title) == "string" and title ~= "")
                 else
@@ -26288,7 +26292,7 @@ do
     eq("config.control_design.checkbox_count", counts.checkbox, 44)
     eq("config.control_design.swatch_count", counts.swatch, 19)
     eq("config.control_design.slider_count", counts.slider, 7)
-    eq("config.control_design.dropdown_trigger_count", counts.dropdown, 6)
+    eq("config.control_design.dropdown_trigger_count", counts.dropdown, 7)
     check("config.control_design.button_count", (counts.button or 0) >= 15,
         "shared shell buttons are not registered")
     eq("config.control_design.developer_link_count", counts.developerLink, 2)

@@ -35,6 +35,9 @@ function addon.InstallLayoutModel(issecretvalue)
     ---@field names table<string, string>?
     ---@field rules table<string, string>?
     ---@field formats table<string, string>?
+    ---@field visuals table<string, string>?
+    ---@field goals table<string, number>?
+    ---@field styles table<string, {scale: number, opacity: number?, border: boolean?}>?
     ---@field cells table<string, table<string, { x: number, y: number, grid: boolean? }>>?
 
     -- A width is a minimum. A newly visible or longer value can always grow
@@ -77,6 +80,42 @@ function addon.InstallLayoutModel(issecretvalue)
         return (value == "r" or value == "v") and addon.hudLayout.IsRated(id)
     end
 
+    local model = addon.hudLayout
+    model.VisualStyles = { "number", "bar", "goal", "delta", "card", "icon", "ring" }
+    function model.ValidVisual(code, id)
+        if issecretvalue(id) or issecretvalue(code) or type(id) ~= "string" or not model.ids[id]
+            or id == "showRepairCost" then return false end
+        for _, name in ipairs(model.VisualStyles) do if name == code then return true end end
+        return false
+    end
+    function model.ValidGoal(n, id)
+        return model.ValidVisual("goal", id) and not issecretvalue(n) and type(n) == "number"
+            and n > 0 and n <= 9999999.99 and math.floor(n * 100 + 0.5) / 100 == n
+    end
+    local scales = { 80, 100, 125 }
+    local function styleCode(entry)
+        if not addon.dbRuntime.IsCleanTable(entry) then return nil end
+        local scale, opacity, border = rawget(entry, "scale"), rawget(entry, "opacity"), rawget(entry, "border")
+        if issecretvalue(scale) or issecretvalue(opacity) or issecretvalue(border)
+            or (border ~= nil and border ~= true) or (scale ~= 80 and scale ~= 100 and scale ~= 125)
+            or (opacity ~= nil and (type(opacity) ~= "number" or opacity < 0 or opacity > 100 or opacity % 25 ~= 0)) then return nil end
+        return (scale == 80 and "1" or scale == 100 and "2" or "3")
+            .. (opacity and (opacity / 25 + 1) or 0) .. (border and "1" or "0")
+    end
+    local function decodeStyle(value, id)
+        if value == "200" or not value:match("^[123][0-5][01]$") or not model.ValidVisual("bar", id) then return false end
+        local opacity = tonumber(value:sub(2, 2))
+        return true, { scale = scales[tonumber(value:sub(1, 1))], opacity = opacity > 0 and (opacity - 1) * 25 or nil,
+            border = value:sub(3) == "1" or nil }
+    end
+    model.StyleCode = styleCode
+    -- Store hundredths, keeping profile strings locale-independent.
+    local function decodeGoal(value, id)
+        if not value:match("^[1-9]%d*$") or #value > 9 then return false end
+        local n = tonumber(value) / 100
+        return model.ValidGoal(n, id), n
+    end
+
     -- Read optional key/value sections from the end, after removing custom names.
     local function decodeOptions(value, separator, accepts)
         local start = value:find(separator, 1, true)
@@ -85,10 +124,12 @@ function addon.InstallLayoutModel(issecretvalue)
         local bytes, count = 0, 0
         for token in list:gmatch("[^,]+") do
             local id, option = token:match("^(show[%a][%w]*)%.([a-z0-9]+)$")
-            if not id or not addon.hudLayout.ids[id] or options[id] or not accepts(option, id) then return nil end
+            if not id or not addon.hudLayout.ids[id] or options[id] then return nil end
+            local valid, decoded = accepts(option, id)
+            if not valid then return nil end
             count, bytes = count + 1, bytes + #token
             if count > addon.hudLayout.maxRows then return nil end
-            options[id] = option
+            options[id] = decoded or option
         end
         if count == 0 or bytes + count - 1 ~= #list then return nil end
         return value:sub(1, start - 1), options
@@ -96,7 +137,6 @@ function addon.InstallLayoutModel(issecretvalue)
 
     ---@return StatsProHUDLayout?
     function addon.hudLayout.Decode(value)
-        local model = addon.hudLayout
         if issecretvalue(value) or type(value) ~= "string" or #value > model.maxPanelBytes then return nil end
         if value == "" then return model.Default() end
         local names
@@ -118,7 +158,20 @@ function addon.InstallLayoutModel(issecretvalue)
             end
             if count == 0 or bytes + count - 1 ~= #list then return nil end
         end
-        local rules, formats
+        local rules, formats, visuals, goals, styles
+        value, styles = decodeOptions(value, "*", decodeStyle)
+        if not value then return nil end
+        value, goals = decodeOptions(value, "$", decodeGoal)
+        if not value then return nil end
+        value, visuals = decodeOptions(value, "?", model.ValidVisual)
+        if not value then return nil end
+        for id, code in pairs(visuals or {}) do
+            if code == "goal" and not (goals and goals[id]) then return nil end
+        end
+        for id in pairs(goals or {}) do
+            local code = visuals and visuals[id]
+            if code ~= "goal" and code ~= "ring" and code ~= "bar" then return nil end
+        end
         value, rules = decodeOptions(value, "!", model.ValidRule)
         if not value then return nil end
         value, formats = decodeOptions(value, "#", model.ValidFormat)
@@ -201,13 +254,17 @@ function addon.InstallLayoutModel(issecretvalue)
         end
         return { align = model.alignment[align], ratingAlign = model.alignment[ratingAlign], widths = widths,
             valueAlign = model.alignment[valueAlign], rowGap = rowGap, columnGap = columnGap,
-            labelOffset = labelOffset, ratingOffset = ratingOffset, valueOffset = valueOffset, order = order, cells = cells, assigned = assigned, names = names, rules = rules, formats = formats }
+            labelOffset = labelOffset, ratingOffset = ratingOffset, valueOffset = valueOffset, order = order,
+            cells = cells, assigned = assigned, names = names, rules = rules, formats = formats,
+            visuals = visuals, goals = goals, styles = styles }
     end
 
-    local function appendOptions(base, separator, options)
+    local function appendOptions(base, separator, options, encode)
         if not options or not next(options) then return base end
         local tokens = {}
-        for id, option in pairs(options) do tokens[#tokens + 1] = id .. "." .. option end
+        for id, option in pairs(options) do
+            tokens[#tokens + 1] = id .. "." .. (encode and encode(option) or option)
+        end
         table.sort(tokens)
         return base .. separator .. table.concat(tokens, ",")
     end
@@ -215,7 +272,6 @@ function addon.InstallLayoutModel(issecretvalue)
     local function encodeLayout(layout)
         local labelOffset, ratingOffset, valueOffset = layout.labelOffset or 0, layout.ratingOffset or 0, layout.valueOffset or 0
         local moved = labelOffset ~= 0 or ratingOffset ~= 0 or valueOffset ~= 0
-        local model = addon.hudLayout
         local ratingAlign, valueAlign = model.ColumnAlignment(layout, "r"), model.ColumnAlignment(layout, "v")
         local alignedNumbers = ratingAlign ~= "RIGHT" or valueAlign ~= "LEFT"
         local widths = layout.widths
@@ -224,7 +280,8 @@ function addon.InstallLayoutModel(issecretvalue)
             and layout.columnGap == addon.hudLayout.defaultColumnGap and #layout.order == 0
             and not moved and not next(layout.cells or {}) and not next(layout.assigned or {})
         if defaultGeometry and not next(layout.names or {}) and not next(layout.rules or {})
-            and not next(layout.formats or {}) then return "", "" end
+            and not next(layout.formats or {}) and not next(layout.visuals or {}) and not next(layout.goals or {})
+            and not next(layout.styles or {}) then return "", "" end
         local base = string.format("%s:%d:%d:%s", layout.align:sub(1, 1),
             layout.rowGap, layout.columnGap, table.concat(layout.order, ","))
         if moved then base = base .. string.format(":%d,%d,%d", labelOffset, ratingOffset, valueOffset) end
@@ -246,11 +303,14 @@ function addon.InstallLayoutModel(issecretvalue)
             table.sort(ids)
             base = base .. "~" .. table.concat(ids, ",")
         end
-        -- Names, formats and visibility rules apply to both panels but are stored
-        -- only on main. Keep the canonical geometry before adding them.
+        -- Per-stat options apply to both panels but are stored only on main.
+        -- Keep the canonical geometry before adding them.
         local geometry = defaultGeometry and "" or base
         base = appendOptions(base, "#", layout.formats)
         base = appendOptions(base, "!", layout.rules)
+        base = appendOptions(base, "?", layout.visuals)
+        base = appendOptions(base, "$", layout.goals, function(n) return math.floor(n * 100 + 0.5) end)
+        base = appendOptions(base, "*", layout.styles, styleCode)
         if layout.names and next(layout.names) then
             local names = {}
             for id, name in pairs(layout.names) do names[#names + 1] = id .. "." .. model.EscapeName(name) end
@@ -265,7 +325,6 @@ function addon.InstallLayoutModel(issecretvalue)
     end
 
     function addon.hudLayout.DecodePanels(value)
-        local model = addon.hudLayout
         if issecretvalue(value) or type(value) ~= "string" or #value > 2 * model.maxPanelBytes + 1 then return nil end
         local separator = value:find(";", 1, true)
         local mainText = separator and value:sub(1, separator - 1) or value
@@ -277,8 +336,9 @@ function addon.InstallLayoutModel(issecretvalue)
         for id in pairs(main.assigned or {}) do
             if side.assigned and side.assigned[id] then return nil end
         end
-        if separator and (side.names or side.rules or side.formats) then return nil end
+        if separator and (side.names or side.rules or side.formats or side.visuals or side.goals or side.styles) then return nil end
         side.names, side.rules, side.formats = nil, nil, nil
+        side.visuals, side.goals, side.styles = nil, nil, nil
         return main, side, separator ~= nil
     end
 
@@ -296,7 +356,8 @@ function addon.InstallLayoutModel(issecretvalue)
 
     function addon.hudLayout.HasCustomRows(layout)
         return layout and (#layout.order > 0 or next(layout.cells or {}) ~= nil or next(layout.assigned or {}) ~= nil
-            or next(layout.names or {}) ~= nil or next(layout.rules or {}) ~= nil or next(layout.formats or {}) ~= nil)
+            or next(layout.names or {}) ~= nil or next(layout.rules or {}) ~= nil or next(layout.formats or {}) ~= nil
+            or next(layout.visuals or {}) ~= nil or next(layout.styles or {}) ~= nil)
     end
 
     function addon.hudLayout.CommitRowOrder(layout, rows, grouped)
@@ -355,7 +416,6 @@ function addon.InstallLayoutModel(issecretvalue)
     -- Cross-panel assignments move the chosen rows. Reordering *within* a grouped
     -- panel across a category boundary carries that category as a unit.
     function addon.hudLayout.MoveRow(layout, visible, source, target, after, grouped, selected, incoming)
-        local model = addon.hudLayout
         if not model.ids[source] or (target and not model.ids[target]) then return false end
         local at = #visible + 1
         if target then
@@ -453,7 +513,6 @@ function addon.InstallLayoutModel(issecretvalue)
         return rows
     end
 
-    local model = addon.hudLayout
     model.modeLabels = { flat = "Flat", sectioned = "Sectioned", split = "Split", horizontal = "Horizontal", grid = "Grid" }
     model.visibilityRules = { combat = true, rest = true, dungeon = true, raid = true,
         pvp = true }
@@ -490,6 +549,27 @@ local function drawPencil(button, style)
     button.statsProText:SetPoint("LEFT", button, "LEFT", 5, 0)
     button.statsProText:SetPoint("RIGHT", button, "RIGHT", -20, 0)
     button.statsProText:SetJustifyH("LEFT")
+end
+
+-- The same compact visual controls serve the board and the floating editor.
+local function styleTrigger(button, route, L)
+    local style = addon.settingsDesign
+    for i, x in ipairs({ 3, -3, 1 }) do
+        local track = button:CreateTexture(nil, "ARTWORK")
+        track:SetSize(14, 1)
+        track:SetPoint("CENTER", 0, 8 - i * 4)
+        style.SetTextureSurfaceColor(track, "accentMuted")
+        local dot = button:CreateTexture(nil, "OVERLAY")
+        dot:SetSize(3, 3)
+        dot:SetPoint("CENTER", x, 8 - i * 4)
+        style.SetTextureSurfaceColor(dot, "accent")
+    end
+    button:SetScript("OnClick", function(self)
+        if self:IsVisible() and style.IsControlEnabled(self) then route:ToggleStyles(self) end
+    end)
+    button:HookScript("OnHide", function(self) if route.CloseStyles then route:CloseStyles(self) end end)
+    style.AttachTooltip(button, function() return L("Row style"), L("Copy style") .. " / " .. L("Paste style") end)
+    return button
 end
 
 function addon.InstallLayoutEditor(runtime)
@@ -1709,6 +1789,7 @@ function addon.InstallLayoutEditor(runtime)
         end
         local edit = button("Rename", 33, -5, 164)
         drawPencil(edit, style)
+        local visual = styleTrigger(button("Style", 170, -5, 27, "field"), route, L)
         local column = button("Column", 6, -34, 102, "field")
         local function current()
             local hit = tools.hit
@@ -1736,7 +1817,7 @@ function addon.InstallLayoutEditor(runtime)
         style.AttachTooltip(edit, function() return tools.hit and tools.hit.name, L("Rename") end)
         local format
         if not addon.forever.enabled then
-            format = button("Format", 143, -5, 54, "field")
+            format = button("Format", 112, -5, 54, "field")
             format:SetScript("OnClick", function()
                 if current() and format:IsVisible() then route:CycleFormat(tools.id) end
             end)
@@ -1894,7 +1975,9 @@ function addon.InstallLayoutEditor(runtime)
                 format:SetText(route:FormatCaption(hit.id))
                 format:Show()
             elseif format then format:Hide() end
-            edit:SetWidth(hasFormat and 106 or 164)
+            local canStyle = hit.id ~= "showRepairCost"
+            if canStyle then visual:Show() else visual:Hide() end
+            edit:SetWidth(hasFormat and 75 or canStyle and 133 or 164)
             style.StyleAlias(edit.statsProText, route:CustomName(hit.id), "metadata")
             edit:SetText(route:CustomName(hit.id) or hit.name)
             self:Show()
@@ -2498,7 +2581,34 @@ function addon.InstallLayoutEditor(runtime)
             local back = style.CreateShellButton(bar, "StatsProCanvasBack", "field")
             back:SetSize(101, 25)
             back:SetPoint("TOPRIGHT", -9, -6)
-            hint:SetPoint("RIGHT", back, "LEFT", -8, 0)
+            local mirror = style.CreateShellButton(bar, "StatsProCanvasMirror", "field", "metadata")
+            mirror:SetSize(80, 25)
+            mirror:SetPoint("RIGHT", back, "LEFT", -5, 0)
+            mirror:SetScript("OnClick", function(self)
+                if self:IsVisible() and allowed() and not busy() and route:Get("displayMode") == "split"
+                    and not cached.isLocked and not route:Get("isLocked") then
+                    local _, side = route:Selected()
+                    if not model.MirrorPanels(side == 2) then PrintMsg(L("Move the selected panel away from the screen center.")) end
+                    refresh()
+                end
+            end)
+            style.AttachTooltip(mirror, function()
+                local _, side = route:Selected()
+                return L("Mirror"), L(side == 2 and "Main Panel" or "Side Panel") .. " · " .. L("Saves position immediately")
+            end)
+            bar.mirror = mirror
+            bar.back = back
+            bar.title = title
+            -- The single-row inspector is hidden for a multi-selection.
+            -- Keep batch styling reachable without returning to Settings.
+            local multi = style.CreateShellButton(bar, "StatsProCanvasStyle", "field", "metadata")
+            multi:SetHeight(25)
+            multi:SetPoint("LEFT", title, "RIGHT", 12, 0)
+            multi:SetScript("OnClick", function(self)
+                if self:IsVisible() and allowed() and not busy() then route:ToggleStyles(self) end
+            end)
+            multi:SetScript("OnHide", function(self) route:CloseStyles(self) end)
+            bar.multi = multi
             back:SetScript("OnClick", model.ReturnToLayout)
             -- With no changes left to commit, give the player a direct way
             -- back to the game. Never use Done to discard a pending edit.
@@ -2566,6 +2676,26 @@ function addon.InstallLayoutEditor(runtime)
                 bar.done:Show()
             end
             style.FitRootFrame(bar)
+            local split = route:Get("displayMode") == "split" and not pending and not cached.isLocked and not route:Get("isLocked")
+            if split then bar.mirror:SetText(L("Mirror")); bar.mirror:Show() else bar.mirror:Hide() end
+            if split ~= bar.showMirror then
+                bar.showMirror = split
+                bar.hint:ClearAllPoints()
+                bar.hint:SetPoint("LEFT", bar.title, "RIGHT", 12, 0)
+                bar.hint:SetPoint("RIGHT", split and bar.mirror or bar.back, "LEFT", -8, 0)
+                bar.multi:ClearAllPoints()
+                bar.multi:SetPoint("LEFT", bar.title, "RIGHT", 12, 0)
+                bar.multi:SetPoint("RIGHT", split and bar.mirror or bar.back, "LEFT", -8, 0)
+            end
+            local count = not pending and #route:SelectedIDs() or 0
+            if count > 1 then
+                bar.hint:Hide()
+                bar.multi:SetText(L("Row style") .. "  (" .. count .. ")")
+                bar.multi:Show()
+            else
+                bar.multi:Hide()
+                bar.hint:Show()
+            end
             local visible = model.screenPanels[1] and model.screenPanels[1].frame:IsShown()
                 or model.screenPanels[2] and model.screenPanels[2].frame:IsShown()
             bar.hint:SetText(L(typing and "Enter to confirm. Esc to cancel." or pending and "Stat color"
@@ -2595,6 +2725,187 @@ function addon.InstallLayoutEditor(runtime)
         end
     end
 
+    local function installStyles(route, enabled, wheel)
+        local model, style = addon.hudLayout, addon.settingsDesign
+        local menu
+        -- Units come from row definitions and the draft, even if a reading is
+        -- currently protected or unavailable. Never inspect a value string.
+        local percentages = { showDurability = true }
+        if addon.forever.enabled then
+            for _, group in pairs(addon.forever.rows) do
+                for _, row in ipairs(group) do
+                    percentages[row.showKey] = row.kind == "percent" or row.kind == "movement"
+                end
+            end
+        end
+        local function unit(id)
+            if model.IsRated(id) then
+                if not route:Get("showPercentage") or (route:CanFormat(id) and route:Format(id) == "r") then
+                    return L("Rating")
+                end
+                return "%"
+            end
+            if percentages[id] or (not addon.forever.enabled and model.sectionsByID[id] == "Defensive") then return "%" end
+        end
+        local function targetLabel()
+            local label, suffix = L("Target"), unit(menu.id)
+            if not suffix then return label end
+            if menu.count > 1 then
+                for _, id in ipairs(route:SelectedIDs()) do
+                    if id ~= "showRepairCost" and unit(id) ~= suffix then return label end
+                end
+            end
+            return label .. " (" .. suffix .. ")"
+        end
+        local function current()
+            return menu and menu:IsVisible() and menu.anchor and menu.anchor:IsVisible() and menu.id == route:StyleSubject()
+                and menu.count == #route:SelectedIDs() and enabled()
+        end
+        function route:CloseStyles(anchor)
+            if menu and menu:IsShown() and (not anchor or menu.anchor == anchor) then menu:Hide() end
+        end
+        function route:RefreshStyles()
+            if not menu or not menu:IsShown() then return end
+            if not current() then menu:Hide(); return end
+            local spec = route:Style(menu.id) or {}
+            menu.targetLabel:SetText(targetLabel())
+            for _, item in ipairs(menu.options) do
+                markChoice(item, route:Visual(menu.id) == item.visual, "field")
+            end
+            menu.size:SetText("Aa   " .. (spec.scale or 100) .. "%")
+            menu.opacity:SetText(L("Fill") .. "  " .. (spec.opacity and spec.opacity .. "%" or "–"))
+            markChoice(menu.border, spec.border, "field")
+            style.SetControlBlocked(menu.copy, "dependency", menu.count > 1)
+            style.SetControlBlocked(menu.paste, "dependency", not route:HasBrush())
+            style.SetControlBlocked(menu.align, "dependency", model.IsFlow(route:Get("displayMode")))
+        end
+        local function choose(code)
+            if not current() then return end
+            local n
+            if code == "bar" or code == "goal" or code == "ring" then
+                local raw = menu.input:GetText()
+                if not addon.dbRuntime.IsCleanType(raw, "string") then return end
+                if #raw <= 10 and raw:match("^%d+[.,]?%d*$") then n = tonumber((raw:gsub(",", "."))) end
+                if not model.ValidGoal(n, menu.id) then
+                    style.SetTextureSurfaceBorder(menu.surface, "danger")
+                    menu.input:SetFocus()
+                    menu.input:HighlightText()
+                    return
+                end
+            end
+            menu.input:ClearFocus()
+            route:SetVisual(menu.id, code, n)
+        end
+        local function build()
+            menu = CreateFrame("Frame", "StatsProRowStyles", UIParent, "BackdropTemplate")
+            menu:Hide()
+            menu:EnableMouse(true)
+            menu:SetFrameStrata("FULLSCREEN_DIALOG")
+            menu:SetSize(304, 278)
+            menu:SetClampedToScreen(true)
+            wheel(menu)
+            style.ApplySurface(menu, "window")
+            local title = menu:CreateFontString(nil, "OVERLAY")
+            style.ApplyTextRole(title, "section")
+            title:SetPoint("TOPLEFT", 12, -9)
+            title:SetWidth(244)
+            title:SetWordWrap(false)
+            title:SetJustifyH("LEFT")
+            menu.title = title
+            local function button(name, x, y, width, label, action)
+                local b = style.CreateShellButton(menu, "StatsProRow" .. name, "field", "controlMetadata")
+                b:SetPoint("TOPLEFT", x, -y)
+                b:SetSize(width, 25)
+                if label then PushLocalizedLabel(function() b:SetText(L(label)) end) end
+                b:SetScript("OnClick", function()
+                    if current() and style.IsControlEnabled(b) then action() end
+                end)
+                return b
+            end
+            local close = CreateFrame("Button", "StatsProRowClose", menu, "UIPanelCloseButton")
+            close:SetPoint("TOPRIGHT", -5, -5)
+            style.StyleCloseButton(close)
+            close:SetScript("OnClick", function() menu:Hide() end)
+            menu.options = {}
+            local labels = { "Auto style", "Number only", "Bar", "Target", "Change", "Card", "Icon", "Ring" }
+            for i, label in ipairs(labels) do
+                local code = model.VisualStyles[i - 1]
+                local b = button("Style" .. i, 10 + ((i - 1) % 2) * 144, 34 + math.floor((i - 1) / 2) * 29,
+                    140, label, function() choose(code) end)
+                b.visual = code
+                menu.options[i] = b
+            end
+            local goal = menu:CreateFontString(nil, "OVERLAY")
+            style.ApplyTextRole(goal, "controlMetadata")
+            goal:SetPoint("LEFT", menu, "TOPLEFT", 12, -165)
+            goal:SetWidth(116)
+            goal:SetWordWrap(false)
+            goal:SetJustifyH("LEFT")
+            menu.targetLabel = goal
+            local input = CreateFrame("EditBox", "StatsProRowTarget", menu)
+            if input.SetAutoFocus then input:SetAutoFocus(false) end
+            input:EnableMouse(true)
+            input:SetSize(101, 25)
+            input:SetPoint("TOPLEFT", 130, -152)
+            if input.SetTextInsets then input:SetTextInsets(8, 8, 0, 0) end
+            RegisterConfigFont(input, 13, nil, "rowTarget")
+            input:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+            local surface = style.CreateTextureSurface(input, "raised")
+            surface:SetAllPoints(input)
+            menu.input, menu.surface = input, surface
+            input:SetScript("OnEscapePressed", function() menu:Hide() end)
+            input:SetScript("OnTextChanged", function() style.SetTextureSurfaceBorder(surface, "accent") end)
+            local function submit()
+                local code = route:Visual(menu.id)
+                choose((code == "ring" or code == "bar") and code or "goal")
+            end
+            input:SetScript("OnEnterPressed", submit)
+            button("Confirm", 235, 152, 59, nil, submit):SetText("OK")
+            style.AttachTooltip(input, function() return targetLabel(), L("Bar") .. " / " .. L("Ring") .. " / " .. L("Target") end)
+            menu.size = button("Size", 10, 182, 87, nil, function() route:CycleLook("scale") end)
+            menu.opacity = button("Opacity", 101, 182, 103, nil, function() route:CycleLook("opacity") end)
+            menu.border = button("Border", 208, 182, 86, "Border", function() route:CycleLook("border") end)
+            menu.copy = button("Copy", 10, 215, 140, "Copy style", function()
+                if route:CopyStyle() then menu:Hide() end
+            end)
+            menu.paste = button("Paste", 154, 215, 140, "Paste style", function()
+                if route:PasteStyle() then menu:Hide() end
+            end)
+            menu.align = button("Align", 10, 244, 284, "Align to grid", function()
+                if route:AlignRows() then menu:Hide() end
+            end)
+            menu:SetScript("OnHide", function()
+                if menu:IsShown() then menu:Hide() end
+                input:ClearFocus()
+                menu.anchor, menu.id = nil, nil
+            end)
+        end
+        function route:ToggleStyles(anchor)
+            local same = menu and menu:IsShown() and menu.anchor == anchor
+            route:CloseStyles()
+            if same or not enabled() then return end
+            local id = route:StyleSubject()
+            if not id then return end
+            if not menu then build() end
+            route:ClosePalette()
+            CloseDropDownMenus()
+            menu.id, menu.anchor, menu.count = id, anchor, #route:SelectedIDs()
+            local name = model.StatName(route, id)
+            style.StyleAlias(menu.title, route:CustomName(id), "section")
+            menu.title:SetText(name .. (menu.count > 1 and "  +" .. (menu.count - 1) or ""))
+            menu.input:SetText(tostring(route:Goal(id) or 100))
+            style.SetTextureSurfaceBorder(menu.surface, "accent")
+            style.FitRootFrame(menu)
+            menu:ClearAllPoints()
+            local top = anchor.GetTop and anchor:GetTop()
+            if SAFE_NUM.IsCleanFiniteNumber(top) and top < menu:GetHeight() + 40 then
+                menu:SetPoint("BOTTOM", anchor, "TOP", 0, 4)
+            else menu:SetPoint("TOP", anchor, "BOTTOM", 0, -4) end
+            menu:Show()
+            route:RefreshStyles()
+        end
+    end
+
     function addon.hudLayout.BuildEditor(context, cursor)
         local model, style = addon.hudLayout, addon.settingsDesign
         local editor = CreateFrame("Frame", "StatsProLayoutEditor", context.layoutEditorParent)
@@ -2606,6 +2917,8 @@ function addon.InstallLayoutEditor(runtime)
         local history, future = {}, {}
         local stacks = { history, future }
         local colors = {}
+        ---@type {visual: string?, goal: number?, color: table?, style: table?, rated: boolean, format: string?}?
+        local brush
         local original = { Get = function(_, key) return committed[key] end }
         local layouts = { model.Default(), model.Default() }
         local owner, activation, baseline, keepSide
@@ -2724,6 +3037,8 @@ function addon.InstallLayoutEditor(runtime)
             end
             owner, activation, baseline = current, count, fingerprint
             layouts[1], layouts[2], keepSide = main, side, independent == true
+            brush = nil
+            if route.CloseStyles then route:CloseStyles() end
             for _, key in ipairs(model.routingKeys) do committed[key] = cached[key] end
             restoreRouting(committed)
             colors = {}
@@ -2762,6 +3077,15 @@ function addon.InstallLayoutEditor(runtime)
         function route:Format(id)
             return layouts[1].formats and layouts[1].formats[id]
         end
+        function route:Visual(id)
+            return layouts[1].visuals and layouts[1].visuals[id]
+        end
+        function route:Goal(id)
+            return layouts[1].goals and layouts[1].goals[id]
+        end
+        function route:Style(id)
+            return layouts[1].styles and layouts[1].styles[id]
+        end
         function route:Rule(id)
             return layouts[1].rules and layouts[1].rules[id]
         end
@@ -2776,6 +3100,15 @@ function addon.InstallLayoutEditor(runtime)
                 end
             end
             return ids
+        end
+        function route:StyleSubject()
+            local id = self:Selected()
+            if id ~= "showRepairCost" then return id end
+            -- Coin strings have no numeric style. In a mixed selection the
+            -- remaining rows must still work when Repair was selected last.
+            for _, stat in ipairs(self:SelectedIDs()) do
+                if stat ~= id then return stat end
+            end
         end
         function route:HideSelection()
             local disabled = {}
@@ -2828,6 +3161,7 @@ function addon.InstallLayoutEditor(runtime)
             frame:EnableMouseWheel(true)
             frame:SetScript("OnMouseWheel", function(_, delta)
                 if model.canvasActive or not outer:IsVisible() then return end
+                route:CloseStyles()
                 local handler = outer:GetScript("OnMouseWheel")
                 if handler then
                     handler(outer, delta)
@@ -2882,6 +3216,8 @@ function addon.InstallLayoutEditor(runtime)
             local labelStyle = NormalizeLabelStyle(cached.labelStyle)
             local sectionStyle = model.ShowSections(routing.displayMode, routing, labelStyle) and labelStyle or nil
             local bucket = NewRenderBucket()
+            -- The board remains a readable list even if a HUD row only
+            -- contains an icon or a number. The live preview shows its style.
             bucket.cellLayout = true
             model.BuildBucket(rows, sectionStyle, bucket)
             RenderBucket(surface, bucket)
@@ -2953,6 +3289,13 @@ function addon.InstallLayoutEditor(runtime)
         end
         function route:ClearCatalogTarget() board.ClearCatalogTarget() end
 
+        local function paintColor(key, choice)
+            local function same(c) return c.r == choice.r and c.g == choice.g and c.b == choice.b end
+            if same(route:Color(key)) then return end
+            colors = addon.profileRuntime.ShallowCopy(colors)
+            colors[key] = not same(runtime.getColor(key)) and { r = choice.r, g = choice.g, b = choice.b } or nil
+        end
+
         function route:SetColor(id, choice)
             if not addon.dbRuntime.IsCleanType(id, "string") or not model.statColors[id]
                 or not addon.dbRuntime.IsCleanTable(choice) or board.IsDragging() or not beginEdit()
@@ -2961,12 +3304,8 @@ function addon.InstallLayoutEditor(runtime)
                 local c = rawget(choice, value)
                 if not SAFE_NUM.IsCleanFiniteNumber(c) or c < 0 or c > 1 then return false end
             end
-            local key = model.statColors[id]
-            local function same(c) return c.r == choice.r and c.g == choice.g and c.b == choice.b end
-            if same(self:Color(key)) then return true end
             local before = snapshot()
-            colors = addon.profileRuntime.ShallowCopy(colors)
-            colors[key] = not same(runtime.getColor(key)) and { r = choice.r, g = choice.g, b = choice.b } or nil
+            paintColor(model.statColors[id], choice)
             remember(before)
             refresh()
             return true
@@ -2990,6 +3329,95 @@ function addon.InstallLayoutEditor(runtime)
 
         function route:SetRule(id, value) return setOption(id, value, "rules", model.ValidRule) end
         function route:SetFormat(id, value) return setOption(id, value, "formats", model.ValidFormat) end
+
+        function route:HasBrush() return brush ~= nil end
+        function route:CopyStyle()
+            if board.IsDragging() or not beginEdit() or #self:SelectedIDs() ~= 1 then return false end
+            local id = self:Selected()
+            if not model.ValidVisual("bar", id) then return false end
+            local key = model.statColors[id]
+            brush = { visual = self:Visual(id), goal = self:Goal(id), color = key and self:Color(key), style = self:Style(id),
+                rated = model.IsRated(id), format = self:Format(id) }
+            return true
+        end
+
+        -- One transaction for a multi-selection, including color keys shared
+        -- by several related stats. Never copy labels, placement or visibility.
+        local function decorate(id, action, code, target)
+            if not id or board.IsDragging() or not beginEdit() or route:StyleSubject() ~= id
+                or not addon.dbRuntime.GetWritableSettings(false, "hudLayout") then return false end
+            local copied = action == "paste" and brush
+            if action == "paste" then
+                if not copied or (copied.color and not addon.dbRuntime.GetWritableSettings(false, "colors")) then return false end
+                code, target = copied.visual, copied.goal
+            end
+            if issecretvalue(code) or issecretvalue(target) then return false end
+            if action == "visual" or action == "paste" then
+                if code ~= nil and not model.ValidVisual(code, id) then return false end
+                if target ~= nil and (not model.ValidGoal(target, id)
+                    or (code ~= "goal" and code ~= "bar" and code ~= "ring")) then return false end
+                if code == "goal" and target == nil then return false end
+            end
+            local before, main = snapshot(), layouts[1]
+            local function set(field, key, value)
+                local list = main[field] or {}
+                list[key] = value
+                main[field] = next(list) and list or nil
+            end
+            -- Derive the new value once from the row represented by the menu.
+            -- Cycling each row separately would keep a mixed selection out of sync.
+            local look = action == "scale" or action == "border" or action == "opacity"
+            local nextValue
+            if look then
+                local shown = route:Style(id) or { scale = 100 }
+                if action == "scale" then
+                    nextValue = shown.scale == 80 and 100 or shown.scale == 100 and 125 or 80
+                elseif action == "border" then
+                    nextValue = not shown.border or nil
+                elseif not shown.opacity or shown.opacity < 100 then
+                    nextValue = shown.opacity and shown.opacity + 25 or 0
+                end
+            end
+            for _, stat in ipairs(route:SelectedIDs()) do
+                if action == "align" then
+                    layouts[selectedCell.panel].cells[stat] = nil
+                elseif stat ~= "showRepairCost" then
+                    if look then
+                        local spec = addon.profileRuntime.ShallowCopy(route:Style(stat) or { scale = 100 })
+                        spec[action] = nextValue
+                        set("styles", stat, model.StyleCode(spec) ~= "200" and spec or nil)
+                    else
+                        set("visuals", stat, code)
+                        set("goals", stat, target)
+                    end
+                    if copied then
+                        set("styles", stat, copied.style)
+                        if copied.rated and model.IsRated(stat) then set("formats", stat, copied.format) end
+                        if copied.color and model.statColors[stat] then paintColor(model.statColors[stat], copied.color) end
+                    end
+                end
+            end
+            if not model.DecodePanels(encode()) then
+                restoreLayout(before.layout)
+                colors = before.colors
+                PrintMsg(L("Could not apply the HUD layout."))
+                return false
+            end
+            remember(before)
+            refresh()
+            return true
+        end
+        function route:PasteStyle() return decorate(self:StyleSubject(), "paste") end
+        function route:AlignRows() return decorate(self:StyleSubject(), "align") end
+        function route:SetVisual(id, code, target)
+            if not addon.dbRuntime.IsCleanType(id, "string") then return false end
+            return decorate(id, "visual", code, target)
+        end
+        function route:CycleLook(field)
+            if not addon.dbRuntime.IsCleanType(field, "string")
+                or (field ~= "opacity" and field ~= "scale" and field ~= "border") then return false end
+            return decorate(self:StyleSubject(), field)
+        end
 
         local function rename(id, raw)
             if not beginEdit() or not model.ids[id] or not addon.dbRuntime.IsCleanType(raw, "string") then return false end
@@ -3195,7 +3623,10 @@ function addon.InstallLayoutEditor(runtime)
             wheel(button)
             button:SetScript("OnClick", function(control)
                 if not control:IsVisible() or not style.IsControlEnabled(control) or board.IsDragging() or not beginEdit() then return end
-                if parent == context.layoutActions and route.ClosePalette then route:ClosePalette() end
+                if parent == context.layoutActions and route.ClosePalette then
+                    route:ClosePalette()
+                    route:CloseStyles()
+                end
                 board.CancelDrag()
                 callback()
                 refresh()
@@ -3382,7 +3813,7 @@ function addon.InstallLayoutEditor(runtime)
         action("cancel", "Discard", context.layoutActions, 280, -8, 84, function()
             restoreLayout(baseline)
             restoreRouting(committed)
-            colors = {}
+            colors, brush = {}, nil
             selectedCell = nil
             clearHistory()
         end)
@@ -3567,6 +3998,9 @@ function addon.InstallLayoutEditor(runtime)
             local sample = blocks
             local savedFormats = cached.hudLayout and cached.hudLayout.formats
             local resample = next(colors) or not addon.presetRuntime.ValuesEqual(savedFormats, layouts[1].formats)
+                or not addon.presetRuntime.ValuesEqual(cached.hudLayout and cached.hudLayout.visuals, layouts[1].visuals)
+                or not addon.presetRuntime.ValuesEqual(cached.hudLayout and cached.hudLayout.goals, layouts[1].goals)
+                or not addon.presetRuntime.ValuesEqual(cached.hudLayout and cached.hudLayout.styles, layouts[1].styles)
             if not resample then
                 for _, key in ipairs(model.routingKeys) do
                     if routing[key] ~= committed[key] and (key:match("^show") or key == "matchValueColorToStat" or key == "labelStyle") then
@@ -3575,12 +4009,14 @@ function addon.InstallLayoutEditor(runtime)
                     end
                 end
             end
+            routing.colorStrings = nil
             if resample then
                 local draft = addon.profileRuntime.ShallowCopy(routing)
                 draft.hudLayout = layouts[1]
                 if next(colors) then
                     draft.colorStrings = addon.profileRuntime.ShallowCopy(cached.colorStrings)
                     for key, c in pairs(colors) do draft.colorStrings[key] = runtime.colorHex(c.r, c.g, c.b) end
+                    routing.colorStrings = draft.colorStrings
                 end
                 sample = BuildRenderBlocks(draft)
             end
@@ -3626,6 +4062,7 @@ function addon.InstallLayoutEditor(runtime)
             if route.refresh then route.refresh(mode) end
             model.RefreshCanvas(dirty)
             model.RefreshScreenTools()
+            if route.RefreshStyles then route:RefreshStyles() end
         end
 
         wheel(editor)
@@ -3634,6 +4071,7 @@ function addon.InstallLayoutEditor(runtime)
         style.RegisterMutationControl(buttons.apply)
         editor:SetScript("OnShow", function() refresh(BuildRenderBlocks()) end)
         function model.CancelEditorInput()
+            if route.CloseStyles then route:CloseStyles() end
             board.CancelDrag()
             if route.cancelCatalogDrag then route.cancelCatalogDrag() end
             if route.ClosePalette then route:ClosePalette() end
@@ -3648,10 +4086,11 @@ function addon.InstallLayoutEditor(runtime)
             if model.canvasActive then return end
             context.frame.layoutPending:Hide()
             owner, activation, baseline, selectedCell = nil, nil, nil, nil
-            colors = {}
+            colors, brush = {}, nil
             includeHidden = false
         end
         context.frame:HookScript("OnHide", clearDraft)
+        installStyles(route, function() return writable() and not board.IsDragging() end, wheel)
         installCanvas(context, route, allowed, refresh, buttons, clearDraft)
         model.IsEditorVisible = function() return model.canvasActive or editor:IsVisible() end
         model.RefreshPreview = refresh
@@ -3670,13 +4109,17 @@ function addon.InstallWorkspace(runtime)
 
     -- A restricted or unavailable context must never hide an otherwise valid row.
     -- Evaluate once per refresh. The editor always keeps conditional rows editable.
-    function model.VisibleRows(rows, rules)
+    function model.VisibleRows(rows, rules, scenario)
         if not rules then return rows end
-        local combat = addon.profileRuntime.ReadCombatState()
-        local form, zone
-        if type(IsInInstance) == "function" then
-            local ok, _, kind = pcall(IsInInstance)
-            if ok and clean(kind, "string") then zone = kind end
+        local combat, form, zone
+        if scenario then
+            combat, zone = scenario.combat, scenario.zone
+        else
+            combat = addon.profileRuntime.ReadCombatState()
+            if type(IsInInstance) == "function" then
+                local ok, _, kind = pcall(IsInInstance)
+                if ok and clean(kind, "string") then zone = kind end
+            end
         end
         local filtered = {}
         for _, row in ipairs(rows) do
@@ -3705,7 +4148,7 @@ function addon.InstallWorkspace(runtime)
 
     -- Three independent regions preserve live secret strings and the inline
     -- rating separator. No part of a value is ever parsed to determine length.
-    local function prepare(panel, index, field, content, fallback, id, alias)
+    local function prepare(panel, index, field, content, fallback, id, size, alias)
         local tile = panel.flowTiles[index]
         if not tile then
             tile = {}
@@ -3725,11 +4168,11 @@ function addon.InstallWorkspace(runtime)
             tile[field] = fs
         end
         local face = alias and model.AliasFont(panel.appliedFont, alias) or panel.appliedFont
-        if face and (fs.statsProPath ~= face or fs.statsProSize ~= panel.appliedSize
+        if face and (fs.statsProPath ~= face or fs.statsProSize ~= size
             or fs.statsProFlags ~= panel.appliedFontFlags) then
-            if addon.fontRuntime.setRegionFont(fs, face, panel.appliedSize, panel.appliedFontFlags) then
+            if addon.fontRuntime.setRegionFont(fs, face, size, panel.appliedFontFlags) then
                 fs.statsProPath, fs.statsProSize, fs.statsProFlags =
-                    face, panel.appliedSize, panel.appliedFontFlags
+                    face, size, panel.appliedFontFlags
                 fs.statsProMeasure = nil
             end
         end
@@ -3764,9 +4207,10 @@ function addon.InstallWorkspace(runtime)
 
     function model.RenderFlow(panel, bucket)
         local layout = panel.previewLayout or cached.hudLayout
+        addon.appearancePresets.PrepareRows(bucket)
         local grid = cached.displayMode == "grid"
         local size = panel.appliedSize or cached.fontSize
-        local pitch = math.ceil(size * 1.22) + layout.rowGap
+        local pitch = math.ceil(size * (bucket.maxScale or 1) * 1.22) + layout.rowGap
         local gap = layout.columnGap
         local gutter = math.max(10, gap + 6)
         local available = (addon.panelEditRuntime.viewportWidth or 1100) / (panel.requestedScale or 1) - 24
@@ -3795,11 +4239,14 @@ function addon.InstallWorkspace(runtime)
                 rating, value = "", rating
             end
             local id = bucket.layoutIDs[i] or "showRepairCost"
-            if cached.labelStyle == "hidden" then label = "" end
-            local l = prepare(panel, i, "l", label, size * 12, id, bucket.labelLocales and bucket.labelLocales[id])
-            local r = prepare(panel, i, "r", rating, size * 6, id)
-            local v = prepare(panel, i, "v", value, size * 7, id)
-            cells[i] = { l = l, r = r, v = v, meta = bucket.targetRows[i] }
+            local visuals = bucket.rowStyle and bucket.rowStyle.visuals
+            local code = visuals and visuals[id]
+            if cached.labelStyle == "hidden" or code == "number" or code == "icon" then label = "" end
+            local font = size * (bucket.scales and bucket.scales[i] or 1)
+            local l = prepare(panel, i, "l", label, font * 12, id, font, bucket.labelLocales and bucket.labelLocales[id])
+            local r = prepare(panel, i, "r", rating, font * 6, id, font)
+            local v = prepare(panel, i, "v", value, font * 7, id, font)
+            cells[i] = { l = l, r = r, v = v, meta = bucket.targetRows[i], font = font }
             maxLabel, maxRating, maxValue = math.max(maxLabel, l), math.max(maxRating, r), math.max(maxValue, v)
         end
         hideUnused(panel, count)
@@ -3816,7 +4263,8 @@ function addon.InstallWorkspace(runtime)
                 if vw > 0 then vw = vw + size * 0.6 end
             end
             local labelGap, separator = lw > 0 and gap or 0, rw > 0 and vw > 0 and 2 or 0
-            local span = lw + labelGap + rw + separator + vw
+            local inset = (grid or (bucket.insets and bucket.insets[index])) and bucket.inset or 0
+            local span = inset + lw + labelGap + rw + separator + vw
             if x > 0 and ((grid and (index - 1) % 2 == 0) or x + span > available) then
                 x, y = 0, y + pitch
             end
@@ -3825,7 +4273,8 @@ function addon.InstallWorkspace(runtime)
                 local fs = panel.flowTiles[index][key]
                 local offset = model.AlignOffset(model.ColumnAlignment(layout, key), space - cell[key])
                 fs:ClearAllPoints()
-                fs:SetPoint("TOPLEFT", panel.frame, "TOPLEFT", x + left + offset, -y)
+                local pad = math.floor((pitch - layout.rowGap - math.ceil(cell.font * 1.22)) / 2)
+                fs:SetPoint("TOPLEFT", panel.frame, "TOPLEFT", x + inset + left + offset, -y - pad)
             end
             place("l", 0, lw)
             place("r", lw + labelGap, rw)
@@ -3870,6 +4319,14 @@ function addon.InstallWorkspace(runtime)
             local bucket = runtime.bucket()
             model.WithDraft(routing, function()
                 model.BuildBucket(rows, nil, bucket)
+                bucket.rowStyle = layout
+                if layout.visuals then
+                    bucket.readings = {}
+                    for _, row in ipairs(rows) do
+                        local labels = row.block.labels
+                        if labels and labels.readings then bucket.readings[row.id] = labels.readings[row.id] end
+                    end
+                end
                 model.RenderFlow(preview, bucket)
             end)
             local frame = preview.frame
@@ -3945,6 +4402,46 @@ function addon.InstallCatalogue(runtime)
         for index, key in ipairs(actions.enUS) do runtime.labels[locale][key] = entries[index] end
     end
 
+    local looks = {
+        enUS = { "Row style", "Auto style", "Number only", "Bar", "Target", "Change", "Card", "Icon", "Ring", "Fill", "Border",
+            "Copy style", "Paste style", "Align to grid", "Mirror", "Saves position immediately" },
+        ruRU = { "Стиль строки", "Авто", "Только число", "Полоса", "Цель", "Изменение", "Карточка", "Значок", "Кольцо", "Фон", "Рамка",
+            "Копировать стиль", "Вставить стиль", "Выровнять по сетке", "Зеркало", "Положение сохраняется сразу" },
+        deDE = { "Zeilenstil", "Automatisch", "Nur Zahl", "Balken", "Ziel", "Änderung", "Karte", "Symbol", "Ring", "Farbe", "Rand",
+            "Stil kopieren", "Stil einfügen", "Am Raster ausrichten", "Spiegeln", "Position wird sofort gespeichert" },
+        esES = { "Estilo de fila", "Automático", "Solo número", "Barra", "Objetivo", "Cambio", "Tarjeta", "Icono", "Anillo", "Fondo", "Borde",
+            "Copiar estilo", "Pegar estilo", "Alinear a la cuadrícula", "Reflejar", "La posición se guarda al instante" },
+        frFR = { "Style de ligne", "Automatique", "Nombre seul", "Barre", "Objectif", "Variation", "Carte", "Icône", "Anneau", "Fond", "Bordure",
+            "Copier le style", "Coller le style", "Aligner sur la grille", "Miroir", "La position est enregistrée immédiatement" },
+        itIT = { "Stile della riga", "Automatico", "Solo numero", "Barra", "Obiettivo", "Variazione", "Scheda", "Icona", "Anello", "Sfondo", "Bordo",
+            "Copia stile", "Incolla stile", "Allinea alla griglia", "Specchia", "Salva subito la posizione" },
+        ptBR = { "Estilo da linha", "Automático", "Só número", "Barra", "Meta", "Mudança", "Cartão", "Ícone", "Anel", "Fundo", "Borda",
+            "Copiar estilo", "Colar estilo", "Alinhar à grade", "Espelhar", "A posição é salva imediatamente" },
+        koKR = { "행 스타일", "자동", "숫자만", "막대", "목표", "변화", "카드", "아이콘", "원형", "배경", "테두리",
+            "스타일 복사", "스타일 붙여넣기", "격자에 맞춤", "대칭", "위치가 즉시 저장됩니다" },
+        zhCN = { "行样式", "自动", "仅数字", "条形", "目标", "变化", "卡片", "图标", "圆环", "背景", "边框",
+            "复制样式", "粘贴样式", "对齐网格", "镜像", "立即保存位置" },
+        zhTW = { "列樣式", "自動", "僅數字", "長條", "目標", "變化", "卡片", "圖示", "圓環", "背景", "邊框",
+            "複製樣式", "貼上樣式", "對齊格線", "鏡像", "立即儲存位置" },
+    }
+    looks.esMX = looks.esES
+    local mirrorHint = {
+        enUS = "Move the selected panel away from the screen center.",
+        ruRU = "Отодвинь выбранную панель от центра экрана.",
+        deDE = "Schiebe das gewählte Panel von der Bildschirmmitte weg.",
+        esES = "Aleja el panel seleccionado del centro de la pantalla.",
+        frFR = "Éloignez le panneau sélectionné du centre de l’écran.",
+        itIT = "Allontana il pannello selezionato dal centro dello schermo.",
+        ptBR = "Afaste o painel selecionado do centro da tela.",
+        koKR = "선택한 패널을 화면 중앙에서 더 멀리 옮겨 주세요.",
+        zhCN = "请将所选面板移离屏幕中央。",
+        zhTW = "請將所選面板移離螢幕中央。",
+    }
+    for locale, entries in pairs(looks) do
+        for index, key in ipairs(looks.enUS) do runtime.labels[locale][key] = entries[index] end
+        runtime.labels[locale][mirrorHint.enUS] = mirrorHint[locale] or mirrorHint.esES
+    end
+
     local masters = { Offensive = "showOffensive", Tertiary = "showTertiary",
         Utility = "showTertiary", Defensive = "showDefensive" }
     local rated = model.IsRated
@@ -3974,6 +4471,7 @@ function addon.InstallCatalogue(runtime)
         local main = id == "showMainStat" and ui.StatSearchMain()
         return route:CustomName(id) or L(main and main.label or model.ids[id])
     end
+    model.StatName = statName
     local modeHeight, actionHeight = 42, 25
     local actionTop = modeHeight + 6
     local listTop = actionTop + actionHeight + 8
@@ -4148,14 +4646,17 @@ function addon.InstallCatalogue(runtime)
         fix:SetScript("OnClick", function() route:Set("showPercentage", true) end)
         local hide = button(setup, "HideStat", width - 68, -actionTop, 68, actionHeight)
         local selected, selectedID
+        local visual = button(setup, "Style", 34, -actionTop, 27, actionHeight)
+        style.RegisterMutationControl(visual)
+        styleTrigger(visual, route, L)
         local swatch = runtime.swatch(setup, nil, 34, -actionTop, route)
         local rename = button(setup, "Rename", 60, -actionTop, width - 280, actionHeight, "button")
         rename.statsProText:SetJustifyH("LEFT")
         markChoice(rename, false)
         drawPencil(rename, style)
         rename:SetScript("OnClick", function(self) route:RenameSelected(self) end)
-        style.AttachTooltip(rename, function() return selected and statName(route, selected), L("Rename") end)
         style.RegisterMutationControl(rename)
+        style.AttachTooltip(rename, function() return selected and statName(route, selected), L("Rename") end)
         rename:SetText(L("Rename"))
         function route:ColorTooltip(key)
             if not key then return end
@@ -4293,8 +4794,18 @@ function addon.InstallCatalogue(runtime)
             elseif format then format:Hide() end
             swatch.statColor = single and model.statColors[selected] or nil
             if swatch.statColor then route:RefreshSwatch(); swatch:Show() else swatch:Hide() end
+            local canStyle = selected and (count > 1 or selected ~= "showRepairCost")
+            if canStyle then
+                local start = swatch.statColor and 60 or 34
+                if start ~= visual.startX then
+                    visual:ClearAllPoints()
+                    visual:SetPoint("TOPLEFT", start, -actionTop)
+                    visual.startX = start
+                end
+                visual:Show()
+            else visual:Hide() end
             if single then
-                local left = swatch.statColor and 60 or 34
+                local left = (swatch.statColor and 60 or 34) + (canStyle and 31 or 0)
                 if left ~= rename.startX then
                     rename:ClearAllPoints()
                     rename:SetPoint("TOPLEFT", left, -actionTop)
@@ -4307,7 +4818,9 @@ function addon.InstallCatalogue(runtime)
             else rename:Hide() end
             if selected then
                 if count > 1 then
-                    name:SetWidth(width - 112)
+                    name:ClearAllPoints()
+                    name:SetPoint("LEFT", visual, "RIGHT", 8, 0)
+                    name:SetWidth(width - 142)
                     style.StyleAlias(name, route:CustomName(selected), "body")
                     name:SetText(statName(route, selected) .. "  +" .. (count - 1))
                     name:Show()

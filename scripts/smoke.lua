@@ -15248,7 +15248,7 @@ do
         eq(prefix .. ".swatch_count", counts.swatch, 19)
         eq(prefix .. ".slider_count", counts.slider, 7)
         eq(prefix .. ".dropdown_count", counts.dropdown, 6)
-        eq(prefix .. ".button_count", counts.button, 65)
+        eq(prefix .. ".button_count", counts.button, 66)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
         for _, name in ipairs({ "undo", "reset", "apply", "cancel" }) do
             local control = localeEnv["StatsProLayoutEditor" .. name]
@@ -16298,8 +16298,10 @@ do
     eq("config.shell.header.links_relative_point", shell.headerLinkGroup.points[1][3], "LEFT")
     eq("config.shell.header.links_gap", shell.headerLinkGroup.points[1][4],
         -detached.spacing.xxs)
-    eq("config.shell.header.metadata_right_relative", shell.titleMetadata.points[2][2],
-        shell.headerLinkGroup)
+    local directHUD = exists("config.shell.header.direct", shellEnv.StatsProEditHUD)
+    eq("config.shell.header.direct_right_relative", directHUD.points[1][2], shell.headerLinkGroup)
+    eq("config.shell.header.direct_right_point", directHUD.points[1][3], "LEFT")
+    eq("config.shell.header.metadata_right_relative", shell.titleMetadata.points[2][2], directHUD)
     eq("config.shell.header.metadata_right_gap", shell.titleMetadata.points[2][4],
         -detached.spacing.sm)
     eq("config.shell.header.kofi_parent", shell.koFiButton:GetParent(),
@@ -20561,10 +20563,28 @@ do
     eq("profiles.ui.manager.active_row", state.rows[2].context.specID, 73)
     eq("profiles.ui.manager.active_row_interactive", state.rows[2].mouseEnabled, true)
     eq("profiles.ui.manager.active_badge", state.rows[2].badge, "Active")
-    eq("profiles.ui.manager.current_offspec_name", state.rows[3].text, "   Arms")
-    eq("profiles.ui.manager.offline_spec_name", state.rows[5].text, "   Fury")
-    eq("profiles.ui.manager.offline_second_spec_name", state.rows[6].text, "   Protection")
-    eq("profiles.ui.manager.offline_last_spec_name", state.rows[8].text, "   Fury")
+    eq("profiles.ui.manager.current_offspec_name", state.rows[3].text, "Arms")
+    eq("profiles.ui.manager.offline_spec_name", state.rows[5].text, "Fury")
+    eq("profiles.ui.manager.offline_second_spec_name", state.rows[6].text, "Protection")
+    eq("profiles.ui.manager.offline_last_spec_name", state.rows[8].text, "Fury")
+    do
+        local ui = addonContext.profileUI
+        local character, spec = ui.managerRows[1], ui.managerRows[2]
+        eq("profiles.ui.manager.current_initial", character.initial:GetText(), "A")
+        eq("profiles.ui.manager.spec_no_initial", spec.initial:IsShown(), false)
+        eq("profiles.ui.manager.active_marked", spec.statsProSelectionRail:IsShown(), true)
+        eq("profiles.ui.manager.active_label", ui.detailStatus:GetText(), "Active")
+        for i, row in ipairs(ui.managerRows) do
+            check("profiles.ui.manager.card_clickable." .. i, row:GetHeight() >= 24 and row:IsMouseEnabled())
+            check("profiles.ui.manager.card_in_bounds." .. i, row.points[1][2] + row:GetWidth()
+                <= env.StatsProProfileManagerScroll:GetWidth())
+            if i > 1 then
+                local previous = ui.managerRows[i - 1]
+                check("profiles.ui.manager.card_clear." .. i,
+                    row.points[1][3] <= previous.points[1][3] - previous:GetHeight())
+            end
+        end
+    end
     local shownRows = 0
     for _, row in ipairs(state.rows) do
         if row.shown then shownRows = shownRows + 1 end
@@ -20628,6 +20648,10 @@ do
     eq("profiles.ui.copy.dialog_open", state.operationDialogShown, true)
     eq("profiles.ui.copy.kind", state.operationKind, "copy-source")
     eq("profiles.ui.copy.blocker", state.operationBlockerShown, true)
+    callScript("profiles.ui.copy.blocked_card", addonContext.profileUI.managerRows[6], "OnClick")
+    eq("profiles.ui.copy.blocked_selection", profileTest.profileUIState().selectedGUID,
+        "Player-1-ALPHA")
+    eq("profiles.ui.copy.blocked_dialog_kept", profileTest.profileUIState().operationKind, "copy-source")
     check("profiles.ui.copy.blocker_level",
         state.operationBlockerLevel < state.operationDialogLevel)
     local hoveredChoice = findFrame("profiles.ui.copy.hovered_source", env, function(frame)
@@ -20712,12 +20736,20 @@ do
             and frame.profileContext.guid == "Player-1-BRAVO"
             and frame.profileContext.specID == 73
     end)
+    addonContext.profileUI.SetOperationStatus("success")
     callScript("profiles.ui.manager.select_other", bravoSpecRow, "OnClick")
     state = profileTest.profileUIState()
+    eq("profiles.ui.manager.previous_success_cleared", state.operationStatus,
+        "Copy makes a separate snapshot. Sharing keeps future changes linked.")
     eq("profiles.ui.manager.selection_guid", state.selectedGUID, "Player-1-BRAVO")
     eq("profiles.ui.manager.selection_spec", state.selectedSpecID, 73)
     eq("profiles.ui.manager.selection_detail", state.detailCharacter, "Protection")
     eq("profiles.ui.manager.selection_character", state.detailContext, "Bravo-Realm")
+    eq("profiles.ui.manager.selection_label", addonContext.profileUI.detailStatus:GetText(), "Selected")
+    eq("profiles.ui.manager.inactive_selection", bravoSpecRow.statsProSelectionRail:IsShown(), true)
+    eq("profiles.ui.manager.original_unselected",
+        addonContext.profileUI.managerRows[2].statsProSelectionRail:IsShown(), false)
+    eq("profiles.ui.manager.original_still_active", state.rows[2].badge, "Active")
     eq("profiles.ui.manager.selection_sharing", state.detailProfile,
         "Shared with 2 specializations")
     assertDeepEqual("profiles.ui.navigation.no_writes", root, beforeUI)
@@ -20937,6 +20969,8 @@ do
             .. " - " .. labels.deDE["Character"])
     eq("profiles.ui.late_metadata.preview_manager_row",
         state.rows[1].text, labels.deDE["Character"])
+    eq("profiles.ui.late_metadata.preview_initial",
+        addonContext.profileUI.managerRows[1].initial:GetText(), "C")
     eq("profiles.ui.late_metadata.preview_manager_detail",
         state.detailCharacter, string.format(labels.deDE["Unknown specialization (%d)"], 73))
     eq("profiles.ui.late_metadata.preview_cancel",
@@ -21015,6 +21049,8 @@ do
         state.rows[1].text:find("Late-Realm", 1, true) ~= nil)
     eq("profiles.ui.late_metadata.manager_detail", state.detailCharacter, "Protection")
     eq("profiles.ui.late_metadata.character_name", state.detailContext, "Late-Realm")
+    eq("profiles.ui.late_metadata.manager_initial",
+        addonContext.profileUI.managerRows[1].initial:GetText(), "L")
 
     slash("profiles.ui.late_metadata.stale_prompt.open", env, "wipe")
     eq("profiles.ui.late_metadata.stale_prompt.pending",
@@ -21119,6 +21155,7 @@ do
     eq("profiles.ui.compat.manager_open", state.managerShown, true)
     eq("profiles.ui.compat.no_rows", #state.rows, 0)
     eq("profiles.ui.compat.empty_detail", state.detailCharacter, "No visited characters")
+    eq("profiles.ui.compat.no_false_selection", addonContext.profileUI.detailStatus:GetText(), "")
     eq("profiles.ui.compat.notice", state.operationStatus,
         "Compatibility mode - profiles are read-only.")
     eq("profiles.ui.compat.root_identity", rawequal(env.StatsProDB, futureRoot), true)
@@ -21324,6 +21361,7 @@ do
     }
     local requiredOperationKeys = {
         "Profiles & sharing...", "Profiles & sharing",
+        "Characters", "Selected",
         "Account-wide settings", "Account-wide",
         "Use these settings everywhere...", "Use account-wide settings...",
         "Return to specialization settings...", "Copy once from...",
@@ -21474,6 +21512,10 @@ do
             state.managerTitle, labels["Profiles & sharing"])
         eq("profiles.ui.locales.manager_status." .. locale,
             state.detailProfile, string.format(labels["Shared with %d specializations"], 2))
+        eq("profiles.ui.locales.active_card." .. locale,
+            addonContext.profileUI.detailStatus:GetText(), labels["Active"])
+        check("profiles.ui.locales.active_badge_width." .. locale,
+            addonContext.profileUI.managerRows[2].badge:GetStringWidth() <= 53)
         local actionKeys = {
             accountWide = "Use these settings everywhere...",
             copy = "Copy once from...", useSame = "Use the same settings as...",
@@ -21502,7 +21544,30 @@ do
         state = profileTest.profileUIState()
         eq("profiles.ui.locales.context_switch_header." .. locale,
             state.headerProfile, "Arms - Alpha-Realm")
+        eq("profiles.ui.locales.selected_card." .. locale,
+            addonContext.profileUI.detailStatus:GetText(), labels["Selected"])
     end
+end
+
+do
+    local env, instance, test = loadStatsPro("ruRU", {
+        forever = true, unitGUID = function() return "Player-1-CARDS" end,
+        unitFullName = function() return "Жасмин", "Realm" end,
+    })
+    fireEvent("profiles.ui.cards.forever.enter", env, "PLAYER_ENTERING_WORLD")
+    local original = deepCopy(env.StatsProDB)
+    instance:OpenConfigMenu()
+    instance.profileUI.OpenManager(true)
+    local ui = instance.profileUI
+    eq("profiles.ui.cards.forever.single", #ui.managerRows, 1)
+    local card = ui.managerRows[1]
+    eq("profiles.ui.cards.forever.initial", card.initial:GetText(), "Ж")
+    eq("profiles.ui.cards.forever.selected", card.statsProSelectionRail:IsShown(), true)
+    eq("profiles.ui.cards.forever.active", ui.detailStatus:GetText(), "Активно")
+    eq("profiles.ui.cards.forever.hero", test.profileUIState().detailCharacter, "Жасмин-Realm")
+    callScript("profiles.ui.cards.forever.choose", card, "OnClick")
+    eq("profiles.ui.cards.forever.context", test.profileUIState().selectedGUID, "Player-1-CARDS")
+    assertDeepEqual("profiles.ui.cards.forever.zero_writes", env.StatsProDB, original)
 end
 
 smokeReachability:complete("profile-ui")
@@ -26219,8 +26284,8 @@ do
         offensiveCheckbox.statsProCheckedTexture:GetAlpha(), 1)
     assertRGBA("config.control_design.checkbox_native_normal_tint",
         offensiveCheckbox.statsProNormalTexture.vertexColor,
-        tokens.colors.borderStrong[1], tokens.colors.borderStrong[2],
-        tokens.colors.borderStrong[3], 0.82)
+        tokens.colors.textSecondary[1], tokens.colors.textSecondary[2],
+        tokens.colors.textSecondary[3], 0.82)
     assertRGBA("config.control_design.checkbox_native_checkmark_tint",
         offensiveCheckbox.statsProCheckedTexture.vertexColor,
         tokens.colors.accent[1], tokens.colors.accent[2], tokens.colors.accent[3], 0.92)
@@ -26999,7 +27064,7 @@ do
         eq("appearance.presets.ui.hover_fill_sublevel." .. presetID,
             fillSublevel, 1)
         eq("appearance.presets.ui.preview_count." .. presetID,
-            #presetButton.statsProPresetPreview, 3)
+            #presetButton.statsProPresetPreview, 4)
         for previewIndex, colorKey in ipairs({ "crit", "haste", "mastery" }) do
             local color = definitions[presetID].colors[colorKey]
             local preview = presetButton.statsProPresetPreview[previewIndex]

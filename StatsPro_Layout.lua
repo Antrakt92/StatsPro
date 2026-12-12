@@ -454,6 +454,20 @@ local function markChoice(button, selected, inactive)
 end
 
 -- The editor shares the runtime model and renderer supplied by StatsPro.lua.
+local function drawPencil(button, style)
+    for i = 0, 7 do
+        local dot = button:CreateTexture(nil, "ARTWORK")
+        local size = i == 0 and 1 or 3
+        dot:SetSize(size, size)
+        dot:SetPoint("RIGHT", button, "RIGHT", -14 + i, -4 + i)
+        style.SetTextureSurfaceColor(dot, "accent")
+    end
+    button.statsProText:ClearAllPoints()
+    button.statsProText:SetPoint("LEFT", button, "LEFT", 5, 0)
+    button.statsProText:SetPoint("RIGHT", button, "RIGHT", -20, 0)
+    button.statsProText:SetJustifyH("LEFT")
+end
+
 function addon.InstallLayoutEditor(runtime)
     local cached, mainPanel, defensivePanel = runtime.cached, runtime.mainPanel, runtime.defensivePanel
     local L, GetDB, PrintMsg = runtime.L, runtime.GetDB, runtime.PrintMsg
@@ -463,7 +477,38 @@ function addon.InstallLayoutEditor(runtime)
     local BuildRenderBlocks, NewRenderBucket, RenderBucket = runtime.BuildRenderBlocks, runtime.NewRenderBucket, runtime.RenderBucket
     local ApplyDraftSettings, WithDraft = runtime.ApplyDraftSettings, runtime.WithDraft
 
+    local function prepareName(input, initial, size)
+        local function updateFont(self)
+            local locale = addon.hudLayout.LabelLocale(self:GetText())
+            local key = locale and ("alias:" .. locale .. ":statName") or "statName"
+            if self.statsProAliasInput == key then return end
+            self.statsProAliasInput = key
+            RegisterConfigFont(self, size, nil, key, true)
+        end
+        if not input.statsProAliasInput then
+            RegisterConfigFont(input, size, nil, "statName", true)
+            input.statsProAliasInput = "statName"
+            input:SetScript("OnTextChanged", function(self)
+                updateFont(self)
+                addon.settingsDesign.SetTextureSurfaceBorder(self.surface, "accent")
+            end)
+        end
+        input:SetText(initial)
+        updateFont(input)
+        addon.settingsDesign.SetTextureSurfaceBorder(input.surface, "accent")
+        input:Show()
+        input:SetFocus()
+        input:HighlightText()
+    end
+
     local toolbarHeight, spacingPad = 28, 6
+    -- One short, monotone ease for the board and both screen projections.
+    -- A nonzero initial slope keeps a single frame of pointer travel visible.
+    local function motionRemaining(elapsed)
+        if cached.reduceMotion then return 0 end
+        local t = math.min(1, elapsed / 0.09)
+        return (1 - t)^2 * (1 + t)
+    end
     -- Side-by-side controls use individual rows so long captions and their values
     -- remain aligned independently of the live HUD's multiline rendering.
     function addon.hudLayout.BuildRowBoard(editor, width, wheel, point, writable, actions)
@@ -542,9 +587,6 @@ function addon.InstallLayoutEditor(runtime)
         end
 
         -- Hit testing and the insertion rail always use the final slot.
-        local function remaining(elapsed)
-            return cached.reduceMotion and 0 or math.max(0, 1 - elapsed / 0.09)^3
-        end
         local function positionRow(row, shift)
             if (row.renderShift or 0) == shift then return end
             row.renderShift = shift
@@ -574,13 +616,13 @@ function addon.InstallLayoutEditor(runtime)
             if not elapsed then return end
             for row, move in pairs(motion) do
                 move.elapsed = move.elapsed + elapsed
-                local left = remaining(move.elapsed)
+                local left = motionRemaining(move.elapsed)
                 positionRow(row, move.to + (move.from - move.to) * left)
                 if left == 0 then motion[row] = nil end
             end
             if gesture.lift ~= 0 then
                 gesture.age = gesture.age + elapsed
-                gesture.lift = gesture.from * remaining(gesture.age)
+                gesture.lift = gesture.from * motionRemaining(gesture.age)
             end
         end
 
@@ -610,6 +652,7 @@ function addon.InstallLayoutEditor(runtime)
         function board.CancelDrag()
             clearDrag()
             closeName()
+            board.ClearFeedback()
             lastClick = nil
         end
         board:SetScript("OnHide", board.CancelDrag)
@@ -862,6 +905,7 @@ function addon.InstallLayoutEditor(runtime)
                     label:SetPoint("TOPLEFT", rowGhost.background, "TOPLEFT", handle.cellX, 0)
                     label:SetSize(handle:GetWidth(), rowHeight)
                     label:SetJustifyH(handle.box and handle.box.spec.align or "LEFT")
+                    if key == "l" then style.StyleAlias(label, row.alias, "body") end
                     label:SetText(handle.text:GetText())
                     label:Show()
                 else
@@ -872,6 +916,7 @@ function addon.InstallLayoutEditor(runtime)
         end
         local function beginRow(row, side, x, y)
             closeName()
+            board.ClearFeedback()
             lastClick = nil
             local selected = panels[side].selected
             gesture = { side = side, id = row.rowID, row = row, x = x, index = row.index, motion = {},
@@ -879,7 +924,22 @@ function addon.InstallLayoutEditor(runtime)
                 selected = selected and selected[row.rowID] and selected or nil,
                 grabY = math.max(0, math.min(rowHeight, y - row.boardTop)) }
         end
+        -- Once the rows are committed their buttons must be ready for the
+        -- next click. Finish only the last few pixels of the text movement.
+        local function settleText(row, shift)
+            for _, handle in pairs(row.handles) do
+                placeText(handle, 0, shift)
+            end
+            if shift == 0 then row.arrival = nil end
+        end
+        local function revealSelection(row, left)
+            row.selection:SetAlpha(1 - 0.6 * left)
+            row.indicator:SetHeight(rowHeight - 2 - 12 * left)
+            if left == 0 then row.reveal = nil end
+        end
         local function clearHover(row)
+            if row.arrival then settleText(row, 0) end
+            if row.reveal then revealSelection(row, 0) end
             row.hovered, row.hoverAlpha = false, 0
             row.hover:SetAlpha(0)
             row.cellHint:Hide()
@@ -894,9 +954,17 @@ function addon.InstallLayoutEditor(runtime)
                 for _, row in ipairs(panel.pool) do clearHover(row) end
             end
         end
-        -- Hover and the short landing highlight share one idle-free transition.
+        -- All row feedback shares one short-lived update.
         local function fadeFeedback(row, elapsed)
             if not writable() then clearHover(row); return end
+            if row.arrival then
+                row.arrival.age = row.arrival.age + elapsed
+                settleText(row, row.arrival.from * motionRemaining(row.arrival.age))
+            end
+            if row.reveal then
+                row.reveal = row.reveal + elapsed
+                revealSelection(row, motionRemaining(row.reveal))
+            end
             local delta = cached.reduceMotion and 1 or elapsed / 0.075
             local current = row.hoverAlpha
             local alpha = row.hovered and math.min(1, current + delta) or math.max(0, current - delta)
@@ -907,7 +975,24 @@ function addon.InstallLayoutEditor(runtime)
                 row.flash:SetAlpha(row.landed ^ 2)
                 if row.landed == 0 then row.landed = nil end
             end
-            if not row.landed and (alpha == 1 or alpha == 0) then row:SetScript("OnUpdate", nil) end
+            if not row.landed and not row.reveal and not row.arrival and (alpha == 1 or alpha == 0) then
+                row:SetScript("OnUpdate", nil)
+            end
+        end
+        local function selectRow(row, selected)
+            if selected then
+                if not row.selection:IsShown() and not cached.reduceMotion and writable() then
+                    row.reveal = 0
+                    revealSelection(row, 1)
+                    row:SetScript("OnUpdate", fadeFeedback)
+                end
+                row.selection:Show()
+                row.indicator:Show()
+            else
+                if row.reveal then revealSelection(row, 0) end
+                row.selection:Hide()
+                row.indicator:Hide()
+            end
         end
         local function flashDrop(row, anchor)
             if cached.reduceMotion then return end
@@ -921,19 +1006,44 @@ function addon.InstallLayoutEditor(runtime)
             row.landed = 1
             row:SetScript("OnUpdate", fadeFeedback)
         end
+        function board.ConfirmSelection()
+            if cached.reduceMotion or not writable() then return end
+            for _, panel in ipairs(panels) do
+                if panel.selected then
+                    for index, item in ipairs(panel.rows) do
+                        if panel.selected[item.id] then flashDrop(panel.pool[index]) end
+                    end
+                end
+            end
+        end
         local function finishRow()
             local source = gesture
             local targetSide, target, after, plan = destination(point(nil, board))
+            -- Pool indices change on drop. Match the unfinished motion by stat.
+            local carry
+            if plan and plan.rows and source.preview == plan and not cached.reduceMotion then
+                carry = {}
+                for row in pairs(source.motion) do
+                    carry[row.rowID] = (row.renderShift or 0) - row.previewShift
+                end
+                for id in pairs(plan.moved) do carry[id] = source.lift end
+            end
             clearDrag()
-            if source and targetSide and writable() then
-                actions.move(source.side, targetSide, source.id, target, after, source.selected)
-                -- A no-op preview has no reordered rows. The model may also
-                -- reject a late drop, so confirm the new slots before flashing.
-                if plan and plan.rows then
-                    local panel = panels[targetSide]
-                    for id in pairs(plan.moved) do
-                        local row = panel.pool[plan.slots[id]]
-                        if row and row.rowID == id then flashDrop(row) end
+            if not source or not targetSide or not writable() then return end
+            local moved = actions.move(source.side, targetSide, source.id, target, after, source.selected)
+            if not moved or cached.reduceMotion or not plan or not plan.rows then return end
+            for side, panel in ipairs(panels) do
+                for index, item in ipairs(panel.rows) do
+                    local row = panel.pool[index]
+                    local offset = carry and carry[item.id]
+                    if offset and math.abs(offset) > 0.1 then
+                        local shift = math.max(-3, math.min(3, offset))
+                        row.arrival = { from = shift, age = 0 }
+                        settleText(row, shift)
+                        row:SetScript("OnUpdate", fadeFeedback)
+                    end
+                    if side == targetSide and plan.moved[item.id] and plan.slots[item.id] == index then
+                        flashDrop(row)
                     end
                 end
             end
@@ -946,14 +1056,10 @@ function addon.InstallLayoutEditor(runtime)
                 if input.SetAutoFocus then input:SetAutoFocus(false) end
                 input:EnableMouse(true)
                 if input.SetTextInsets then input:SetTextInsets(7, 7, 0, 0) end
-                RegisterConfigFont(input, 11, nil, "statName", true)
                 wheel(input)
                 local surface = style.CreateTextureSurface(input, "raised")
                 input.surface = surface
                 surface:SetAllPoints(input)
-                input:SetScript("OnTextChanged", function()
-                    style.SetTextureSurfaceBorder(surface, "accent")
-                end)
                 input:SetScript("OnEscapePressed", closeName)
                 input:SetScript("OnEditFocusLost", closeName)
                 input:SetScript("OnEnterPressed", function(self)
@@ -971,11 +1077,7 @@ function addon.InstallLayoutEditor(runtime)
             editing = { row = row, id = row.rowID, initial = row.editName or "", anchor = anchor }
             input:ClearAllPoints()
             input:SetAllPoints(anchor or row)
-            input:SetText(editing.initial)
-            style.SetTextureSurfaceBorder(input.surface, "accent")
-            input:Show()
-            input:SetFocus()
-            input:HighlightText()
+            prepareName(input, editing.initial, 11)
         end
         function board.Rename(side, id, anchor)
             for _, row in ipairs(panels[side].pool) do
@@ -1201,7 +1303,6 @@ function addon.InstallLayoutEditor(runtime)
             row:SetScript("OnDoubleClick", function(self, button) doubleClick(self, side, button) end)
             local function start()
                 if not writable() or not pressed or not pressed[3] or pressed[1] ~= row or pressed[2] ~= row.rowID then return end
-                clearHover(row)
                 beginRow(row, side, pressed[3], pressed[4])
                 pressed = nil
                 board:SetScript("OnUpdate", drawDrop)
@@ -1337,6 +1438,8 @@ function addon.InstallLayoutEditor(runtime)
                         row.value:SetText(b.repairStr)
                     end
                     local label = model.RowLabel(item, true)
+                    row.alias = item.customName
+                    style.StyleAlias(row.label, row.alias, "body")
                     row.label:SetText(label)
                     if not split then
                         row.labelWidth = MeasuredOrCached(row.label, row.labelWidth, "GetUnboundedStringWidth", 0)
@@ -1344,13 +1447,7 @@ function addon.InstallLayoutEditor(runtime)
                     end
                     row.editName = item.customName or (not issecretvalue(label) and label
                         :gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub(":$", "") or L(model.ids[item.id]))
-                    if panel.selected and panel.selected[item.id] then
-                        row.selection:Show()
-                        row.indicator:Show()
-                    else
-                        row.selection:Hide()
-                        row.indicator:Hide()
-                    end
+                    selectRow(row, panel.selected and panel.selected[item.id])
                     row:Show()
                 end
                 local hideLabels = NormalizeLabelStyle(cached.labelStyle) == "hidden"
@@ -1379,6 +1476,7 @@ function addon.InstallLayoutEditor(runtime)
                     if boxes and (boxes.r or boxes.v) then
                         local key = boxes.v and "v" or "r"
                         if selectedCell and selectedCell.panel == side and selectedCell.id == item.id then
+                            if selectedCell.key ~= "l" and not boxes[selectedCell.key] then selectedCell.key = key end
                             panel.numericColumn = key
                         end
                         if not visibleNumber or key == "v" then visibleNumber = key end
@@ -1437,11 +1535,229 @@ function addon.InstallLayoutEditor(runtime)
 
     -- Project the draft over the real anchors only while Layout is open. The
     -- underlying panels keep receiving committed readings, even during a drag.
+    local function drawAlignment(button, direction)
+        button.layoutIcon = {}
+        for line, size in ipairs({ 14, 8, 12 }) do
+            local bar = button:CreateTexture(nil, "OVERLAY")
+            button.layoutIcon[line] = bar
+            bar:SetSize(size, 1)
+            local offset = direction == "LEFT" and (size - 14) / 2
+                or (direction == "RIGHT" and (14 - size) / 2 or 0)
+            bar:SetPoint("CENTER", button, "CENTER", offset, 6 - line * 3)
+        end
+        addon.settingsDesign.RefreshShellButton(button)
+    end
+
+    -- The HUD and dock expose the same cells as the list. Never inspect a
+    -- rendered number to decide which column the pointer is over.
+    ---@return table<string, table>|nil
+    local function boxesFor(hit)
+        local panel = hit.zone.panel
+        return not hit.zone.flow and panel.editPositions and panel.editPositions[hit.id] or nil
+    end
+    local function columnAt(hit, x)
+        local distance, key
+        local boxes = boxesFor(hit)
+        for _, k in ipairs(addon.hudLayout.cellKeys) do
+            local box = boxes and boxes[k]
+            if box then
+                local left = box.x + box.hitOffset
+                local d = math.max(0, left - x, x - left - box.hitWidth)
+                if not distance or d < distance then distance, key = d, k end
+            end
+        end
+        return key or "l"
+    end
+
+    local function createTools(route, actions, openName, valid)
+        local style, model = addon.settingsDesign, addon.hudLayout
+        local tools = CreateFrame("Frame", "StatsProHUDTools", UIParent, "BackdropTemplate")
+        tools:Hide()
+        tools:SetFrameStrata("DIALOG")
+        tools:SetSize(204, 65)
+        tools:SetClampedToScreen(true)
+        tools:EnableMouse(true)
+        style.ApplySurface(tools, "window")
+        local function ink(parent, color, alpha)
+            local t = parent:CreateTexture(nil, "OVERLAY")
+            style.SetTextureSurfaceColor(t, color, alpha)
+            return t
+        end
+        local rail = ink(tools, "accent")
+        rail:SetPoint("TOPLEFT", 0, 0)
+        rail:SetPoint("TOPRIGHT", 0, 0)
+        rail:SetHeight(2)
+        local swatch = runtime.swatch(tools, nil, 6, -5, route, "StatsProHUDColor")
+        route.screenSwatch = swatch
+        style.AttachTooltip(swatch, function() return route:ColorTooltip(swatch.statColor) end)
+        local function button(suffix, x, y, width, role)
+            local b = style.CreateShellButton(tools, "StatsProHUD" .. suffix, role or "quiet", "metadata")
+            b:SetPoint("TOPLEFT", x, y)
+            b:SetSize(width, 25)
+            return b
+        end
+        local edit = button("Rename", 33, -5, 164)
+        drawPencil(edit, style)
+        local column = button("Column", 6, -34, 102, "field")
+        local function current()
+            local hit = tools.hit
+            return hit and hit.id == tools.id and valid(hit) and route:Selected() == tools.id and hit
+        end
+        local function columnTitle()
+            return L(tools.key == "l" and "Stats" or (tools.key == "r" and "Rating" or "Values"))
+        end
+        edit:SetScript("OnClick", function()
+            local hit = current()
+            if hit then openName(hit) end
+        end)
+        style.AttachTooltip(edit, function() return tools.hit and tools.hit.name, L("Rename") end)
+        local format
+        if not addon.forever.enabled then
+            format = button("Format", 143, -5, 54, "field")
+            format:SetScript("OnClick", function()
+                if current() and format:IsVisible() then route:CycleFormat(tools.id) end
+            end)
+            style.AttachTooltip(format, function() return route:FormatTooltip(tools.id) end)
+        end
+        local align = {}
+        for i, label in ipairs({"Left", "Center", "Right"}) do
+            local direction = label:upper()
+            local b = button(label, 113 + (i - 1) * 29, -34, 27)
+            drawAlignment(b, direction)
+            align[direction] = b
+            b:SetScript("OnClick", function()
+                local hit = current()
+                if hit and b:IsVisible() then actions.align(hit.zone.side, tools.key, direction) end
+            end)
+            style.AttachTooltip(b, function()
+                return string.format(L("Align: %s"), columnTitle()), L(label)
+            end)
+        end
+        column:SetScript("OnClick", function()
+            local hit = current()
+            if not hit then return end
+            local boxes = boxesFor(hit)
+            if not boxes then return end
+            local cycle = { l = "r", r = "v", v = "l" }
+            local key = cycle[tools.key]
+            while not boxes[key] and key ~= tools.key do key = cycle[key] end
+            tools.key = key
+            actions.select(hit.zone.side, hit.id, key)
+        end)
+        style.AttachTooltip(column, function() return string.format(L("Align: %s"), columnTitle()) end)
+
+        local function clear()
+            if tools.hit then
+                tools.hit.tint:Hide()
+                tools.hit = nil
+            end
+            if tools.guide then tools.guide:Hide() end
+            if swatch.statsProActive then route:ClosePalette() end
+        end
+        tools:SetScript("OnHide", clear)
+        function tools:Refresh(hit, key)
+            if self.hit ~= hit or self.id ~= hit.id then clear() end
+            self.hit, self.id, self.key = hit, hit.id, key or self.key or "l"
+            local panel = hit.zone.panel
+            local anchor = panel.frame
+            local boxes = boxesFor(hit)
+            if boxes and hit.id == "showRepairCost" and boxes.l then
+                self.key = "l"
+            elseif boxes and not boxes[self.key] then
+                self.key = self.key ~= "l" and (boxes.v and "v" or boxes.r and "r") or columnAt(hit, 0)
+            end
+            local box = boxes and boxes[self.key]
+            -- Repair coins are a separate right-anchored run, not the value column.
+            local canAlign = box and (hit.id ~= "showRepairCost" or self.key == "l")
+            local y = canAlign and 65 or 35
+            if self:GetHeight() ~= y then self:SetHeight(y) end
+            style.FitRootFrame(self)
+            local room = style.ReadUIParentWidth()
+            local a, b = anchor:GetEffectiveScale(), UIParent:GetEffectiveScale()
+            local x = anchor:GetLeft()
+            if not SAFE_NUM.IsCleanFiniteNumber(a) or not SAFE_NUM.IsCleanFiniteNumber(b) or b <= 0
+                or not SAFE_NUM.IsCleanFiniteNumber(x) or not room then self:Hide(); clear(); return end
+            local left, right = x * a / b, (x + hit.w) * a / b
+            local needed = self:GetWidth() * self:GetScale() + 18
+            local canRight, canLeft = right + needed <= room, left >= needed
+            local function avoid(other)
+                if not other or not other:IsVisible() or not other.GetLeft then return end
+                local start, scale = other:GetLeft(), other:GetEffectiveScale()
+                if not SAFE_NUM.IsCleanFiniteNumber(start) or not SAFE_NUM.IsCleanFiniteNumber(scale) then return end
+                local stop = (start + other:GetWidth()) * scale / b
+                start = start * scale / b
+                if start < right + needed and stop > right then canRight = false end
+                if stop > left - needed and start < left then canLeft = false end
+            end
+            local host = addon.settingsUI.frame
+            avoid(host)
+            for _, other in pairs(model.screenPanels) do
+                if other.frame ~= anchor then avoid(other.frame) end
+            end
+            local edge = not hit.zone.flow and (canRight and "RIGHT" or canLeft and "LEFT")
+            if not edge then
+                local top = anchor:GetTop()
+                local below = SAFE_NUM.IsCleanFiniteNumber(top) and (top - anchor:GetHeight()) * a / b or 0
+                edge = below >= self:GetHeight() * self:GetScale() + 14 and "BOTTOM" or "TOP"
+            end
+            -- Dialog-level siblings can otherwise cover controls at the clamped edge.
+            local level = host:GetFrameLevel() + 5
+            if self:GetFrameLevel() ~= level then self:SetFrameLevel(level) end
+            local owner = (edge == "TOP" or edge == "BOTTOM") and anchor or hit
+            if self.edge ~= edge or self.owner ~= owner then
+                self.owner, self.edge = owner, edge
+                self:ClearAllPoints()
+                if edge == "BOTTOM" then self:SetPoint("TOP", anchor, "BOTTOM", 0, -12)
+                elseif edge == "TOP" then self:SetPoint("BOTTOM", anchor, "TOP", 0, 16)
+                elseif edge == "LEFT" then self:SetPoint("RIGHT", hit, "LEFT", -14, 0)
+                else self:SetPoint("LEFT", hit, "RIGHT", 14, 0) end
+            end
+            hit.tint:Show()
+            if self.guide then self.guide:Hide() end
+            if boxes and box and canAlign then
+                column:Show()
+                local multiple = boxes.l and (boxes.r or boxes.v) or boxes.r and boxes.v
+                column:SetText(columnTitle() .. (multiple and "  >" or ""))
+                column:EnableMouse(multiple and true or false)
+                local direction = actions.alignment(hit.zone.side, self.key)
+                if not panel.columnGuide then
+                    panel.columnGuide = ink(anchor, "accent", 0.38)
+                    panel.columnGuide:SetWidth(1)
+                end
+                self.guide = panel.columnGuide
+                local offset = box.x + model.AlignOffset(direction, box.spec.width)
+                self.guide:ClearAllPoints()
+                self.guide:SetPoint("TOPLEFT", anchor, "TOPLEFT", offset, 0)
+                self.guide:SetPoint("BOTTOMLEFT", anchor, "BOTTOMLEFT", offset, 0)
+                self.guide:Show()
+                for value, bttn in pairs(align) do
+                    markChoice(bttn, value == direction)
+                    bttn:Show()
+                end
+            else
+                column:Hide()
+                for _, bttn in pairs(align) do bttn:Hide() end
+            end
+            swatch.statColor = model.statColors[hit.id]
+            if swatch.statColor then route:RefreshSwatch(); swatch:Show() else swatch:Hide() end
+            local hasFormat = format and route:CanFormat(hit.id)
+            if hasFormat then
+                format:SetText(route:FormatCaption(hit.id))
+                format:Show()
+            elseif format then format:Hide() end
+            edit:SetWidth(hasFormat and 106 or 164)
+            style.StyleAlias(edit.statsProText, route:CustomName(hit.id), "metadata")
+            edit:SetText(route:CustomName(hit.id) or hit.name)
+            self:Show()
+        end
+        return tools
+    end
+
     local function screenEditor(board, route, actions)
         local model, style = addon.hudLayout, addon.settingsDesign
         local sources, mirrors, zones = { mainPanel, defensivePanel }, {}, {}
         local original = {}
-        local drag, editing, input, caret, ghost, lastClick
+        local drag, editing, input, caret, ghost, lastClick, tools
         local function setMode(mode)
             local state = addon.panelEditRuntime
             if state.draftMode == mode then return end
@@ -1502,6 +1818,7 @@ function addon.InstallLayoutEditor(runtime)
             if suppressed then suppress(side) end
         end
         local function hide()
+            if tools then tools:Hide() end
             cancel()
             for i = 1, 2 do
                 restore(i)
@@ -1524,6 +1841,7 @@ function addon.InstallLayoutEditor(runtime)
         local function openName(hit)
             if not valid(hit) then return end
             stop()
+            if tools then tools:Hide() end
             lastClick = nil
             if not input then
                 input = CreateFrame("EditBox", "StatsProHUDName", UIParent)
@@ -1532,7 +1850,6 @@ function addon.InstallLayoutEditor(runtime)
                 if input.SetAutoFocus then input:SetAutoFocus(false) end
                 input:EnableMouse(true)
                 if input.SetTextInsets then input:SetTextInsets(8, 8, 0, 0) end
-                RegisterConfigFont(input, 13, nil, "statName", true)
                 local surface = style.CreateTextureSurface(input, "raised")
                 input.surface = surface
                 surface:SetAllPoints(input)
@@ -1541,9 +1858,6 @@ function addon.InstallLayoutEditor(runtime)
                 line:SetPoint("BOTTOMRIGHT")
                 line:SetHeight(2)
                 style.SetTextureSurfaceColor(line, "accent")
-                input:SetScript("OnTextChanged", function()
-                    style.SetTextureSurfaceBorder(surface, "accent")
-                end)
                 input:SetScript("OnEscapePressed", closeName)
                 input:SetScript("OnEditFocusLost", closeName)
                 input:SetScript("OnEnterPressed", function()
@@ -1560,11 +1874,7 @@ function addon.InstallLayoutEditor(runtime)
             input:ClearAllPoints()
             input:SetPoint("LEFT", hit, "LEFT", -6, 0)
             input:SetSize(math.min(280, math.max(170, hit:GetWidth())), 26)
-            input:SetText(initial)
-            style.SetTextureSurfaceBorder(input.surface, "accent")
-            input:Show()
-            input:SetFocus()
-            input:HighlightText()
+            prepareName(input, initial, 13)
         end
 
         local function locate(zone)
@@ -1615,13 +1925,24 @@ function addon.InstallLayoutEditor(runtime)
                 caret = CreateFrame("Frame", nil, UIParent)
                 caret:SetFrameStrata("TOOLTIP")
                 caret:EnableMouse(false)
+                caret.wash = caret:CreateTexture(nil, "BACKGROUND")
+                style.SetTextureSurfaceColor(caret.wash, "accent", 0.1)
                 local ink = caret:CreateTexture(nil, "ARTWORK")
                 ink:SetAllPoints(caret)
                 style.SetTextureSurfaceColor(ink, "accent")
+                caret.ends = {}
+                for i = 1, 2 do
+                    local endcap = caret:CreateTexture(nil, "OVERLAY")
+                    style.SetTextureSurfaceColor(endcap, "accent")
+                    caret.ends[i] = endcap
+                end
             end
             local hit = drag.hit
             ghost:SetSize(math.max(120, math.min(380, hit.w + 36)), 26)
-            ghost.text:SetText(hit.caption)
+            local count = 0
+            if drag.ids then for _ in pairs(drag.ids) do count = count + 1 end end
+            style.StyleAlias(ghost.text, route:CustomName(hit.id), "body")
+            ghost.text:SetText(count > 1 and (count .. "  ×  " .. hit.caption) or hit.caption)
             ghost:Show()
             hit.tint:Show()
             lastClick = nil
@@ -1646,7 +1967,40 @@ function addon.InstallLayoutEditor(runtime)
             if nearest then return nearest, best < 0 end
             return hit, after
         end
-        local function track()
+        -- The full line snaps immediately to the actual edge. The two
+        -- endcaps settle in place without moving text or intercepting clicks.
+        local function showCaret(hit, after, slot, scale, elapsed)
+            local vertical = hit.zone.flow
+            local edge = after and "BOTTOM" or "TOP"
+            if vertical then edge = after and "RIGHT" or "LEFT" end
+            if drag.cueHit ~= hit or drag.cueEdge ~= edge then
+                -- Crossing a shared edge can change hit without changing the slot.
+                if not drag.cueHit or drag.cueHit.zone ~= hit.zone or drag.cueSlot ~= slot then drag.cueAge = 0 end
+                drag.cueHit, drag.cueEdge, drag.cueSlot = hit, edge, slot
+                caret:ClearAllPoints()
+                caret:SetPoint("CENTER", hit, edge)
+                caret.wash:ClearAllPoints()
+                caret.wash:SetAllPoints(hit)
+                for i, cap in ipairs(caret.ends) do
+                    local side = i == 1 and "LEFT" or "RIGHT"
+                    if vertical then side = i == 1 and "TOP" or "BOTTOM" end
+                    cap:ClearAllPoints()
+                    cap:SetPoint("CENTER", caret, side)
+                end
+            end
+            if vertical then caret:SetSize(2, hit.h * scale)
+            else caret:SetSize(hit.w * scale, 2) end
+            if drag.cueAge then
+                drag.cueAge = drag.cueAge + (elapsed or 0)
+                local left = motionRemaining(drag.cueAge)
+                local size = 5 + left * 3
+                for _, cap in ipairs(caret.ends) do cap:SetSize(size, size) end
+                caret.wash:SetAlpha(1 - 0.65 * left)
+                if left == 0 then drag.cueAge = nil end
+            end
+            caret:Show()
+        end
+        local function track(_, elapsed)
             if not drag or not valid(drag.hit) or drag.id ~= drag.hit.id then stop(); return end
             local x, y = cursor(UIParent)
             if not x then stop(); return end
@@ -1657,23 +2011,22 @@ function addon.InstallLayoutEditor(runtime)
             ghost:ClearAllPoints()
             ghost:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x + 16, -y - 14)
             local hit, after, id, plan = target()
-            if not hit then caret:Hide(); return end
+            if not hit or not plan then drag.cueHit = nil; caret:Hide(); return end
             hit, after = insertionEdge(hit, after, id, plan)
-            local edge = after and "BOTTOM" or "TOP"
-            if hit.zone.flow then edge = after and "RIGHT" or "LEFT" end
-            caret:ClearAllPoints()
-            caret:SetPoint("CENTER", hit, edge)
             local a, b = hit:GetParent():GetEffectiveScale(), UIParent:GetEffectiveScale()
-            if not SAFE_NUM.IsCleanFiniteNumber(a) or not SAFE_NUM.IsCleanFiniteNumber(b) or b <= 0 then stop(); return end
-            local scale = a / b
-            if hit.zone.flow then caret:SetSize(3, hit.h * scale)
-            else caret:SetSize(hit.w * scale, 3) end
-            caret:Show()
+            if not SAFE_NUM.IsCleanFiniteNumber(a) or not SAFE_NUM.IsCleanFiniteNumber(b) or a <= 0 or b <= 0 then stop(); return end
+            showCaret(hit, after, plan.slots[drag.id], a / b, elapsed)
         end
 
+        local function sameCell(hit, key)
+            if not lastClick or lastClick.hit ~= hit or lastClick.id ~= hit.id or lastClick.key ~= key then return false end
+            local elapsed = GetTime() - lastClick.time
+            return elapsed >= 0 and elapsed <= 0.35
+        end
         local function press(hit, button)
             if button ~= "LeftButton" or not valid(hit) then return end
             closeName()
+            if tools then tools:Hide() end
             stop()
             local x, y = cursor(UIParent)
             if not x then return end
@@ -1691,11 +2044,15 @@ function addon.InstallLayoutEditor(runtime)
                 if dest then actions.move(hit.zone.side, dest.zone.side, d.id, id, after, d.ids) end
             else
                 stop()
-                if not actions.select(hit.zone.side, d.id, "l") then lastClick = nil; return end
-                local now = GetTime()
-                if lastClick and lastClick.hit == hit and lastClick.id == d.id and now >= lastClick.time
-                    and now - lastClick.time <= 0.35 then openName(hit)
-                else lastClick = { hit = hit, id = d.id, time = now } end
+                local key = columnAt(hit, cursor(hit.zone.panel.frame) or 0)
+                if not actions.select(hit.zone.side, d.id, key) then lastClick = nil; return end
+                if #route:SelectedIDs() ~= 1 or route:Selected() ~= d.id then lastClick = nil; return end
+                if sameCell(hit, key) then openName(hit)
+                elseif hit.id == d.id and valid(hit) then
+                    lastClick = { hit = hit, id = d.id, key = key, time = GetTime() }
+                    tools = tools or createTools(route, actions, openName, valid)
+                    tools:Refresh(hit, key)
+                end
             end
         end
         local function newHit(zone, index)
@@ -1713,17 +2070,18 @@ function addon.InstallLayoutEditor(runtime)
                 if not drag then hit.tint:Show() end
             end)
             hit:SetScript("OnLeave", function()
-                if not drag or drag.hit ~= hit then hit.tint:Hide() end
+                if (not drag or drag.hit ~= hit) and not (tools and tools.hit == hit) then hit.tint:Hide() end
             end)
             hit:SetScript("OnMouseDown", press)
             hit:SetScript("OnMouseUp", function(_, key) if key == "LeftButton" then release(hit) end end)
             hit:SetScript("OnDragStop", release)
             hit:SetScript("OnDoubleClick", function(_, key)
-                if key == "LeftButton" and lastClick and lastClick.hit == hit and lastClick.id == hit.id
-                    and valid(hit) and not (drag and drag.moving) then openName(hit) end
+                if key == "LeftButton" and valid(hit) and not (drag and drag.moving)
+                    and sameCell(hit, columnAt(hit, cursor(frame) or 0)) then openName(hit) end
             end)
             hit:SetScript("OnHide", function()
                 if drag and drag.hit == hit then stop() end
+                if tools and tools.hit == hit then tools:Hide() end
                 if editing and editing.hit == hit then closeName() end
                 if lastClick and lastClick.hit == hit then lastClick = nil end
                 hit.tint:Hide()
@@ -1740,6 +2098,7 @@ function addon.InstallLayoutEditor(runtime)
             end
             local frame, count = panel.frame, 0
             local repair = bucket.repairIndex
+            local multi = #route:SelectedIDs() > 1
             local total = #bucket.labels
             if not repair and bucket.repairStr ~= "" then repair, total = total + 1, total + 1 end
             zone.flow = panel.screenTiles ~= nil and not empty
@@ -1778,6 +2137,14 @@ function addon.InstallLayoutEditor(runtime)
                         if not issecretvalue(rating) and rating and rating ~= "" then hit.caption = hit.caption .. "  " .. rating end
                         if not issecretvalue(value) and value and value ~= "" then hit.caption = hit.caption .. "  " .. value end
                     end
+                    if multi and id and actions.selection(id, zone.side) then
+                        if not hit.selection then
+                            hit.selection = hit:CreateTexture(nil, "BACKGROUND")
+                            style.SetTextureSurfaceColor(hit.selection, "accent", 0.26)
+                            hit.selection:SetAllPoints(hit)
+                        end
+                        hit.selection:Show()
+                    elseif hit.selection then hit.selection:Hide() end
                     hit:Show()
                 end
             end
@@ -1863,8 +2230,8 @@ function addon.InstallLayoutEditor(runtime)
             if not actions.allowed() then hide(); return end
             if not buckets then model.BindDockRows(nil, nil, routing) end
             local unlocked = not GetDB("isLocked") and GetDB("isVisible")
-            local project = unlocked and not routing.isLocked
-            setMode(unlocked and (project and routing.isVisible and routing.displayMode or "hidden") or nil)
+            local project = (model.canvasActive and routing.isVisible) or (unlocked and not routing.isLocked)
+            setMode(unlocked and (project and not routing.isLocked and routing.isVisible and routing.displayMode or "hidden") or nil)
             for i = 1, 2 do
                 local wanted = i == 1 or routing.displayMode == "split"
                 if wanted and project and routing.isVisible then
@@ -1872,7 +2239,146 @@ function addon.InstallLayoutEditor(runtime)
                 else restore(i, project or not routing.isVisible) end
             end
         end
+        function model.RefreshScreenTools()
+            if not tools or not tools.hit then return end
+            local hit = tools.hit
+            local id, side, key = route:Selected()
+            if not valid(hit) or hit.id ~= tools.id or id ~= tools.id or hit.zone.side ~= side or #route:SelectedIDs() ~= 1 then
+                tools:Hide()
+            else
+                tools:Refresh(hit, key)
+            end
+        end
         model.HideScreenDraft = hide
+    end
+
+    -- The canvas borrows the actual footer. Both views keep the same owner,
+    -- undo stack and Apply transaction, including validation and rollback.
+    local function installCanvas(context, route, allowed, refresh)
+        local model, style = addon.hudLayout, addon.settingsDesign
+        local host, footer = context.frame, context.layoutActions
+        local bar, paused
+        local name = "StatsProCanvasBar"
+
+        local function release()
+            if not model.canvasActive then return end
+            model.canvasActive, paused = nil, nil
+            addon.profileUI.CancelSpecialFrameRestore(name)
+            addon.profileUI.RemoveSpecialFrame(name)
+            model.CancelEditorInput()
+            model.HideCompanion()
+            addon.panelEditRuntime.SetRequested(false)
+            bar:Hide()
+            footer:ClearAllPoints()
+            footer:SetParent(host)
+            local g = style.tokens.geometry
+            footer:SetPoint("BOTTOMLEFT", g.scrollLeft, g.scrollBottom)
+        end
+        function model.ReturnToLayout()
+            if not model.canvasActive then return end
+            release()
+            host:Show()
+            addon.settingsUI.RefreshActiveScroll()
+            addon.profileUI.RefreshSafe()
+            refresh()
+        end
+        host:HookScript("OnShow", release)
+
+        local function build()
+            bar = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
+            bar:Hide()
+            bar:SetFrameStrata("DIALOG")
+            bar:SetSize(footer:GetWidth() + 16, 77)
+            bar:SetPoint("TOP", UIParent, "TOP", 0, -48)
+            bar:SetMovable(true)
+            bar:SetClampedToScreen(true)
+            bar:EnableMouse(true)
+            bar:RegisterForDrag("LeftButton")
+            bar:SetScript("OnDragStart", function()
+                if allowed() then bar:StartMoving() end
+            end)
+            bar:SetScript("OnDragStop", function() bar:StopMovingOrSizing() end)
+            style.ApplySurface(bar, "window")
+            style.DrawGlyph(bar, "logo", bar, "TOPLEFT", 13, -12)
+            local title = bar:CreateFontString(nil, "OVERLAY")
+            style.ApplyTextRole(title, "section")
+            title:SetPoint("LEFT", bar, "TOPLEFT", 36, -19)
+            title:SetText("StatsPro")
+            local hint = bar:CreateFontString(nil, "OVERLAY")
+            style.ApplyTextRole(hint, "controlMetadata")
+            hint:SetPoint("LEFT", title, "RIGHT", 12, 0)
+            hint:SetJustifyH("LEFT")
+            hint:SetWordWrap(true)
+            hint:SetMaxLines(2)
+            hint:SetHeight(30)
+            bar.hint = hint
+            local back = style.CreateShellButton(bar, "StatsProCanvasBack", "field")
+            back:SetSize(101, 25)
+            back:SetPoint("TOPRIGHT", -9, -6)
+            hint:SetPoint("RIGHT", back, "LEFT", -8, 0)
+            back:SetScript("OnClick", model.ReturnToLayout)
+            style.AttachTooltip(back, function() return L("Layout"), L("Edit HUD") .. "  /ss edit" end)
+            PushLocalizedLabel(function() back:SetText(L("Layout")) end)
+            local line = bar:CreateTexture(nil, "ARTWORK")
+            line:SetPoint("TOPLEFT", 10, -37)
+            line:SetPoint("TOPRIGHT", -10, -37)
+            line:SetHeight(1)
+            style.SetTextureSurfaceColor(line, "accentMuted")
+            bar:SetScript("OnHide", function()
+                bar:StopMovingOrSizing()
+                if not bar:IsShown() and model.canvasActive and not paused then
+                    model.ReturnToLayout()
+                    -- Do not let the same Escape close the window we just restored.
+                    addon.profileUI.DeferSpecialFrameRestore("StatsProConfigFrame", function()
+                        return host:IsShown() and not model.canvasActive
+                    end)
+                end
+            end)
+        end
+        function model.PauseCanvas()
+            if not model.canvasActive then return end
+            paused = true
+            addon.profileUI.RemoveSpecialFrame(name)
+            bar:Hide()
+        end
+        function model.RefreshCanvas()
+            if not model.canvasActive then return end
+            if addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false then
+                model.PauseCanvas()
+                return
+            end
+            if not bar:IsShown() then
+                paused = false
+                addon.profileUI.PushSpecialFrame(name)
+                bar:Show()
+            end
+            style.FitRootFrame(bar)
+            local visible = model.screenPanels[1] and model.screenPanels[1].frame:IsShown()
+                or model.screenPanels[2] and model.screenPanels[2].frame:IsShown()
+            bar.hint:SetText(L(visible and "Drag to move. Double-click to rename." or "No visible stats"))
+        end
+        function model.EnterCanvas()
+            if model.canvasActive or not host:IsVisible()
+                or (addon.profileUI.manager and addon.profileUI.manager:IsShown())
+                or (addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown())
+                or addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false then return end
+            if not addon.appearancePresets.EndTryOn() or addon.hudPresets.session or addon.appearancePresets.session then
+                PrintMsg(L("Apply or cancel the preview first."))
+                return
+            end
+            if host.activeTabIndex ~= 2 then context.switchToTab(2) else refresh() end
+            if host.activeTabIndex ~= 2 or not allowed() or not addon.dbRuntime.GetWritableSettings(false, "hudLayout") then return end
+            if not route:Get("isVisible") then PrintMsg(L("Show Stats Panel")); return end
+            if not bar then build() end
+            model.CancelEditorInput()
+            model.canvasActive = true
+            host:Hide()
+            footer:ClearAllPoints()
+            footer:SetParent(bar)
+            footer:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 8, 1)
+            addon.panelEditRuntime.SetRequested(true)
+            refresh()
+        end
     end
 
     function addon.hudLayout.BuildEditor(context, cursor)
@@ -1966,7 +2472,7 @@ function addon.InstallLayoutEditor(runtime)
         end
 
         local function writable()
-            return editor:IsVisible() and not addon.hudPresets.session and addon.hudPresets.combatState ~= true
+            return (editor:IsVisible() or model.canvasActive) and not addon.hudPresets.session and addon.hudPresets.combatState ~= true
                 and addon.profileRuntime.ReadCombatState() == false
         end
 
@@ -2037,7 +2543,7 @@ function addon.InstallLayoutEditor(runtime)
             return layouts[1].rules and layouts[1].rules[id]
         end
         function route:Selected()
-            if selectedCell then return selectedCell.id, selectedCell.panel end
+            if selectedCell then return selectedCell.id, selectedCell.panel, selectedCell.key end
         end
         function route:SelectedIDs()
             local ids = {}
@@ -2098,6 +2604,7 @@ function addon.InstallLayoutEditor(runtime)
         local function wheel(frame)
             frame:EnableMouseWheel(true)
             frame:SetScript("OnMouseWheel", function(_, delta)
+                if model.canvasActive or not outer:IsVisible() then return end
                 local handler = outer:GetScript("OnMouseWheel")
                 if handler then
                     handler(outer, delta)
@@ -2313,6 +2820,7 @@ function addon.InstallLayoutEditor(runtime)
             setSelection(targetPanel, id, "l", selected)
             remember(before)
             refresh()
+            return true
         end
 
         local function editSettings(settings, id, panel, targetID, after)
@@ -2474,6 +2982,14 @@ function addon.InstallLayoutEditor(runtime)
             return button
         end
 
+        local function setAlignment(side, key, direction)
+            local before = snapshot()
+            if activePanel ~= side then activePanel, selectedCell = side, nil end
+            activeGroup = key == "l" and 1 or 2
+            if selectedCell then selectedCell.key = key end
+            layouts[side][model.alignmentField[key]] = direction
+            remember(before)
+        end
         local alignmentButtons = {}
         for side, suffix in ipairs({ "", "Side" }) do
             local controls = { headers = {} }
@@ -2482,6 +2998,7 @@ function addon.InstallLayoutEditor(runtime)
                 local tab = action(prefix .. suffix .. "Column", nil, editor, 0, 0, 76, function()
                     if activePanel ~= side then activePanel, selectedCell = side, nil end
                     activeGroup = group
+                    if selectedCell then selectedCell.key = group == 1 and "l" or board.NumericColumn(side) end
                 end)
                 controls.headers[group] = tab
                 markChoice(tab, false)
@@ -2494,21 +3011,9 @@ function addon.InstallLayoutEditor(runtime)
                     local direction = label:upper()
                     local function column() return group == 1 and "l" or board.NumericColumn(side) end
                     local button = action(prefix .. suffix .. label, nil, editor, 0, 0, 24, function()
-                            local before = snapshot()
-                            if activePanel ~= side then activePanel, selectedCell = side, nil end
-                            activeGroup = group
-                            layouts[side][model.alignmentField[column()]] = direction
-                            remember(before)
+                            setAlignment(side, column(), direction)
                         end)
-                    button.layoutIcon = {}
-                    for line, size in ipairs({ 14, 8, 12 }) do
-                        local bar = button:CreateTexture(nil, "OVERLAY")
-                        button.layoutIcon[line] = bar
-                        bar:SetSize(size, 1)
-                        local offset = direction == "LEFT" and (size - 14) / 2
-                            or (direction == "RIGHT" and (14 - size) / 2 or 0)
-                        bar:SetPoint("CENTER", button, "CENTER", offset, 6 - line * 3)
-                    end
+                    drawAlignment(button, direction)
                     style.AttachTooltip(button, function()
                         local key = column()
                         return string.format(L("Align: %s"), L(key == "l" and "Stats" or (key == "r" and "Rating" or "Values"))), L(label)
@@ -2713,6 +3218,7 @@ function addon.InstallLayoutEditor(runtime)
                 if colorChanged then addon.appearancePresets.MarkCustom(db) end
                 addon.profileRuntime.RefreshConfigControls()
                 addon.hudPresets.RefreshUI()
+                board.ConfirmSelection()
             end
         end)
 
@@ -2753,12 +3259,19 @@ function addon.InstallLayoutEditor(runtime)
             move = moveRow, moveCell = moveCell, select = selectCell, rename = rename,
             measure = measure, selectPanel = selectPanel,
         })
+        local function allowed()
+            return writable() and not addon.dbRuntime.readOnly
+                and not addon.profileRuntime.BlocksUserWrites() and owner
+                and rawequal(owner, addon.dbRuntime.GetActiveSettings()) and activation == addon.profileRuntime.activationCount
+        end
         screenEditor(board, route, {
-            select = selectCell, move = moveRow, rename = rename,
-            allowed = function()
-                return writable() and not addon.dbRuntime.readOnly
-                    and not addon.profileRuntime.BlocksUserWrites() and owner
-                    and rawequal(owner, addon.dbRuntime.GetActiveSettings()) and activation == addon.profileRuntime.activationCount
+            select = selectCell, move = moveRow, rename = rename, allowed = allowed,
+            alignment = function(side, key) return model.ColumnAlignment(layouts[side], key) end,
+            align = function(side, key, direction)
+                if allowed() and beginEdit() then
+                    setAlignment(side, key, direction)
+                    refresh()
+                end
             end,
             selection = function(id, side)
                 return selectedCell and selectedCell.panel == side and selectedCell.ids[id] and selectedCell.ids or nil
@@ -2797,7 +3310,7 @@ function addon.InstallLayoutEditor(runtime)
                 or board:GetHeight() + spacingPad + spacing:GetHeight()
         end
         refresh = function(nextBlocks)
-            if not editor:IsVisible() then return end
+            if not editor:IsVisible() and not model.canvasActive then return end
             syncOwner()
             if nextBlocks then blocks = nextBlocks end
             blocks = blocks or BuildRenderBlocks()
@@ -2859,6 +3372,8 @@ function addon.InstallLayoutEditor(runtime)
             style.SetControlBlocked(buttons.apply, "dependency", not dirty, "message", "No layout changes to apply.")
             style.SetControlBlocked(buttons.cancel, "dependency", not dirty)
             if route.refresh then route.refresh(mode) end
+            model.RefreshCanvas()
+            model.RefreshScreenTools()
         end
 
         wheel(editor)
@@ -2868,7 +3383,6 @@ function addon.InstallLayoutEditor(runtime)
         editor:SetScript("OnShow", function() refresh(BuildRenderBlocks()) end)
         function model.CancelEditorInput()
             board.CancelDrag()
-            board.ClearFeedback()
             if route.cancelCatalogDrag then route.cancelCatalogDrag() end
             if route.ClosePalette then route:ClosePalette() end
             finishSlider()
@@ -2879,12 +3393,14 @@ function addon.InstallLayoutEditor(runtime)
             blocks = nil
         end)
         context.frame:HookScript("OnHide", function()
+            if model.canvasActive then return end
             context.frame.layoutPending:Hide()
             owner, activation, baseline, selectedCell = nil, nil, nil, nil
             colors = {}
             includeHidden = false
         end)
-        model.IsEditorVisible = function() return editor:IsVisible() end
+        installCanvas(context, route, allowed, refresh)
+        model.IsEditorVisible = function() return model.canvasActive or editor:IsVisible() end
         model.RefreshPreview = refresh
         PushRefresher(function()
             if editor:IsVisible() then refresh(BuildRenderBlocks()) end
@@ -2936,7 +3452,7 @@ function addon.InstallWorkspace(runtime)
 
     -- Three independent regions preserve live secret strings and the inline
     -- rating separator. No part of a value is ever parsed to determine length.
-    local function prepare(panel, index, field, content, fallback, id)
+    local function prepare(panel, index, field, content, fallback, id, alias)
         local tile = panel.flowTiles[index]
         if not tile then
             tile = {}
@@ -2955,11 +3471,12 @@ function addon.InstallWorkspace(runtime)
             fs:SetTextColor(1, 1, 1, 1)
             tile[field] = fs
         end
-        if panel.appliedFont and (fs.statsProPath ~= panel.appliedFont or fs.statsProSize ~= panel.appliedSize
+        local face = alias and model.AliasFont(panel.appliedFont, alias) or panel.appliedFont
+        if face and (fs.statsProPath ~= face or fs.statsProSize ~= panel.appliedSize
             or fs.statsProFlags ~= panel.appliedFontFlags) then
-            if addon.fontRuntime.setRegionFont(fs, panel.appliedFont, panel.appliedSize, panel.appliedFontFlags) then
+            if addon.fontRuntime.setRegionFont(fs, face, panel.appliedSize, panel.appliedFontFlags) then
                 fs.statsProPath, fs.statsProSize, fs.statsProFlags =
-                    panel.appliedFont, panel.appliedSize, panel.appliedFontFlags
+                    face, panel.appliedSize, panel.appliedFontFlags
                 fs.statsProMeasure = nil
             end
         end
@@ -3022,7 +3539,7 @@ function addon.InstallWorkspace(runtime)
             end
             local id = bucket.layoutIDs[i] or "showRepairCost"
             if cached.labelStyle == "hidden" then label = "" end
-            local l = prepare(panel, i, "l", label, size * 12, id)
+            local l = prepare(panel, i, "l", label, size * 12, id, bucket.labelLocales and bucket.labelLocales[id])
             local r = prepare(panel, i, "r", rating, size * 6, id)
             local v = prepare(panel, i, "v", value, size * 7, id)
             cells[i] = { l = l, r = r, v = v, meta = bucket.targetRows[i] }
@@ -3268,6 +3785,7 @@ function addon.InstallCatalogue(runtime)
                 if id then
                     tile:Show()
                     local on = enabled(route, id)
+                    style.StyleAlias(tile.statsProText, route:CustomName(id), "controlMetadata")
                     tile:SetText((on and "–  " or "+  ") .. statName(route, id))
                     markChoice(tile, on)
                 else tile:Hide() end
@@ -3359,38 +3877,51 @@ function addon.InstallCatalogue(runtime)
         local rename = button(setup, "Rename", 60, -actionTop, width - 280, actionHeight, "button")
         rename.statsProText:SetJustifyH("LEFT")
         markChoice(rename, false)
-        -- A pencil drawn from rectangular facets works with every installed font.
-        for i = 0, 7 do
-            local dot = rename:CreateTexture(nil, "ARTWORK")
-            local size = i == 0 and 1 or 3
-            dot:SetSize(size, size)
-            dot:SetPoint("RIGHT", rename, "RIGHT", -14 + i, -4 + i)
-            style.SetTextureSurfaceColor(dot, "accent")
-        end
-        rename.statsProText:ClearAllPoints()
-        rename.statsProText:SetPoint("LEFT", rename, "LEFT", 5, 0)
-        rename.statsProText:SetPoint("RIGHT", rename, "RIGHT", -20, 0)
+        drawPencil(rename, style)
         rename:SetScript("OnClick", function(self) route:RenameSelected(self) end)
         style.AttachTooltip(rename, function() return selected and statName(route, selected), L("Rename") end)
         style.RegisterMutationControl(rename)
         rename:SetText(L("Rename"))
-        style.AttachTooltip(swatch, function()
-            if not selected or not swatch.statColor then return end
+        function route:ColorTooltip(key)
+            if not key then return end
             local names = {}
             for _, id in ipairs(model.catalogIDs) do
-                if model.statColors[id] == swatch.statColor then names[#names + 1] = statName(route, id) end
+                if model.statColors[id] == key then names[#names + 1] = statName(self, id) end
             end
             return L("Stat color"), table.concat(names, "\n")
-        end)
+        end
+        style.AttachTooltip(swatch, function() return route:ColorTooltip(swatch.statColor) end)
         function route:ClosePalette()
-            if swatch.statsProActive then ui.CloseColorPicker() end
+            if swatch.statsProActive or (self.screenSwatch and self.screenSwatch.statsProActive) then
+                ui.CloseColorPicker()
+            end
+        end
+        local function paint(chip)
+            local key = chip and chip.statColor
+            if key and not chip.statsProActive then
+                local c = route:Color(key)
+                style.SetSwatchColor(chip, c.r, c.g, c.b)
+            end
         end
         function route:RefreshSwatch()
-            local key = swatch.statColor
-            if key and not swatch.statsProActive then
-                local c = self:Color(key)
-                style.SetSwatchColor(swatch, c.r, c.g, c.b)
-            end
+            paint(swatch)
+            paint(self.screenSwatch)
+        end
+        function route:CanFormat(id)
+            return rated(id) and self:Get("showRating") and self:Get("showPercentage")
+        end
+        function route:CycleFormat(id)
+            if not self:CanFormat(id) or self:Selected() ~= id then return end
+            local f = self:Format(id)
+            self:SetFormat(id, (not f and "v") or (f == "v" and "r") or nil)
+        end
+        function route:FormatCaption(id)
+            local f = self:Format(id)
+            return f == "r" and "123" or f == "v" and "%" or "123||%"
+        end
+        function route:FormatTooltip(id)
+            local f = id and self:Format(id)
+            return L("Value Display"), L(f == "r" and "Rating" or f == "v" and "Percentage" or "Rating and percentage")
         end
         local format
         if not addon.forever.enabled then
@@ -3399,15 +3930,9 @@ function addon.InstallCatalogue(runtime)
             format:SetText("123||%")
             format:SetScript("OnClick", function()
                 if not format:IsVisible() or not selected then return end
-                local current = route:Format(selected)
-                local value
-                if not current then value = "v" elseif current == "v" then value = "r" end
-                route:SetFormat(selected, value)
+                route:CycleFormat(selected)
             end)
-            style.AttachTooltip(format, function()
-                local f = selected and route:Format(selected)
-                return L("Value Display"), L(f == "r" and "Rating" or f == "v" and "Percentage" or "Rating and percentage")
-            end)
+            style.AttachTooltip(format, function() return route:FormatTooltip(selected) end)
         end
         hide:SetText(L("Hide"))
         fix:SetText(L("Show Percentage"))
@@ -3486,10 +4011,9 @@ function addon.InstallCatalogue(runtime)
                 fix:Show()
             else fix:Hide() end
             local single = count == 1
-            local showFormat = single and format and rated(selected) and route:Get("showRating") and route:Get("showPercentage")
+            local showFormat = single and format and route:CanFormat(selected)
             if showFormat then
-                local f = route:Format(selected)
-                format:SetText(f == "r" and "123" or f == "v" and "%" or "123||%")
+                format:SetText(route:FormatCaption(selected))
                 format:Show()
             elseif format then format:Hide() end
             swatch.statColor = single and model.statColors[selected] or nil
@@ -3502,12 +4026,14 @@ function addon.InstallCatalogue(runtime)
                     rename.startX = left
                 end
                 rename:SetWidth(width - (showFormat and 261 or 202) - left)
+                style.StyleAlias(rename.statsProText, route:CustomName(selected), "button")
                 rename:SetText(statName(route, selected))
                 rename:Show()
             else rename:Hide() end
             if selected then
                 if count > 1 then
                     name:SetWidth(width - 112)
+                    style.StyleAlias(name, route:CustomName(selected), "body")
                     name:SetText(statName(route, selected) .. "  +" .. (count - 1))
                     name:Show()
                 else name:Hide() end

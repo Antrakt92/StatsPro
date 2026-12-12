@@ -169,6 +169,34 @@ for _, forever in ipairs({ false, true }) do
     fire(first, "OnUpdate", 1)
     assert(first.hover:GetAlpha() == 0 and not first:GetScript("OnUpdate"))
     do
+        fire(second, "OnClick")
+        local opacity = second.selection:GetAlpha()
+        assert(opacity > 0 and opacity < 1 and second.indicator:GetHeight() < main.pitch - 2,
+            "selection starts immediately, then settles")
+        fire(second, "OnUpdate", 0.045)
+        local halfway = second.selection:GetAlpha()
+        assert(halfway > opacity and halfway < 1)
+        assert(addon:RunUpdateStatsSafe() and second.selection:GetAlpha() == halfway)
+        fire(second, "OnUpdate", 0.06)
+        assert(second.selection:GetAlpha() == 1 and not second:GetScript("OnUpdate"))
+        start(first, 5, 6)
+        move(5, 43)
+        fire(first, "OnDragStop")
+        order(main, stamina, primary, level, gear)
+        idle()
+        local function offset(row) return select(5, row.label:GetPoint()) end
+        local dy = offset(first)
+        assert(dy < 0 and dy >= -3 and offset(second) > 0, "neighbors finish easing after an early release")
+        assert(select(5, first.handles.l:GetPoint()) == 0, "the landed text never pulls its hit box")
+        fire(first, "OnUpdate", 0.04)
+        assert(offset(first) > dy and offset(first) < 0)
+        start(first, 5, 6)
+        assert(offset(first) == 0 and offset(second) == 0, "a second drag starts from a clean grid")
+        board.CancelDrag()
+        button("undo")
+        order(main, primary, stamina, level, gear)
+    end
+    do
         -- Crossing the edge between two adjacent rows keeps the same insertion
         -- slot. Its animation must finish even while the cursor straddles it.
         start(first, 5, 6)
@@ -212,6 +240,7 @@ for _, forever in ipairs({ false, true }) do
         idle()
         order(main, stamina, level, gear, primary)
         assert(not main.pool[4].landed and not main.pool[4]:GetScript("OnUpdate"))
+        assert(main.pool[4].selection:GetAlpha() == 1 and select(5, first.label:GetPoint()) == 0)
         button("cancel")
         assert(toggle:GetChecked() and test.getBoolDB("reduceMotion"))
         toggle:SetChecked(false)
@@ -556,6 +585,7 @@ for _, forever in ipairs({ false, true }) do
     button("apply")
     addon.RunUpdateStatsSafe = refresh
     assert(db.hudLayout == savedLayout and db.displayMode == savedMode and db.showDurability and db.scale == 1)
+    assert(not second.landed, "a rejected edit cannot signal a successful Apply")
     assert(route:IsDirty() and route:Rule(stamina) == "combat" and route:Get("scale") == 1.5)
     button("cancel")
     assert(not route:IsDirty() and not route:Rule(stamina))
@@ -581,9 +611,13 @@ for _, forever in ipairs({ false, true }) do
     combat = true
     assert(not route:InsertStat(gear, { showDurability = true }, 1))
     combat = false
+    fire(second, "OnClick")
     assert(route:SetMany({ showDurability = true, scale = 1.5 }))
     button("apply")
     assert(db.scale == 1.5 and db.showDurability and not route:IsDirty())
+    assert(second.landed and not first.landed, "Apply confirms the selected row")
+    fire(second, "OnUpdate", 0.3)
+    assert(not second.landed and not second:GetScript("OnUpdate"))
     assert(route:SetRule(stamina, "combat"))
     assert(route:Set("displayMode", "split"))
     button("apply")
@@ -611,6 +645,68 @@ for _, forever in ipairs({ false, true }) do
         button("alignValueRight")
         assert(first.rating.justifyH == "RIGHT", "values still align with both secondary columns disabled")
         button("cancel")
+    end
+    do
+        local function anchorFrame(frame, left, top)
+            frame.GetTop = function() return top end
+            frame.GetLeft = function() return left end
+            frame.GetEffectiveScale = function() return 1 end
+        end
+        anchorFrame(env.UIParent, 0, 1000)
+        env.UIParent:SetSize(1620, 1000)
+        anchorFrame(env.StatsProConfigFrame, 500, 930)
+        env.StatsProConfigFrame.GetRight = function() return 1120 end
+        assert(route:SetRule(stamina, nil))
+        local function point(cell, fraction)
+            local f = cell:GetParent()
+            x = f:GetLeft() + cell.x + fraction * cell.w
+            y = f:GetTop() - cell.y - fraction * cell.h
+        end
+        for _, mode in ipairs({ "flat", "grid" }) do
+            -- Keep both columns within the dock's legibility threshold.
+            assert(route:SetMany({ displayMode = mode, isVisible = true, isLocked = false,
+                labelStyle = "short", showItemLevel = false }))
+            anchorFrame(env.StatsProHUDMainDraft, 25, 830)
+            anchorFrame(env.StatsProPreviewMain, 1140, 940)
+            for _, key in ipairs({ "StatsProHUDMainDraft", "StatsProPreviewMain" }) do
+                local a, b = env[key .. "EditRow1"], env[key .. "EditRow2"]
+                local function trackToEnd()
+                    assert(a:IsVisible() and b:IsVisible())
+                    point(a, 0.5)
+                    fire(a, "OnMouseDown", "LeftButton")
+                    point(b, 0.9)
+                    fire(a, "OnUpdate", 0.016)
+                    for _, cue in ipairs(env.__frames) do
+                        if cue.ends and cue:IsVisible() and select(2, cue:GetPoint()) == b then return cue end
+                    end
+                    error("missing animated insertion cue at " .. key)
+                end
+                local caret = trackToEnd()
+                assert(not caret:IsMouseEnabled() and select(3, caret:GetPoint()) == (mode == "flat" and "BOTTOM" or "RIGHT"))
+                local size = caret.ends[1]:GetWidth()
+                assert(size == caret.ends[2]:GetWidth() and size > 5)
+                fire(a, "OnUpdate", 0.12)
+                assert(caret.ends[1]:GetWidth() == 5 and caret.ends[2]:GetWidth() == 5)
+                local c = env[key .. "EditRow3"]
+                assert(c:IsVisible())
+                point(c, 0.1)
+                fire(a, "OnUpdate", 0.016)
+                assert(select(2, caret:GetPoint()) == c and caret.ends[1]:GetWidth() == 5,
+                    "crossing the same insertion slot must not pulse twice")
+                x, y = 1600, 20
+                fire(a, "OnMouseUp", "LeftButton")
+                assert(not caret:IsVisible() and not a:GetScript("OnUpdate"))
+                local toggle = env.StatsProReduceMotionCheck
+                toggle:SetChecked(true)
+                fire(toggle, "OnClick")
+                assert(trackToEnd() == caret and caret.ends[1]:GetWidth() == 5, "reduced motion keeps the full static cue")
+                env.__fireEvent("PLAYER_REGEN_DISABLED")
+                assert(not caret:IsVisible() and not a:GetScript("OnUpdate"))
+                env.__fireEvent("PLAYER_REGEN_ENABLED")
+                toggle:SetChecked(false)
+                fire(toggle, "OnClick")
+            end
+        end
     end
 end
 print("Retail and Forever HUD board selection, drag preview, catalog and draft checks passed")

@@ -10380,13 +10380,22 @@ function Panel:New(globalName, dbKeyPrefix)
     editOutline:SetFrameStrata("LOW")
     editOutline:SetFrameLevel(frame:GetFrameLevel() + 1)
     editOutline:EnableMouse(false)
+    local accent = addon.appearancePresets.PlayerAccent() or { 0.39, 0.76, 0.90 }
     editOutline:SetBackdrop({
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        edgeSize = 12,
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
         insets = { left = 0, right = 0, top = 0, bottom = 0 },
     })
     editOutline:SetBackdropColor(0, 0, 0, 0)
-    editOutline:SetBackdropBorderColor(0.39, 0.76, 0.90, 0.72)
+    editOutline:SetBackdropBorderColor(accent[1], accent[2], accent[3], 0.62)
+    for _, corner in ipairs({ "TOPLEFT", "BOTTOMLEFT", "TOPRIGHT", "BOTTOMRIGHT" }) do
+        for _, vertical in ipairs({ true, false }) do
+            local mark = editOutline:CreateTexture(nil, "ARTWORK")
+            mark:SetPoint(corner, editOutline, corner)
+            mark:SetSize(vertical and 2 or 8, vertical and 8 or 2)
+            mark:SetColorTexture(accent[1], accent[2], accent[3], 1)
+        end
+    end
     editOutline:Hide()
 
     local editHandle = CreateFrame("Frame", nil, editOutline, "BackdropTemplate")
@@ -10397,17 +10406,17 @@ function Panel:New(globalName, dbKeyPrefix)
     editHandle:RegisterForDrag("LeftButton")
     editHandle:SetBackdrop({
         bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileSize = 8, edgeSize = 8,
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        tile = true, tileSize = 8, edgeSize = 1,
         insets = { left = 1, right = 1, top = 1, bottom = 1 },
     })
     editHandle:SetBackdropColor(0, 0, 0, 0.82)
-    editHandle:SetBackdropBorderColor(0.39, 0.76, 0.90, 0.85)
+    editHandle:SetBackdropBorderColor(accent[1], accent[2], accent[3], 0.85)
     for i = -1, 1 do
         local grip = editHandle:CreateTexture(nil, "ARTWORK")
         grip:SetSize(3, 3)
         grip:SetPoint("CENTER", i * 6, 0)
-        grip:SetColorTexture(0.59, 0.85, 1, 0.9)
+        grip:SetColorTexture(accent[1], accent[2], accent[3], 0.95)
     end
 
     local backgroundTexture = frame:CreateTexture(nil, "BACKGROUND")
@@ -11762,7 +11771,7 @@ function addon.hudLayout.ResolveCells(bucket, layout, geometry, measure)
         local box = { id = id, key = key, spec = spec, row = row, x = spec.x, y = y,
             originY = y, gridRow = row,
             text = text, meta = meta, column = column }
-        box.hitWidth = measure and measure(spec, text) or spec.width
+        box.hitWidth = measure and measure(spec, text, id, key) or spec.width
         box.hitOffset = model.AlignOffset(spec.align, spec.width - box.hitWidth)
         occupied[#occupied + 1] = box
         if id then
@@ -11861,6 +11870,49 @@ function addon.hudLayout.ResolveCells(bucket, layout, geometry, measure)
     return positions, occupied
 end
 
+-- Measure mixed-script aliases in their own face before resolving column
+-- widths. Keep the shared font object for numbers and ordinary labels intact.
+function addon.hudLayout.AliasFont(font, locale)
+    if not locale or not font or FontSupports(font, LOCALE_GLYPH_REQ[locale], locale) then return end
+    local baseline = addon.fontRuntime.usableCatalogPath(addon.sharedFonts.baseline.path)
+    if baseline then return baseline end
+    if locale == "ruRU" then
+        local arial = addon.fontRuntime.usableCatalogPath("Fonts\\ARIALN.TTF")
+        if arial then return arial end
+    end
+    return FindCompatibleFont(font, LOCALE_GLYPH_REQ[locale], locale)
+end
+
+function Panel:MeasureAliases(bucket, size)
+    if not bucket or not bucket.labelLocales or not self.appliedFont then return end
+    local faces, maxWidth, repairWidth
+    local function measure(id, text)
+        local locale = bucket.labelLocales[id]
+        if not locale or issecretvalue(text) or not text or text == "" then return end
+        local face = addon.hudLayout.AliasFont(self.appliedFont, locale)
+        if not face then return end
+        local probe = self.aliasProbe
+        if not probe then
+            probe = self.frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            probe:Hide()
+            self.aliasProbe = probe
+        end
+        local flags = self.appliedFontFlags or ""
+        if probe.path ~= face or probe.size ~= size or probe.flags ~= flags then
+            if not addon.fontRuntime.setRegionFont(probe, face, size, flags) then return end
+            probe.path, probe.size, probe.flags = face, size, flags
+        end
+        probe:SetText(text)
+        local width = math.ceil(MeasuredOrCached(probe, nil, "GetUnboundedStringWidth", size * 12))
+        faces = faces or {}
+        faces[id] = { path = face, width = width }
+        if id == "showRepairCost" then repairWidth = width else maxWidth = math.max(maxWidth or 0, width) end
+    end
+    for i, id in ipairs(bucket.layoutIDs) do measure(id, bucket.labels[i]) end
+    measure("showRepairCost", bucket.repairLabelStr)
+    return faces, maxWidth, repairWidth
+end
+
 -- Keep multiline columns for measurement. Lift moved cells individually, or
 -- all visible cells when compact sections need variable vertical spacing.
 function Panel:PlaceCells(bucket, layout, geometry)
@@ -11878,7 +11930,9 @@ function Panel:PlaceCells(bucket, layout, geometry)
         or probe.statsProCellFlags ~= flags) and addon.fontRuntime.setRegionFont(probe, font, size, flags) then
         probe.statsProCellFont, probe.statsProCellSize, probe.statsProCellFlags = font, size, flags
     end
-    local positions, occupied = addon.hudLayout.ResolveCells(bucket, layout, geometry, function(spec, value)
+    local positions, occupied = addon.hudLayout.ResolveCells(bucket, layout, geometry, function(spec, value, id, key)
+        local alias = key == "l" and geometry.aliases and geometry.aliases[id]
+        if alias then return math.min(spec.width, alias.width) end
         if not measureCells or issecretvalue(value) or (font and (probe.statsProCellFont ~= font
             or probe.statsProCellSize ~= size or probe.statsProCellFlags ~= flags)) then return spec.width end
         probe:SetText(value)
@@ -11886,12 +11940,14 @@ function Panel:PlaceCells(bucket, layout, geometry)
         return width > 0 and math.min(spec.width, width) or spec.width
     end)
     for _, box in ipairs(occupied) do
+        local alias = box.key == "l" and geometry.aliases and geometry.aliases[box.id]
+        if alias then box.labelFace = alias.path end
+        if alias or (box.column and (compactSections or box.dx)) then placed[#placed + 1] = box end
         if box.column then
-            if compactSections or box.dx then placed[#placed + 1] = box end
             if box.dx then
                 moved[#moved + 1] = box
             end
-            if box.dx and not compactSections then
+            if (alias or box.dx) and not compactSections then
                 mask[box.column] = mask[box.column] or {}
                 mask[box.column][box.row] = "\194\160"
             end
@@ -11917,9 +11973,10 @@ function Panel:PlaceCells(bucket, layout, geometry)
             region:Hide()
             self.cellRegions[index] = region
         end
-        if font and size and flags and (font ~= region.statsProCellFont or size ~= region.statsProCellSize
-            or flags ~= region.statsProCellFlags) and addon.fontRuntime.setRegionFont(region, font, size, flags) then
-            region.statsProCellFont, region.statsProCellSize, region.statsProCellFlags = font, size, flags
+        local face = cell.labelFace or font
+        if face and size and (face ~= region.statsProCellFont or size ~= region.statsProCellSize
+            or flags ~= region.statsProCellFlags) and addon.fontRuntime.setRegionFont(region, face, size, flags) then
+            region.statsProCellFont, region.statsProCellSize, region.statsProCellFlags = face, size, flags
         end
         -- Use one natural-width anchor so a protected update can still render
         -- all its digits when its last clean measurement was narrower.
@@ -12014,6 +12071,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     -- return a clean zero, so rating-only / percentage-only routing gets no phantom value
     -- column. Height fallbacks are aggregate (lineCount * size), matching cached semantics.
     local effectiveFontSize = self.appliedSize or cached.fontSize or GetNumberDB("fontSize")
+    local aliases, aliasWidth, repairAliasWidth = self:MeasureAliases(not labelsHidden and cellBucket, effectiveFontSize)
     local labelW, ratingW, valueW = 0, 0, 0
     local labelH, ratingH, valueH
     local hasRatingText, hasValueText
@@ -12045,6 +12103,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
                 effectiveFontSize * labelWidthUnits)
             -- The welcome sample scales down after text is measured. Leave
             -- room for the fractional glyph advance on the scaled frame.
+            if aliasWidth then labelW = math.max(labelW, aliasWidth) end
             if self.welcomeSample and labelW > 0 then labelW = math.ceil(labelW * 1.06) + 2 end
             self:ApplyWidth(self.labelText, "lastLabelWidth", labelW)
             -- labelText height drives Repair-row Y positioning; cache same way as widths.
@@ -12121,6 +12180,10 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
                     and Panel.SECRET_SHORT_LABEL_WIDTH_UNITS or Panel.SECRET_FULL_LABEL_WIDTH_UNITS))
             -- Only the independent repair row widens for a long label; ordinary
             -- stat columns retain their natural spacing above it.
+            if repairAliasWidth then
+                repairLabelW = repairAliasWidth
+                self.repairLabelText:SetText("")
+            end
             if hasRows then repairLabelW = math.max(labelW, repairLabelW) end
         else
             self.cachedRepairLabelW = 0
@@ -12209,7 +12272,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     local repairRow = repairIndex or lastRow
     if cellBucket then
         movedTargets, repairPositions, cellGeometry = self:PlaceCells(cellBucket, layout, {
-            width = totalW, pitch = lineH, repairY = -repairRowY, sectionGaps = sectionGaps,
+            width = totalW, pitch = lineH, repairY = -repairRowY, sectionGaps = sectionGaps, aliases = aliases,
             repairRow = repairRow, lastRow = lastRow,
             repairLabel = repairLabelW > 0 and repairLabelW or nil, repairWidth = repairWidth,
             columns = {
@@ -14009,7 +14072,8 @@ local function RenderBucket(panel, bucket)
             bucket.repairLabelStr,
             bucket.targetRows,
             bucket.repairIndex,
-            (bucket.cellLayout or bucket.sectionGaps) and bucket)
+            (bucket.cellLayout or bucket.sectionGaps or panel.previewLayout
+                and addon.hudLayout.IsEditorVisible and addon.hudLayout.IsEditorVisible()) and bucket)
     else
         panel:Hide()
     end
@@ -14047,10 +14111,36 @@ function addon.hudLayout.RowLabel(row, fallback)
     return label
 end
 
+-- Only user-authored names are inspected. Never infer a script from the
+-- formatted HUD text, which can include a protected value.
+function addon.hudLayout.LabelLocale(name)
+    if not addon.dbRuntime.IsCleanType(name, "string") or not name:find("[\128-\255]") then return end
+    local index, locale = 1, nil
+    while index <= #name do
+        local n, cp = addon.profileOps.ReadUTF8Character(name, index)
+        if not n then return end
+        if cp >= 0xAC00 and cp <= 0xD7AF or cp >= 0x1100 and cp <= 0x11FF or cp >= 0x3130 and cp <= 0x318F then
+            return "koKR"
+        elseif cp >= 0x3400 and cp <= 0x9FFF or cp >= 0xF900 and cp <= 0xFAFF then
+            locale = ResolveActiveLocale() == "zhTW" and "zhTW" or "zhCN"
+        elseif cp >= 0x400 and cp <= 0x52F and not locale then
+            locale = "ruRU"
+        end
+        index = index + n
+    end
+    return locale
+end
+
 function addon.hudLayout.BuildBucket(rows, sectionStyle, bucket, offsets)
     local lastSection
     for position, row in ipairs(rows) do
         if offsets and offsets[row.id] then bucket.cellLayout = true end
+        local locale = row.customName and addon.hudLayout.LabelLocale(row.customName)
+        if locale then
+            bucket.cellLayout = true
+            bucket.labelLocales = bucket.labelLocales or {}
+            bucket.labelLocales[row.id] = locale
+        end
         local block, index = row.block, row.index
         if sectionStyle and block.sectionKey ~= lastSection then
             if sectionStyle == "short" then
@@ -14587,6 +14677,7 @@ local EVENT_HANDLERS = {
         end
         -- The event is authoritative even if InCombatLockdown() lags by one frame.
         addon.panelEditRuntime.Refresh(false)
+        if addon.hudLayout.canvasActive then addon.hudLayout.RefreshPreview() end
         if cached.showItemLevel and cached.itemLevelComplete == false then
             addon.itemLevelRuntime.MarkDirty()
         end
@@ -14608,6 +14699,7 @@ local EVENT_HANDLERS = {
         addon.durabilityRuntime.postAuctionRecovery = nil
         addon.panelEditRuntime.FinishDrags()
         addon.hudPresets.combatState = true
+        if addon.hudLayout.canvasActive then addon.hudLayout.PauseCanvas() end
         if addon.hudLayout.CancelEditorInput then addon.hudLayout.CancelEditorInput() end
         addon.hudLayout.HideCompanion()
         addon.profileRuntime.CancelOwnedMutationPopups()
@@ -14852,7 +14944,14 @@ function addon.fontRuntime.ResolveConfigNameFont()
 end
 
 function addon.fontRuntime.ConfigFontForEntry(entry, baseFont, displayFont, nameFont)
-    if entry.nameText then return nameFont or baseFont or displayFont end
+    if entry.nameText then
+        local face = baseFont or displayFont
+        if nameFont then return nameFont end
+        local locale = entry.roleKey and entry.roleKey:match("^alias:(%a+):")
+        if entry.roleKey == "statName" and not FontSupports(face, GLYPH_HANGUL)
+            and not FontSupports(face, GLYPH_HANS) and not FontSupports(face, GLYPH_HANT) then locale = "ruRU" end
+        return addon.hudLayout.AliasFont(face, locale) or face
+    end
     return entry.previewIndependent and baseFont or displayFont
 end
 
@@ -14886,7 +14985,10 @@ local function RegisterConfigFont(fs, size, flags, roleKey, nameText)
     entry.previewIndependent = fs.statsProFontPreviewIndependent == true
     entry.size = size
     entry.flags = flags
-    local previousText = fs:GetText()
+    -- Updating the face inside OnTextChanged must not replace the input,
+    -- move its caret, or dispatch another text change.
+    local previousText
+    if not fs.statsProAliasInput then previousText = fs:GetText() end
     local registryRollbackFailed = false
 
     local function TryInherit(group, font, effectiveFlags)
@@ -15748,8 +15850,8 @@ end
 
 -- Compact color swatch (no "Color:" label). Used for inline-with-checkbox placement
 -- and section-header shared colors.
-local function CreateColorSwatch(parent, statName, x, y, draft)
-    local btn = CreateFrame("Button", draft and "StatsProLayoutColor" or nil, parent)
+local function CreateColorSwatch(parent, statName, x, y, draft, buttonName)
+    local btn = CreateFrame("Button", buttonName or (draft and "StatsProLayoutColor" or nil), parent)
     if addon.__statsproSmoke == true then
         btn.statsProColorKey = statName
     end
@@ -15958,19 +16060,19 @@ end
 addon.settingsDesign = {
     tokens = {
         colors = {
-            window = { 0.047, 0.063, 0.090, 0.995 },
-            raised = { 0.086, 0.113, 0.153, 0.99 },
+            window = { 0.047, 0.058, 0.077, 0.995 },
+            raised = { 0.096, 0.111, 0.138, 0.99 },
             profile = { 0.085, 0.155, 0.175, 0.99 },
-            viewport = { 0.039, 0.051, 0.075, 0.99 },
-            borderStrong = { 0.280, 0.362, 0.460, 0.82 },
-            borderSoft = { 0.180, 0.226, 0.285, 0.65 },
+            viewport = { 0.033, 0.041, 0.057, 0.99 },
+            borderStrong = { 0.286, 0.345, 0.415, 0.82 },
+            borderSoft = { 0.206, 0.236, 0.287, 0.72 },
             separator = { 0.250, 0.310, 0.386, 0.52 },
             accent = { 0.420, 0.650, 0.820, 1 },
             accentMuted = { 0.420, 0.650, 0.820, 0.28 },
             positive = { 0.344, 0.890, 0.716, 1 },
             ink = { 0.022, 0.048, 0.065, 1 },
             textPrimary = { 0.930, 0.940, 0.965, 1 },
-            textSecondary = { 0.700, 0.750, 0.820, 1 },
+            textSecondary = { 0.730, 0.777, 0.842, 1 },
             textAccent = { 0.720, 0.820, 0.930, 1 },
             textMuted = { 0.460, 0.530, 0.620, 1 },
             textDisabled = { 0.410, 0.450, 0.519, 1 },
@@ -15981,13 +16083,16 @@ addon.settingsDesign = {
             rowHover = { 0.420, 0.650, 0.820, 0.08 },
             rowPressed = { 0.420, 0.650, 0.820, 0.14 },
             selected = { 0.420, 0.650, 0.820, 0.22 },
-            track = { 0.155, 0.240, 0.340, 0.85 },
+            track = { 0.182, 0.224, 0.278, 0.85 },
             transparent = { 0, 0, 0, 0 },
         },
         typography = {
             title = { size = 16, color = "textPrimary" },
             metadata = { size = 11, color = "textSecondary" },
             profile = { size = 12, color = "textPrimary", nameText = true },
+            -- The manager is created lazily. Its font may become available
+            -- before the header's deferred recovery can update existing names.
+            profileCard = { size = 12, color = "textPrimary", nameText = true },
             tab = { size = 13, color = "textSecondary" },
             section = { size = 12, color = "textAccent" },
             button = { size = 12, color = "textPrimary" },
@@ -16107,6 +16212,17 @@ function addon.settingsDesign.ApplyTextRole(region, roleName)
         role.nameText or region.statsProNameText)
     addon.settingsDesign.SetRegionColor(region, role.color)
     region.statsProTextRole = roleName
+end
+
+-- Reuse registered groups for the same script. Restore the native role
+-- when the row pool displays another stat or a custom name is cleared.
+function addon.settingsDesign.StyleAlias(text, name, roleName)
+    local locale = name and addon.hudLayout.LabelLocale(name) or nil
+    if text.statsProAliasLocale == locale then return end
+    local role = addon.settingsDesign.tokens.typography[roleName]
+    local key = locale and ("alias:" .. locale .. ":" .. roleName) or "role:" .. roleName
+    RegisterConfigFont(text, role.size, role.flags, key, locale ~= nil)
+    text.statsProAliasLocale = locale
 end
 
 function addon.settingsDesign.ApplySurface(frame, roleName)
@@ -16365,7 +16481,7 @@ function addon.settingsDesign.RefreshControl(control)
         addon.settingsDesign.SetTextureSurfaceColor(control.statsProStateTexture, bgRole, bgAlpha)
         addon.settingsDesign.SetRegionColor(
             control.statsProText, enabled and "textPrimary" or "textDisabled")
-        local normalColor = addon.settingsDesign.Color(enabled and "borderStrong" or "textDisabled")
+        local normalColor = addon.settingsDesign.Color(enabled and "textSecondary" or "textDisabled")
         if control.statsProNormalTexture then
             control.statsProNormalTexture:SetVertexColor(
                 normalColor[1], normalColor[2], normalColor[3], enabled and 0.82 or 0.35)
@@ -17017,6 +17133,8 @@ end
 do
     local patterns = {
         logo = { {0, 7, 4, 7}, {6, 3, 4, 11}, {12, 0, 4, 14} },
+        focus = { {0, 0, 5, 1}, {0, 1, 1, 4}, {8, 0, 5, 1}, {12, 1, 1, 4},
+            {0, 12, 5, 1}, {0, 8, 1, 4}, {8, 12, 5, 1}, {12, 8, 1, 4}, {5, 5, 3, 3} },
         compact = { {0, 1, 13, 2}, {0, 6, 13, 2}, {0, 11, 13, 2} },
         tank = { {0, 0, 13, 2}, {0, 2, 2, 6}, {11, 2, 2, 6},
             {2, 8, 2, 2}, {9, 8, 2, 2}, {4, 10, 5, 2} },
@@ -17630,12 +17748,16 @@ function addon.appearancePresets.ApplyStyle()
     return true
 end
 
-function addon.appearancePresets.ApplyRuntime()
+function addon.appearancePresets.ApplyRuntime(session)
     if not addon.appearancePresets.ApplyStyle() then return false end
     ReflowAllPanels()
-    for _, refresh in ipairs(configRefreshers) do
-        local ok = pcall(refresh)
-        if not ok then PrintMsg("Settings control refresh failed.") end
+    -- A temporary try-on only paints the HUD. Changing sliders and swatches
+    -- underneath the cursor would make a hover look like a settings edit.
+    if not (session and session.hover) then
+        for _, refresh in ipairs(configRefreshers) do
+            local ok = pcall(refresh)
+            if not ok then PrintMsg("Settings control refresh failed.") end
+        end
     end
     return addon:RunUpdateStatsSafe()
 end
@@ -17888,11 +18010,13 @@ function addon.appearancePresets.RefreshUI()
             ui.classTinted = true
             for _, row in ipairs(ui.buttons.class.statsProPresetPreview) do
                 row.value:SetTextColor(accent.r, accent.g, accent.b, 1)
+                if row.rating then row.rating:SetTextColor(accent.r, accent.g, accent.b, 1) end
             end
         end
     end
-    local displayID = session and session.presetID
-        or addon.appearancePresets.CurrentID()
+    local hovering = session and session.hover
+    local selectedID = session and not hovering and session.presetID or addon.appearancePresets.CurrentID()
+    local displayID = session and session.presetID or selectedID
     local definition = addon.appearancePresets.definitions[displayID]
     local displayLabel = definition and L(definition.label) or L("Custom")
     if session then
@@ -17901,11 +18025,14 @@ function addon.appearancePresets.RefreshUI()
         ui.status:SetText(L("Preset:") .. " " .. displayLabel)
     end
     ui.actionCaption:SetText(displayLabel)
+    ui.refreshHint()
     for presetID, button in pairs(ui.buttons) do
-        addon.settingsDesign.SetListRowSelected(button, presetID == displayID)
+        addon.settingsDesign.SetListRowSelected(button, presetID == selectedID)
         addon.settingsDesign.SetTextureSurfaceBorder(button.statsProSurface,
             presetID == displayID and "accent" or "borderSoft")
     end
+    -- Leave the current marker, scroll range and sticky footer in place.
+    if hovering then return end
     local warningVisible = false
     if session then
         ui.apply:Show()
@@ -17931,15 +18058,24 @@ function addon.appearancePresets.RefreshUI()
 end
 
 function addon.appearancePresets.CancelPreview(silent)
+    local session = addon.appearancePresets.session
+    if session and session.hover then
+        return addon.appearancePresets.ForceCancelPreview()
+    end
     return addon.presetRuntime.CancelPreview(addon.appearancePresets, silent)
 end
 
 function addon.appearancePresets.StartPreview(presetID)
+    if not addon.appearancePresets.EndTryOn() then return false, "restore-failed" end
     if not addon.hudLayout.CanReplaceSettings() then return false, "cancelled" end
     return addon.presetRuntime.StartPreview(addon.appearancePresets, presetID)
 end
 
 function addon.appearancePresets.ApplyPreview()
+    local session = addon.appearancePresets.session
+    if session and session.hover then
+        return false, "no-preview"
+    end
     return addon.presetRuntime.ApplyPreview(addon.appearancePresets)
 end
 
@@ -18709,7 +18845,7 @@ function addon.hudPresets.OpenSetup()
     if hud.welcome and hud.welcome:IsShown() then return end
     -- Hiding Settings here would discard an unfinished gesture, inline edit,
     -- or draft. The user must close it deliberately before changing views.
-    if settings and settings:IsShown() then
+    if addon.hudLayout.canvasActive or (settings and settings:IsShown()) then
         PrintMsg(L("Close Settings before opening Quick Setup."))
         return
     end
@@ -19336,6 +19472,9 @@ end
 function addon.profileUI.PushSpecialFrame(frameName)
     addon.profileUI.CancelSpecialFrameRestore(frameName)
     addon.profileUI.RemoveSpecialFrame(frameName)
+    local dialog = addon.profileUI.operationDialog
+    if frameName ~= "StatsProProfileOperationDialog" and dialog and dialog:IsShown()
+        and dialog:GetParent() == UIParent then return end
     tinsert(UISpecialFrames, frameName)
 end
 
@@ -19371,6 +19510,17 @@ do
     labels.esMX = labels.esES
     for locale, values in pairs(labels) do
         for index, key in ipairs(labels.enUS) do LABELS_BY_LOCALE[locale][key] = values[index] end
+    end
+    for locale, words in pairs({
+        enUS = { "Characters", "Selected" }, deDE = { "Charaktere", "Ausgewählt" },
+        esES = { "Personajes", "Selección" }, esMX = { "Personajes", "Selección" },
+        frFR = { "Personnages", "Sélection" }, itIT = { "Personaggi", "Selezione" },
+        koKR = { "캐릭터", "선택됨" }, ptBR = { "Personagens", "Seleção" },
+        ruRU = { "Персонажи", "Выбрано" }, zhCN = { "角色", "已选择" },
+        zhTW = { "角色", "已選取" },
+    }) do
+        LABELS_BY_LOCALE[locale]["Characters"] = words[1]
+        LABELS_BY_LOCALE[locale]["Selected"] = words[2]
     end
 end
 
@@ -19423,8 +19573,7 @@ function addon.profileUI.BuildOperationUI(manager)
         return button
     end
 
-    local accountWideButton = createAction(
-        "StatsProProfileAccountWideButton", nil, "primary")
+    local accountWideButton = createAction("StatsProProfileAccountWideButton")
     accountWideButton:SetText(L("Use these settings everywhere..."))
     local copyButton = createAction(
         "StatsProProfileCopyFromButton", "Copy once from...")
@@ -19436,8 +19585,8 @@ function addon.profileUI.BuildOperationUI(manager)
         "StatsProProfileStopSharingButton", addon.forever.enabled and "Make this character independent..."
             or "Make this specialization independent...")
     local transferButton = createAction(
-        "StatsProProfileTransferButton", "Export / import profile...", "primary")
-    local setupsButton = createAction("StatsProProfileSetupsButton", "My setups...")
+        "StatsProProfileTransferButton", "Export / import profile...")
+    local setupsButton = createAction("StatsProProfileSetupsButton", "My setups...", "primary")
     local sharingButton = createAction("StatsProProfileSharingButton")
     local advancedButton = createAction(
         "StatsProProfileAdvancedButton", "Advanced...")
@@ -19683,12 +19832,12 @@ function addon.profileUI.BuildOperationUI(manager)
         for _, button in pairs(ui.actionButtons) do
             if not visible[button] then button:Hide() end
         end
-        local y = -30
+        local y = -34
         for _, button in ipairs(ordered) do
             button:ClearAllPoints()
             button:SetPoint("TOPLEFT", 6, y)
             button:Show()
-            y = y - 28
+            y = y - geometry.actionHeight - 6
         end
         actionChild:SetHeight(math.max(1, -y + 8))
         local offset = actionScroll:GetVerticalScroll()
@@ -19698,9 +19847,7 @@ function addon.profileUI.BuildOperationUI(manager)
     ui.LayoutActionButtons(ui.currentModel)
     function ui.ApplyOperationPaneWidth(managerWidth)
         local availableWidth = math.max(1, managerWidth - 258 - 34)
-        local controlWidth = math.max(
-            addon.settingsDesign.tokens.geometry.minHitTarget,
-            math.min(addon.settingsDesign.tokens.geometry.actionWidth, availableWidth - 12))
+        local controlWidth = math.max(geometry.minHitTarget, availableWidth - 12)
         actionChild:SetWidth(availableWidth)
         for _, button in pairs(ui.actionButtons) do button:SetWidth(controlWidth) end
     end
@@ -19923,6 +20070,12 @@ function addon.profileUI.BuildOperationUI(manager)
         if not ui.IsSelfTestDialog() then ui.CloseOperationDialog() end
     end
 
+    -- The self-test report also opens outside Profiles. Only the top
+    -- visible StatsPro window should receive Escape while it owns input.
+    local reportLayers = {
+        "StatsProSettingsMenu", "StatsProFontPicker", "StatsProQuickSetupWelcome",
+        "StatsProCanvasBar", "StatsProConfigFrame",
+    }
     function ui.ShowDialogBase(title, owner)
         owner = owner or manager
         if owner == UIParent then
@@ -19957,6 +20110,12 @@ function addon.profileUI.BuildOperationUI(manager)
         addon.settingsDesign.RefreshShellButton(primaryButton)
         ui.CancelSpecialFrameRestore("StatsProProfileManager")
         ui.RemoveSpecialFrame("StatsProProfileManager")
+        if owner == UIParent then
+            for _, name in ipairs(reportLayers) do
+                ui.CancelSpecialFrameRestore(name)
+                ui.RemoveSpecialFrame(name)
+            end
+        end
         ui.PushSpecialFrame("StatsProProfileOperationDialog")
         blocker:Show()
         dialog:Show()
@@ -20925,6 +21084,17 @@ function addon.profileUI.BuildOperationUI(manager)
         else
             ui.CancelSpecialFrameRestore("StatsProProfileManager")
             ui.RemoveSpecialFrame("StatsProProfileManager")
+            if dialog:GetParent() == UIParent then
+                for _, name in ipairs(reportLayers) do
+                    local frame = _G[name]
+                    if frame and frame:IsShown() then
+                        ui.DeferSpecialFrameRestore(name, function()
+                            return frame:IsShown() and not dialog:IsShown() and not manager:IsShown()
+                        end)
+                        break
+                    end
+                end
+            end
         end
         if addon.selfTest then addon.selfTest.ScheduleDeferredWindow(0) end
         addon.profileRuntime.ResumeDeferredForeverStarter()
@@ -20934,7 +21104,8 @@ end
 
 function addon.profileUI.BuildSettingsUI(owner)
     local ui = addon.profileUI
-    local geometry = addon.settingsDesign.tokens.geometry
+    local style = addon.settingsDesign
+    local geometry = style.tokens.geometry
     local header = CreateFrame("Frame", "StatsProProfileHeader", owner, "BackdropTemplate")
     header:SetPoint("TOPLEFT", geometry.profileInset, -geometry.profileTop)
     header:SetPoint("TOPRIGHT", -geometry.profileInset, -geometry.profileTop)
@@ -21026,9 +21197,10 @@ function addon.profileUI.BuildSettingsUI(owner)
         ui.RefreshSafe()
     end)
 
+    style.DrawGlyph(manager, "logo", manager, "TOPLEFT", 17, -14)
     local managerTitle = manager:CreateFontString(nil, "OVERLAY")
-    addon.settingsDesign.ApplyTextRole(managerTitle, "title")
-    managerTitle:SetPoint("TOP", 0, -14)
+    style.ApplyTextRole(managerTitle, "title")
+    managerTitle:SetPoint("TOPLEFT", 43, -13)
     PushLocalizedLabel(function() managerTitle:SetText(L("Profiles & sharing")) end)
 
     local managerCloseX = CreateFrame("Button", nil, manager, "UIPanelCloseButton")
@@ -21057,18 +21229,21 @@ function addon.profileUI.BuildSettingsUI(owner)
     detailSurface:SetPoint("BOTTOMRIGHT", -12, 12)
 
     local listTitle = manager:CreateFontString(nil, "OVERLAY")
-    RegisterConfigFont(listTitle, 12, "OUTLINE", "managerListTitle")
-    listTitle:SetPoint("TOPLEFT", 20, -54)
-    PushLocalizedLabel(function() listTitle:SetText(L("Character")) end)
+    style.ApplyTextRole(listTitle, "section")
+    listTitle:SetPoint("TOPLEFT", 24, -57)
+    PushLocalizedLabel(function() listTitle:SetText(L("Characters")) end)
+    local listCount = manager:CreateFontString(nil, "OVERLAY")
+    style.ApplyTextRole(listCount, "metadata")
+    listCount:SetPoint("TOPRIGHT", listSurface, "TOPRIGHT", -24, -10)
 
     local listScroll = CreateFrame(
         "ScrollFrame", "StatsProProfileManagerScroll", manager, "UIPanelScrollFrameTemplate")
-    listScroll:SetPoint("TOPLEFT", 16, -76)
+    listScroll:SetPoint("TOPLEFT", 16, -80)
     listScroll:SetPoint("BOTTOMLEFT", 16, 16)
     listScroll:SetWidth(212)
     addon.settingsDesign.StyleScrollFrame(listScroll)
     local listChild = CreateFrame("Frame", nil, listScroll)
-    listChild:SetSize(190, 1)
+    listChild:SetSize(208, 1)
     listScroll:SetScrollChild(listChild)
 
     local emptyText = listChild:CreateFontString(nil, "OVERLAY")
@@ -21078,30 +21253,50 @@ function addon.profileUI.BuildSettingsUI(owner)
     emptyText:SetJustifyH("LEFT")
     addon.settingsDesign.SetRegionColor(emptyText, "textMuted")
 
-    local detailCharacter = manager:CreateFontString(nil, "OVERLAY")
-    RegisterConfigFont(detailCharacter, 16, "OUTLINE", "managerCharacter", true)
-    detailCharacter:SetPoint("TOPLEFT", 266, -58)
-    detailCharacter:SetPoint("TOPRIGHT", -20, -58)
-    detailCharacter:SetJustifyH("LEFT")
-
-    local detailContext = manager:CreateFontString(nil, "OVERLAY")
-    RegisterConfigFont(detailContext, 12, nil, "managerContext", true)
-    detailContext:SetPoint("TOPLEFT", detailCharacter, "BOTTOMLEFT", 0, -8)
-    detailContext:SetPoint("TOPRIGHT", detailCharacter, "BOTTOMRIGHT", 0, -8)
-    detailContext:SetJustifyH("LEFT")
-    addon.settingsDesign.SetRegionColor(detailContext, "textSecondary")
+    -- Bound each line independently so long realm names and unknown specs
+    -- cannot push the assignment status down over the first action.
+    local function detailLine(y, height, size, key, color, isName)
+        local text = manager:CreateFontString(nil, "OVERLAY")
+        RegisterConfigFont(text, size, nil, key, isName)
+        text:SetPoint("TOPLEFT", 266, -y)
+        text:SetPoint("TOPRIGHT", -20, -y)
+        text:SetHeight(height)
+        text:SetJustifyH("LEFT")
+        text:SetWordWrap(false)
+        text:SetMaxLines(1)
+        style.SetRegionColor(text, color)
+        return text
+    end
+    local detailStatus = detailLine(53, 14, 10, "managerStatus", "textAccent")
+    local detailCharacter = detailLine(68, 20, 15, "managerCharacter", "textPrimary", true)
+    local detailContext = detailLine(89, 16, 12, "managerContext", "textSecondary", true)
+    local detailRail = manager:CreateTexture(nil, "ARTWORK")
+    detailRail:SetPoint("TOPLEFT", detailSurface, "TOPLEFT", 1, -6)
+    detailRail:SetSize(3, 50)
 
     detailProfile = manager:CreateFontString(nil, "OVERLAY")
-    RegisterConfigFont(detailProfile, 15, "OUTLINE", "managerProfile")
-    detailProfile:SetPoint("TOPLEFT", detailContext, "BOTTOMLEFT", 0, -18)
+    RegisterConfigFont(detailProfile, 12, nil, "managerProfile")
+    detailProfile:SetPoint("TOPLEFT", 266, -117)
     detailProfile:SetWidth(math.max(1, ui.managerWidth - geometry.managerDetailInset))
     detailProfile:SetHeight(20)
     detailProfile:SetJustifyH("LEFT")
     detailProfile:SetWordWrap(false)
     detailProfile:SetNonSpaceWrap(false)
     detailProfile:SetMaxLines(1)
-    addon.settingsDesign.SetRegionColor(detailProfile, "accent")
+    style.SetRegionColor(detailProfile, "positive")
     detailProfile:Hide()
+
+    local detailHit = CreateFrame("Frame", nil, manager)
+    detailHit:SetPoint("TOPLEFT", detailCharacter, "TOPLEFT", 0, 0)
+    detailHit:SetPoint("TOPRIGHT", detailCharacter, "TOPRIGHT", 0, 0)
+    detailHit:EnableMouse(true)
+    style.AttachTooltip(detailHit, function()
+        local context = detailContext:GetText() or ""
+        if detailProfile:IsShown() then
+            context = context .. (context ~= "" and "\n" or "") .. detailProfile:GetText()
+        end
+        return detailCharacter:GetText(), context
+    end)
 
     ui.headerProfileButton = profileButton
     ui.manager = manager
@@ -21109,6 +21304,7 @@ function addon.profileUI.BuildSettingsUI(owner)
     ui.managerDetailSurface = detailSurface
     ui.managerTitle = managerTitle
     ui.managerRows = {}
+    ui.detailStatus = detailStatus
     ui.detailCharacter = detailCharacter
     ui.detailContext = detailContext
     ui.detailProfile = detailProfile
@@ -21121,7 +21317,7 @@ function addon.profileUI.BuildSettingsUI(owner)
         -- Escape close every visible StatsPro layer during Blizzard's live-table walk.
         if owner:IsShown() then
             ui.DeferSpecialFrameRestore("StatsProConfigFrame", function()
-                return owner:IsShown() and not manager:IsShown()
+                return owner:IsShown() and not manager:IsShown() and not ui.operationDialog:IsShown()
             end)
         else
             ui.CancelSpecialFrameRestore("StatsProConfigFrame")
@@ -21132,37 +21328,77 @@ function addon.profileUI.BuildSettingsUI(owner)
     function ui.EnsureManagerRow(index)
         local row = ui.managerRows[index]
         if row then return row end
-        row = CreateFrame("Button", nil, listChild)
-        row:SetSize(188, addon.settingsDesign.tokens.geometry.listRowHeight)
-        local background = row:CreateTexture(nil, "BACKGROUND")
-        background:SetAllPoints(row)
-        background:SetColorTexture(1, 1, 1, 0)
-        local text = row:CreateFontString(nil, "OVERLAY")
-        text:SetPoint("LEFT", 6, 0)
-        local badge = row:CreateFontString(nil, "OVERLAY")
-        RegisterConfigFont(badge, 10, "OUTLINE", "managerBadge")
-        badge:SetPoint("RIGHT", -6, 0)
-        badge:SetWidth(70)
-        badge:SetJustifyH("RIGHT")
-        addon.settingsDesign.SetRegionColor(badge, "positive")
-        text:SetPoint("RIGHT", badge, "LEFT", -4, 0)
-        text:SetWordWrap(false)
-        text:SetMaxLines(1)
-        row.background = background
+        local text
+        row, text = style.CreatePresetCard(listChild, nil, "profileCard")
+        row:SetWidth(204)
         row.text = text
-        row.badge = badge
-        text.statsProNameText = true
-        addon.settingsDesign.StyleListRow(row, text, "metadata")
-        text:SetJustifyH("LEFT")
+        row.badge = row:CreateFontString(nil, "OVERLAY")
+        style.ApplyTextRole(row.badge, "controlMetadata")
+        style.SetRegionColor(row.badge, "positive")
+        row.badge:SetWordWrap(false)
+        row.badge:SetMaxLines(1)
+        row.mark = row:CreateTexture(nil, "ARTWORK")
+        row.mark:SetPoint("CENTER", row, "LEFT", 20, 0)
+        row.initial = row:CreateFontString(nil, "OVERLAY")
+        style.ApplyTextRole(row.initial, "profileCard")
+        row.initial:SetAllPoints(row.mark)
+        row.initial:SetJustifyH("CENTER")
+        row.initial:SetWordWrap(false)
+        row:EnableMouse(true)
         row:SetScript("OnClick", function(button)
+            if not button:IsVisible() or ui.operationDialog:IsShown() then return end
             local context = button.profileContext or button.statsProHeadingContext
             if not context then return end
+            if context.guid ~= ui.selectedGUID or context.specID ~= ui.selectedSpecID then
+                ui.operationStatusKind, ui.operationStatusReason = nil, nil
+            end
             ui.selectedGUID = context.guid
             ui.selectedSpecID = context.specID
             ui.RefreshSafe()
         end)
         ui.managerRows[index] = row
         return row
+    end
+
+    -- Character rows and their nested specializations reuse the same pool.
+    -- A selection is the target of an operation, never an assignment by itself.
+    local function presentRow(row, y, label, badge, isCharacter, selected)
+        local height = isCharacter and (badge and 42 or 36) or geometry.listRowHeight
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", 2, y)
+        row:SetHeight(height)
+        row.text:ClearAllPoints()
+        row.badge:ClearAllPoints()
+        if isCharacter then
+            row.mark:SetSize(24, 24)
+            style.SetTextureSurfaceColor(row.mark, badge and "positive" or "accent", 0.16)
+            row.initial:SetText(FirstUTF8Char(label))
+            style.SetRegionColor(row.initial, badge and "positive" or "textAccent")
+            row.initial:Show()
+            row.text:SetPoint("LEFT", 39, badge and 7 or 0)
+            row.text:SetPoint("RIGHT", -8, badge and 7 or 0)
+            row.badge:SetPoint("LEFT", 39, -8)
+            row.badge:SetJustifyH("LEFT")
+        else
+            row.initial:Hide()
+            row.mark:SetSize(5, 5)
+            style.SetTextureSurfaceColor(row.mark, badge and "positive"
+                or (selected and "accent" or "borderStrong"))
+            row.text:SetPoint("LEFT", 39, 0)
+            row.text:SetPoint("RIGHT", badge and -65 or -8, 0)
+            row.badge:SetPoint("RIGHT", -8, 0)
+            row.badge:SetJustifyH("RIGHT")
+        end
+        style.SetTextureSurfaceColor(row.statsProSurface,
+            isCharacter and "raised" or "window")
+        style.SetTextureSurfaceBorder(row.statsProSurface,
+            isCharacter and "borderSoft" or "transparent")
+        row.text:SetText(label)
+        row.badge:SetText(badge or "")
+        style.SetListRowSelected(row, selected)
+        style.RefreshOwnedControlTooltip(row)
+        row:Show()
+        return y - height
     end
 
     function ui.RefreshAll()
@@ -21261,12 +21497,11 @@ function addon.profileUI.BuildSettingsUI(owner)
         ui.selectedGUID = selectedCharacter and selectedCharacter.guid or nil
         ui.selectedSpecID = selectedSpec and selectedSpec.specID or nil
 
+        listCount:SetText(tostring(#model.characters))
         local rowIndex, y = 0, -2
         for _, character in ipairs(model.characters) do
             rowIndex = rowIndex + 1
             local row = ui.EnsureManagerRow(rowIndex)
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", 0, y)
             -- Forever has a single synthetic specialization. Keep its actual
             -- assignment on the character row so every visible name is useful.
             local single = addon.forever.enabled and #character.specs == 1 and character.specs[1]
@@ -21276,87 +21511,54 @@ function addon.profileUI.BuildSettingsUI(owner)
             -- RefreshAll resolves nil to this player's active spec or the
             -- first saved specialization when selecting an offline character.
             row.statsProHeadingContext = row.statsProHeading and { guid = character.guid } or nil
-            row:Enable()
-            row:EnableMouse(true)
-            row.text:SetText(character.displayName)
-            row.badge:SetText(character.isCurrent and L("Current") or "")
-            addon.settingsDesign.RefreshOwnedControlTooltip(row)
-            addon.settingsDesign.SetListRowSelected(row,
+            y = presentRow(row, y, character.displayName, character.isCurrent and L("Current"), true,
                 character.guid == ui.selectedGUID
                     and (ui.selectedSpecID == nil or (single and single.specID == ui.selectedSpecID)))
-            row:Show()
-            y = y - 26
             for _, spec in ipairs(character.specs) do
                 if single then break end
                 rowIndex = rowIndex + 1
                 row = ui.EnsureManagerRow(rowIndex)
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", 0, y)
                 row.profileContext = { guid = character.guid, specID = spec.specID }
                 row.statsProHeading = false
                 row.statsProHeadingContext = nil
-                row:Enable()
-                row:EnableMouse(true)
-                row.text:SetText("   " .. ui.FormatSpecName(spec.specID, spec.specName))
-                row.badge:SetText(spec.isActive and L("Active") or "")
-                addon.settingsDesign.RefreshOwnedControlTooltip(row)
                 local selected = character.guid == ui.selectedGUID
                     and ui.selectedSpecID == spec.specID
-                addon.settingsDesign.SetListRowSelected(row, selected)
-                row:Show()
-                y = y - addon.settingsDesign.tokens.geometry.listRowHeight
+                y = presentRow(row, y, ui.FormatSpecName(spec.specID, spec.specName),
+                    spec.isActive and L("Active"), false, selected)
             end
-            y = y - 4
+            y = y - 6
         end
         for index = rowIndex + 1, #ui.managerRows do ui.managerRows[index]:Hide() end
         listChild:SetHeight(math.max(1, -y + 4))
         emptyText:SetText(#model.characters == 0 and L("No visited characters") or "")
 
-        if selectedCharacter and selectedSpec then
+        local active = selectedSpec and selectedSpec.isActive
+        detailStatus:SetText(selectedCharacter and L(active and "Active" or "Selected") or "")
+        style.SetRegionColor(detailStatus, active and "positive" or "textAccent")
+        style.SetTextureSurfaceColor(detailRail, active and "positive" or "accent")
+        if selectedSpec and not addon.forever.enabled then
             detailCharacter:SetText(ui.FormatSpecName(selectedSpec.specID, selectedSpec.specName))
             detailContext:SetText(selectedCharacter.displayName)
-            local isShared = selectedSpec.sharedCount > 1
-            if model.accountWideEnabled then
-                detailProfile:SetText(L("Account-wide"))
-                addon.settingsDesign.SetRegionColor(detailProfile, "positive")
-                detailProfile:Show()
-            elseif isShared then
-                detailProfile:SetText(string.format(
-                    L(addon.forever.enabled and "Shared with %d characters" or "Shared with %d specializations"), selectedSpec.sharedCount))
-                addon.settingsDesign.SetRegionColor(detailProfile, "positive")
-                detailProfile:Show()
-            else
-                detailProfile:SetText("")
-                detailProfile:Hide()
-            end
-            ui.SetSharingSummaryVisible(model.accountWideEnabled or isShared)
         elseif selectedCharacter then
             detailCharacter:SetText(selectedCharacter.displayName)
-            detailContext:SetText("")
-            if model.accountWideEnabled then
-                detailProfile:SetText(L("Account-wide"))
-                addon.settingsDesign.SetRegionColor(detailProfile, "positive")
-                detailProfile:Show()
-            else
-                detailProfile:SetText("")
-                detailProfile:Hide()
-            end
-            ui.SetSharingSummaryVisible(model.accountWideEnabled)
+            detailContext:SetText(selectedSpec and not model.accountWideEnabled and L("By character") or "")
         else
             detailCharacter:SetText(model.accountWideEnabled
                 and L("Account-wide settings") or L("No visited characters"))
             detailContext:SetText("")
-            if model.accountWideEnabled then
-                detailProfile:SetText(L("Account-wide"))
-                addon.settingsDesign.SetRegionColor(detailProfile, "positive")
-                detailProfile:Show()
-            else
-                detailProfile:SetText("")
-                detailProfile:Hide()
-            end
-            ui.SetSharingSummaryVisible(model.accountWideEnabled)
         end
-
+        local summary
+        if model.accountWideEnabled then
+            summary = L("Account-wide")
+        elseif selectedSpec and selectedSpec.sharedCount > 1 then
+            summary = string.format(L(addon.forever.enabled
+                and "Shared with %d characters" or "Shared with %d specializations"), selectedSpec.sharedCount)
+        end
+        detailProfile:SetText(summary or "")
+        if summary then detailProfile:Show() else detailProfile:Hide() end
+        ui.SetSharingSummaryVisible(summary ~= nil)
+        detailHit:SetHeight((summary and geometry.managerActionsTopShared or geometry.managerActionsTopSolo) - 70)
+        style.RefreshOwnedControlTooltip(detailHit)
         ui.RefreshOperationControls(model, selectedCharacter, selectedSpec)
     end
     ui.refreshAll = ui.RefreshAll
@@ -22074,7 +22276,7 @@ function addon.settingsUI.BuildShell(self)
     end)
 
     local closeX = CreateFrame("Button", nil, configFrame, "UIPanelCloseButton")
-    closeX:SetPoint("TOPRIGHT", -4, -4)
+    closeX:SetPoint("TOPRIGHT", -6, -10)
     self.settingsDesign.StyleCloseButton(closeX)
 
     -- Compact project links share the title bar with the existing close affordance.
@@ -22084,10 +22286,32 @@ function addon.settingsUI.BuildShell(self)
     headerLinkGroup:SetSize(shellGeometry.minHitTarget * 2
         + self.settingsDesign.tokens.spacing.xs, shellGeometry.minHitTarget)
 
+    local direct = self.settingsDesign.CreateShellButton(configFrame, "StatsProEditHUD", "choice")
+    direct:SetSize(121, 25)
+    direct.statsProBlocksInCombat = true
+    direct.statsProText:SetPoint("LEFT", 23, 0)
+    direct.layoutIcon = self.settingsDesign.DrawGlyph(direct, "focus", direct, "LEFT", 7, 6)
+    direct:SetPoint("RIGHT", headerLinkGroup, "LEFT", -8, 0)
+    direct:SetScript("OnClick", function()
+        if self.hudLayout.EnterCanvas then self.hudLayout.EnterCanvas() end
+    end)
+    PushLocalizedLabel(function() direct:SetText(L("Edit HUD")) end)
+    self.settingsDesign.RegisterMutationControl(direct)
+    for _, panel in ipairs({ mainPanel, defensivePanel }) do
+        self.settingsDesign.AttachTooltip(panel.editHandle, function()
+            return L("Drag to move the panel. Its position is saved immediately.")
+        end)
+    end
+    self.settingsDesign.AttachTooltip(direct, function()
+        local disabled = self.settingsDesign.DisabledControlTooltip(direct)
+        if disabled then return disabled end
+        return L("Edit HUD"), L("Select a stat to edit it. Drag a row to move it.") .. "  /ss edit"
+    end)
+
     local titleDrag = CreateFrame("Frame", "StatsProConfigTitleDrag", configFrame)
     titleDrag:SetPoint("TOPLEFT", titleSurface, "TOPLEFT")
     titleDrag:SetPoint("BOTTOMRIGHT", titleSurface, "BOTTOMRIGHT",
-        -(headerLinkGroup:GetWidth() + shellGeometry.minHitTarget + 12), 0)
+        -(headerLinkGroup:GetWidth() + direct:GetWidth() + shellGeometry.minHitTarget + 20), 0)
     titleDrag:EnableMouse(true)
     titleDrag:RegisterForDrag("LeftButton")
     local movingSettings = false
@@ -22122,7 +22346,7 @@ function addon.settingsUI.BuildShell(self)
     koFiButton:SetPoint("RIGHT", contactButton, "LEFT",
         -self.settingsDesign.tokens.spacing.xs, 0)
 
-    titleMetadata:SetPoint("RIGHT", headerLinkGroup, "LEFT",
+    titleMetadata:SetPoint("RIGHT", direct, "LEFT",
         -self.settingsDesign.tokens.spacing.sm, 0)
     titleMetadata:SetJustifyH("LEFT")
     titleMetadata:SetWordWrap(false)
@@ -22503,7 +22727,7 @@ do
 
     local function show(blocks, routing, layouts)
         local host = addon.settingsUI.frame
-        if not host or not host:IsVisible() or host.statsProMoving
+        if not host or (not host:IsVisible() and not model.canvasActive) or host.statsProMoving
             or addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false
             or (addon.profileUI.manager and addon.profileUI.manager:IsShown()) then
             return model.HideCompanion()
@@ -22513,7 +22737,8 @@ do
             if layouts and model.DrawScreenDraft then return model.DrawScreenDraft(nil, layouts, routing) end
             return model.HideCompanion()
         end
-        local width, right = room(host)
+        local width, right
+        if not model.canvasActive then width, right = room(host) end
         if not layouts and not width then model.useDock = false; return model.HideCompanion() end
         local function project()
             local buckets = { RouteRenderBlocks(blocks, routing.displayMode, routing, routing.labelStyle,
@@ -22576,6 +22801,25 @@ do
     end
 end
 
+do
+    local canvas = {
+        enUS = { "Drag to move the panel. Its position is saved immediately.", "Edit HUD", "Select a stat to edit it. Drag a row to move it." },
+        deDE = { "Verschiebe das Fenster durch Ziehen. Die Position wird sofort gespeichert.", "HUD ändern", "Wert zum Bearbeiten auswählen. Zeile zum Verschieben ziehen." },
+        esES = { "Arrastra el panel para moverlo. La posición se guarda al instante.", "Editar HUD", "Elige un atributo para editarlo. Arrastra una fila para moverla." },
+        frFR = { "Faites glisser le panneau pour le déplacer. Sa position est enregistrée immédiatement.", "Modifier le HUD", "Choisissez une statistique à modifier. Glissez une ligne pour la déplacer." },
+        itIT = { "Trascina il pannello per spostarlo. La posizione viene salvata subito.", "Modifica HUD", "Seleziona una statistica da modificare. Trascina una riga per spostarla." },
+        koKR = { "패널을 드래그하여 이동하세요. 위치가 즉시 저장됩니다.", "HUD 편집", "능력치를 선택해 편집하고 행을 끌어 이동하세요." },
+        ptBR = { "Arraste o painel para movê-lo. A posição é salva na hora.", "Editar HUD", "Selecione um atributo para editar. Arraste a linha para movê-la." },
+        ruRU = { "Перетащи панель. Её положение сохранится сразу.", "Править HUD", "Нажми на стат для правки. Перетащи строку, чтобы переместить её." },
+        zhCN = { "拖动面板即可移动，位置会立即保存。", "编辑 HUD", "选择属性进行编辑，拖动整行可更改位置。" },
+        zhTW = { "拖曳面板即可移動，位置會立即儲存。", "編輯 HUD", "選擇屬性進行編輯，拖曳整列即可移動。" },
+    }
+    for locale, entries in pairs(canvas) do
+        for index, key in ipairs(canvas.enUS) do LABELS_BY_LOCALE[locale][key] = entries[index] end
+    end
+    for _, key in ipairs(canvas.enUS) do LABELS_BY_LOCALE.esMX[key] = LABELS_BY_LOCALE.esES[key] end
+end
+
 function addon.hudLayout.IsDruid() return SafeGetPlayerClassToken() == "DRUID" end
 addon.InstallWorkspace({ cached = cached, measure = MeasuredOrCached, panel = mainPanel, bucket = NewRenderBucket })
 addon.InstallWorkspace = nil
@@ -22585,6 +22829,7 @@ addon.InstallCatalogue({ L = L, labels = LABELS_BY_LOCALE, font = RegisterConfig
 addon.InstallCatalogue = nil
 
 addon.InstallLayoutEditor({
+    swatch = CreateColorSwatch,
     cached = cached, mainPanel = mainPanel, defensivePanel = defensivePanel,
     L = L, GetDB = GetDB, PrintMsg = PrintMsg, getColor = GetColor, colorHex = RGBToHex,
     SAFE_NUM = SAFE_NUM, issecretvalue = issecretvalue, MeasuredOrCached = MeasuredOrCached,
@@ -23590,11 +23835,92 @@ do
     end
 end
 
+do
+    local hint = {
+        enUS = { "Hover to try a style on your HUD. Click to pin it.", "Click another style to compare. Apply to save." },
+        deDE = { "Mit der Maus ansehen, mit einem Klick festhalten.", "Zum Vergleichen anderen Stil anklicken. Zum Speichern anwenden." },
+        esES = { "Pasa el ratón para probar un estilo. Haz clic para fijarlo.", "Elige otro estilo para comparar. Pulsa Aplicar para guardar." },
+        frFR = { "Survolez un style pour l’essayer. Cliquez pour le garder.", "Cliquez sur un autre style pour comparer. Appliquez pour enregistrer." },
+        itIT = { "Passa il mouse per provare uno stile. Clicca per fissarlo.", "Scegli un altro stile per confrontarli. Premi Applica per salvare." },
+        koKR = { "마우스를 올려 스타일을 미리 보고 클릭하여 고정하세요.", "다른 스타일을 클릭해 비교하고 적용을 눌러 저장하세요." },
+        ptBR = { "Passe o mouse para testar o estilo. Clique para fixá-lo.", "Clique em outro estilo para comparar. Clique em Aplicar para salvar." },
+        ruRU = { "Наведите курсор для примерки. Нажмите, чтобы закрепить стиль.", "Выберите другой стиль для сравнения или нажмите «Применить»." },
+        zhCN = { "悬停可在面板上预览样式，点击可固定预览。", "点击其他样式进行比较，点击“应用”保存。" },
+        zhTW = { "移入游標即可在面板上預覽樣式，點擊可固定預覽。", "點擊其他樣式進行比較，點擊「套用」儲存。" },
+    }
+    hint.esMX = hint.esES
+    for locale, texts in pairs(hint) do
+        for i, key in ipairs(hint.enUS) do LABELS_BY_LOCALE[locale][key] = texts[i] end
+    end
+
+    local presets = addon.appearancePresets
+    local pending
+
+    -- One cancellable dwell for the whole gallery. Never close another
+    -- control, discard a draft or replace a pinned choice just by hovering.
+    function presets.EndTryOn(button)
+        if pending and (not button or pending.button == button) then pending = nil end
+        local owner = presets.session and presets.session.hover
+        if owner and (not button or owner == button) then return presets.ForceCancelPreview() end
+        return true
+    end
+
+    local function blocked(button)
+        local ui = addon.settingsUI
+        local profile = addon.profileRuntime
+        local context, host, gallery = ui.context, ui.frame, presets.ui
+        if not context or not host or not gallery then return true end
+        local draft = context.layoutDraft
+        return not button.statsProHovered or not button:IsVisible() or not button:IsEnabled()
+            or host.activeTabIndex ~= 3 or host.statsProMoving or not gallery.expanded
+            or presets.session or addon.hudPresets.session or (draft and draft:IsDirty())
+            or profile.transitioning or profile.forceReapply or profile.suppressIntermediateRefresh
+            or addon.hudPresets.CombatIsBlocked() or addon.profileOps.inProgress
+            or profile.BlocksUserWrites() or profile.noSpecRetryToken or addon.wipeRuntime.pending
+            or (addon.profileUI.manager and addon.profileUI.manager:IsShown())
+            or (addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown())
+            or ui.dropdownMenu.openDropdown or ui.localization.previewActive
+            or (ui.fontPicker.frame and ui.fontPicker.frame:IsShown()) or ui.fontPicker.previewedPath
+            or (ColorPickerFrame and ColorPickerFrame:IsShown())
+            or mainPanel.editDragging or defensivePanel.editDragging
+    end
+
+    function presets.ScheduleTryOn(button, id)
+        if not presets.EndTryOn() or blocked(button) then return end
+        local generation, activation = addon.dbRuntime.generation, addon.profileRuntime.activationCount
+        local token = { button = button }
+        pending = token
+        local scheduled = pcall(C_Timer.After, .18, function()
+            if pending ~= token then return end
+            pending = nil
+            if blocked(button) or addon.profileRuntime.ReadCombatState() ~= false
+                or not addon.dbRuntime.GetWritableSettings(false)
+                or generation ~= addon.dbRuntime.generation or activation ~= addon.profileRuntime.activationCount
+                or id == presets.CurrentID() or (id == "class" and not presets.ResolveAccent()) then return end
+
+            -- Borrow the regular read-only style override and its combat,
+            -- profile and failure recovery. A click starts a fresh, validated
+            -- transaction. A hover never captures permission to save.
+            local session = { hover = button, presetID = id, candidate = presets.definitions[id],
+                scope = { allowlist = presets.allowlist } }
+            presets.session = session
+            if addon.presetRuntime.ApplyRuntimeSafe(presets) then
+                presets.RefreshUI()
+            else
+                presets.EndTryOn(button)
+            end
+        end)
+        if not scheduled and pending == token then pending = nil end
+    end
+end
+
 function addon.appearancePresets.BuildCard(parent, id, x, y)
     local definition = addon.appearancePresets.definitions[id]
     local button, label = addon.settingsDesign.CreatePresetCard(parent, "StatsProAppearancePreset"
         .. id:gsub("[^%w]", ""), "body")
-    button:SetSize(209, 86)
+    -- Leave room for a full card, including the fixed shared-profile warning
+    -- and actions at the minimum window height.
+    button:SetSize(209, 92)
     button:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     label:SetPoint("TOPLEFT", 10, -5)
     label:SetSize(146, 16)
@@ -23610,10 +23936,10 @@ function addon.appearancePresets.BuildCard(parent, id, x, y)
             return L(definition.label), L("Restore the original text style and colors.")
         end)
     end
-    local top = -25
+    local top = -22
     local stage = button:CreateTexture(nil, "BORDER")
     stage:SetPoint("TOPRIGHT", -6, top)
-    stage:SetSize(197, 56)
+    stage:SetSize(197, 64)
     stage:SetColorTexture(.10, .145, .19, 1)
     local backdrop = button:CreateTexture(nil, "ARTWORK")
     backdrop:SetAllPoints(stage)
@@ -23623,18 +23949,18 @@ function addon.appearancePresets.BuildCard(parent, id, x, y)
     -- Sample values never read the live HUD, which can contain restricted strings.
     local sample = addon.forever.enabled and {
         { "Agility", "foreverAgility", "182" }, { "Stamina", "stamina", "258" },
-        { "Armor", "armor", "2 279" },
+        { "Armor", "armor", "2 279" }, { "Dodge", "dodge", "8.59%" },
     } or {
-        { "Crit", "crit", "21.1%" }, { "Haste", "haste", "28.3%" },
-        { "Mastery", "mastery", "33.1%" },
+        { "Crit", "crit", "21.1%", "649" }, { "Haste", "haste", "28.3%", "971" },
+        { "Mastery", "mastery", "33.1%", "647" }, { "Vers", "versatility", "9.1%", "490" },
     }
     local preview = {}
     local flags = addon.readabilityConfig.textOutlineStyleToFontFlags(definition.textOutlineStyle)
     local function textCell(color, right, width, alignment, dy)
         local text = button:CreateFontString(nil, "OVERLAY")
-        RegisterConfigFont(text, definition.fontSize - 2, flags, "themeSample")
+        RegisterConfigFont(text, math.max(10, math.min(12, definition.fontSize - 2)), flags, "themeSample")
         text:SetPoint("TOPRIGHT", right, dy)
-        text:SetSize(width, 16)
+        text:SetSize(width, 14)
         text:SetJustifyH(alignment)
         text:SetWordWrap(false)
         text:SetMaxLines(1)
@@ -23643,16 +23969,32 @@ function addon.appearancePresets.BuildCard(parent, id, x, y)
     end
     for n, data in ipairs(sample) do
         local color = definition.colors[data[2]]
-        local dy = top - 4 - (n - 1) * 16
-        local stat = textCell(color, -74, 120, "LEFT", dy)
+        local dy = top - 4 - (n - 1) * 14
+        local stat = textCell(color, data[4] and -97 or -74, data[4] and 98 or 120, "LEFT", dy)
         local value = textCell(definition.matchValueColorToStat and color
-            or definition.colors.percentage, -14, 58, "RIGHT", dy)
+            or definition.colors.percentage, -13, data[4] and 45 or 58, "RIGHT", dy)
+        local rating
+        if data[4] then
+            rating = textCell(definition.matchValueColorToStat and color or definition.colors.rating,
+                -66, 29, "RIGHT", dy)
+            rating:SetText(data[4])
+            local divider = button:CreateTexture(nil, "OVERLAY")
+            divider:SetPoint("TOPRIGHT", -62, dy - 3)
+            divider:SetSize(1, 10)
+            divider:SetColorTexture(.5, .5, .5, definition.textAlpha / 100)
+        end
         PushLocalizedLabel(function() stat:SetText(L(data[1])) end)
         value:SetText(data[3])
-        preview[n] = { stat = stat, value = value }
+        preview[n] = { stat = stat, value = value, rating = rating }
     end
     button.statsProPresetPreview = preview
+    button.statsProBlocksInCombat = true
     addon.settingsDesign.RegisterMutationControl(button)
+    button:HookScript("OnEnter", function() addon.appearancePresets.ScheduleTryOn(button, id) end)
+    local function leave() addon.appearancePresets.EndTryOn(button) end
+    button:HookScript("OnLeave", leave)
+    button:HookScript("OnHide", leave)
+    button:HookScript("OnDisable", leave)
     button:SetScript("OnClick", function()
         local ok, reason = addon.appearancePresets.StartPreview(id)
         addon.presetRuntime.ReportStartResult(ok, reason)
@@ -23673,6 +24015,26 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
             "StatsProAppearancePresetsDisclosure", "Appearance Presets")
         local choiceBody = presetUI.choiceBody
         cd = NewCursor(choiceBody, 12, 0)
+
+        local hint = choiceBody:CreateFontString(nil, "OVERLAY")
+        self.settingsDesign.ApplyTextRole(hint, "metadata")
+        hint:SetPoint("TOPLEFT", cd.padX, cd.y)
+        hint:SetSize(426, 17)
+        hint:SetJustifyH("LEFT")
+        hint:SetWordWrap(false)
+        presetUI.hint = hint
+        presetUI.refreshHint = function()
+            local session = self.appearancePresets.session
+            hint:SetText(L(session and not session.hover and "Click another style to compare. Apply to save."
+                or "Hover to try a style on your HUD. Click to pin it."))
+        end
+        PushLocalizedLabel(presetUI.refreshHint)
+        CursorAdvance(cd, 17)
+
+        local function stopTryOn() self.appearancePresets.EndTryOn() end
+        displayTab:HookScript("OnHide", stopTryOn)
+        choiceBody:HookScript("OnHide", stopTryOn)
+        context.scrollFrame:HookScript("OnVerticalScroll", stopTryOn)
 
         local headings = { studio = "Frames & accents", minimal = "Essentials" }
         local order = self.appearancePresets.order
@@ -24918,6 +25280,7 @@ function addon.settingsUI.BuildStatsTab(self, context)
 end
 
 function addon:OpenConfigMenu()
+    if self.hudLayout.canvasActive then return self.hudLayout.ReturnToLayout() end
     self.sharedFonts.HideNotice()
     self.fontRuntime.RefreshSharedCatalog(false)
     self.sharedFonts.RefreshPackageState()
@@ -27293,6 +27656,16 @@ SlashCmdList["STATSPRO"] = function(msg)
         if SetVisible(newState) then
             PrintMsg(L(newState and "Stats panel shown" or "Stats panel hidden"))
         end
+    elseif arg == "edit" and rest == "" then
+        if addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown() then return end
+        if addon.hudLayout.canvasActive then
+            addon.hudLayout.ReturnToLayout()
+        elseif addon.profileRuntime.ReadCombatState() == false and addon.hudPresets.combatState ~= true then
+            addon:ShowConfigMenu()
+            if addon.hudLayout.EnterCanvas then addon.hudLayout.EnterCanvas() end
+        else
+            PrintMsg(addon.profileUI.OperationErrorText("combat"))
+        end
     elseif arg == "setup" and rest == "" then
         addon.hudPresets.OpenSetup()
     elseif arg == "reset" and rest == "" then
@@ -27325,7 +27698,8 @@ SlashCmdList["STATSPRO"] = function(msg)
         else
             addon.selfTest.Toggle()
         end
-    elseif arg == "help" or arg == "?" or arg == "reset" or arg == "wipe" or arg == "setup" then
+    elseif arg == "help" or arg == "?" or arg == "reset" or arg == "wipe" or arg == "setup" or arg == "edit" then
+        PrintMsg(L("Edit HUD") .. " — /ss edit")
         PrintMsg(L("Quick Setup") .. " — /ss setup")
         local helpText = L("Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help")
         if addon.forever.enabled then

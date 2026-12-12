@@ -366,7 +366,8 @@ for _, forever in ipairs({ false, true }) do
     addon:OpenConfigMenu()
     local ui = addon.settingsUI.context
     origin(env.StatsProConfigFrame, 500, 930, 1)
-    env.StatsProConfigFrame.GetRight = function() return 1120 end
+    local hostRight = 1120
+    env.StatsProConfigFrame.GetRight = function() return hostRight end
     ui.switchToTab(2)
     local route, cancel, apply = ui.layoutDraft, env.StatsProLayoutEditorcancel, env.StatsProLayoutEditorapply
     local frame = assert(env.StatsProHUDMainDraft)
@@ -394,6 +395,78 @@ for _, forever in ipairs({ false, true }) do
         release(hit)
     end
     local a, b = env.StatsProHUDMainDraftEditRow1, env.StatsProHUDMainDraftEditRow2
+    local previousLayout = db.hudLayout
+    local enter = assert(env.StatsProEditHUD, "missing entry for direct HUD editing")
+    click(enter)
+    local strip = assert(env.StatsProCanvasBar)
+    assert(strip:IsVisible() and model.canvasActive and not ui.frame:IsShown() and frame:IsVisible())
+    assert(not env.StatsProHUDPreview:IsVisible() and not route:IsDirty())
+    tap(a)
+    local tools = assert(env.StatsProHUDTools)
+    assert(tools:IsVisible() and not route:IsDirty() and route:Selected() == primary)
+    for _, button in ipairs({ env.StatsProHUDLeft, env.StatsProHUDCenter, env.StatsProHUDRight }) do
+        assert(button:IsVisible() and #button.layoutIcon == 3)
+        for _, piece in ipairs(button.layoutIcon) do assert(piece.colorTexture and piece.colorTexture.a > 0) end
+    end
+    local wheel = ui.scrollFrame:GetScript("OnMouseWheel")
+    ui.scrollFrame:SetScript("OnMouseWheel", function() error("wheel leaked to hidden Layout") end)
+    fire(env.StatsProLayoutActions, "OnMouseWheel", 1)
+    fire(cancel, "OnMouseWheel", -1)
+    ui.scrollFrame:SetScript("OnMouseWheel", wheel)
+    click(env.StatsProHUDRename)
+    local directInput = assert(env.StatsProHUDName)
+    assert(directInput:IsVisible())
+    directInput:SetText("Power")
+    fire(directInput, "OnEnterPressed")
+    assert(route:CustomName(primary) == "Power" and db.hudLayout == previousLayout)
+    click(env.StatsProLayoutEditorundo)
+    assert(route:CustomName(primary) == nil and not route:IsDirty())
+    local function clickCell(fraction, native)
+        point(a)
+        x = (frame:GetLeft() + a.w * fraction) * frame:GetEffectiveScale()
+        now = now + .1
+        fire(a, "OnMouseDown", "LeftButton")
+        if native then fire(a, "OnDoubleClick", "LeftButton") end
+        release(a)
+    end
+    now = now + 1
+    clickCell(.01)
+    assert(tools.key == "l")
+    clickCell(.99, true)
+    assert(not directInput:IsVisible() and tools:IsVisible() and tools.key == "v")
+    click(env.StatsProHUDColumn)
+    assert(tools.key == "l")
+    click(env.StatsProHUDColumn)
+    click(env.StatsProHUDRight)
+    local _, current = route:FlowRows()
+    assert(current.valueAlign == "RIGHT" and route:IsDirty() and db.hudLayout == previousLayout)
+    env.SlashCmdList.STATSPRO("edit ?")
+    assert(model.canvasActive and route:IsDirty())
+    click(env.StatsProCanvasBack)
+    assert(not strip:IsVisible() and not tools:IsVisible() and ui.frame:IsShown() and route:IsDirty())
+    click(enter)
+    click(cancel)
+    assert(not route:IsDirty() and db.hudLayout == previousLayout)
+    tap(a)
+    click(env.StatsProHUDCenter)
+    click(apply)
+    assert(db.hudLayout and not route:IsDirty() and model.DecodePanels(db.hudLayout).align == "CENTER")
+    tap(b)
+    click(env.StatsProHUDRename)
+    assert(directInput:IsVisible())
+    combat = true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    assert(not frame:IsVisible() and not tools:IsVisible() and not strip:IsVisible()
+        and not directInput:IsVisible() and live:GetAlpha() == 0.83)
+    combat = false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    assert(addon:RunUpdateStatsSafe() and frame:IsVisible() and strip:IsVisible())
+    strip:Hide()
+    assert(not model.canvasActive and ui.frame:IsVisible())
+    click(env.StatsProLayoutEditorreset)
+    click(apply)
+    assert((db.hudLayout or "") == "" and not route:IsDirty())
+    now = now + 1
     local function expectCaret(hit, edge)
         for _, line in ipairs(env.__frames) do
             if line:IsVisible() and line:GetFrameStrata() == "TOOLTIP" then
@@ -465,14 +538,35 @@ for _, forever in ipairs({ false, true }) do
     tap(a)
     local input = assert(env.StatsProHUDName)
     assert(input:IsVisible())
-    input:SetText("Мощь")
+    for _, specimen in ipairs({{"密", "Hans"}, {"속도", "Hangul"}, {"Мощь", "Cyrillic"}}) do
+        input:SetText(specimen[1])
+        fire(input, "OnTextChanged", true)
+        assert(test.fontSupports(input:GetFont(), specimen[2]), "input font must cover " .. specimen[2])
+        assert(input:GetText() == specimen[1] and input:IsVisible())
+    end
     fire(input, "OnEnterPressed")
     assert(not input:IsVisible() and route:CustomName(primary) == "Мощь" and db.hudLayout == before)
     click(apply)
     assert(not route:IsDirty() and db.hudLayout ~= before and a.name == "Мощь")
+    do
+        local panel = model.screenPanels[1]
+        local label = panel.cellRegions[1]
+        assert(label:GetText():find("Мощь", 1, true) and test.fontSupports(label:GetFont(), "Cyrillic"))
+        assert(test.fontSupports(env.StatsProSplitBoardMainRow1L.text:GetFont(), "Cyrillic"))
+        assert(panel.ratingText:GetFont() == panel.appliedFont, "only the alias needs a compatible face")
+    end
     local saved = db.hudLayout
     local dock = assert(env.StatsProPreviewMainEditRow1)
+    origin(ui.frame, 390, 930, 1)
+    hostRight = 890
+    env.UIParent:SetWidth(1280)
+    origin(env.StatsProPreviewMain, 918, 940, 1)
     tap(dock)
+    assert(tools:GetPoint() == "TOP" and tools:GetFrameLevel() > ui.frame:GetFrameLevel())
+    origin(ui.frame, 500, 930, 1)
+    hostRight = 1120
+    env.UIParent:SetWidth(1620)
+    origin(env.StatsProPreviewMain, 1140, 940, 1)
     tap(dock)
     assert(input:IsVisible())
     fire(input, "OnEscapePressed")
@@ -516,6 +610,7 @@ for _, forever in ipairs({ false, true }) do
         tap(item)
         env.IsControlKeyDown = nil
         assert(#route:SelectedIDs() == 2)
+        assert(a.selection:IsShown() and item.selection:IsShown() and not tools:IsVisible())
         start(a)
         point(target, 0.1)
         fire(a, "OnUpdate", 0.016)
@@ -571,6 +666,37 @@ for _, forever in ipairs({ false, true }) do
     ui.frame:Hide()
     assert(live:GetAlpha() == 0.83 and not frame:IsVisible() and not dock:IsVisible())
     assert(live:IsMouseEnabled() and env.StatsProDefensiveFrame:IsMouseEnabled())
+    env.SlashCmdList.STATSPRO("edit")
+    assert(model.canvasActive and strip:IsVisible())
+    env.SlashCmdList.STATSPRO("edit")
+    assert(ui.frame:IsVisible() and not strip:IsVisible())
+    addon.profileUI.OpenManager(true)
+    addon.profileUI.HideManager()
+    assert(addon.profileUI.ShowSelfTestExport("TEST", "TEST"))
+    env.SlashCmdList.STATSPRO("edit")
+    assert(not strip:IsVisible() and addon.profileUI.operationDialog:IsVisible())
+    local function escapeReport()
+        for _, name in pairs(env.UISpecialFrames) do
+            local visible = env[name]
+            if visible and visible:IsShown() then visible:Hide() end
+        end
+        env.__flushTimers(.1)
+        assert(not addon.profileUI.operationDialog:IsShown(), "Escape closes only the report")
+    end
+    escapeReport()
+    assert(ui.frame:IsVisible())
+    click(enter)
+    assert(route:Set("showStamina", false))
+    assert(addon.profileUI.ShowSelfTestExport("TEST", "TEST"))
+    env.SlashCmdList.STATSPRO("edit")
+    assert(strip:IsVisible() and route:IsDirty())
+    escapeReport()
+    assert(strip:IsVisible() and route:IsDirty() and env.UISpecialFrames[#env.UISpecialFrames] == "StatsProCanvasBar")
+    click(env.StatsProCanvasBack)
+    ui.frame:Hide()
+    assert(addon.profileUI.ShowSelfTestExport("TEST", "TEST"))
+    env.SlashCmdList.STATSPRO("edit")
+    assert(not ui.frame:IsShown() and addon.profileUI.operationDialog:IsVisible())
 end
 -- A side panel can be an empty drop target for several different themes.
 for _, forever in ipairs({ false, true }) do

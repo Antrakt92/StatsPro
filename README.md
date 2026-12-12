@@ -215,8 +215,11 @@ Moving a row across groups in **Sectioned** changes the order of whole groups.
 
 Click a row to see its controls above the list. Click the pencil or
 double-click the name, edit it and press **Enter**. Clear the name to restore
-the original label. Hover over the color swatch to see which stats share that
-color. Click it to try a new color, then confirm in the picker and choose
+the original label. If a custom name uses a different alphabet, StatsPro looks
+for a compatible font for that name and keeps your chosen HUD font.
+
+Hover over a color swatch to see which stats share that color.
+Click it to try a new color, then confirm in the picker and choose
 **Apply** to save.
 
 Use the visibility menu to show a row only in raids or during combat.
@@ -235,11 +238,18 @@ to adjust spacing.
 In Flat, Sectioned and Split, drag a number sideways to adjust its position.
 Horizontal and Grid place cells automatically.
 
-With **Layout** open and the HUD unlocked, drag a row directly on the HUD.
-The line marks where it will land. Double-click to edit its name. The small
-handle above a panel moves the whole panel. When there's room beside Settings,
-**HUD Preview** also lets you move and rename rows, even with positions locked.
-Both views share the same draft. A dot on the Layout tab marks unsaved edits.
+Click **Edit HUD** or type `/ss edit` to move Settings out of the way.
+Select a stat directly on the HUD to change its name or color. Click a number
+to align its column. In Retail, you can also switch between rating, percentage
+or both on supported rows. Horizontal and Grid use automatic spacing.
+
+Drag a row to the insertion line. Double-click to rename it. The small handle
+above an unlocked panel moves the entire panel and saves its position immediately.
+Locking the position still lets you edit rows in **Edit HUD**.
+
+Click **Layout** or press Escape to return to Settings with your draft intact.
+You can also edit rows on an unlocked HUD with **Layout** open, or in the
+side preview when there's room. A dot on the Layout tab marks unsaved edits.
 During combat, the regular HUD returns and editing pauses.
 On narrow screens, Horizontal and Grid show a compact preview above the list.
 
@@ -255,6 +265,9 @@ Fresh and reset panels have a transparent background; add a darker backing in
 handles help you position them.
 
 ## Profiles and appearance
+
+Open **Profiles** to browse characters and, in Retail, their specializations.
+Selecting a card shows its details and keeps your active assignment intact.
 
 Use **Profiles → My setups → Save as** to keep a named copy of your current
 settings. You can save up to 12 setups, for example one for PvP and one for
@@ -326,7 +339,8 @@ account.
 Adjust fonts, colors and scale yourself, or expand **Appearance Presets** to
 compare 20 sample HUDs. Try **Obsidian** for cool white numbers, **Arcane**
 for cyan and violet, **Golden Legacy** for a gold frame or **Ember** for
-warm orange accents. Click a theme to preview it on your HUD.
+warm orange accents. Hover over a card to try it on your HUD. Move away
+to restore your current look, or click to keep the preview until you apply or cancel it.
 Changing its styling manually switches to Custom and removes the theme's
 decorative trim. **Apply** and **Cancel preview** stay
 at the bottom of the window as you scroll.
@@ -402,6 +416,7 @@ account-wide setup.
 | Command | Action |
 |---|---|
 | `/ss` or `/statspro` | Open Settings |
+| `/ss edit` | Edit rows on the HUD or return to Layout outside combat |
 | `/ss setup` | Reopen the start screen outside combat with Settings closed |
 | `/ss show` | Show the HUD |
 | `/ss hide` | Hide the HUD |

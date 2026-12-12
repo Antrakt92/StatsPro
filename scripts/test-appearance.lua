@@ -522,6 +522,110 @@ for _, forever in ipairs({ false, true }) do
         if id == "default" or id == "classic" then assert(visible == 0) end
     end
     local sections = { stats=true, layout=true, appearance=true }
+    -- Enter only after dwelling on the same visible card. The same selection
+    -- must survive movement to another tile after an explicit click.
+    do
+        local ui = appearance.ui
+        local function fire(control, event, ...)
+            local callback = control:GetScript(event)
+            if callback then callback(control, ...) end
+            for _, hook in ipairs(control.hooks[event] or {}) do hook(control, ...) end
+        end
+        local function enter(id)
+            fire(ui.buttons[id], "OnEnter")
+            game.__flushTimers(.2)
+        end
+        local function idle()
+            assert(not appearance.session and not ui.actions:IsShown())
+            verifySurface(main, "default")
+            verifySurface(side, "default")
+        end
+        fire(ui.disclosure, "OnClick")
+        local original = game.CopyTable(game.StatsProDB)
+        local height, top = ui.ownerTab.contentHeight, ui.bodyTop
+        local arcane, ember = ui.buttons.arcane, ui.buttons.ember
+        local intro = ui.hint:GetText()
+        fire(arcane, "OnEnter")
+        game.__flushTimers(.1)
+        idle()
+        fire(arcane, "OnLeave")
+        game.__flushTimers(.2)
+        idle()
+        fire(arcane, "OnEnter")
+        enter("ember")
+        fire(arcane, "OnLeave")
+        verifySurface(main, "ember")
+        verifySurface(side, "ember")
+        assert(not ui.actions:IsShown() and ui.buttons.default.statsProSelected)
+        assert(not appearance.ApplyPreview(), "a hover cannot authorize a save")
+        assert(ui.ownerTab.contentHeight == height and ui.bodyTop == top)
+        fire(ember, "OnLeave")
+        idle()
+        enter("arcane")
+        assert(api.cachedAppearanceState().fontSize == appearance.definitions.arcane.fontSize)
+        fire(product.settingsUI.context.scrollFrame, "OnVerticalScroll", 20)
+        idle()
+        fire(arcane, "OnEnter")
+        fire(product.settingsUI.context.scrollFrame, "OnVerticalScroll", 40)
+        game.__flushTimers(.2)
+        idle()
+        fire(arcane, "OnEnter")
+        product.profileRuntime.activationCount = product.profileRuntime.activationCount + 1
+        game.__flushTimers(.2)
+        idle()
+        fire(arcane, "OnEnter")
+        product.settingsUI.dropdownMenu.openDropdown = {}
+        game.__flushTimers(.2)
+        idle()
+        assert(product.settingsUI.dropdownMenu.openDropdown, "hover must not close a menu")
+        product.settingsUI.dropdownMenu.openDropdown = nil
+        product.profileUI.OpenManager(true)
+        enter("arcane")
+        idle()
+        product.profileUI.HideManager()
+        enter("arcane")
+        verifySurface(main, "arcane")
+        product.profileUI.OpenManager(true)
+        idle()
+        product.profileUI.HideManager()
+        enter("arcane")
+        game.StatsProConfigFrame.SwitchToTab(2)
+        idle()
+        game.StatsProConfigFrame.SwitchToTab(3)
+        api.appearancePresets.setRuntimeFailureCount(1)
+        enter("arcane")
+        idle()
+        enter("arcane")
+        verifySurface(main, "arcane")
+        api.appearancePresets.setRuntimeFailureCount(1)
+        fire(arcane, "OnLeave")
+        idle()
+        enter("arcane")
+        fire(arcane, "OnClick")
+        fire(arcane, "OnLeave")
+        enter("ember")
+        verifySurface(main, "arcane")
+        verifySurface(side, "arcane")
+        assert(ui.actions:IsShown() and ui.hint:GetText() ~= intro)
+        assert(ui.buttons.arcane.statsProSelected and appearance.session.expected)
+        fire(game.StatsProEditHUD, "OnClick")
+        assert(appearance.session and appearance.session.expected and not product.hudLayout.canvasActive)
+        fire(ember, "OnClick")
+        fire(ember, "OnLeave")
+        verifySurface(main, "ember")
+        fire(ui.cancel, "OnClick")
+        idle()
+        assert(ui.hint:GetText() == intro)
+        enter("arcane")
+        game.__fireEvent("PLAYER_REGEN_DISABLED")
+        assert(not game.StatsProEditHUD:IsEnabled())
+        enter("ember")
+        idle()
+        game.__fireEvent("PLAYER_REGEN_ENABLED")
+        assert(game.StatsProEditHUD:IsEnabled())
+        assert(product.presetRuntime.ValuesEqual(original, game.StatsProDB),
+            "previewing themes must not modify the profile or its settings")
+    end
     for _, id in ipairs(appearance.order) do
         if appearance.CurrentID() ~= id then
             assert(appearance.StartPreview(id))
@@ -599,6 +703,7 @@ for _, locale in ipairs({ "enUS", "frFR", "deDE", "esES", "esMX", "itIT", "koKR"
                 locale .. " theme text must fit: " .. region:GetText())
         end
         local gallery = product.appearancePresets.ui
+        check(gallery.hint)
         local lastY
         for i, id in ipairs(product.appearancePresets.order) do
             local button = gallery.buttons[id]
@@ -612,9 +717,19 @@ for _, locale in ipairs({ "enUS", "frFR", "deDE", "esES", "esMX", "itIT", "koKR"
                 assert(y == lastY, "theme row alignment")
             end
             check(button.statsProText)
+            assert(#button.statsProPresetPreview == 4)
             for _, row in ipairs(button.statsProPresetPreview) do
                 check(row.stat)
                 check(row.value)
+                if forever then
+                    assert(not row.rating)
+                else
+                    check(row.rating)
+                    local colors = product.appearancePresets.definitions[id]
+                    local color = colors.matchValueColorToStat and row.stat.textColor or colors.colors.rating
+                    local shown = row.rating.textColor
+                    assert(shown.r == color.r and shown.g == color.g and shown.b == color.b)
+                end
             end
         end
         local setup = game.StatsProConfigFrame.tabContents[1].quickSetupView

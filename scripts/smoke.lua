@@ -1591,12 +1591,12 @@ do
         "13-Oct-26")
     eq("tooltip.compact.target_right_column", archonTooltip(compactEnv).lines[3].right, "1006")
     eq("tooltip.compact.current_right_column", archonTooltip(compactEnv).lines[4].right, "971")
-    eq("tooltip.compact.missing_right_column", archonTooltip(compactEnv).lines[5].right, "35")
+    eq("tooltip.compact.missing_right_column", archonTooltip(compactEnv).lines[5].right, "-35")
     eq("tooltip.compact.line_count", #archonTooltip(compactEnv).lines, 5)
     assertDeepEqual("tooltip.compact.missing_label_color", archonTooltip(compactEnv).lines[5].leftColor,
-        { 1, 0.35, 0.35 })
+        { 0.68, 0.83, 1 })
     assertDeepEqual("tooltip.compact.missing_value_color", archonTooltip(compactEnv).lines[5].rightColor,
-        { 1, 0.35, 0.35 })
+        { 0.68, 0.83, 1 })
     eq("tooltip.compact.header_wraps", archonTooltip(compactEnv).regions[1].leftText.wordWrap, true)
     eq("tooltip.compact.subtitle_wraps", archonTooltip(compactEnv).regions[2].leftText.wordWrap, true)
     assertDeepEqual("tooltip.compact.subtitle_color", archonTooltip(compactEnv).lines[2].color,
@@ -1628,7 +1628,7 @@ do
         tooltip.lines = {}
         tooltip:AddLine(title, 1, 0.82, 0)
         tooltip:AddLine("13-Oct-26", 0.6, 0.6, 0.6)
-        tooltip:AddDoubleLine("Target:", "1006", 0.7, 0.7, 0.7, 1, 1, 1)
+        tooltip:AddDoubleLine("Reference:", "1006", 0.7, 0.7, 0.7, 1, 1, 1)
         tooltip:AddDoubleLine("Current:", "|cff00ff00971|r", 0.7, 0.7, 0.7, 1, 1, 1)
         tooltip:Layout()
     end
@@ -1645,7 +1645,7 @@ do
     assertOwnedTooltipLayout("tooltip.owned.long_metadata_geometry", tooltip)
     tooltip.lines = {}
     tooltip:AddLine("M+ High Keys", 1, 0.82, 0)
-    tooltip:AddDoubleLine("Target:", "1006", 0.7, 0.7, 0.7, 1, 1, 1)
+    tooltip:AddDoubleLine("Reference:", "1006", 0.7, 0.7, 0.7, 1, 1, 1)
     tooltip:Layout()
     eq("tooltip.owned.recycled_metadata_becomes_numeric", tooltip.regions[2].leftText.justifyH, "RIGHT")
     eq("tooltip.owned.recycled_value_visible", tooltip.regions[2].rightText:IsShown(), true)
@@ -1763,10 +1763,10 @@ end
 
 do
     local states = {
-        { value = "exact", labels = { "Target:", "Current:", "Missing:" } },
-        { value = "targetOnly", labels = { "Target:" } },
-        { value = "lastKnown", notice = "Last known comparison", labels = { "Target:", "Current:", "Missing:" } },
-        { value = "liveOnly", notice = "Live values; comparison unavailable", labels = { "Target:", "Current:" } },
+        { value = "exact", labels = { "Reference:", "Current:", "Difference:" } },
+        { value = "targetOnly", labels = { "Reference:" } },
+        { value = "lastKnown", notice = "Last known comparison", labels = { "Reference:", "Current:", "Difference:" } },
+        { value = "liveOnly", notice = "Live values; comparison unavailable", labels = { "Reference:", "Current:" } },
     }
     for _, profile in ipairs({ "mythicPlusHighKeys", "mythicPlusCurrent" }) do
         local fixture = makeArchonV2Fixture("2026-10-13")
@@ -1836,7 +1836,7 @@ do
                 { 0.6, 0.6, 0.6 })
         end
         local firstNumeric = case.text and 3 or 2
-        eq(prefix .. ".numeric_follows_metadata", archonTooltip(footerEnv).lines[firstNumeric].left, "Target:")
+        eq(prefix .. ".numeric_follows_metadata", archonTooltip(footerEnv).lines[firstNumeric].left, "Reference:")
         eq(prefix .. ".numeric_count", tooltipNumericCount(archonTooltip(footerEnv)), 3)
     end
     local rangeFixture = makeArchonV2Fixture("2026-10-13")
@@ -1848,7 +1848,7 @@ do
     eq("tooltip.compact.detail_without_source_date.line_count", #archonTooltip(rangeEnv).lines, 5)
     eq("tooltip.compact.detail_without_source_date.range", archonTooltip(rangeEnv).lines[2].left, "+7 to +20")
     eq("tooltip.compact.detail_without_source_date.no_right_column", archonTooltip(rangeEnv).lines[2].right, nil)
-    eq("tooltip.compact.detail_without_source_date.target_follows", archonTooltip(rangeEnv).lines[3].left, "Target:")
+    eq("tooltip.compact.detail_without_source_date.target_follows", archonTooltip(rangeEnv).lines[3].left, "Reference:")
 end
 
 do
@@ -1902,9 +1902,9 @@ do
                 firstNumeric = 4
             end
             eq(prefix .. ".target_after_subtitles." .. profile.key,
-                archonTooltip(localeEnv).lines[firstNumeric].left, labels["Target:"] or "Target:")
+                archonTooltip(localeEnv).lines[firstNumeric].left, labels["Reference:"] or "Reference:")
             eq(prefix .. ".no_footer." .. profile.key,
-                archonTooltip(localeEnv).lines[#archonTooltip(localeEnv).lines].right, "35")
+                archonTooltip(localeEnv).lines[#archonTooltip(localeEnv).lines].right, "-35")
         end
     end
 end
@@ -2047,7 +2047,7 @@ do
     eq("archon.v2.raid_tooltip_title", archonTooltip(dualEnv).lines[1].left, "Raid Mythic")
     eq("archon.v2.raid_tooltip_subtitle", archonTooltip(dualEnv).lines[2].left, "16-May-26")
     eq("archon.v2.raid_tooltip_subtitle_not_numeric", archonTooltip(dualEnv).lines[2].right, nil)
-    eq("archon.v2.raid_tooltip_target_after_subtitle", archonTooltip(dualEnv).lines[3].left, "Target:")
+    eq("archon.v2.raid_tooltip_target_after_subtitle", archonTooltip(dualEnv).lines[3].left, "Reference:")
 
     local legacyMplusFixture = makeArchonV2Fixture("2026-05-15")
     setArchonFixtureTargets(legacyMplusFixture, "mythicPlusCurrent", "MAGE", "frost",
@@ -2940,13 +2940,13 @@ do
     eq("tooltip.on_enter_shows", archonTooltip(tooltipEnv):IsShown(), true)
     eq("tooltip.on_enter_title", archonTooltip(tooltipEnv).lines[1].left, "M+ Current")
     eq("tooltip.on_enter_target", tooltipRowValue(tooltipNumericRow(archonTooltip(tooltipEnv), 1)), "1043 (~33.3%)")
-    eq("tooltip.on_enter_target_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(tooltipEnv), 1)), "Target:")
+    eq("tooltip.on_enter_target_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(tooltipEnv), 1)), "Reference:")
     eq("tooltip.on_enter_current_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(tooltipEnv), 2)), "Current:")
     eq("tooltip.on_enter_current_value", tooltipRowValue(tooltipNumericRow(archonTooltip(tooltipEnv), 2)), "812 (~30.0%)")
-    eq("tooltip.on_enter_missing", tooltipRowLabel(tooltipNumericRow(archonTooltip(tooltipEnv), 3)), "Missing:")
-    eq("tooltip.on_enter_missing_value", tooltipRowValue(tooltipNumericRow(archonTooltip(tooltipEnv), 3)), "231 (~+3.3%)")
+    eq("tooltip.on_enter_missing", tooltipRowLabel(tooltipNumericRow(archonTooltip(tooltipEnv), 3)), "Difference:")
+    eq("tooltip.on_enter_missing_value", tooltipRowValue(tooltipNumericRow(archonTooltip(tooltipEnv), 3)), "-231 (~-3.3%)")
     eq("tooltip.on_enter_snapshot_date", archonTooltip(tooltipEnv).lines[2].left, "15-May-26")
-    eq("tooltip.on_enter_date_precedes_target", archonTooltip(tooltipEnv).lines[3].left, "Target:")
+    eq("tooltip.on_enter_date_precedes_target", archonTooltip(tooltipEnv).lines[3].left, "Reference:")
     tooltipTest.fireMainPanelTooltipOverlayForSmoke(1, "OnLeave")
     eq("tooltip.on_leave_hides", archonTooltip(tooltipEnv):IsShown(), false)
     tooltipTest.fireMainPanelTooltipOverlayForSmoke(1, "OnMouseUp", "RightButton")
@@ -2985,12 +2985,12 @@ do
     targetOnlyTest.fireMainPanelTooltipOverlayForSmoke(1, "OnEnter")
     eq("tooltip.restricted_target_only.combat_on_enter_shows", archonTooltip(targetOnlyEnv):IsShown(), true)
     eq("tooltip.restricted_target_only.line_count", #archonTooltip(targetOnlyEnv).lines, 4)
-    eq("tooltip.restricted_target_only.target_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(targetOnlyEnv), 1)), "Target:")
+    eq("tooltip.restricted_target_only.target_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(targetOnlyEnv), 1)), "Reference:")
     eq("tooltip.restricted_target_only.target_value", tooltipRowValue(tooltipNumericRow(archonTooltip(targetOnlyEnv), 1)), "1043")
     eq("tooltip.restricted_target_only.sample_detail", archonTooltip(targetOnlyEnv).lines[3].left, "+7 to +20")
     eq("tooltip.restricted_target_only.subtitle_not_numeric", archonTooltip(targetOnlyEnv).lines[2].right, nil)
     eq("tooltip.restricted_target_only.source_date", archonTooltip(targetOnlyEnv).lines[2].left, "15-May-26")
-    eq("tooltip.restricted_target_only.target_after_metadata", archonTooltip(targetOnlyEnv).lines[4].left, "Target:")
+    eq("tooltip.restricted_target_only.target_after_metadata", archonTooltip(targetOnlyEnv).lines[4].left, "Reference:")
 
     local exactMeta = targetOnlyTest.buildArchonTargetMeta(
         "crit", 812, targetOnlyEnv.CR_CRIT_MELEE, 30.0)
@@ -3001,14 +3001,14 @@ do
     targetOnlyTest.fireMainPanelTooltipOverlayForSmoke(1, "OnEnter")
     eq("tooltip.restricted_last_known.line_count", #archonTooltip(targetOnlyEnv).lines, 7)
     eq("tooltip.restricted_last_known.notice", archonTooltip(targetOnlyEnv).lines[4].left, "Last known comparison")
-    eq("tooltip.restricted_last_known.target_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(targetOnlyEnv), 1)), "Target:")
+    eq("tooltip.restricted_last_known.target_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(targetOnlyEnv), 1)), "Reference:")
     eq("tooltip.restricted_last_known.current_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(targetOnlyEnv), 2)), "Current:")
     eq("tooltip.restricted_last_known.current_value", tooltipRowValue(tooltipNumericRow(archonTooltip(targetOnlyEnv), 2)), "812 (~30.0%)")
-    eq("tooltip.restricted_last_known.delta_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(targetOnlyEnv), 3)), "Missing:")
+    eq("tooltip.restricted_last_known.delta_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(targetOnlyEnv), 3)), "Difference:")
     eq("tooltip.restricted_last_known.sample_detail", archonTooltip(targetOnlyEnv).lines[3].left, "+7 to +20")
     eq("tooltip.restricted_last_known.source_date", archonTooltip(targetOnlyEnv).lines[2].left, "15-May-26")
     eq("tooltip.restricted_last_known.notice_wraps", archonTooltip(targetOnlyEnv).regions[4].leftText.wordWrap, true)
-    eq("tooltip.restricted_last_known.notice_before_target", archonTooltip(targetOnlyEnv).lines[5].left, "Target:")
+    eq("tooltip.restricted_last_known.notice_before_target", archonTooltip(targetOnlyEnv).lines[5].left, "Reference:")
 end
 
 do
@@ -3048,11 +3048,11 @@ do
     localizedTooltipTest.renderMainPanelForSmoke("Крит:", "812", "30.0%", 1, nil, nil, { localizedMeta })
     localizedTooltipTest.fireMainPanelTooltipOverlayForSmoke(1, "OnEnter")
     eq("tooltip.localized_ruRU_title", archonTooltip(localizedTooltipEnv).lines[1].left, "M+ высокие ключи")
-    eq("tooltip.localized_ruRU_target_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(localizedTooltipEnv), 1)), "Цель:")
+    eq("tooltip.localized_ruRU_target_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(localizedTooltipEnv), 1)), "Ориентир:")
     eq("tooltip.localized_ruRU_current_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(localizedTooltipEnv), 2)), "Сейчас:")
-    eq("tooltip.localized_ruRU_missing_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(localizedTooltipEnv), 3)), "Не хватает:")
+    eq("tooltip.localized_ruRU_missing_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(localizedTooltipEnv), 3)), "Разница:")
     eq("tooltip.localized_ruRU_snapshot_date", archonTooltip(localizedTooltipEnv).lines[2].left, "15-май-26")
-    eq("tooltip.localized_ruRU_date_precedes_target", archonTooltip(localizedTooltipEnv).lines[3].left, "Цель:")
+    eq("tooltip.localized_ruRU_date_precedes_target", archonTooltip(localizedTooltipEnv).lines[3].left, "Ориентир:")
     local localizedLastKnown = localizedTooltipTest.buildArchonTargetMeta(
         "crit", -1, localizedTooltipEnv.CR_CRIT_MELEE)
     localizedTooltipTest.renderMainPanelForSmoke("Крит:", "812", "30.0%", 1, nil, nil, { localizedLastKnown })
@@ -3076,7 +3076,7 @@ do
     masteryTest.fireMainPanelTooltipOverlayForSmoke(1, "OnEnter")
     eq("tooltip.mastery_target_effect_pct", tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 1)), "1000 (~20.0%)")
     eq("tooltip.mastery_current_effect_pct", tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 2)), "800 (~16.0%)")
-    eq("tooltip.mastery_missing_effect_pct", tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 3)), "200 (~+4.0%)")
+    eq("tooltip.mastery_missing_effect_pct", tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 3)), "-200 (~-4.0%)")
 end
 
 do
@@ -3125,7 +3125,7 @@ do
     fallbackTest.fireMainPanelTooltipOverlayForSmoke(1, "OnEnter")
     eq("tooltip.rating_bonus_fallback_target", tooltipRowValue(tooltipNumericRow(archonTooltip(fallbackEnv), 1)), "1043")
     eq("tooltip.rating_bonus_fallback_current", tooltipRowValue(tooltipNumericRow(archonTooltip(fallbackEnv), 2)), "812 (~30.0%)")
-    eq("tooltip.rating_bonus_fallback_missing", tooltipRowValue(tooltipNumericRow(archonTooltip(fallbackEnv), 3)), "231")
+    eq("tooltip.rating_bonus_fallback_missing", tooltipRowValue(tooltipNumericRow(archonTooltip(fallbackEnv), 3)), "-231")
 end
 
 do
@@ -3138,13 +3138,13 @@ do
         { statKey = "crit", ratingCR = matchedEnv.CR_CRIT_MELEE, target = 1000, current = 1000, currentPct = 20.0, delta = 0, capturedAt = "2026-05-15" },
     })
     matchedTest.fireMainPanelTooltipOverlayForSmoke(1, "OnEnter")
-    eq("tooltip.matched_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(matchedEnv), 3)), "Matched:")
+    eq("tooltip.matched_label", tooltipRowLabel(tooltipNumericRow(archonTooltip(matchedEnv), 3)), "Difference:")
     eq("tooltip.matched_value_pct", tooltipRowValue(tooltipNumericRow(archonTooltip(matchedEnv), 3)), "0 (~+0.0%)")
-    eq("tooltip.matched_compact_row", tooltipNumericRow(archonTooltip(matchedEnv), 3).left, "Matched:")
+    eq("tooltip.matched_compact_row", tooltipNumericRow(archonTooltip(matchedEnv), 3).left, "Difference:")
     assertDeepEqual("tooltip.matched_compact_label_color", tooltipNumericRow(archonTooltip(matchedEnv), 3).leftColor,
-        { 0.5, 1, 0.5 })
+        { 0.68, 0.83, 1 })
     assertDeepEqual("tooltip.matched_compact_value_color", tooltipNumericRow(archonTooltip(matchedEnv), 3).rightColor,
-        { 0.5, 1, 0.5 })
+        { 0.68, 0.83, 1 })
 end
 
 do
@@ -3157,7 +3157,7 @@ do
         { statKey = "crit", ratingCR = zeroSignEnv.CR_CRIT_MELEE, target = 1000, current = 999, currentPct = 20.0, delta = -1, capturedAt = "2026-05-15" },
     })
     zeroSignTest.fireMainPanelTooltipOverlayForSmoke(1, "OnEnter")
-    eq("tooltip.signed_zero_bonus_uses_positive_zero", tooltipRowValue(tooltipNumericRow(archonTooltip(zeroSignEnv), 3)), "1 (~+0.0%)")
+    eq("tooltip.signed_zero_bonus_uses_positive_zero", tooltipRowValue(tooltipNumericRow(archonTooltip(zeroSignEnv), 3)), "-1 (~+0.0%)")
 end
 
 do
@@ -3175,7 +3175,7 @@ do
     secretBonusTest.fireMainPanelTooltipOverlayForSmoke(1, "OnEnter")
     eq("tooltip.secret_rating_bonus_fallback_target", tooltipRowValue(tooltipNumericRow(archonTooltip(secretBonusEnv), 1)), "1043")
     eq("tooltip.secret_rating_bonus_fallback_current", tooltipRowValue(tooltipNumericRow(archonTooltip(secretBonusEnv), 2)), "812 (~30.0%)")
-    eq("tooltip.secret_rating_bonus_fallback_missing", tooltipRowValue(tooltipNumericRow(archonTooltip(secretBonusEnv), 3)), "231")
+    eq("tooltip.secret_rating_bonus_fallback_missing", tooltipRowValue(tooltipNumericRow(archonTooltip(secretBonusEnv), 3)), "-231")
 end
 
 do
@@ -3462,19 +3462,19 @@ do
     eq("tooltip.match_color_current_value", tooltipRowValue(tooltipNumericRow(archonTooltip(coloredEnv), 2)), "|cff00ff00" .. "515 (~22.4%)" .. "|r")
     eq("tooltip.match_color_compact_current", tooltipNumericRow(archonTooltip(coloredEnv), 2).right,
         "|cff00ff00515 (~22.4%)|r")
-    eq("tooltip.match_color_over_value_uses_status_color", tooltipRowValue(tooltipNumericRow(archonTooltip(coloredEnv), 3)), "+165 (~+3.3%)")
-    eq("tooltip.match_color_compact_over", tooltipNumericRow(archonTooltip(coloredEnv), 3).left, "Over:")
+    eq("tooltip.match_color_over_value_uses_neutral_color", tooltipRowValue(tooltipNumericRow(archonTooltip(coloredEnv), 3)), "+165 (~+3.3%)")
+    eq("tooltip.match_color_compact_over", tooltipNumericRow(archonTooltip(coloredEnv), 3).left, "Difference:")
     assertDeepEqual("tooltip.match_color_compact_over_label_color", tooltipNumericRow(archonTooltip(coloredEnv), 3).leftColor,
-        { 0.35, 0.8, 1 })
+        { 0.68, 0.83, 1 })
     assertDeepEqual("tooltip.match_color_compact_over_value_color", tooltipNumericRow(archonTooltip(coloredEnv), 3).rightColor,
-        { 0.35, 0.8, 1 })
+        { 0.68, 0.83, 1 })
     eq("tooltip.match_color_snapshot_plain", archonTooltip(coloredEnv).lines[2].left, "15-May-26")
 
     coloredTest.renderMainPanelForSmoke("Mastery:", "200", "16.0%", 1, nil, nil, {
         { statKey = "mastery", colorKey = "mastery", ratingCR = coloredEnv.CR_MASTERY, target = 350, current = 200, currentPct = 16.0, delta = -150, capturedAt = "2026-05-15" },
     })
     coloredTest.fireMainPanelTooltipOverlayForSmoke(1, "OnEnter")
-    eq("tooltip.match_color_missing_value_uses_status_color", tooltipRowValue(tooltipNumericRow(archonTooltip(coloredEnv), 3)), "150 (~+3.0%)")
+    eq("tooltip.match_color_missing_value_uses_neutral_color", tooltipRowValue(tooltipNumericRow(archonTooltip(coloredEnv), 3)), "-150 (~-3.0%)")
 end
 
 do
@@ -7359,7 +7359,7 @@ do
 
     -- Hover consumes the canonical percentages already captured in metadata.
     -- A transient API failure between render and hover cannot mix total Mastery
-    -- percentages with a rating-only conversion or make Missing lose its percent.
+    -- percentages with a rating-only conversion or make the difference lose its percent.
     phase = "tooltipUnavailable"
     masteryTest.renderMainPanelForSmoke(
         "Mastery:", "800", "26.0%", 1, nil, nil, { exactMeta })
@@ -7370,7 +7370,7 @@ do
         tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 2)):find("800 (~26.0%)", 1, true) ~= nil,
         tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 2)))
     eq("render.mastery_target_pct_survives_restriction.hover_api_failure_missing",
-        tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 3)), "200 (~+4.0%)")
+        tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 3)), "-200 (~-4.0%)")
 
     -- A malformed/nil clean update is not restriction. It must omit total
     -- percentages rather than pairing a cached target with rating-only Current,
@@ -7400,7 +7400,7 @@ do
         tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 2)):find("850", 1, true) ~= nil,
         tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 2)))
     eq("render.mastery_target_pct_survives_restriction.unavailable_tooltip_missing",
-        tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 3)), "150")
+        tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 3)), "-150")
 
     -- A clean Mastery total plus a transient converter failure is still an
     -- incomplete tuple. It must not replace the last fully projected Target %.
@@ -7435,7 +7435,7 @@ do
     eq("render.mastery_target_pct_survives_restriction.percent_secret_tooltip_target",
         tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 1)), "1000 (~30.0%)")
     eq("render.mastery_target_pct_survives_restriction.percent_secret_missing_rating_only",
-        tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 3)), "180")
+        tooltipRowValue(tooltipNumericRow(archonTooltip(masteryEnv), 3)), "-180")
 
     phase = "allSecret"
     local restrictedBlocks = masteryTest.buildRenderBlocks()
@@ -7614,7 +7614,7 @@ do
             eq("render.target_hover_lifecycle.cold.tooltip_lines." .. index,
                 #archonTooltip(hoverEnv).lines, 6)
             eq("render.target_hover_lifecycle.cold.tooltip_target." .. index,
-                tooltipRowLabel(tooltipNumericRow(archonTooltip(hoverEnv), 1)), "Target:")
+                tooltipRowLabel(tooltipNumericRow(archonTooltip(hoverEnv), 1)), "Reference:")
             eq("render.target_hover_lifecycle.cold.tooltip_current." .. index,
                 tooltipRowLabel(tooltipNumericRow(archonTooltip(hoverEnv), 2)), "Current:")
             eq("render.target_hover_lifecycle.cold.tooltip_snapshot." .. index,
@@ -7760,7 +7760,7 @@ do
     eq("render.target_hover_lifecycle.locale_ru.title",
         archonTooltip(hoverEnv).lines[1].left, "M+ текущие ключи")
     eq("render.target_hover_lifecycle.locale_ru.target",
-        tooltipRowLabel(tooltipNumericRow(archonTooltip(hoverEnv), 1)), "Цель:")
+        tooltipRowLabel(tooltipNumericRow(archonTooltip(hoverEnv), 1)), "Ориентир:")
     eq("render.target_hover_lifecycle.locale_ru.current",
         tooltipRowLabel(tooltipNumericRow(archonTooltip(hoverEnv), 2)), "Сейчас:")
 
@@ -7776,7 +7776,7 @@ do
     eq("render.target_hover_lifecycle.snapshot_raid.live_notice",
         tooltipTextRow(archonTooltip(hoverEnv), "Live values; comparison unavailable").left, "Live values; comparison unavailable")
     eq("render.target_hover_lifecycle.snapshot_raid.target",
-        tooltipRowLabel(tooltipNumericRow(archonTooltip(hoverEnv), 1)), "Target:")
+        tooltipRowLabel(tooltipNumericRow(archonTooltip(hoverEnv), 1)), "Reference:")
     eq("render.target_hover_lifecycle.snapshot_raid.live_only_lines",
         #archonTooltip(hoverEnv).lines, 5)
     eq("render.target_hover_lifecycle.snapshot_raid.live_only_numeric_count",
@@ -9538,7 +9538,7 @@ do
     eq("render.versatility_cold_secret_percent_keeps_clean_rating.tooltip_current_raw",
         tooltipRowValue(tooltipNumericRow(archonTooltip(versEnv), 2)), "699")
     eq("render.versatility_cold_secret_percent_keeps_clean_rating.tooltip_missing_raw",
-        tooltipRowValue(tooltipNumericRow(archonTooltip(versEnv), 3)), "301")
+        tooltipRowValue(tooltipNumericRow(archonTooltip(versEnv), 3)), "-301")
     eq("render.versatility_cold_secret_percent_keeps_clean_rating.tooltip_skips_partial_conversion",
         conversionCalls, 0)
 
@@ -9561,7 +9561,7 @@ do
     eq("render.versatility_clean_percent_tooltip.current_complete_total",
         tooltipRowValue(tooltipNumericRow(archonTooltip(versEnv), 2)), "700 (~12.0%)")
     eq("render.versatility_clean_percent_tooltip.missing_rating_delta",
-        tooltipRowValue(tooltipNumericRow(archonTooltip(versEnv), 3)), "300 (~+3.0%)")
+        tooltipRowValue(tooltipNumericRow(archonTooltip(versEnv), 3)), "-300 (~-3.0%)")
     eq("render.versatility_clean_percent_tooltip.uses_rating_conversion", conversionCalls, 2)
 
     conversionMode = "missing-current"
@@ -9574,7 +9574,7 @@ do
     eq("render.versatility_partial_conversion_tooltip.current_complete_total",
         tooltipRowValue(tooltipNumericRow(archonTooltip(versEnv), 2)), "700 (~12.0%)")
     eq("render.versatility_partial_conversion_tooltip.missing_raw",
-        tooltipRowValue(tooltipNumericRow(archonTooltip(versEnv), 3)), "300")
+        tooltipRowValue(tooltipNumericRow(archonTooltip(versEnv), 3)), "-300")
     eq("render.versatility_partial_conversion_tooltip.attempts_both_conversions", conversionCalls, 2)
 end
 
@@ -11259,7 +11259,7 @@ do
         critAddon.archonTargets.ShowTooltip(critEnv.UIParent, meta)
         eq(prefix .. ".tooltip_target_rating_only", tooltipRowValue(tooltipNumericRow(archonTooltip(critEnv), 1)), "1000")
         check(prefix .. ".tooltip_current_live", tooltipRowValue(tooltipNumericRow(archonTooltip(critEnv), 2)):find("7.0%", 1, true) ~= nil)
-        eq(prefix .. ".tooltip_delta_rating_only", tooltipRowValue(tooltipNumericRow(archonTooltip(critEnv), 3)), "188")
+        eq(prefix .. ".tooltip_delta_rating_only", tooltipRowValue(tooltipNumericRow(archonTooltip(critEnv), 3)), "-188")
         -- A later zero proxy must not overwrite the earlier complete nonzero decision.
         proxyValue = 0
         activeSettings(critEnv).hideZeroOffensive = true
@@ -15234,8 +15234,8 @@ do
         eq(prefix .. ".checkbox_count", counts.checkbox, 42)
         eq(prefix .. ".swatch_count", counts.swatch, 18)
         eq(prefix .. ".slider_count", counts.slider, 7)
-        eq(prefix .. ".dropdown_count", counts.dropdown, 6)
-        eq(prefix .. ".button_count", counts.button, 35)
+        eq(prefix .. ".dropdown_count", counts.dropdown, 7)
+        eq(prefix .. ".button_count", counts.button, 53)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
         for _, name in ipairs({ "undo", "reset", "apply", "cancel" }) do
             local control = localeEnv["StatsProLayoutEditor" .. name]
@@ -15244,9 +15244,7 @@ do
                 "localized layout control label overflows")
         end
         local presetUI = localeAddon.appearancePresets.ui
-        for _, presetID in ipairs({
-            "default", "classic", "clean-dark", "midnight", "monochrome", "high-contrast",
-        }) do
+        for _, presetID in ipairs(localeAddon.appearancePresets.order) do
             local button = presetUI.buttons[presetID]
             check(prefix .. ".preset_card_fit." .. presetID,
                 button.statsProText:GetStringWidth() <= button.statsProText:GetWidth(),
@@ -15386,7 +15384,7 @@ do
                 end
             elseif kind == "button" and frame.statsProText then
                 local name = frame:GetName() or ""
-                if name:match("^StatsProLayoutEditoralign") then
+                if name:match("^StatsProLayoutEditoralign") or name:match("^StatsProLayoutMode%d$") then
                     local title = frame.statsProTooltipProvider(frame)
                     check(prefix .. ".alignment_tooltip." .. index, type(title) == "string" and title ~= "")
                 else
@@ -15874,6 +15872,7 @@ do
         env.StatsProSplitOffensiveCheck:IsEnabled(), true)
 
     selectDropdownValue("config.dropdown_label_style_hidden_writes_db", env.StatsProLabelStyleDropdown, "hidden")
+    env.StatsProLayoutEditorapply:GetScript("OnClick")(env.StatsProLayoutEditorapply)
     eq("config.dropdown_label_style_hidden_writes_db.value", activeSettings(env).labelStyle, "hidden")
 
     selectDropdownValue("config.dropdown_text_outline_none_writes_db", env.StatsProTextOutlineDropdown, "none")
@@ -15937,6 +15936,7 @@ do
     end
 
     clickCheckbox("config.checkbox_visible_updates_db", env.StatsProVisibleCheck, false)
+    env.StatsProLayoutEditorapply:GetScript("OnClick")(env.StatsProLayoutEditorapply)
     eq("config.checkbox_visible_updates_db.value", activeSettings(env).isVisible, false)
     local dependentStatGroups = {
         {
@@ -20681,7 +20681,9 @@ do
             and frame.text:GetText() == "Alpha-Realm"
             and frame.profileContext == nil
     end)
-    callScript("profiles.ui.manager.character_heading_ignored", alphaCharacterRow, "OnClick")
+    local bravoCharacterRow = findFrame("profiles.ui.manager.bravo_heading", env, function(frame)
+        return frame.statsProHeadingContext and frame.statsProHeadingContext.guid == "Player-1-BRAVO"
+    end)
     state = profileTest.profileUIState()
     eq("profiles.ui.manager.heading_keeps_guid", state.selectedGUID, "Player-1-ALPHA")
     eq("profiles.ui.manager.heading_keeps_spec", state.selectedSpecID, 73)
@@ -20718,6 +20720,19 @@ do
     -- this sequence has seven bounded refreshes (opens, restores, and selections).
     eq("profiles.ui.navigation.bounded_full_validation",
         profileTest.dbValidationCount(), validationBeforeUI + 7)
+
+    local beforeHeading = profileTest.dbValidationCount()
+    callScript("profiles.ui.manager.choose_bravo_heading", bravoCharacterRow, "OnClick")
+    state = profileTest.profileUIState()
+    eq("profiles.ui.manager.heading_selects_character", state.selectedGUID, "Player-1-BRAVO")
+    eq("profiles.ui.manager.heading_selects_first_spec", state.selectedSpecID, state.rows[5].context.specID)
+    callScript("profiles.ui.manager.choose_active_heading", alphaCharacterRow, "OnClick")
+    state = profileTest.profileUIState()
+    eq("profiles.ui.manager.heading_active_character", state.selectedGUID, "Player-1-ALPHA")
+    eq("profiles.ui.manager.heading_active_spec", state.selectedSpecID, 73)
+    eq("profiles.ui.manager.one_validation_per_heading", profileTest.dbValidationCount(), beforeHeading + 2)
+    callScript("profiles.ui.manager.choose_bravo_again", bravoSpecRow, "OnClick")
+    assertDeepEqual("profiles.ui.heading_navigation.no_writes", root, beforeUI)
 
     identity.specID, identity.specName, identity.role = 71, "Arms", "DAMAGER"
     fireEvent("profiles.ui.live_switch", env, "PLAYER_SPECIALIZATION_CHANGED", "player")
@@ -21405,7 +21420,7 @@ do
         eq("profiles.ui.locales.header_link_width." .. locale,
             shellState.shell.headerLinkGroup:GetWidth(), 52)
         eq("profiles.ui.locales.layout_section_count." .. locale,
-            #shellState.sections[2], 4)
+            #shellState.sections[2], 5)
         for tabIndex, sections in ipairs(shellState.sections) do
             for sectionIndex, section in ipairs(sections) do
                 eq("profiles.ui.locales.section_casing." .. locale .. "."
@@ -25478,7 +25493,8 @@ do
     eq("profiles.ui.ops.selector_assigned", state.selectedAssignedProfileID, "p2")
     local actionCount = 0
     for _ in pairs(state.actions) do actionCount = actionCount + 1 end
-    eq("profiles.ui.ops.action_count", actionCount, 15)
+    eq("profiles.ui.ops.action_count", actionCount, 16)
+    eq("profiles.ui.ops.setups_available", state.actions.setups.enabled, true)
     eq("profiles.ui.ops.copy_enabled", state.actions.copy.enabled, true)
     eq("profiles.ui.ops.use_same_enabled", state.actions.useSame.enabled, true)
     eq("profiles.ui.ops.use_for_enabled", state.actions.useFor.enabled, true)
@@ -26132,7 +26148,7 @@ do
     eq("config.control_design.checkbox_count", counts.checkbox, 42)
     eq("config.control_design.swatch_count", counts.swatch, 18)
     eq("config.control_design.slider_count", counts.slider, 7)
-    eq("config.control_design.dropdown_trigger_count", counts.dropdown, 6)
+    eq("config.control_design.dropdown_trigger_count", counts.dropdown, 7)
     check("config.control_design.button_count", (counts.button or 0) >= 15,
         "shared shell buttons are not registered")
     eq("config.control_design.developer_link_count", counts.developerLink, 2)
@@ -26671,7 +26687,8 @@ do
     fireEvent("appearance.presets.pew", presetEnv, "PLAYER_ENTERING_WORLD")
     local service = presetTest.appearancePresets
     local expectedOrder = {
-        "default", "classic", "clean-dark", "midnight", "monochrome", "high-contrast",
+        "default", "classic", "modern", "minimal", "glass", "class", "compact",
+        "clean-dark", "midnight", "monochrome", "high-contrast",
     }
     assertDeepEqual("appearance.presets.registry.order", service.order(), expectedOrder)
     local allowlist = service.allowlist()
@@ -26963,12 +26980,17 @@ do
         for previewIndex, colorKey in ipairs({ "crit", "haste", "mastery" }) do
             local color = definitions[presetID].colors[colorKey]
             local preview = presetButton.statsProPresetPreview[previewIndex]
-            eq("appearance.presets.ui.preview_width." .. presetID .. "." .. previewIndex,
-                preview:GetWidth(), 7)
-            eq("appearance.presets.ui.preview_height." .. presetID .. "." .. previewIndex,
-                preview:GetHeight(), 7)
+            local definition = definitions[presetID]
+            local valueColor = definition.matchValueColorToStat and color
+                or definition.colors.percentage
+            eq("appearance.presets.ui.preview_label." .. presetID .. "." .. previewIndex,
+                preview.stat:GetText(), ({ "Crit", "Haste", "Mastery" })[previewIndex])
+            eq("appearance.presets.ui.preview_value." .. presetID .. "." .. previewIndex,
+                preview.value:GetText(), ({ "21.1%", "28.3%", "33.1%" })[previewIndex])
             assertRGBA("appearance.presets.ui.preview_color." .. presetID .. "." .. previewIndex,
-                preview.colorTexture, color.r, color.g, color.b, 1)
+                preview.stat.textColor, color.r, color.g, color.b, definition.textAlpha / 100)
+            assertRGBA("appearance.presets.ui.preview_value_color." .. presetID .. "." .. previewIndex,
+                preview.value.textColor, valueColor.r, valueColor.g, valueColor.b, definition.textAlpha / 100)
         end
         eq("appearance.presets.ui.selection_rail_width." .. presetID,
             presetButton.statsProSelectionRail:GetWidth(), 2)

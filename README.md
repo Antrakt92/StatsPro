@@ -56,7 +56,9 @@ are unsupported.
 2. Preview a Quick Setup preset, then click **Use this setup**.
    Retail offers **Compact**, **DPS** and **Tank**; Forever offers **Compact**,
    **Physical**, **Caster**, **Healer** and **Tank**.
-3. Drag the unlocked panels into place, then lock them in Settings.
+3. Open **Layout**, pick a display mode and drag rows into place. Select
+   **Apply** to keep your changes.
+4. Drag the unlocked panels into position, then lock them and select **Apply**.
 
 To use one setup across all your alts, open **Profiles & sharing...** and choose
 **Use these settings everywhere...**. Separate character/spec setups remain
@@ -65,7 +67,7 @@ available if you prefer.
 Outside combat, you can also right-click the HUD to open Settings.
 To choose another setup later, expand **Quick Setup**
 at the top of the **Stats** tab. Search by a stat name or an abbreviation like
-`iLvl`, or select **Only enabled** to review the active choices.
+`iLvl`, or search for a name you gave a row. **Only enabled** shows your current choices.
 
 ### Shared fonts
 
@@ -181,25 +183,43 @@ Forever Settings show **Forever** beside the version. Hover a stat checkbox
 for its full name and an explanation of unavailable values. Turning a section
 off disables its individual controls while keeping your selections.
 
+Hover **Durability** on either client to see average durability and your most
+worn slot. The tooltip includes the repair total when repair tracking is on and
+the scan is complete. On Forever, hover a regeneration row to compare the
+available rates in the same units as the HUD.
+
 ## Layouts
 
 - **Flat:** a simple list of your chosen rows.
 - **Sectioned:** rows grouped under category headings.
-- **Split:** two independently movable panels, with selected groups on each.
+- **Split** gives you two panels with independent positions and alignment.
+- **Horizontal** places stats side by side and wraps them to fit the screen.
+- **Grid** pairs stats in two columns, falling back to one on narrow screens.
 
-Open **Layout** and choose a **Display Mode** at the top. Drag a row by its name
-or background to reorder it. The editor previews the drop position before you
-release the mouse. In **Split**, you can also drag a row directly to the other
-panel.
+In **Layout**, choose a mode from the menu or the icons beside it. Open
+**Add stats** to search and toggle rows. Drag a result to put it in a specific
+position. **+ Hidden** includes enabled stats that currently have no visible
+reading, so you can arrange them before they appear.
 
-Drag a numeric cell sideways to reposition it. Use the alignment buttons above
-the columns to align names or values for the active panel. Double-click a name
-and press Enter to save it in the draft. Clear the name and press Enter to restore
-the default label.
+Drag a row by its name or background. Hold **Ctrl** to select several rows or
+**Shift** to select a range. In **Split**, drop the selection on the other panel
+to move it there. A dash in a category checkbox means its rows are split.
+Moving a row across groups in **Sectioned** changes the order of whole groups.
 
-Use the gap sliders to adjust spacing. **Undo** reverses the latest edit, and
-**Reset Layout** restores the grid defaults. **Apply** saves the mode and layout
-together. **Cancel** or closing Settings discards the draft.
+Double-click a name, edit it and press **Enter**. Clear it to restore the
+original label. Select one row to set when it appears, for example only in a
+raid or only in combat. You can also limit durability and repair to damaged
+gear. If a form is available, choose **Current form** to associate the row with
+it. A change of form or combat state leaves the active profile intact.
+
+Use the alignment buttons above the columns and the gap sliders to tune spacing.
+In Flat, Sectioned and Split, drag a number sideways to adjust its position.
+Horizontal and Grid place cells automatically and show the result above the list.
+
+**Undo** reverses the last edit. **Reset Layout** clears custom placement,
+names and visibility rules. **Apply** saves the draft, including scale and
+value settings. **Cancel** or closing Settings discards it. The refresh interval
+is an account preference and takes effect immediately.
 
 Panels resize to fit their rows, with rating and percentage columns aligned.
 Fresh and reset panels have a transparent background; add a darker backing in
@@ -207,6 +227,11 @@ Fresh and reset panels have a transparent background; add a darker backing in
 handles help you position them.
 
 ## Profiles and appearance
+
+Use **Profiles → My setups → Save as** to keep a named copy of your current
+settings. You can save up to 12 setups, for example one for PvP and one for
+raiding. Select a saved name to apply it, update it or delete the saved copy.
+Applying a setup keeps your character and specialization assignments.
 
 ### One setup for all your characters
 
@@ -271,9 +296,9 @@ to compatible fonts for the selected language. Language applies to the whole
 account.
 
 Adjust fonts, colors and scale yourself, or expand **Appearance Presets** to
-preview **Default**, **Classic**, **Clean Dark**, **Midnight**, **Monochrome** or
-**High Contrast**. Choose **Apply** to keep a theme or **Cancel preview** to
-return to your saved appearance.
+compare sample HUDs. Try **Modern**, **Minimal**, **Glass**, **Class accent**
+or **Compact** alongside the original themes. Choose **Apply** to keep a
+theme or **Cancel preview** to return to your saved appearance.
 
 Appearance themes change presentation while keeping your chosen stats, layout,
 scale and panel positions. They apply to the current character or Retail
@@ -309,7 +334,8 @@ Choose from the available datasets in Settings:
 - **Mythic+:** the current key bracket or High Keys, across all dungeons.
 - **Raid:** Normal, Heroic or Mythic, across all bosses.
 
-The tooltip shows **Missing**, **Over** or **Matched** against the reference.
+**Difference** is your rating minus the reference. Hold **Shift** to see
+all four ratings together when the client provides a complete sample.
 If WoW restricts the comparison during combat, cached values are marked
 **Last known**. When no safe comparison is available, the reference remains
 visible on its own.

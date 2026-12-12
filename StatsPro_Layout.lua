@@ -1,5 +1,426 @@
 local _, addon = ...
 
+-- The serialized model and row ordering are shared by the HUD and its editor.
+function addon.InstallLayoutModel(issecretvalue)
+    addon.hudLayout = {
+        maxRows = 64,
+        maxNameLength = 28,
+        maxPanelBytes = 9500,
+        maxRowGap = 16,
+        maxColumnGap = 32,
+        defaultColumnGap = 6,
+        shortSectionGap = 5,
+        maxColumnOffset = 160,
+        cellColumnStep = 4,
+        cellEdgeRoom = 32,
+        cellKeys = { "l", "r", "v" },
+        alignment = { L = "LEFT", C = "CENTER", R = "RIGHT" },
+        alignmentField = { l = "align", r = "ratingAlign", v = "valueAlign" },
+        defaultAlignment = { l = "RIGHT", r = "RIGHT", v = "LEFT" },
+    }
+
+    ---@class StatsProHUDLayout
+    ---@field align "LEFT"|"CENTER"|"RIGHT"
+    ---@field ratingAlign string?
+    ---@field valueAlign string?
+    ---@field rowGap number
+    ---@field columnGap number
+    ---@field labelOffset number?
+    ---@field ratingOffset number?
+    ---@field valueOffset number?
+    ---@field order string[]
+    ---@field assigned table<string, boolean>?
+    ---@field names table<string, string>?
+    ---@field rules table<string, string>?
+    ---@field cells table<string, table<string, { x: number, y: number, grid: boolean? }>>?
+
+    function addon.hudLayout.ColumnAlignment(layout, key)
+        local model = addon.hudLayout
+        return (layout and layout[model.alignmentField[key]]) or model.defaultAlignment[key]
+    end
+
+    function addon.hudLayout.AlignOffset(align, width)
+        if align == "RIGHT" then return width end
+        if align == "CENTER" then return width * 0.5 end
+        return 0
+    end
+
+    ---@return StatsProHUDLayout
+    function addon.hudLayout.Default()
+        return { align = "RIGHT", rowGap = 0, columnGap = addon.hudLayout.defaultColumnGap,
+            labelOffset = 0, ratingOffset = 0, valueOffset = 0, order = {}, cells = {} }
+    end
+
+    function addon.hudLayout.EscapeName(name)
+        return (name:gsub("[%%,;^~]", function(char) return string.format("%%%02X", char:byte()) end))
+    end
+
+    ---@return StatsProHUDLayout?
+    function addon.hudLayout.Decode(value)
+        local model = addon.hudLayout
+        if issecretvalue(value) or type(value) ~= "string" or #value > model.maxPanelBytes then return nil end
+        if value == "" then return model.Default() end
+        local names
+        local nameSeparator = value:find("^", 1, true)
+        if nameSeparator then
+            local list = value:sub(nameSeparator + 1)
+            value = value:sub(1, nameSeparator - 1)
+            names = {}
+            local count, bytes = 0, 0
+            for token in list:gmatch("[^,]+") do
+                local id, encoded = token:match("^(show[%a][%w]*)%.(.+)$")
+                if not id or #id > 32 or (model.ids and not model.ids[id]) or names[id] then return nil end
+                local name = (encoded:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end))
+                if not addon.profileOps.NormalizeNameShape(name, model.maxNameLength)
+                    or name ~= name:match("^ *(.-) *$") or encoded ~= model.EscapeName(name) then return nil end
+                count, bytes = count + 1, bytes + #token
+                if count > model.maxRows then return nil end
+                names[id] = name
+            end
+            if count == 0 or bytes + count - 1 ~= #list then return nil end
+        end
+        local rules
+        local ruleStart = value:find("!", 1, true)
+        if ruleStart then
+            local list = value:sub(ruleStart + 1)
+            value = value:sub(1, ruleStart - 1)
+            local bytes, count = 0, 0
+            rules = {}
+            for token in list:gmatch("[^,]+") do
+                local id, rule = token:match("^(show[%a][%w]*)%.([a-z0-9]+)$")
+                if not id or not model.ids[id] or rules[id] or not model.ValidRule(rule, id) then return nil end
+                count, bytes = count + 1, bytes + #token
+                if count > model.maxRows then return nil end
+                rules[id] = rule
+            end
+            if count == 0 or bytes + count - 1 ~= #list then return nil end
+        end
+        local assigned
+        local assignmentSeparator = value:find("~", 1, true)
+        if assignmentSeparator then
+            local list = value:sub(assignmentSeparator + 1)
+            value = value:sub(1, assignmentSeparator - 1)
+            assigned = {}
+            local ids = {}
+            for id in list:gmatch("[^,]+") do
+                if #ids == model.maxRows or #id > 32 or not id:match("^show[%a][%w]*$")
+                    or (model.ids and not model.ids[id]) or assigned[id] then return nil end
+                ids[#ids + 1], assigned[id] = id, true
+            end
+            if #ids == 0 or table.concat(ids, ",") ~= list then return nil end
+        end
+        local suffix
+        local separator = value:find("|", 1, true)
+        if separator then
+            suffix = value:sub(separator + 1)
+            value = value:sub(1, separator - 1)
+            if suffix == "" then return nil end
+        end
+        local ratingAlign, valueAlign
+        if value:find("@", 1, true) then
+            local base
+            base, ratingAlign, valueAlign = value:match("^(.-)@([LCR])([LCR])$")
+            if not base then return nil end
+            value = base
+        end
+        local align, rowGap, columnGap, list, labelOffset, ratingOffset, valueOffset =
+            value:match("^([LCR]):(%d%d?):(%d%d?):([%w,]*):(-?%d%d?%d?),(-?%d%d?%d?),(-?%d%d?%d?)$")
+        if not align then align, rowGap, columnGap, list = value:match("^([LCR]):(%d%d?):(%d%d?):([%w,]*)$") end
+        rowGap, columnGap = tonumber(rowGap), tonumber(columnGap)
+        if not align or rowGap > addon.hudLayout.maxRowGap or columnGap > addon.hudLayout.maxColumnGap then return nil end
+        labelOffset, ratingOffset, valueOffset = tonumber(labelOffset) or 0, tonumber(ratingOffset) or 0, tonumber(valueOffset) or 0
+        if math.max(math.abs(labelOffset), math.abs(ratingOffset), math.abs(valueOffset)) > addon.hudLayout.maxColumnOffset then
+            return nil
+        end
+        local order, seen = {}, {}
+        for id in list:gmatch("[^,]+") do
+            if #id > 32 or not id:match("^show[%a][%w]*$") or seen[id] or #order == addon.hudLayout.maxRows
+                or (addon.hudLayout.ids and not addon.hudLayout.ids[id]) then
+                return nil
+            end
+            seen[id] = true
+            order[#order + 1] = id
+        end
+        if table.concat(order, ",") ~= list then return nil end
+        local cells = {}
+        if suffix then
+            local count, length = 0, 0
+            for token in suffix:gmatch("[^,]+") do
+                local id, key, x, y, grid = token:match("^(show[%a][%w]*)%.([lrv])%.(-?%d%d?%d?)%.(-?%d%d?%d?)(g?)$")
+                x, y = tonumber(x), tonumber(y)
+                count = count + 1
+                if not id or #id > 32 or (model.ids and not model.ids[id])
+                    or math.abs(x) > model.maxColumnOffset
+                    or (grid == "g" and (x % model.cellColumnStep ~= 0 or math.abs(y) > model.maxRows))
+                    or (grid == "" and math.abs(y) > model.maxColumnOffset)
+                    or (x == 0 and y == 0) or (id == "showRepairCost" and key == "r")
+                    or (cells[id] and cells[id][key]) or count > model.maxRows * #model.cellKeys then return nil end
+                cells[id] = cells[id] or {}
+                cells[id][key] = { x = x, y = y, grid = grid == "g" or nil }
+                length = length + #token
+            end
+            if length + count - 1 ~= #suffix then return nil end
+        end
+        return { align = model.alignment[align], ratingAlign = model.alignment[ratingAlign],
+            valueAlign = model.alignment[valueAlign], rowGap = rowGap, columnGap = columnGap,
+            labelOffset = labelOffset, ratingOffset = ratingOffset, valueOffset = valueOffset, order = order, cells = cells, assigned = assigned, names = names, rules = rules }
+    end
+
+    local function encodeLayout(layout)
+        local labelOffset, ratingOffset, valueOffset = layout.labelOffset or 0, layout.ratingOffset or 0, layout.valueOffset or 0
+        local moved = labelOffset ~= 0 or ratingOffset ~= 0 or valueOffset ~= 0
+        local model = addon.hudLayout
+        local ratingAlign, valueAlign = model.ColumnAlignment(layout, "r"), model.ColumnAlignment(layout, "v")
+        local alignedNumbers = ratingAlign ~= "RIGHT" or valueAlign ~= "LEFT"
+        local defaultGeometry = layout.align == "RIGHT" and not alignedNumbers and layout.rowGap == 0
+            and layout.columnGap == addon.hudLayout.defaultColumnGap and #layout.order == 0
+            and not moved and not next(layout.cells or {}) and not next(layout.assigned or {})
+        if defaultGeometry and not next(layout.names or {}) and not next(layout.rules or {}) then return "", "" end
+        local base = string.format("%s:%d:%d:%s", layout.align:sub(1, 1),
+            layout.rowGap, layout.columnGap, table.concat(layout.order, ","))
+        if moved then base = base .. string.format(":%d,%d,%d", labelOffset, ratingOffset, valueOffset) end
+        if alignedNumbers then base = base .. "@" .. ratingAlign:sub(1, 1) .. valueAlign:sub(1, 1) end
+        if layout.cells and next(layout.cells) then
+            local tokens = {}
+            for id, row in pairs(layout.cells) do
+                for key, offset in pairs(row) do
+                    tokens[#tokens + 1] = string.format("%s.%s.%d.%d%s", id, key, offset.x, offset.y, offset.grid and "g" or "")
+                end
+            end
+            table.sort(tokens)
+            base = base .. "|" .. table.concat(tokens, ",")
+        end
+        if layout.assigned and next(layout.assigned) then
+            local ids = {}
+            for id in pairs(layout.assigned) do ids[#ids + 1] = id end
+            table.sort(ids)
+            base = base .. "~" .. table.concat(ids, ",")
+        end
+        -- Names and visibility rules apply to both panels but are stored
+        -- only on main. Keep the canonical geometry before adding them.
+        local geometry = defaultGeometry and "" or base
+        if layout.rules and next(layout.rules) then
+            local rules = {}
+            for id, rule in pairs(layout.rules) do rules[#rules + 1] = id .. "." .. rule end
+            table.sort(rules)
+            base = base .. "!" .. table.concat(rules, ",")
+        end
+        if layout.names and next(layout.names) then
+            local names = {}
+            for id, name in pairs(layout.names) do names[#names + 1] = id .. "." .. model.EscapeName(name) end
+            table.sort(names)
+            base = base .. "^" .. table.concat(names, ",")
+        end
+        return base, geometry
+    end
+
+    function addon.hudLayout.Encode(layout)
+        return (encodeLayout(layout))
+    end
+
+    function addon.hudLayout.DecodePanels(value)
+        local model = addon.hudLayout
+        if issecretvalue(value) or type(value) ~= "string" or #value > 2 * model.maxPanelBytes + 1 then return nil end
+        local separator = value:find(";", 1, true)
+        local mainText = separator and value:sub(1, separator - 1) or value
+        local sideText = separator and value:sub(separator + 1) or mainText
+        -- Older profiles used one layout for both panels. Decode it twice so
+        -- editing either panel starts from that layout with independent state.
+        local main, side = model.Decode(mainText), model.Decode(sideText)
+        if not main or not side then return nil end
+        for id in pairs(main.assigned or {}) do
+            if side.assigned and side.assigned[id] then return nil end
+        end
+        if separator and (side.names or side.rules) then return nil end
+        side.names, side.rules = nil, nil
+        return main, side, separator ~= nil
+    end
+
+    function addon.hudLayout.PanelsDiffer(main, side)
+        local mainText, geometry = encodeLayout(main)
+        local sideText = encodeLayout(side)
+        return geometry ~= sideText or next(main.assigned or {}) ~= nil, mainText, sideText
+    end
+
+    function addon.hudLayout.EncodePanels(main, side, independent)
+        local different, mainText, sideText = addon.hudLayout.PanelsDiffer(main, side)
+        if not independent and not different then return mainText end
+        return mainText .. ";" .. sideText
+    end
+
+    function addon.hudLayout.HasCustomRows(layout)
+        return layout and (#layout.order > 0 or next(layout.cells or {}) ~= nil or next(layout.assigned or {}) ~= nil
+            or next(layout.names or {}) ~= nil or next(layout.rules or {}) ~= nil)
+    end
+
+    function addon.hudLayout.CommitRowOrder(layout, rows, grouped)
+        local ordered, visibleIDs = {}, {}
+        for _, row in ipairs(rows) do
+            ordered[#ordered + 1] = row.id
+            visibleIDs[row.id] = true
+        end
+        local function indexSections(ids)
+            local sections, members = {}, {}
+            for _, id in ipairs(ids) do
+                local section = grouped and addon.hudLayout.sectionsByID[id] or "all"
+                if not members[section] then
+                    sections[#sections + 1] = section
+                    members[section] = {}
+                end
+                local group = members[section]
+                group[#group + 1] = id
+            end
+            return sections, members
+        end
+        local oldSections, oldMembers = indexSections(layout.order)
+        local newSections, newMembers = indexSections(ordered)
+        local sections, nextSection = {}, 1
+        for _, section in ipairs(oldSections) do
+            if newMembers[section] then
+                sections[#sections + 1] = newSections[nextSection]
+                nextSection = nextSection + 1
+            else
+                sections[#sections + 1] = section
+            end
+        end
+        for index = nextSection, #newSections do sections[#sections + 1] = newSections[index] end
+
+        -- Move hidden stats with their categories so showing them again cannot
+        -- undo the visible category order. Preserve their order within each group.
+        local order = {}
+        for _, section in ipairs(sections) do
+            local members, nextVisible = newMembers[section], 1
+            for _, id in ipairs(oldMembers[section] or {}) do
+                if visibleIDs[id] then
+                    order[#order + 1] = members[nextVisible]
+                    nextVisible = nextVisible + 1
+                else
+                    order[#order + 1] = id
+                end
+            end
+            if members then
+                for index = nextVisible, #members do order[#order + 1] = members[index] end
+            end
+        end
+        layout.order = order
+    end
+
+    -- Passing no layout computes the exact same arrangement for the drag preview.
+    -- Cross-panel assignments move the chosen rows. Reordering *within* a grouped
+    -- panel across a category boundary carries that category as a unit.
+    function addon.hudLayout.MoveRow(layout, visible, source, target, after, grouped, selected, incoming)
+        local model = addon.hudLayout
+        if not model.ids[source] or (target and not model.ids[target]) then return false end
+        local at = #visible + 1
+        if target then
+            for i, row in ipairs(visible) do if row.id == target then at = i; break end end
+            if not visible[at] then return false end
+        end
+        local chosen, sections, expand = {}, {}, false
+        for _, row in ipairs(incoming or visible) do
+            if row.id == source or (selected and selected[row.id]) then
+                chosen[row.id] = true
+                if grouped and target and not incoming then
+                    sections[row.block.sectionKey] = true
+                    if row.block.sectionKey ~= visible[at].block.sectionKey then expand = true end
+                end
+            end
+        end
+        if not chosen[source] then return false end
+        if expand then
+            local neighbor = visible[at + (after and 1 or -1)]
+            if neighbor and neighbor.block.sectionKey == visible[at].block.sectionKey then return false end
+            for _, row in ipairs(visible) do
+                if sections[row.block.sectionKey] then chosen[row.id] = true end
+            end
+        end
+        if after and target then at = at + 1 end
+        local ordered = {}
+        for i = 1, #visible + 1 do
+            if i == at then
+                for _, row in ipairs(incoming or visible) do
+                    if chosen[row.id] then ordered[#ordered + 1] = row end
+                end
+            end
+            if visible[i] and not chosen[visible[i].id] then ordered[#ordered + 1] = visible[i] end
+        end
+        if grouped then ordered = model.GroupRows(ordered) end
+        local slots, changed = {}, #ordered ~= #visible
+        for i, row in ipairs(ordered) do
+            slots[row.id] = i
+            if not visible[i] or visible[i].id ~= row.id then changed = true end
+        end
+        if not changed then return false end
+        if layout then model.CommitRowOrder(layout, ordered, grouped) end
+        return { rows = ordered, slots = slots, moved = chosen }
+    end
+
+    function addon.hudLayout.GroupsRows(mode, splitSelection)
+        return mode == "sectioned" or (mode == "split" and splitSelection.splitSectionHeaders == true)
+    end
+
+    function addon.hudLayout.ShowSections(mode, splitSelection, style)
+        return style ~= "hidden" and addon.hudLayout.GroupsRows(mode, splitSelection)
+    end
+
+    function addon.hudLayout.GroupRows(rows)
+        local groups, order = {}, {}
+        for _, row in ipairs(rows) do
+            local key = row.block.sectionKey
+            local group = groups[key]
+            if not group then
+                group = {}
+                groups[key] = group
+                order[#order + 1] = group
+            end
+            group[#group + 1] = row
+        end
+        local grouped = {}
+        for _, group in ipairs(order) do
+            for _, row in ipairs(group) do grouped[#grouped + 1] = row end
+        end
+        return grouped
+    end
+
+    function addon.hudLayout.CollectRows(blocks, mode, splitSelection, wantSide, layout, otherLayout)
+        local rows, ranks = {}, {}
+        local own = mode == "split" and layout.assigned
+        local other = mode == "split" and otherLayout and otherLayout.assigned
+        local namingLayout = wantSide and otherLayout or layout
+        local names = namingLayout.names
+        for index, id in ipairs(layout.order) do ranks[id] = index end
+        for _, block in ipairs(blocks) do
+            local defaultHere = (mode == "split" and splitSelection[block.splitKey] == true) == wantSide
+            local function add(id, index)
+                if (own and own[id]) or (defaultHere and not (other and other[id])) then
+                    rows[#rows + 1] = { id = id, block = block, index = index, customName = names and names[id],
+                        rank = ranks[id] or (#layout.order + #rows + 1) }
+                end
+            end
+            for index, id in ipairs(block.layoutIDs or {}) do add(id, index) end
+            if block.repairStr and block.repairStr ~= "" then add("showRepairCost") end
+        end
+        if #layout.order > 0 then
+            table.sort(rows, function(a, b) return a.rank < b.rank end)
+        end
+        if addon.hudLayout.GroupsRows(mode, splitSelection) then return addon.hudLayout.GroupRows(rows) end
+        return rows
+    end
+
+    local model = addon.hudLayout
+    model.modeLabels = { flat = "Flat", sectioned = "Sectioned", split = "Split", horizontal = "Horizontal", grid = "Grid" }
+    model.visibilityRules = { combat = true, rest = true, dungeon = true, raid = true,
+        pvp = true }
+    function model.ValidRule(rule, stat)
+        if type(rule) ~= "string" or issecretvalue(rule) then return false end
+        if rule == "damaged" then return stat == "showDurability" or stat == "showRepairCost" end
+        if model.visibilityRules[rule] then return true end
+        local id = rule:match("^form(%d+)$")
+        return id and #id <= 5 and tostring(tonumber(id)) == id or false
+    end
+
+end
+
 -- The editor shares the runtime model and renderer supplied by StatsPro.lua.
 function addon.InstallLayoutEditor(runtime)
     local cached, mainPanel, defensivePanel = runtime.cached, runtime.mainPanel, runtime.defensivePanel
@@ -8,7 +429,7 @@ function addon.InstallLayoutEditor(runtime)
     local RegisterConfigFont, NormalizeLabelStyle = runtime.RegisterConfigFont, runtime.NormalizeLabelStyle
     local CursorSection, PushLocalizedLabel, PushRefresher = runtime.CursorSection, runtime.PushLocalizedLabel, runtime.PushRefresher
     local BuildRenderBlocks, NewRenderBucket, RenderBucket = runtime.BuildRenderBlocks, runtime.NewRenderBucket, runtime.RenderBucket
-    local CacheSettings = runtime.CacheSettings
+    local ApplyDraftSettings, WithDraft = runtime.ApplyDraftSettings, runtime.WithDraft
 
     -- Side-by-side controls use individual rows so long captions and their values
     -- remain aligned independently of the live HUD's multiline rendering.
@@ -21,7 +442,8 @@ function addon.InstallLayoutEditor(runtime)
         local rowHeight, top = 23, 24
         local panels, pressed, lastClick = {}, nil, nil
         local input, editing
-        local gesture, movingCell, rowGhost
+        local gesture, movingCell, createGhost
+        local ghosts = {}
         local function exceedsDragThreshold(x, y)
             return math.max(math.abs(x), math.abs(y)) >= 3
         end
@@ -38,6 +460,11 @@ function addon.InstallLayoutEditor(runtime)
         local function placeCell(handle, x, y)
             handle:ClearAllPoints()
             handle:SetPoint("TOPLEFT", handle.panel, "TOPLEFT", x, -y)
+        end
+        local function projection(panel, geometry)
+            local reserve = 8
+            local fit = math.min(1, (panel.width - panel.left - 5 - reserve) / math.max(1, geometry and geometry.width or 0))
+            return fit, panel.left + reserve - math.min(reserve, (geometry and geometry.leftPad or 0) * fit)
         end
         -- A mouse hook on a full-board frame can make the decorative layer
         -- intercept the cells. Keep the insertion line a mouse-transparent region.
@@ -64,7 +491,7 @@ function addon.InstallLayoutEditor(runtime)
                     end
                 end
             end
-            if rowGhost then rowGhost:Hide() end
+            for _, ghost in ipairs(ghosts) do ghost:Hide() end
             pressed, gesture = nil, nil
             if movingCell then placeText(movingCell.handle, 0, 0) end
             movingCell = nil
@@ -88,106 +515,152 @@ function addon.InstallLayoutEditor(runtime)
             local panel = panels[side]
             return panel.x, panel.width, panel.columnCenters
         end
+        function board.ClearCatalogTarget() marker:Hide() end
 
+        local function slotAt(x, y, id, selected, sourceSide)
+            if not x or x < 0 or x > board:GetWidth() or y < 0 or y > board:GetHeight() then return end
+            local side = board.split and x >= half + 7 and 2 or 1
+            local rows = panels[side].rows
+            if #rows == 0 then return side, nil, false, 0 end
+            local into = (y - top) / panels[side].pitch
+            local index = math.max(1, math.min(#rows, math.floor(into) + 1))
+            local after = into >= index - 0.5
+            if board.grouped and id then
+                local section = model.sectionsByID[id]
+                local targetSection = rows[index].block.sectionKey
+                local foreign = section ~= targetSection
+                for other in pairs(selected or {}) do
+                    if model.sectionsByID[other] ~= targetSection then foreign = true end
+                end
+                if foreign then
+                    -- Existing sections take precedence over a free insertion.
+                    if side ~= sourceSide then
+                        local first, last
+                        for idx, row in ipairs(rows) do
+                            if row.block.sectionKey == section then first, last = first or idx, idx end
+                        end
+                        if first then
+                            if index < first then return side, rows[first].id, false, first - 1 end
+                            return side, rows[last].id, true, last
+                        end
+                    end
+                    local first, last = index, index
+                    while rows[first - 1] and rows[first - 1].block.sectionKey == targetSection do first = first - 1 end
+                    while rows[last + 1] and rows[last + 1].block.sectionKey == targetSection do last = last + 1 end
+                    after = into >= (first + last - 1) / 2
+                    index = after and last or first
+                end
+            end
+            return side, rows[index].id, after, index - (after and 0 or 1)
+        end
+        local function showMarker(panel, y)
+            marker:ClearAllPoints()
+            marker:SetPoint("TOPLEFT", board, "TOPLEFT", panel.x, -y - 1)
+            marker:SetWidth(panel.width)
+            marker:Show()
+        end
+        function board.CatalogTarget(elapsed, id)
+            local x, y = point(elapsed, board)
+            local side, target, after, boundary = slotAt(x, y, id)
+            if not side then marker:Hide(); return end
+            showMarker(panels[side], top + boundary * panels[side].pitch)
+            return side, target, after
+        end
         local function destination(x, y)
             local source = gesture
             if not source then return end
-            local boardWidth = board.split and width or panels[1].width
-            if not x or x < 0 or x > boardWidth or y < 0 or y > board:GetHeight() then return end
-            local targetSide = board.split and x >= half + 7 and 2 or 1
-            local rows = panels[targetSide].rows
-            local into = (y - top) / panels[targetSide].pitch
-            local index = math.max(1, math.min(#rows, math.floor(into) + 1))
-            local target = rows[index]
-            local after = target ~= nil and into >= index - 0.5
-            local first, last
-            if source.side == targetSide then
-                if not target then return end
-                first, last = model.GetMoveBounds(rows, source.id, target.id, after, board.grouped)
-                if not first then return end
-            elseif board.grouped and target then
-                local section
-                for _, row in ipairs(panels[source.side].rows) do
-                    if row.id == source.id then section = row.block.sectionKey; break end
-                end
-                if section ~= target.block.sectionKey then
-                    local groupFirst, groupLast
-                    for idx, row in ipairs(rows) do
-                        if row.block.sectionKey == section then groupFirst, groupLast = groupFirst or idx, idx end
-                    end
-                    if groupFirst then
-                        index, after = index < groupFirst and groupFirst or groupLast, index >= groupFirst
-                    else
-                        -- An incoming category may be inserted only at another category's edge.
-                        local step = after and 1 or -1
-                        while rows[index + step] and rows[index + step].block.sectionKey == target.block.sectionKey do
-                            index = index + step
-                        end
-                    end
-                    target = rows[index]
+            local side, target, after = slotAt(x, y, source.id, source.selected, source.side)
+            if not side then return end
+            if source.lastSide ~= side or source.target ~= target or source.after ~= after then
+                source.lastSide, source.target, source.after = side, target, after
+                local incoming = side ~= source.side and panels[source.side].rows or nil
+                source.plan = model.MoveRow(nil, panels[side].rows, source.id, target, after,
+                    board.grouped, source.selected, incoming)
+                if not source.plan and not incoming then
+                    -- Keep a no-op drop snapped to its original place instead
+                    -- of implying a partial move between adjacent rows.
+                    local slots = {}
+                    for i, row in ipairs(panels[side].rows) do slots[row.id] = i end
+                    source.plan = { slots = slots, moved = source.selected or { [source.id] = true } }
                 end
             end
-            local boundary = target and (index - (after and 0 or 1)) or 0
-            return targetSide, target, after, boundary, first, last
+            if source.plan then return side, target, after, source.plan end
         end
-        local function previewDrop(targetSide, boundary, first, last)
+        local function previewDrop(targetSide, plan)
             local source = gesture
-            if source.targetSide == targetSide and source.boundary == boundary
-                and source.first == first and source.last == last then return end
-            source.targetSide, source.boundary, source.first, source.last = targetSide, boundary, first, last
+            if source.preview == plan and source.drawn then return end
+            source.preview, source.drawn = plan, true
+            for _, ghost in ipairs(ghosts) do ghost:Hide() end
+            source.ghostCount = 0
+            marker:Hide()
             local target = targetSide and panels[targetSide]
-            local gap = 0
+            -- A Split transfer can lengthen the target beyond the current
+            -- board. Window the preview around the landing slots without
+            -- resizing the scroll child or drawing over the controls below.
+            local capacity, skipTop = 0, 0
             if target then
-                gap = first and (last - first + 1) * target.pitch
-                    or math.min(target.pitch, math.max(6, board:GetHeight() - top - #target.rows * target.pitch))
+                capacity = math.floor((board:GetHeight() - top - rowHeight) / target.pitch) + 1
+                local first, last
+                for id in pairs(plan.moved) do
+                    local slot = plan.slots[id]
+                    first, last = math.min(first or slot, slot), math.max(last or slot, slot)
+                end
+                skipTop = math.min(first - 1, math.max(0, last - capacity))
+                if last - skipTop > capacity then showMarker(target, board:GetHeight() - 3) end
             end
+            local removed = plan and plan.moved or source.selected or { [source.id] = true }
             for side, panel in ipairs(panels) do
+                local skip = 0
                 for index, item in ipairs(panel.rows) do
-                    local removed = side == source.side
-                        and ((first and index >= first and index <= last) or item.id == source.id)
-                    local shift = 0
-                    if targetSide then
-                        if side == source.side and first and index > last then shift = -gap end
-                        if side == targetSide and index > boundary then shift = shift + gap end
+                    local row = panel.pool[index]
+                    if side == source.side and removed[item.id] then
+                        skip = skip + 1
+                        previewRow(panel, row, 0, target and 0 or 0.32)
+                        source.ghostCount = source.ghostCount + 1
+                        local ghost = createGhost(source.ghostCount, row)
+                        ghost.offset = (index - source.index) * panel.pitch
+                        if target then
+                            ghost.slot = top + (plan.slots[item.id] - 1 - skipTop) * target.pitch
+                        else
+                            ghost.slot = nil
+                        end
+                    else
+                        local shift, alpha = 0, 1
+                        if target and side == source.side then shift = -skip * panel.pitch end
+                        if side == targetSide then
+                            local slot = plan.slots[item.id] - skipTop
+                            if slot < 1 or slot > capacity then alpha = 0
+                            else shift = (slot - index) * panel.pitch end
+                        end
+                        previewRow(panel, row, shift, alpha)
                     end
-                    previewRow(panel, panel.pool[index], shift, removed and (targetSide and 0 or 0.32) or 1)
                 end
             end
-            source.slotY = target and (top + boundary * target.pitch - (last and last <= boundary and gap or 0))
-            source.slotHeight = gap
         end
         local function drawDrop(_, elapsed)
             if not writable() or not gesture or gesture.row.rowID ~= gesture.id then clearDrag(); return end
             local x, y = point(elapsed, board)
-            local targetSide, _, _, boundary, first, last = destination(x, y)
-            previewDrop(targetSide, boundary, first, last)
-            local slot
-            if targetSide then slot = panels[targetSide] end
-            local fullSlot = (gesture.slotHeight or 0) >= rowHeight
-            if x then
-                rowGhost:ClearAllPoints()
-                local source = panels[gesture.side]
-                local left = source.x + (board.split and x - gesture.x or 0)
-                left = math.max(0, math.min(board:GetWidth() - source.width, left))
-                local ghostWidth = source.width
-                if slot and fullSlot then left, ghostWidth = slot.x, slot.width end
-                local yOffset = fullSlot and -gesture.slotY or gesture.grabY - y
-                rowGhost:SetPoint("TOPLEFT", board, "TOPLEFT", left, yOffset)
-                rowGhost.background:SetWidth(ghostWidth)
-                rowGhost.background:SetColorTexture(0.13, 0.26, 0.39, fullSlot and 0.97 or 0.64)
-                if not rowGhost:IsShown() then
-                    rowGhost:Show()
-                    rowGhost:EnableMouse(false)
+            local targetSide, _, _, plan = destination(x, y)
+            previewDrop(targetSide, plan)
+            local source, slot = panels[gesture.side], panels[targetSide]
+            for i = 1, gesture.ghostCount do
+                local ghost = ghosts[i]
+                if x and (not ghost.slot or ghost.slot + rowHeight <= board:GetHeight()) then
+                    local left = source.x + (board.split and x - gesture.x or 0)
+                    left = math.max(0, math.min(board:GetWidth() - source.width, left))
+                    local aligned = slot and ghost.slot + rowHeight <= board:GetHeight()
+                    local offset = ghost.slot or (y - gesture.grabY + ghost.offset)
+                    ghost:ClearAllPoints()
+                    ghost:SetPoint("TOPLEFT", board, "TOPLEFT", slot and slot.x or left, -offset)
+                    ghost.background:SetWidth(slot and slot.width or source.width)
+                    ghost.background:SetColorTexture(0.13, 0.26, 0.39, aligned and 0.97 or 0.64)
+                    if aligned then ghost.edge:Show() else ghost.edge:Hide() end
+                    ghost:Show()
+                    ghost:EnableMouse(false)
+                else
+                    ghost:Hide()
                 end
-            else
-                rowGhost:Hide()
             end
-            if fullSlot then rowGhost.edge:Show() else rowGhost.edge:Hide() end
-            if not slot then marker:Hide(); return end
-            marker:ClearAllPoints()
-            marker:SetPoint("TOPLEFT", board, "TOPLEFT", slot.x, -gesture.slotY - 1)
-            marker:SetWidth(slot.width)
-            if fullSlot then marker:Hide() else marker:Show() end
         end
 
         local function text(parent, justify)
@@ -198,11 +671,11 @@ function addon.InstallLayoutEditor(runtime)
             addon.settingsDesign.ApplyTextRole(label, "body")
             return label
         end
-        local function beginRow(row, side, x, y)
-            closeName()
-            lastClick = nil
+        createGhost = function(index, row)
+            local rowGhost = ghosts[index]
             if not rowGhost then
-                rowGhost = CreateFrame("Frame", "StatsProLayoutRowGhost", board)
+                rowGhost = CreateFrame("Frame", index == 1 and "StatsProLayoutRowGhost" or nil, board)
+                ghosts[index] = rowGhost
                 -- The regions can extend outside this tiny frame without creating a row-sized hit target.
                 rowGhost:SetSize(1, 1)
                 rowGhost:SetFrameLevel(board:GetFrameLevel() + 5)
@@ -215,8 +688,6 @@ function addon.InstallLayoutEditor(runtime)
                 rowGhost.edge:SetColorTexture(0.61, 0.84, 1, 1)
                 rowGhost.labels = { l = text(rowGhost, "LEFT"), r = text(rowGhost, "LEFT"), v = text(rowGhost, "LEFT") }
             end
-            gesture = { side = side, id = row.rowID, row = row, x = x,
-                grabY = math.max(0, math.min(rowHeight, y - row.boardTop)) }
             rowGhost.background:SetSize(row:GetWidth(), rowHeight)
             for key, label in pairs(rowGhost.labels) do
                 local handle = row.handles[key]
@@ -231,16 +702,22 @@ function addon.InstallLayoutEditor(runtime)
                     label:Hide()
                 end
             end
-            row:SetAlpha(0.32)
-            rowGhost:Show()
-            rowGhost:EnableMouse(false)
+            return rowGhost
+        end
+        local function beginRow(row, side, x, y)
+            closeName()
+            lastClick = nil
+            local selected = panels[side].selected
+            gesture = { side = side, id = row.rowID, row = row, x = x, index = row.index,
+                selected = selected and selected[row.rowID] and selected or nil,
+                grabY = math.max(0, math.min(rowHeight, y - row.boardTop)) }
         end
         local function finishRow()
             local source = gesture
             local targetSide, target, after = destination(point(nil, board))
             clearDrag()
             if source and targetSide and writable() then
-                actions.move(source.side, targetSide, source.id, target and target.id, after)
+                actions.move(source.side, targetSide, source.id, target, after, source.selected)
             end
         end
         local function editName(row)
@@ -251,7 +728,7 @@ function addon.InstallLayoutEditor(runtime)
                 if input.SetAutoFocus then input:SetAutoFocus(false) end
                 input:EnableMouse(true)
                 if input.SetTextInsets then input:SetTextInsets(7, 7, 0, 0) end
-                RegisterConfigFont(input, 11, nil, "transferInput")
+                RegisterConfigFont(input, 11, nil, "statName", true)
                 wheel(input)
                 addon.settingsDesign.CreateTextureSurface(input, "raised"):SetAllPoints(input)
                 input:SetScript("OnEscapePressed", closeName)
@@ -286,7 +763,10 @@ function addon.InstallLayoutEditor(runtime)
             handle:SetHighlightTexture("Interface\\Buttons\\WHITE8X8")
             handle:GetHighlightTexture():SetVertexColor(0.25, 0.46, 0.65, 0.24)
             local function click()
-                if not writable() or not row.rowID or not actions.select(side, row.rowID, key) then return end
+                if not writable() or not row.rowID or not actions.select(side, row.rowID, key) then
+                    lastClick = nil
+                    return
+                end
                 if key ~= "l" then lastClick = nil; return end
                 local now = GetTime()
                 if lastClick and lastClick.handle == handle and lastClick.id == row.rowID
@@ -305,12 +785,12 @@ function addon.InstallLayoutEditor(runtime)
                 end
             end)
             local function begin()
-                if not writable() or not handle.box or not pressed or not pressed[3] or pressed[1] ~= handle
+                if not writable() or (not handle.box and key ~= "l") or not pressed or not pressed[3] or pressed[1] ~= handle
                     or pressed[2] ~= row.rowID then return end
                 closeName()
                 lastClick = nil
                 movingCell = { handle = handle, id = row.rowID, x = pressed[3], y = pressed[4],
-                    offset = handle.box.dx or 0 }
+                    offset = handle.box and handle.box.dx or 0 }
                 pressed = nil
             end
             local function update(_, elapsed)
@@ -327,23 +807,36 @@ function addon.InstallLayoutEditor(runtime)
                 if x then
                     local horizontal, vertical = x - moved.x, y - moved.y
                     if moved.reorder == nil and exceedsDragThreshold(horizontal, vertical) then
-                        moved.reorder = key == "l" or math.abs(vertical) > math.abs(horizontal)
+                        moved.reorder = board.flow or key == "l" or math.abs(vertical) > math.abs(horizontal)
                     end
                     if moved.reorder then
                         beginRow(row, side, moved.x, moved.y)
-                    else
-                        placeText(handle, horizontal, vertical)
                     end
                 end
                 if gesture then drawDrop(); return end
-                moved.target = nil
-                if not x or x < panel.x or x > panel.x + panel.width or y < top then return end
-                local target = math.floor((y - top) / panel.pitch) + 1
-                if not panel.rows[target] then return end
+                local target = x and x >= panel.x and x <= panel.x + panel.width and math.floor((y - top) / panel.pitch) + 1
+                if moved.reorder == nil or not panel.rows[target] then
+                    moved.target, moved.snap = nil, nil
+                    placeText(handle, 0, 0)
+                    return
+                end
                 local step = model.cellColumnStep
                 local dx = math.floor((movingCell.offset + (x - movingCell.x) / panel.fit) / step + 0.5) * step
-                if math.abs(dx) > model.maxColumnOffset then return end
-                moved.dx, moved.target = dx, panel.rows[target].id
+                dx = math.max(-model.maxColumnOffset, math.min(model.maxColumnOffset, dx))
+                local destinationID = panel.rows[target].id
+                if moved.snap == dx and moved.destination == destinationID and moved.origin == handle.box then return end
+                moved.snap, moved.destination, moved.origin = dx, destinationID, handle.box
+                local applied, geometry, placed = actions.moveCell(side, moved.id, key, dx, destinationID, panel)
+                moved.dx, moved.target = applied, applied and destinationID or nil
+                if applied then
+                    local fit, origin = projection(panel, geometry)
+                    local nextX = origin + (placed.x + placed.hitOffset) * fit
+                    local widthChange = math.max(1, placed.hitWidth * fit) - handle:GetWidth()
+                    nextX = nextX + model.AlignOffset(placed.spec.align, widthChange)
+                    placeText(handle, nextX - handle.cellX, top + (target - 1) * panel.pitch - handle.cellY)
+                else
+                    placeText(handle, 0, 0)
+                end
             end
             handle:SetScript("OnMouseDown", function(_, button)
                 if button ~= "LeftButton" or not writable() or not row.rowID or movingCell or gesture then return end
@@ -380,6 +873,7 @@ function addon.InstallLayoutEditor(runtime)
 
         local function newRow(panel, side, index)
             local row = CreateFrame("Button", panel:GetName() .. "Row" .. index, panel)
+            row.index = index
             row:EnableMouse(true)
             row:SetSize(half, rowHeight)
             row:SetPoint("TOPLEFT", 0, -top - (index - 1) * rowHeight)
@@ -467,11 +961,11 @@ function addon.InstallLayoutEditor(runtime)
             panels[side] = panel
         end
 
-        function board.Refresh(mainRows, sideRows, mainLayout, sideLayout, split, grouped, selectedCell, activePanel)
+        function board.Refresh(mainRows, sideRows, mainLayout, sideLayout, split, grouped, selectedCell, activePanel, flow)
             local layouts = { mainLayout, sideLayout }
             top = split and 24 or 0
-            local changed = board.grouped ~= grouped or board.split ~= split
-            board.grouped, board.split = grouped, split
+            local changed = board.grouped ~= grouped or board.split ~= split or board.flow ~= flow
+            board.grouped, board.split, board.flow = grouped, split, flow
             local ratingPayloadIsValue = model.RatingPayloadColumn() == "v"
             local rowSets = { mainRows, sideRows }
             local height = top + rowHeight + 3
@@ -499,8 +993,10 @@ function addon.InstallLayoutEditor(runtime)
                     if not panel.rows[index] or panel.rows[index].id ~= row.id then changed = true; break end
                 end
                 panel.rows = rows
+                panel.selected = selectedCell and selectedCell.panel == side and selectedCell.ids or nil
                 local geometry, positions
                 if visible then geometry, positions = actions.measure(side, rows) end
+                panel.geometry, panel.positions = geometry, positions
                 local targetRows = {}
                 for index, item in ipairs(rows) do
                     local boxes = positions and positions[item.id]
@@ -544,7 +1040,7 @@ function addon.InstallLayoutEditor(runtime)
                     end
                     row.editName = item.customName or (not issecretvalue(label) and label
                         :gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub(":$", "") or L(model.ids[item.id]))
-                    if selectedCell and selectedCell.id == item.id then row.selection:Show() else row.selection:Hide() end
+                    if panel.selected and panel.selected[item.id] then row.selection:Show() else row.selection:Hide() end
                     row:Show()
                 end
                 local hideLabels = NormalizeLabelStyle(cached.labelStyle) == "hidden"
@@ -554,10 +1050,9 @@ function addon.InstallLayoutEditor(runtime)
                 if panel:GetWidth() ~= panelWidth then panel:SetWidth(panelWidth) end
                 panel.empty:SetWidth(panelWidth - 10)
                 local left = hideLabels and math.floor(panelWidth * 0.37) or 11
-                local naturalWidth = geometry and geometry.width or 0
-                local reserve = 8
-                panel.fit = math.min(1, (panelWidth - left - 5 - reserve) / math.max(1, naturalWidth))
-                local offset = left + reserve - math.min(reserve, (geometry and geometry.leftPad or 0) * panel.fit)
+                panel.left = left
+                local offset
+                panel.fit, offset = projection(panel, geometry)
                 panel.columnCenters = {}
                 for index, spec in ipairs(geometry and geometry.columns or {}) do
                     if spec.width > 0 then
@@ -615,12 +1110,28 @@ function addon.InstallLayoutEditor(runtime)
         editor:SetPoint("TOPLEFT", cursor.padX, cursor.y)
         local buttons, sliders, measurements, visibleRows = {}, {}, {}, {}
         local routing, committed, history = {}, {}, {}
+        local original = { Get = function(_, key) return committed[key] end }
         local layouts = { model.Default(), model.Default() }
         local owner, activation, baseline, keepSide
-        local blocks, selectedCell, spacingGesture
+        local blocks, selectedCell, spacingGesture, scaleGesture
         local activePanel = 1
         local route, outer = context.layoutDraft, context.scrollFrame
+        local includeHidden = false
         local board, refresh
+        local known = {}
+        for _, key in ipairs(model.routingKeys) do known[key] = true end
+        local categories = {
+            showItemLevel = "splitItemLevel", showDurability = "splitDurability", showRepairCost = "splitRepairCost",
+        }
+        for id, section in pairs(model.sectionsByID) do
+            categories[id] = categories[id] or (section == "Utility" and "splitTertiary" or "split" .. section)
+        end
+        local members = {}
+        for _, id in ipairs(model.catalogIDs) do
+            local key = categories[id]
+            members[key] = members[key] or {}
+            members[key][#members[key] + 1] = id
+        end
 
         local function caption(role, x, y, span, parent)
             local text = parent:CreateFontString(nil, "OVERLAY")
@@ -674,10 +1185,10 @@ function addon.InstallLayoutEditor(runtime)
             end
         end
 
-        local function finishSpacing()
-            if not spacingGesture then return end
-            remember(spacingGesture.before)
-            spacingGesture = nil
+        local function finishSlider()
+            if spacingGesture then remember(spacingGesture.before) end
+            if scaleGesture then remember(scaleGesture) end
+            spacingGesture, scaleGesture = nil, nil
         end
 
         local function writable()
@@ -693,19 +1204,31 @@ function addon.InstallLayoutEditor(runtime)
             local fingerprint = independent and model.EncodePanels(main, side, true) or model.Encode(main)
             local changed = not rawequal(current, owner) or count ~= activation or fingerprint ~= baseline
             if not changed then
+                -- Stats and Appearance can update the same profile while the
+                -- editor is hidden. Rebase untouched fields, including Undo.
                 for _, key in ipairs(model.routingKeys) do
-                    if committed[key] ~= cached[key] then changed = true; break end
+                    local old = committed[key]
+                    if old ~= cached[key] then
+                        committed[key] = cached[key]
+                        if routing[key] == old then routing[key] = cached[key] end
+                        for _, entry in ipairs(history) do
+                            if entry.routing[key] == old then entry.routing[key] = cached[key] end
+                        end
+                        blocks = nil
+                    end
                 end
+                return false
             end
-            if not changed then return false end
             owner, activation, baseline = current, count, fingerprint
             layouts[1], layouts[2], keepSide = main, side, independent == true
             for _, key in ipairs(model.routingKeys) do committed[key] = cached[key] end
             restoreRouting(committed)
-            activePanel, selectedCell = 1, nil
-            spacingGesture = nil
+            activePanel, selectedCell, blocks = 1, nil, nil
+            includeHidden = false
+            spacingGesture, scaleGesture = nil, nil
             wipe(history)
             if board then board.CancelDrag() end
+            if route.cancelCatalogDrag then route.cancelCatalogDrag() end
             return true
         end
 
@@ -714,33 +1237,82 @@ function addon.InstallLayoutEditor(runtime)
             return GetDB(key)
         end
 
-        function route:Set(key, value)
-            if not writable() or board.IsDragging() then return end
-            if syncOwner() then refresh(); return end
-            if not addon.dbRuntime.GetWritableSettings(false, key) or routing[key] == value then return end
-            finishSpacing()
-            local before = snapshot()
+        function route:IsDirty()
+            return owner ~= nil and (encode() ~= baseline or routingChanged())
+        end
+        function route:IncludeHidden() return includeHidden end
+        function route:SetIncludeHidden(value)
+            if not addon.dbRuntime.IsCleanType(value, "boolean") or not editor:IsVisible() or board.IsDragging() then
+                return false
+            end
+            if syncOwner() then refresh(); return false end
+            includeHidden = value
+            refresh()
+            return true
+        end
+        function route:CustomName(id)
+            return layouts[1].names and layouts[1].names[id]
+        end
+        function route:Rule(id)
+            return layouts[1].rules and layouts[1].rules[id]
+        end
+        function route:Selected()
+            if selectedCell then return selectedCell.id, selectedCell.panel end
+        end
+        function route:SelectedIDs()
+            local ids = {}
+            if selectedCell then
+                for _, row in ipairs(visibleRows[selectedCell.panel] or {}) do
+                    if selectedCell.ids[row.id] then ids[#ids + 1] = row.id end
+                end
+            end
+            return ids
+        end
+        function route:HideSelection()
+            local disabled = {}
+            for _, id in ipairs(self:SelectedIDs()) do disabled[id] = false end
+            if not next(disabled) then return false end
+            return self:SetMany(disabled)
+        end
+        function route:FlowRows()
+            return visibleRows[1] or {}, layouts[1], routing
+        end
+        function route:AssignedSide(id)
+            for side, layout in ipairs(layouts) do
+                if layout.assigned and layout.assigned[id] then return side == 2 end
+            end
+            return routing[categories[id]] == true
+        end
+        function route:CategoryState(key)
+            local side
+            for _, id in ipairs(members[key] or {}) do
+                if self:Get(id) == true then
+                    local current = self:AssignedSide(id)
+                    if side ~= nil and side ~= current then return "mixed" end
+                    side = current
+                end
+            end
+            if side ~= nil then return side end
+            return self:Get(key)
+        end
+        local function setValue(key, value)
             if key == "displayMode" and routing.displayMode == "split" then
-                keepSide = keepSide or model.Encode(layouts[1]) ~= model.Encode(layouts[2])
+                keepSide = keepSide or model.PanelsDiffer(layouts[1], layouts[2])
             end
             routing[key] = value
             if key == "displayMode" then
-                if value == "split" and not keepSide then layouts[2] = model.Decode(model.Encode(layouts[1])) end
+                if value == "split" and not keepSide then
+                    local _, side = model.DecodePanels(model.Encode(layouts[1]))
+                    layouts[2] = side
+                end
                 activePanel, selectedCell = 1, nil
-            elseif key ~= "splitSectionHeaders" then
-                local gear = { showItemLevel = "splitItemLevel", showDurability = "splitDurability",
-                    showRepairCost = "splitRepairCost" }
+            elseif key:match("^split") and key ~= "splitSectionHeaders" then
                 for _, layout in ipairs(layouts) do
                     for id in pairs(layout.assigned or {}) do
-                        local section = model.sectionsByID[id]
-                        local category = gear[id] or ((section == "Utility" or section == "Tertiary")
-                            and "splitTertiary" or "split" .. section)
-                        if category == key then layout.assigned[id] = nil end
+                        if categories[id] == key then layout.assigned[id] = nil end
                     end
                 end
             end
-            remember(before)
-            refresh()
         end
 
         local function wheel(frame)
@@ -802,14 +1374,19 @@ function addon.InstallLayoutEditor(runtime)
             preview.backgroundTexture:SetColorTexture(0, 0, 0, cached.panelBackgroundAlpha or 0)
         end
 
-        local function measure(panel, rows)
+        local function measure(panel, rows, previewLayout)
             local surface = measurements[panel]
             if not surface then
                 surface = model.NewGridMeasurement(editor, "StatsProLayoutMeasure" .. panel)
                 measurements[panel] = surface
             end
             styleMeasurement(surface, panel == 2 and defensivePanel or mainPanel)
-            surface.previewLayout = layouts[panel]
+            local layout = previewLayout or layouts[panel]
+            if model.IsFlow(routing.displayMode) and next(layout.cells) then
+                layout = addon.profileRuntime.ShallowCopy(layout)
+                layout.cells = {}
+            end
+            surface.previewLayout = layout
             surface.editGeometry, surface.editPositions = nil, nil
             local labelStyle = NormalizeLabelStyle(cached.labelStyle)
             local sectionStyle = model.ShowSections(routing.displayMode, routing, labelStyle) and labelStyle or nil
@@ -823,14 +1400,73 @@ function addon.InstallLayoutEditor(runtime)
 
         local function beginEdit()
             if syncOwner() then refresh(); return false end
-            finishSpacing()
+            finishSlider()
             return writable()
+        end
+
+        local function setSelection(panel, id, key, ids, anchor)
+            activePanel = panel
+            selectedCell = { panel = panel, id = id, key = key, ids = ids or { [id] = true }, anchor = anchor or id }
+        end
+
+        local function held(fn)
+            if not fn then return false end
+            local down = fn()
+            return not issecretvalue(down) and down == true
         end
 
         local function selectCell(panel, id, key)
             if not beginEdit() then return false end
-            activePanel = panel
-            selectedCell = { panel = panel, id = id, key = key }
+            local shift, control = held(IsShiftKeyDown), held(IsControlKeyDown)
+            local previous = selectedCell and selectedCell.panel == panel and selectedCell
+            if shift and previous then
+                local ids, start, stop = {}, nil, nil
+                for i, row in ipairs(visibleRows[panel]) do
+                    if row.id == previous.anchor then start = i end
+                    if row.id == id then stop = i end
+                end
+                if not start or not stop then return false end
+                for i = math.min(start, stop), math.max(start, stop) do ids[visibleRows[panel][i].id] = true end
+                setSelection(panel, id, key, ids, previous.anchor)
+            elseif control and previous then
+                local ids = previous.ids
+                if ids[id] then
+                    ids[id] = nil
+                    selectedCell = nil
+                    for _, row in ipairs(visibleRows[panel]) do
+                        if ids[row.id] then setSelection(panel, row.id, key, ids); break end
+                    end
+                else
+                    ids[id] = true
+                    setSelection(panel, id, key, ids)
+                end
+            else
+                setSelection(panel, id, key)
+            end
+            refresh()
+            return not shift and not control
+        end
+
+        function route:CatalogTarget(elapsed, id)
+            if not writable() or board.IsDragging() then
+                board.ClearCatalogTarget()
+                if route.cancelCatalogDrag then route.cancelCatalogDrag() end
+                return
+            end
+            return board.CatalogTarget(elapsed, id)
+        end
+        function route:ClearCatalogTarget() board.ClearCatalogTarget() end
+
+        function route:SetRule(id, value)
+            if not addon.dbRuntime.IsCleanType(id, "string") or not model.ids[id] or issecretvalue(value)
+                or (value ~= nil and (type(value) ~= "string" or not model.ValidRule(value, id))) then return false end
+            if board.IsDragging() or not beginEdit() or not addon.dbRuntime.GetWritableSettings(false, "hudLayout") then return false end
+            if self:Rule(id) == value then return true end
+            local before, main = snapshot(), layouts[1]
+            main.rules = main.rules or {}
+            main.rules[id] = value
+            if not model.DecodePanels(encode()) then restoreLayout(before.layout); return false end
+            remember(before)
             refresh()
             return true
         end
@@ -860,43 +1496,126 @@ function addon.InstallLayoutEditor(runtime)
             return true
         end
 
-        local function moveRow(sourcePanel, targetPanel, id, targetID, after)
-            if not beginEdit() then return end
-            local source, target = layouts[sourcePanel], layouts[targetPanel]
-            local sourceRows, grouped = visibleRows[sourcePanel], model.GroupsRows(routing.displayMode, routing)
-            local before = snapshot()
-            if sourcePanel == targetPanel then
-                if not targetID or not model.MoveRow(source, sourceRows, id, targetID, after, grouped) then return end
-            else
-                local moved
-                for _, row in ipairs(sourceRows) do if row.id == id then moved = row; break end end
-                if not moved or routing.displayMode ~= "split" then return end
-                local targetRows = model.CollectRows(blocks, "split", routing, targetPanel == 2, target, source)
-                if targetID then
-                    local index = targetRows[#targetRows].id == targetID and after and 1 or #targetRows + 1
-                    table.insert(targetRows, index, moved)
-                    if not model.MoveRow(target, targetRows, id, targetID, after, false) then return end
-                else
-                    local present = false
-                    for _, other in ipairs(target.order) do if other == id then present = true; break end end
-                    if not present then target.order[#target.order + 1] = id end
-                end
-                if source.assigned then source.assigned[id] = nil end
-                if (routing[moved.block.splitKey] == true) ~= (targetPanel == 2) then
-                    target.assigned = target.assigned or {}
-                    target.assigned[id] = true
-                end
+        local function assignSide(id, side)
+            for _, layout in ipairs(layouts) do
+                if layout.assigned then layout.assigned[id] = nil end
             end
-            activePanel = targetPanel
-            if selectedCell then selectedCell.panel = targetPanel end
+            if (routing[categories[id]] == true) ~= (side == 2) then
+                local target = layouts[side]
+                target.assigned = target.assigned or {}
+                target.assigned[id] = true
+            end
+        end
+
+        local function moveRow(sourcePanel, targetPanel, id, targetID, after, selected)
+            if not beginEdit() then return end
+            local grouped = model.GroupsRows(routing.displayMode, routing)
+            local before = snapshot()
+            local incoming = sourcePanel ~= targetPanel and visibleRows[sourcePanel] or nil
+            if incoming and routing.displayMode ~= "split" then return end
+            local plan = model.MoveRow(layouts[targetPanel], visibleRows[targetPanel], id, targetID,
+                after, grouped, selected, incoming)
+            if not plan then return end
+            if incoming then
+                for moved in pairs(plan.moved) do assignSide(moved, targetPanel) end
+            end
+            if not model.DecodePanels(encode()) then restoreLayout(before.layout); refresh(); return end
+            setSelection(targetPanel, id, "l", selected)
             remember(before)
             refresh()
         end
 
-        local function moveCell(panel, id, key, dx, destination)
-            if not beginEdit() then return false end
+        local function editSettings(settings, id, panel, targetID, after)
+            if not addon.dbRuntime.IsCleanTable(settings) or board.IsDragging() or not beginEdit() then return false end
+            if not rawequal(addon.dbRuntime.GetWritableSettings(false, "hudLayout"), owner) then return false end
+            for key, value in pairs(settings) do
+                if not addon.dbRuntime.IsCleanType(key, "string") or not known[key] or issecretvalue(value)
+                    or type(value) ~= type(committed[key])
+                    or (key == "displayMode" and addon.NormalizeDisplayMode(value) ~= value)
+                    or (key == "labelStyle" and NormalizeLabelStyle(value) ~= value)
+                    or (type(value) == "number" and not SAFE_NUM.IsCleanFiniteNumber(value)) then return false end
+            end
+            if panel and (not layouts[panel] or (panel == 2 and routing.displayMode ~= "split")) then return false end
+            local before = snapshot()
+            for key, value in pairs(settings) do
+                if key == "scale" then value = runtime.NormalizeNumberSetting(key, value) end
+                if routing[key] ~= value or (key:match("^split") and key ~= "splitSectionHeaders") then
+                    setValue(key, value)
+                end
+            end
+            if id and panel then
+                if routing.displayMode == "split" then assignSide(id, panel) end
+                -- A hidden stat can be positioned without reading its value.
+                local incoming = { { id = id, block = { sectionKey = model.sectionsByID[id] } } }
+                model.MoveRow(layouts[panel], visibleRows[panel], id, targetID, after,
+                    model.GroupsRows(routing.displayMode, routing), nil, incoming)
+                setSelection(panel, id, "l")
+            end
+            if not model.DecodePanels(encode()) then
+                restoreLayout(before.layout)
+                restoreRouting(before.routing)
+                refresh()
+                return false
+            end
+            remember(before)
+            refresh()
+            return true
+        end
+
+        function route:Set(key, value)
+            if not addon.dbRuntime.IsCleanType(key, "string") or issecretvalue(value) or value == nil then return false end
+            if key == "scale" and scaleGesture then
+                if not writable() or board.IsDragging() or syncOwner() or not SAFE_NUM.IsCleanFiniteNumber(value) then return false end
+                routing.scale = runtime.NormalizeNumberSetting(key, value)
+                refresh()
+                return true
+            end
+            return editSettings({ [key] = value })
+        end
+        function route:BindScale(slider)
+            slider:HookScript("OnMouseDown", function()
+                if board.IsDragging() or not beginEdit() then return end
+                scaleGesture = snapshot()
+            end)
+            slider:HookScript("OnMouseUp", function()
+                if not scaleGesture then return end
+                if not syncOwner() then finishSlider() end
+                refresh()
+            end)
+        end
+        function route:SetMany(settings)
+            return editSettings(settings)
+        end
+        function route:InsertStat(id, settings, panel, targetID, after)
+            self:ClearCatalogTarget()
+            if not model.ids[id] then return false end
+            if targetID then
+                local found = false
+                for _, row in ipairs(visibleRows[panel] or {}) do
+                    if row.id == targetID then found = true; break end
+                end
+                if not found then return false end
+            end
+            local inserted = editSettings(settings, id, panel, targetID, after)
+            if inserted and panel and not selectedCell and not includeHidden then
+                -- A zero or unavailable stat may already be enabled. Reveal its
+                -- drop location without changing the saved Hide Zero setting.
+                includeHidden = true
+                setSelection(panel, id, "l")
+                refresh()
+            end
+            return inserted
+        end
+
+        local function moveCell(panel, id, key, dx, destination, preview)
+            if not preview and not beginEdit() then return false end
             local layout = layouts[panel]
-            local geometry, positions = measure(panel, visibleRows[panel])
+            local function measureDraft(candidate)
+                return WithDraft(routing, function() return measure(panel, visibleRows[panel], candidate) end)
+            end
+            local geometry, positions
+            if preview then geometry, positions = preview.geometry, preview.positions
+            else geometry, positions = measureDraft() end
             local origin = positions[id] and positions[id][key]
             local destinationBoxes = positions[destination]
             local target = destinationBoxes and (destinationBoxes.l or destinationBoxes.r or destinationBoxes.v)
@@ -928,21 +1647,20 @@ function addon.InstallLayoutEditor(runtime)
                 end
             end
             if not fits(dx) then return false end
-            local before = snapshot()
-            local offsets = layout.cells[id] or {}
-            local previous = offsets[key]
+            local copy = addon.profileRuntime.ShallowCopy
+            local candidate = copy(layout)
+            candidate.cells = copy(layout.cells)
+            local offsets = copy(layout.cells[id] or {})
             offsets[key] = (dx ~= 0 or dy ~= 0) and { x = dx, y = dy, grid = true } or nil
-            layout.cells[id] = next(offsets) and offsets or nil
-            local _, resolved = measure(panel, visibleRows[panel])
+            candidate.cells[id] = next(offsets) and offsets or nil
+            local nextGeometry, resolved = measureDraft(candidate)
             local placed = resolved[id] and resolved[id][key]
-            if not placed or (dx ~= 0 or dy ~= 0) and (placed.dx ~= dx or placed.gridRow ~= target.row)
-                or not model.DecodePanels(encode()) then
-                offsets[key] = previous
-                layout.cells[id] = next(offsets) and offsets or nil
-                refresh()
-                return false
-            end
-            activePanel, selectedCell = panel, { panel = panel, id = id, key = key }
+            if not placed or (dx ~= 0 or dy ~= 0) and (placed.dx ~= dx or placed.gridRow ~= target.row) then return false end
+            if preview then return dx, nextGeometry, placed end
+            local before = snapshot()
+            layouts[panel] = candidate
+            if not model.DecodePanels(encode()) then layouts[panel] = layout; return false end
+            setSelection(panel, id, key)
             remember(before)
             refresh()
             return true
@@ -966,6 +1684,9 @@ function addon.InstallLayoutEditor(runtime)
         end
 
         local function numericColumn()
+            if not addon.forever.enabled and routing.showRating ~= routing.showPercentage then
+                return routing.showRating and "r" or "v"
+            end
             if selectedCell and selectedCell.key == "r" then return "r" end
             if selectedCell and selectedCell.key == "v" then return "v" end
             return cached.showPercentage and "v" or model.RatingPayloadColumn()
@@ -1041,7 +1762,7 @@ function addon.InstallLayoutEditor(runtime)
             end)
             slider:SetScript("OnMouseUp", function()
                 if not spacingGesture or spacingGesture.key ~= key then return end
-                if not syncOwner() then finishSpacing() end
+                if not syncOwner() then finishSlider() end
                 refresh()
             end)
             slider:SetScript("OnValueChanged", function(_, value)
@@ -1088,6 +1809,7 @@ function addon.InstallLayoutEditor(runtime)
             local geometryChanged = encoded ~= baseline
             if (not geometryChanged and not routingChanged()) or not validated then return end
             local previous, oldBaseline = db.hudLayout, baseline
+            local colorChanged = routing.matchValueColorToStat ~= committed.matchValueColorToStat
             local previousRouting = {}
             local positionsBefore = addon.profileOps.CapturePositionFields(db)
             local mainOrigin = geometryChanged and mainPanel:CaptureLayoutOrigin()
@@ -1100,7 +1822,7 @@ function addon.InstallLayoutEditor(runtime)
             end
             baseline = encoded
             local applied, reanchored = pcall(function()
-                CacheSettings()
+                ApplyDraftSettings()
                 if not addon:RunUpdateStatsSafe() then return false end
                 mainPanel:PreserveLayoutOrigin(mainOrigin, db)
                 defensivePanel:PreserveLayoutOrigin(sideOrigin, db)
@@ -1113,17 +1835,22 @@ function addon.InstallLayoutEditor(runtime)
                 addon.profileOps.RestorePositionFields(db, positionsBefore)
                 if mainOrigin then pcall(mainPanel.LoadPosition, mainPanel) end
                 if sideOrigin then pcall(defensivePanel.LoadPosition, defensivePanel) end
-                if pcall(CacheSettings) then
+                if pcall(ApplyDraftSettings) then
                     for _, key in ipairs(model.routingKeys) do committed[key] = cached[key] end
-                    addon:RunUpdateStatsSafe()
+                    pcall(addon.RunUpdateStatsSafe, addon)
                     pcall(addon.panelEditRuntime.Refresh)
                 end
                 PrintMsg(L("Could not apply the HUD layout."))
             else
                 keepSide = independent
-                if not keepSide then layouts[2] = model.Decode(encoded) end
+                if not keepSide then
+                    local _, side = model.DecodePanels(encoded)
+                    layouts[2] = side
+                end
                 board.CancelDrag()
                 wipe(history)
+                if colorChanged then addon.appearancePresets.MarkCustom(db) end
+                addon.profileRuntime.RefreshConfigControls()
                 addon.hudPresets.RefreshUI()
             end
         end)
@@ -1132,6 +1859,33 @@ function addon.InstallLayoutEditor(runtime)
             if not beginEdit() then return end
             activePanel, selectedCell = panel, nil
             refresh()
+        end
+        -- Add editor-only placeholders after their siblings. Never change live
+        -- blocks, secret display text or last-clean hide-zero decisions.
+        local function withHidden(sample)
+            local extended, present = {}, {}
+            local dual = addon.forever.enabled and cached.showRating and cached.showPercentage
+                or routing.showRating and routing.showPercentage
+            for _, block in ipairs(sample) do
+                extended[#extended + 1] = block
+                for _, id in ipairs(block.layoutIDs or {}) do present[id] = true end
+                if model.HasCellText(block.repairStr) then present.showRepairCost = true end
+                for _, id in ipairs(members[block.splitKey] or {}) do
+                    if not present[id] and model.IsStatEnabled(route, id)
+                        and (includeHidden or not model.IsStatEnabled(original, id)) then
+                        local label, blank = "|cff94a8bc" .. L(model.ids[id]) .. ":|r", "|cff94a8bc—|r"
+                        local placeholder = { splitKey = block.splitKey, sectionKey = block.sectionKey, placeholder = true }
+                        if id == "showRepairCost" then
+                            placeholder.repairLabelStr, placeholder.repairStr = label, blank
+                        else
+                            placeholder.layoutIDs, placeholder.labels = { id }, { label }
+                            placeholder.ratings, placeholder.values = { dual and "" or blank }, { dual and blank or "" }
+                        end
+                        extended[#extended + 1] = placeholder
+                    end
+                end
+            end
+            return extended
         end
         board = model.BuildRowBoard(editor, width, wheel, point, writable, {
             move = moveRow, moveCell = moveCell, select = selectCell, rename = rename,
@@ -1142,18 +1896,32 @@ function addon.InstallLayoutEditor(runtime)
             syncOwner()
             if nextBlocks then blocks = nextBlocks end
             blocks = blocks or BuildRenderBlocks()
+            local sample = blocks
+            for _, key in ipairs(model.routingKeys) do
+                if routing[key] ~= committed[key] and (key:match("^show") or key == "matchValueColorToStat" or key == "labelStyle") then
+                    sample = BuildRenderBlocks(routing)
+                    break
+                end
+            end
+            if includeHidden or sample ~= blocks then sample = withHidden(sample) end
             local mode = routing.displayMode or "flat"
             local split = mode == "split"
             if not split then activePanel = 1 end
-            visibleRows[1] = model.CollectRows(blocks, mode, routing, false, layouts[1], layouts[2])
-            visibleRows[2] = split and model.CollectRows(blocks, mode, routing, true, layouts[2], layouts[1]) or {}
+            visibleRows[1] = model.CollectRows(sample, mode, routing, false, layouts[1], layouts[2])
+            visibleRows[2] = split and model.CollectRows(sample, mode, routing, true, layouts[2], layouts[1]) or {}
             if selectedCell then
-                local found
-                for _, row in ipairs(visibleRows[selectedCell.panel]) do if row.id == selectedCell.id then found = true; break end end
-                if not found then selectedCell = nil end
+                local remaining = {}
+                for _, row in ipairs(visibleRows[selectedCell.panel]) do
+                    if selectedCell.ids[row.id] then remaining[row.id] = true end
+                end
+                selectedCell.ids = remaining
+                if not remaining[selectedCell.anchor] then selectedCell.anchor = selectedCell.id end
+                if not remaining[selectedCell.id] then selectedCell = nil end
             end
-            local height = board.Refresh(visibleRows[1], visibleRows[2], layouts[1], layouts[2],
-                split, model.GroupsRows(mode, routing), selectedCell, activePanel)
+            local height = WithDraft(routing, function()
+                return board.Refresh(visibleRows[1], visibleRows[2], layouts[1], layouts[2],
+                    split, model.GroupsRows(mode, routing), selectedCell, activePanel, model.IsFlow(mode))
+            end)
             local editorHeight = 75 + height
             if editor:GetHeight() ~= editorHeight then editor:SetHeight(editorHeight) end
             local panelX, panelWidth, centers = board.AlignmentGeometry(activePanel)
@@ -1191,11 +1959,12 @@ function addon.InstallLayoutEditor(runtime)
         editor:SetScript("OnShow", function() refresh(BuildRenderBlocks()) end)
         editor:SetScript("OnHide", function()
             board.CancelDrag()
-            finishSpacing()
+            finishSlider()
             blocks = nil
         end)
         context.frame:HookScript("OnHide", function()
             owner, activation, baseline, selectedCell = nil, nil, nil, nil
+            includeHidden = false
         end)
         model.IsEditorVisible = function() return editor:IsVisible() end
         model.RefreshPreview = refresh
@@ -1203,5 +1972,543 @@ function addon.InstallLayoutEditor(runtime)
             if editor:IsVisible() then refresh(BuildRenderBlocks()) end
         end)
         return editor, -cursor.y
+    end
+end
+
+-- HUD presentation is independent of panel assignment and user row order.
+-- Keep it in this module so both clients share the same layout contract.
+function addon.InstallWorkspace(runtime)
+    local model, cached = addon.hudLayout, runtime.cached
+    local clean = addon.dbRuntime.IsCleanType
+
+    -- A restricted or unavailable context must never hide an otherwise valid row.
+    -- Evaluate once per refresh. The editor always keeps conditional rows editable.
+    function model.VisibleRows(rows, rules)
+        if not rules then return rows end
+        local combat = addon.profileRuntime.ReadCombatState()
+        local form, zone
+        if type(IsInInstance) == "function" then
+            local ok, _, kind = pcall(IsInInstance)
+            if ok and clean(kind, "string") then zone = kind end
+        end
+        local filtered = {}
+        for _, row in ipairs(rows) do
+            local rule = rules[row.id]
+            local keep = true
+            if rule == "combat" then keep = combat ~= false
+            elseif rule == "rest" then keep = combat ~= true
+            elseif rule == "dungeon" then keep = not zone or zone == "party"
+            elseif rule == "raid" then keep = not zone or zone == "raid"
+            elseif rule == "pvp" then keep = not zone or zone == "arena" or zone == "pvp"
+            elseif rule == "damaged" then
+                local worst = cached.durabilityLastCompleteWorst
+                keep = not cached.durabilityComplete or not clean(worst, "number") or worst < 100
+            elseif rule then
+                if form == nil then form = model.IsDruid() and addon.forever.ReadCompoundForm() or false end
+                keep = not form or rule == "form" .. form
+            end
+            if keep then filtered[#filtered + 1] = row end
+        end
+        return filtered
+    end
+
+    function model.IsFlow(mode)
+        return mode == "grid" or mode == "horizontal"
+    end
+
+    -- Three independent regions preserve live secret strings and the inline
+    -- rating separator. No part of a value is ever parsed to determine length.
+    local function prepare(panel, index, field, content, fallback, id)
+        local tile = panel.flowTiles[index]
+        if not tile then
+            tile = {}
+            panel.flowTiles[index] = tile
+        end
+        local fs = tile[field]
+        if not model.HasCellText(content) then
+            if fs then fs:Hide() end
+            return 0
+        end
+        if not fs then
+            fs = panel.frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            fs:SetWordWrap(false)
+            fs:SetJustifyV("TOP")
+            fs:SetJustifyH("LEFT")
+            fs:SetTextColor(1, 1, 1, 1)
+            tile[field] = fs
+        end
+        if panel.appliedFont and (fs.statsProPath ~= panel.appliedFont or fs.statsProSize ~= panel.appliedSize
+            or fs.statsProFlags ~= panel.appliedFontFlags) then
+            if addon.fontRuntime.setRegionFont(fs, panel.appliedFont, panel.appliedSize, panel.appliedFontFlags) then
+                fs.statsProPath, fs.statsProSize, fs.statsProFlags =
+                    panel.appliedFont, panel.appliedSize, panel.appliedFontFlags
+                fs.statsProMeasure = nil
+            end
+        end
+        fs:SetAlpha(cached.textAlpha or 1)
+        fs:SetText(content)
+        -- A visibility change can move a different stat into this pooled slot.
+        if fs.statsProID ~= id then
+            fs.statsProID, fs.statsProMeasure = id, nil
+        end
+        local w, saved = runtime.measure(fs, fs.statsProMeasure, "GetUnboundedStringWidth", fallback, true)
+        fs.statsProMeasure = saved
+        fs:Show()
+        return math.ceil(w)
+    end
+
+    local function hideUnused(panel, last)
+        for i = last + 1, #panel.flowTiles do
+            for _, fs in pairs(panel.flowTiles[i]) do fs:Hide() end
+        end
+    end
+
+    function model.ClearFlow(panel)
+        if not panel.flowBucket then return end
+        hideUnused(panel, 0)
+        panel.flowBucket = nil
+        panel.labelText:Show()
+        panel.ratingText:Show()
+        panel.valueText:Show()
+        panel.lastLineCount, panel.lastHasRepair = -1, nil
+        panel.lastFrameWidth, panel.lastFrameHeight, panel.lastColumnAlpha = nil, nil, nil
+    end
+
+    function model.RenderFlow(panel, bucket)
+        local layout = panel.previewLayout or cached.hudLayout
+        local grid = cached.displayMode == "grid"
+        local size = panel.appliedSize or cached.fontSize
+        local pitch = math.ceil(size * 1.22) + layout.rowGap
+        local gap = layout.columnGap
+        local gutter = math.max(10, gap + 6)
+        local available = (addon.panelEditRuntime.viewportWidth or 1100) / (panel.requestedScale or 1) - 24
+        if not grid and panel.previewWidth then available = math.min(available, panel.previewWidth) end
+        local ratingAsValue = model.RatingPayloadColumn() == "v"
+        local count = #bucket.labels
+        local repair = bucket.repairIndex
+        if not repair and bucket.repairStr ~= "" then count, repair = count + 1, count + 1 end
+        panel.flowTiles = panel.flowTiles or {}
+        panel.flowBucket = bucket
+        panel.lastLineH = pitch
+        if not panel:IsShown() then panel.frame:Show() end
+        for _, fs in ipairs(panel:FontRegions()) do fs:Hide() end
+        for _, fs in ipairs(panel.cellRegions or {}) do fs:Hide() end
+        panel:ApplySectionDividers()
+        local cells, maxLabel, maxRating, maxValue = {}, 0, 0, 0
+        for i = 1, count do
+            local label, rating, value = bucket.labels[i], bucket.ratings[i], bucket.values[i]
+            if i == repair then
+                label, rating, value = bucket.repairLabelStr, "", bucket.repairStr
+            elseif ratingAsValue and not model.HasCellText(value) then
+                rating, value = "", rating
+            end
+            local id = bucket.layoutIDs[i] or "showRepairCost"
+            if cached.labelStyle == "hidden" then label = "" end
+            local l = prepare(panel, i, "l", label, size * 12, id)
+            local r = prepare(panel, i, "r", rating, size * 6, id)
+            local v = prepare(panel, i, "v", value, size * 7, id)
+            cells[i] = { l = l, r = r, v = v, meta = bucket.targetRows[i] }
+            maxLabel, maxRating, maxValue = math.max(maxLabel, l), math.max(maxRating, r), math.max(maxValue, v)
+        end
+        hideUnused(panel, count)
+        local x, y, width = 0, 0, 0
+        for index, cell in ipairs(cells) do
+            local lw, rw, vw = cell.l, cell.r, cell.v
+            if grid then
+                lw, rw, vw = maxLabel, maxRating, maxValue
+            else
+                -- Keep a little room inside each horizontal item for the
+                -- alignment controls while preserving distinct value columns.
+                if lw > 0 then lw = lw + size end
+                if rw > 0 then rw = rw + size * 0.6 end
+                if vw > 0 then vw = vw + size * 0.6 end
+            end
+            local labelGap, separator = lw > 0 and gap or 0, rw > 0 and vw > 0 and 2 or 0
+            local span = lw + labelGap + rw + separator + vw
+            if x > 0 and ((grid and (index - 1) % 2 == 0) or x + span > available) then
+                x, y = 0, y + pitch
+            end
+            local function place(key, left, space)
+                if cell[key] == 0 then return end
+                local fs = panel.flowTiles[index][key]
+                local offset = model.AlignOffset(model.ColumnAlignment(layout, key), space - cell[key])
+                fs:ClearAllPoints()
+                fs:SetPoint("TOPLEFT", panel.frame, "TOPLEFT", x + left + offset, -y)
+            end
+            place("l", 0, lw)
+            place("r", lw + labelGap, rw)
+            place("v", lw + labelGap + rw + separator, vw)
+            cell.hitX, cell.y, cell.hitWidth = x, y, math.max(1, span)
+            cell.hitHeight = pitch - layout.rowGap
+            width = math.max(width, x + span)
+            x = x + span + gutter
+        end
+        local w, h = math.max(1, width), math.max(1, y + pitch - layout.rowGap)
+        if panel.lastFrameWidth ~= w or panel.lastFrameHeight ~= h then
+            panel.lastFrameWidth, panel.lastFrameHeight = nil, nil
+            panel.frame:SetSize(w, h)
+            panel.lastFrameWidth, panel.lastFrameHeight = w, h
+        end
+        panel:ApplyViewportFit()
+        panel:ApplyTooltipRows(nil, 0, cells)
+    end
+
+    -- The editing list remains in reading order. Show its projection inline
+    -- for modes that wrap, using the HUD renderer and the current font.
+    function model.FlowProjection(parent, route, width)
+        local preview, source
+        return function(mode, top)
+            local rows, layout, routing = route:FlowRows()
+            if not model.IsFlow(mode) or #rows == 0 then
+                if preview then preview.frame:Hide() end
+                return 0
+            end
+            if not preview then
+                source = runtime.panel
+                preview = model.NewGridMeasurement(parent, "StatsProLayoutProjection")
+                preview.backgroundTexture:SetColorTexture(0.06, 0.11, 0.16, 0.85)
+            end
+            preview.previewLayout = layout
+            preview.appliedFont, preview.appliedSize, preview.appliedFontFlags =
+                source.appliedFont, source.appliedSize, source.appliedFontFlags
+            preview.requestedScale = routing.scale
+            preview.previewWidth = (width - 16) / 0.85
+            local bucket = runtime.bucket()
+            model.WithDraft(routing, function()
+                model.BuildBucket(rows, nil, bucket)
+                model.RenderFlow(preview, bucket)
+            end)
+            local frame = preview.frame
+            local scale = math.min(1, (width - 16) / frame:GetWidth(), 130 / frame:GetHeight())
+            frame:SetScale(scale)
+            frame:ClearAllPoints()
+            frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 6 / scale, -top / scale)
+            -- Width changes during combat must not move the controls under the cursor.
+            return math.min(130, frame:GetHeight()) + 10
+        end
+    end
+end
+
+-- Direct controls for the same draft as the board. The catalogue is paged
+-- deliberately so the mouse wheel always belongs to the outer settings tab.
+function addon.InstallCatalogue(runtime)
+    local model, style, ui = addon.hudLayout, addon.settingsDesign, addon.settingsUI
+    local L = runtime.L
+    local strings = {
+        enUS = { "Horizontal", "Grid", "Add stats", "Always", "In combat", "Out of combat",
+            "Dungeon", "Raid", "Arena / BG", "Gear damaged", "Current form", "Show %", "Hide",
+            "Drag to move. Double-click to rename.", "Click to toggle or drag onto the panel.", "Form", "Select a stat", "Wrap to fit", "Two columns",
+            "Ctrl / Shift to select multiple rows.", "Account" },
+        ruRU = { "В строку", "Сетка", "Выбрать статы", "Всегда", "В бою", "Вне боя",
+            "Подземелье", "Рейд", "Арена / БГ", "Есть износ", "Текущая форма", "Показать %", "Скрыть",
+            "Тяни строку. Двойной клик меняет название.", "Нажми для переключения или перетащи на панель.", "Форма", "Выбери стат", "С переносом", "Две колонки",
+            "Ctrl / Shift для выбора нескольких строк.", "Аккаунт" },
+        deDE = { "Horizontal", "Raster", "Werte wählen", "Immer", "Im Kampf", "Außer Kampf", "Dungeon", "Schlachtzug", "Arena / SF", "Verschleiß", "Aktuelle Form", "% zeigen", "Ausblenden", "Ziehen zum Verschieben. Doppelklick zum Umbenennen.", "Klicken oder auf ein Panel ziehen.", "Form", "Wert wählen", "Mit Umbruch", "Zwei Spalten", "Strg / Umschalt für Mehrfachauswahl.", "Account" },
+        esES = { "Horizontal", "Cuadrícula", "Añadir", "Siempre", "En combate", "Fuera de combate", "Mazmorra", "Banda", "Arena / CdB", "Equipo dañado", "Forma actual", "Mostrar %", "Ocultar", "Arrastra para mover. Doble clic para renombrar.", "Haz clic o arrastra al panel.", "Forma", "Elige un atributo", "Con ajuste", "Dos columnas", "Ctrl / Mayús para seleccionar varias filas.", "Cuenta" },
+        frFR = { "Horizontal", "Grille", "Ajouter", "Toujours", "En combat", "Hors combat", "Donjon", "Raid", "Arène / JcJ", "Équipement usé", "Forme actuelle", "Afficher %", "Masquer", "Glissez pour déplacer. Double-clic pour renommer.", "Cliquez ou glissez vers le panneau.", "Forme", "Choisir une stat", "Retour à la ligne", "Deux colonnes", "Ctrl / Maj pour sélectionner plusieurs lignes.", "Compte" },
+        itIT = { "Orizzontale", "Griglia", "Aggiungi", "Sempre", "In combattimento", "Fuori combattimento", "Spedizione", "Incursione", "Arena / CdB", "Equip. usurato", "Forma attuale", "Mostra %", "Nascondi", "Trascina per spostare. Doppio clic per rinominare.", "Fai clic o trascina sul pannello.", "Forma", "Scegli statistica", "A capo", "Due colonne", "Ctrl / Maiusc per la selezione multipla.", "Account" },
+        ptBR = { "Horizontal", "Grade", "Adicionar", "Sempre", "Em combate", "Fora de combate", "Masmorra", "Raide", "Arena / CB", "Equip. danificado", "Forma atual", "Mostrar %", "Ocultar", "Arraste para mover. Clique duas vezes para renomear.", "Clique ou arraste até o painel.", "Forma", "Escolher atributo", "Ajustar linhas", "Duas colunas", "Ctrl / Shift para selecionar várias linhas.", "Conta" },
+        koKR = { "가로", "격자", "능력치 추가", "항상", "전투 중", "비전투 중", "던전", "공격대", "투기장 / 전장", "장비 손상", "현재 변신", "% 표시", "숨기기", "드래그하여 이동하고 더블 클릭하여 이름을 변경합니다.", "클릭하거나 패널로 드래그합니다.", "변신", "능력치 선택", "자동 줄 바꿈", "두 열", "Ctrl / Shift로 여러 행 선택", "계정" },
+        zhCN = { "横向", "网格", "添加属性", "总是", "战斗中", "非战斗", "地下城", "团队副本", "竞技场 / 战场", "装备受损", "当前形态", "显示 %", "隐藏", "拖动以移动，双击重命名。", "单击切换或拖到面板上。", "形态", "选择属性", "自动换行", "两列", "Ctrl / Shift 多选。", "账号" },
+        zhTW = { "橫向", "格線", "新增屬性", "永遠", "戰鬥中", "非戰鬥", "地城", "團隊副本", "競技場 / 戰場", "裝備受損", "目前形態", "顯示 %", "隱藏", "拖曳移動，按兩下重新命名。", "點擊切換或拖曳至面板。", "形態", "選擇屬性", "自動換行", "兩欄", "Ctrl / Shift 多選。", "帳號" },
+    }
+    strings.esMX = strings.esES
+    for locale, entries in pairs(strings) do
+        for index, key in ipairs(strings.enUS) do runtime.labels[locale][key] = entries[index] end
+    end
+
+    local masters = { Offensive = "showOffensive", Tertiary = "showTertiary",
+        Utility = "showTertiary", Defensive = "showDefensive" }
+    local function rated(id)
+        local group = model.sectionsByID[id]
+        return not addon.forever.enabled and (group == "Offensive" or group == "Tertiary")
+    end
+    local function enabled(route, id)
+        local master = masters[model.sectionsByID[id]]
+        return route:Get(id) and (not master or route:Get(master))
+            and (not rated(id) or route:Get("showRating") or route:Get("showPercentage"))
+    end
+    model.IsStatEnabled = enabled
+    local function toggle(route, id, panel, target, after)
+        if not panel and enabled(route, id) then return route:Set(id, false) end
+        local changes = { [id] = true }
+        local master = masters[model.sectionsByID[id]]
+        if master then changes[master] = true end
+        if rated(id) and not route:Get("showRating") and not route:Get("showPercentage") then
+            changes.showPercentage = true
+        end
+        return route:InsertStat(id, changes, panel, target, after)
+    end
+    local function button(parent, name, x, y, w, h, role)
+        local control = style.CreateShellButton(parent, "StatsProLayout" .. name, "field", role or "controlMetadata")
+        control:SetPoint("TOPLEFT", x, y)
+        control:SetSize(w, h)
+        return control
+    end
+    local function mark(buttonFrame, on)
+        buttonFrame.statsProButtonRole = on and "primary" or "field"
+        style.RefreshShellButton(buttonFrame)
+    end
+    local function statName(route, id)
+        local main = id == "showMainStat" and ui.StatSearchMain()
+        return route:CustomName(id) or L(main and main.label or model.ids[id])
+    end
+    local function buildList(parent, route, width)
+        local list = CreateFrame("Frame", "StatsProLayoutCatalog", parent)
+        list:SetSize(width, 112)
+        list:SetPoint("TOPLEFT", 0, -66)
+        list:Hide()
+        local search = CreateFrame("Frame", nil, list)
+        search:SetSize(width - 234, 24)
+        search:SetPoint("TOPLEFT")
+        style.CreateTextureSurface(search, "raised"):SetAllPoints(search)
+        local input = CreateFrame("EditBox", "StatsProLayoutFilter", search)
+        input:SetPoint("TOPLEFT", 9, -1)
+        input:SetPoint("BOTTOMRIGHT", -8, 1)
+        if input.SetAutoFocus then input:SetAutoFocus(false) end
+        if input.SetMaxLetters then input:SetMaxLetters(80) end
+        runtime.font(input, 11, nil, "statSearch", true)
+        input:SetText("")
+        local hint = search:CreateFontString(nil, "OVERLAY")
+        style.ApplyTextRole(hint, "controlMetadata")
+        hint:SetPoint("LEFT", 9, 0)
+        local hidden = button(list, "IncludeHidden", width - 228, 0, 105, 24)
+        hidden:SetText(L("Hidden"))
+        hidden:SetScript("OnClick", function()
+            route:SetIncludeHidden(not route:IncludeHidden())
+        end)
+        local prev = button(list, "Previous", width - 116, 0, 29, 24)
+        local nextPage = button(list, "Next", width - 29, 0, 29, 24)
+        prev:SetText("<")
+        nextPage:SetText(">")
+        local pageText = list:CreateFontString(nil, "OVERLAY")
+        style.ApplyTextRole(pageText, "metadata")
+        pageText:SetPoint("CENTER", list, "TOPRIGHT", -58, -12)
+        local empty = list:CreateFontString(nil, "OVERLAY")
+        style.ApplyTextRole(empty, "metadata")
+        empty:SetPoint("TOP", list, "TOP", 0, -45)
+        local page, tiles, matches = 1, {}, {}
+        local indexedLocale, indexedMain, terms = nil, nil, {}
+        local dragging
+        local function finish()
+            if dragging then
+                dragging:SetScript("OnUpdate", nil)
+                dragging:SetAlpha(1)
+                dragging = nil
+                route:ClearCatalogTarget()
+            end
+        end
+        route.cancelCatalogDrag = finish
+        local function refresh()
+            if not list:IsShown() or dragging then return end
+            hidden:SetText((route:IncludeHidden() and "– " or "+ ") .. L("Hidden"))
+            mark(hidden, route:IncludeHidden())
+            local raw = input:GetText()
+            if not addon.dbRuntime.IsCleanType(raw, "string") then return end
+            local query = ui.StatsSearchKey(raw)
+            hint:SetText(query == "" and not input:HasFocus() and L("Search stats") or "")
+            wipe(matches)
+            local main, locale = ui.StatSearchMain(), runtime.locale()
+            if indexedLocale ~= locale or indexedMain ~= main then
+                indexedLocale, indexedMain = locale, main
+                for _, id in ipairs(model.catalogIDs) do
+                    terms[id] = ui.StatSearchTerms(id, model.ids[id], locale, main) .. "\0" .. ui.StatsSearchKey(id:sub(5))
+                end
+            end
+            for _, id in ipairs(model.catalogIDs) do
+                local custom = route:CustomName(id)
+                local key = custom and terms[id] .. "\0" .. ui.StatsSearchKey(custom) or terms[id]
+                local hit = true
+                for word in query:gmatch("%S+") do
+                    if not key:find(word, 1, true) then hit = false; break end
+                end
+                if hit then matches[#matches + 1] = id end
+            end
+            local pages = math.max(1, math.ceil(#matches / #tiles))
+            page = math.max(1, math.min(page, pages))
+            empty:SetText(#matches == 0 and L("No matching stats") or "")
+            pageText:SetText(#matches == 0 and "–" or page .. " / " .. pages)
+            style.SetControlBlocked(prev, "dependency", page == 1)
+            style.SetControlBlocked(nextPage, "dependency", page == pages)
+            for index, tile in ipairs(tiles) do
+                local id = matches[(page - 1) * #tiles + index]
+                tile.id = id
+                if id then
+                    tile:Show()
+                    local on = enabled(route, id)
+                    tile:SetText((on and "|cff72cafc–|r  " or "+  ") .. statName(route, id))
+                    mark(tile, on)
+                else tile:Hide() end
+            end
+        end
+        for i = 1, 6 do
+            local half = math.floor((width + 6) / 2)
+            local tile = button(list, "Stat" .. i, (i - 1) % 2 * half, -28 - math.floor((i - 1) / 2) * 27, half - 6, 24)
+            tiles[i] = tile
+            tile:SetText("+")
+            style.RegisterMutationControl(tile)
+            tile.statsProText:SetJustifyH("LEFT")
+            tile:RegisterForDrag("LeftButton")
+            tile:SetScript("OnClick", function()
+                if not tile.dragged and tile.id then toggle(route, tile.id) end
+            end)
+            tile:HookScript("OnMouseDown", function() tile.dragged = nil end)
+            tile:SetScript("OnDragStart", function()
+                if not tile.id or dragging then return end
+                tile.dragged, dragging = tile.id, tile
+                tile:SetAlpha(0.55)
+                style.HideControlTooltip(tile)
+                tile:SetScript("OnUpdate", function(_, elapsed) route:CatalogTarget(elapsed, tile.dragged) end)
+            end)
+            tile:SetScript("OnDragStop", function()
+                if dragging ~= tile then return end
+                local panel, target, after = route:CatalogTarget(0, tile.dragged)
+                finish()
+                if panel then toggle(route, tile.dragged, panel, target, after) end
+            end)
+            style.AttachTooltip(tile, function()
+                if tile.id then return statName(route, tile.id), L("Click to toggle or drag onto the panel.") end
+            end)
+        end
+        input:SetScript("OnTextChanged", function() page = 1; refresh() end)
+        input:SetScript("OnEditFocusGained", refresh)
+        input:SetScript("OnEditFocusLost", refresh)
+        input:SetScript("OnEscapePressed", function() input:SetText(""); input:ClearFocus() end)
+        input:SetScript("OnEnterPressed", function()
+            if #matches == 1 then toggle(route, matches[1]) end
+            input:ClearFocus()
+        end)
+        list:SetScript("OnHide", function() finish(); input:ClearFocus() end)
+        prev:SetScript("OnClick", function() page = page - 1; refresh() end)
+        nextPage:SetScript("OnClick", function() page = page + 1; refresh() end)
+        return list, refresh
+    end
+
+    local options = {
+        { value = "always", label = "Always" }, { value = "combat", label = "In combat" },
+        { value = "rest", label = "Out of combat" }, { value = "dungeon", label = "Dungeon" },
+        { value = "raid", label = "Raid" }, { value = "pvp", label = "Arena / BG" },
+    }
+    function model.BuildCatalogue(setup, route, modes, resize)
+        local width, icons = setup:GetWidth(), {}
+        local function modeText(mode)
+            if mode == "split" then return L("Two panels") end
+            if mode == "sectioned" then return L("One panel, grouped") end
+            if mode == "horizontal" then return L("Wrap to fit") end
+            if mode == "grid" then return L("Two columns") end
+            return L("One panel")
+        end
+        for index, option in ipairs(modes) do
+            local icon = button(setup, "Mode" .. index, width - 146 + (index - 1) * 30, -3, 27, 24)
+            icons[option.value] = icon
+            ui.dropdownMenu.ShowLayoutIcon(icon, option.value, true)
+            icon:SetScript("OnClick", function() route:Set("displayMode", option.value) end)
+            style.RegisterMutationControl(icon)
+            style.AttachTooltip(icon, function() return style.DisabledControlTooltip(icon) or L(option.label), modeText(option.value) end)
+        end
+        local projection = model.FlowProjection(setup, route, width)
+        local list, refreshList = buildList(setup, route, width)
+        local add = button(setup, "Add", 0, -33, 118, 25, "button")
+        local hint = setup:CreateFontString(nil, "OVERLAY")
+        style.ApplyTextRole(hint, "metadata")
+        hint:SetPoint("TOPLEFT", 128, -39)
+        hint:SetWidth(width - 131)
+        hint:SetJustifyH("LEFT")
+        hint:SetWordWrap(false)
+        local fix = button(setup, "RestoreValues", 126, -33, width - 126, 25)
+        fix:SetScript("OnClick", function() route:Set("showPercentage", true) end)
+        local hide = button(setup, "HideStat", width - 68, -33, 68, 25)
+        local selected, selectedID
+        hide:SetText(L("Hide"))
+        fix:SetText(L("Show Percentage"))
+        local function ruleOptions()
+            local choices = {}
+            for _, item in ipairs(options) do choices[#choices + 1] = item end
+            if model.ValidRule("damaged", selected) then
+                choices[#choices + 1] = { value = "damaged", label = "Gear damaged" }
+            end
+            local current = model.IsDruid() and addon.forever.ReadCompoundForm() or nil
+            local saved = selected and route:Rule(selected)
+            if current and current < 100000 then
+                choices[#choices + 1] = { value = "form" .. current, label = "Current form", detail = tostring(current) }
+            end
+            if saved and saved:match("^form") and saved ~= "form" .. tostring(current) then
+                choices[#choices + 1] = { value = saved, label = "Form", detail = saved:sub(5) }
+            end
+            return choices
+        end
+        local function ruleKey() return (selected and route:Rule(selected)) or "always" end
+        local rule, name = ui.CreateSimpleDropdownRow(setup, nil, "StatsProLayoutVisibility", "Always",
+            ruleOptions, { padX = 0, y = -32 }, ruleKey,
+            function(value)
+                if selected and selectedID == selected then
+                    if value == "always" then value = nil end
+                    route:SetRule(selected, value)
+                end
+                CloseDropDownMenus()
+            end, nil, 130)
+        rule:ClearAllPoints()
+        rule:SetPoint("TOPLEFT", width - 246, -31 + runtime.yOffset)
+        name:ClearAllPoints()
+        name:SetPoint("LEFT", add, "RIGHT", 8, 0)
+        name:SetWidth(width - 368)
+        name:SetMaxLines(1)
+        name:SetWordWrap(false)
+        name:SetJustifyH("LEFT")
+        hide:SetScript("OnClick", function()
+            if selected then route:HideSelection() end
+        end)
+        add:SetScript("OnClick", function()
+            if list:IsShown() then list:Hide() else list:Show() end
+            route.refresh(route:Get("displayMode"))
+        end)
+        style.AttachTooltip(add, function() return L("Add stats"), L("Click to toggle or drag onto the panel.") .. "\n" .. L("Ctrl / Shift to select multiple rows.") end)
+        style.RegisterMutationControl(hide)
+        style.AttachTooltip(hide, function() return selected and statName(route, selected), L("Hide") end)
+        style.RegisterMutationControl(fix)
+        return function(mode)
+            for value, icon in pairs(icons) do mark(icon, value == mode) end
+            add:SetText((list:IsShown() and "–  " or "+  ") .. L("Add stats"))
+            mark(add, list:IsShown())
+            refreshList()
+            local base = list:IsShown() and 182 or 65
+            local height = base + projection(mode, base)
+            if setup:GetHeight() ~= height then setup:SetHeight(height); resize() end
+            local missing = not addon.forever.enabled and not route:Get("showRating") and not route:Get("showPercentage")
+            selected = route:Selected()
+            if selected then missing = false end
+            add:SetWidth(selected and 42 or 118)
+            if selected then add:SetText(list:IsShown() and "–" or "+") end
+            if (selectedID ~= selected or #route:SelectedIDs() > 1) and ui.dropdownMenu.openDropdown == rule then ui.dropdownMenu.Hide(addon) end
+            selectedID = selected
+            if missing then
+                fix:SetText(L("Show Percentage"))
+                fix:Show()
+            else fix:Hide() end
+            if selected then
+                local count = #route:SelectedIDs()
+                name:SetWidth(count > 1 and width - 129 or width - 283)
+                name:SetText(statName(route, selected) .. (count > 1 and "  +" .. (count - 1) or ""))
+                name:Show()
+                local key = ruleKey()
+                for _, option in ipairs(ruleOptions()) do
+                    if option.value == key then
+                        UIDropDownMenu_SetText(rule, ui.FormatSimpleDropdownOptionText(option))
+                        break
+                    end
+                end
+                if count > 1 then rule:Hide() else rule:Show() end
+                hide:SetText(L("Hide"))
+                hide:Show()
+            else
+                name:Hide()
+                rule:Hide()
+                hide:Hide()
+            end
+            if not selected and not missing then
+                hint:SetText(L("Drag to move. Double-click to rename."))
+                hint:Show()
+            else hint:Hide() end
+        end
     end
 end

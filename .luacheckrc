@@ -29,7 +29,7 @@ globals = {
 read_globals = {
     "GetBuildInfo", "WOW_PROJECT_ID", "issecretvalue",
     -- Frame / UI
-    "CreateFrame", "UIParent", "GetCursorPosition", "GetTime",
+    "CreateFrame", "UIParent", "GetCursorPosition", "GetTime", "IsControlKeyDown", "IsInInstance", "IsShiftKeyDown",
     "SettingsPanel", "HideUIPanel", "Settings",
     "C_Timer", "C_AddOns", "C_UIFileAsset", "InCombatLockdown",
     "UIDropDownMenu_SetText", "CloseDropDownMenus",

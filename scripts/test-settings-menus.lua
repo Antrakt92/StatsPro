@@ -42,6 +42,19 @@ local function fire(control, event)
     for _, hook in ipairs(control.hooks[event] or {}) do hook(control) end
 end
 for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local context = addon.settingsUI.context
+    context.switchToTab(2)
+    local scale = test.getDB("scale")
+    env.StatsProScaleSlider:SetValue(1.7)
+    env.StatsProLayoutEditorrowGap:SetValue(6)
+    fire(env.StatsProLayoutEditorcancel, "OnClick")
+    check(test.getDB("scale") == scale and env.StatsProScaleSlider:GetValue() == scale and
+        env.StatsProLayoutEditorrowGap:GetValue() == 0, "Cancel restores scale and spacing together")
+end
+for _, forever in ipairs({ false, true }) do
     for _, mode in ipairs({ "flat", "sectioned", "split" }) do
         local env, addon = fixtures.loadStatsPro("enUS", {
             forever = forever, statsProDB = {displayMode = mode},
@@ -347,8 +360,8 @@ for _, forever in ipairs({ false, true }) do
                     local expected = alternative.info.value
                     if name == 'StatsProDisplayModeDropdown' then addon.settingsUI.frame.SwitchToTab(2) end
                     fire(alternative, 'OnClick')
-                    if name == 'StatsProDisplayModeDropdown' then
-                        check(test.getDB('displayMode') ~= expected, 'mode selection stays in the layout draft')
+                    if name == 'StatsProDisplayModeDropdown' or name == 'StatsProLabelStyleDropdown' then
+                        check(test.getDB(settingKeys[name]) ~= expected, name .. ' selection stays in the layout draft')
                         fire(env.StatsProLayoutEditorapply, 'OnClick')
                     end
                     check(test.getDB(settingKeys[name]) == expected, name .. ' commits its own option')

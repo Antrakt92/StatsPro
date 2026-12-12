@@ -925,6 +925,85 @@ end
 print(flavor .. " zero durability pair retains confirmed equipment regressions passed")
 
 do
+    local weakest, pending, missingCost = forever and 18 or 16, false, false
+    local env, addon, test = loadStatsPro("enUS", {
+        statsProDB = { showDurability = true, showRepairCost = true, useWorstDurability = false },
+        getInventoryItemDurability = function(slot)
+            if slot == 1 then return 100, 100 end
+            if slot == weakest then
+                if pending then return 10, 0 end
+                return 50, 100
+            end
+        end,
+        getTooltipInventoryItem = function()
+            if not missingCost then return { repairCost = 120 } end
+        end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local function inspect(worst)
+        test.profileState().settings.useWorstDurability = worst
+        test.cacheSettings()
+        env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+        assert(addon:RunUpdateStatsSafe())
+        local block = test.buildRenderBlocks()[6]
+        local meta = block.targetRows[1]
+        test.renderMainPanelForSmoke("Durability:", "", "75%", 1, "", nil, { meta })
+        test.fireMainPanelTooltipOverlayForSmoke(1, "OnEnter")
+        local tip = test.getArchonTooltip()
+        assert(tip:IsShown() and tip.lines[1].left == (worst and "Lowest Durability" or "Average Durability"))
+        local rows = {}
+        for i = 2, #tip.lines do rows[tip.lines[i].left] = tip.lines[i].right or true end
+        if worst then
+            assert(rows["Average Durability"] == "75.0%" and not rows["Lowest Durability"])
+        else
+            assert(not rows["Average Durability"] and rows["Lowest Durability"] == "50.0%")
+        end
+        assert(rows["Weakest slot"] == (forever and "Ranged" or "Main hand"))
+        assert(rows["Last reliable reading"] == (pending or nil))
+        if pending or missingCost then
+            assert(not rows["Repair Cost"], "incomplete equipment scans never attach a new price to old durability")
+        else
+            assert(rows["Repair Cost"] == "coin:120:12")
+        end
+    end
+    inspect(false)
+    inspect(true)
+    pending = true
+    inspect(true)
+    inspect(false)
+    pending, missingCost = false, true
+    inspect(false)
+    test.profileState().settings.showRepairCost = false
+    missingCost = false
+    for locale, names in pairs({
+        ruRU = { "Правая рука", "Дальний бой" },
+        koKR = { "주 장비", "원거리 장비" },
+        zhCN = { "主手", "远程" },
+        zhTW = { "主手", "遠程" },
+        esMX = { "Mano derecha", "A distancia" },
+    }) do
+        env.StatsProDB.account.forceLocale = locale
+        test.cacheSettings()
+        env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+        assert(addon:RunUpdateStatsSafe())
+        local meta = test.buildRenderBlocks()[6].targetRows[1]
+        assert(meta.detail.cost == nil, "disabling repair cannot report the unscanned cost as zero")
+        test.renderMainPanelForSmoke("Durability:", "", "75%", 1, "", nil, { meta })
+        test.fireMainPanelTooltipOverlayForSmoke(1, "OnEnter")
+        local lines = test.getArchonTooltip().lines
+        assert(#lines == 3 and lines[3].right == names[forever and 2 or 1],
+            locale .. " identifies the lowest durability slot in the addon's chosen language")
+    end
+    for _, meta in ipairs({
+        { state = "clean", detail = { average = 75 } },
+        { state = "unknown", detail = { average = 75, worst = 50 } },
+    }) do
+        addon.durabilityRuntime.AddTooltipDetails(meta, function() error("unknown equipment detail") end)
+    end
+    print(flavor .. " shared durability hover uses one complete scan")
+end
+
+do
     local pendingSlot = forever and 18 or 16
     local available, reads = false, 0
     local identityMode, secretItem = "throws", {}
@@ -2456,25 +2535,25 @@ if not forever then
         return rows, meta.target, meta.comparisonState
     end
     local rows, target = tooltipRows()
-    assert(rows["Target:"] == target .. " (~43.0%)", "Haste target retains the current 30% multiplier")
-    assert(rows["Current:"] == "2000 (~56.0%)" and rows["Over:"]:find("(~+13.0%)", 1, true),
+    assert(rows["Reference:"] == target .. " (~43.0%)", "Haste target retains the current 30% multiplier")
+    assert(rows["Current:"] == "2000 (~56.0%)" and rows["Difference:"]:find("(~+13.0%)", 1, true),
         "Haste gap compares the two projected totals")
 
     phase = "liveOnly"
     local liveRows, _, liveState = tooltipRows()
-    assert(liveState == "liveOnly" and liveRows["Target:"] == tostring(target)
-        and liveRows["Current:"] == "2000 (~56.0%)" and not liveRows["Over:"],
+    assert(liveState == "liveOnly" and liveRows["Reference:"] == tostring(target)
+        and liveRows["Current:"] == "2000 (~56.0%)" and not liveRows["Difference:"],
         "a protected live total cannot be paired with a rating-only percentage")
 
     phase = "secretPercent"
     local secretRows = tooltipRows()
-    assert(secretRows["Target:"] == tostring(target) and secretRows["Current:"] == "2000 (~56.0%)"
-        and not secretRows["Over:"]:find("%", 1, true), "a restricted total cannot drive projected percentages")
+    assert(secretRows["Reference:"] == tostring(target) and secretRows["Current:"] == "2000 (~56.0%)"
+        and not secretRows["Difference:"]:find("%", 1, true), "a restricted total cannot drive projected percentages")
 
     addon.archonTargets.InvalidateComparisonCache()
     phase = "targetOnly"
     local targetRows, _, targetState = tooltipRows()
-    assert(targetState == "targetOnly" and targetRows["Target:"] == tostring(target)
+    assert(targetState == "targetOnly" and targetRows["Reference:"] == tostring(target)
         and not targetRows["Current:"], "without a clean baseline, show the reference rating alone")
     print("Retail Archon Haste projection regressions passed")
 end
@@ -3295,6 +3374,69 @@ if not forever then
 end
 
 if not forever then
+    local fixture = archonTargetsFixture()
+    local targets = fixture.snapshots.mythicPlusCurrent.specs.MAGE.frost.targets
+    targets.crit, targets.versatility = 800, 700
+    local ratings, concealed = { 600, 1100, 1000, 801 }, {}
+    local held, reads = false, 0
+    local env, addon, test = loadStatsPro("enUS", {
+        unitClassToken = "MAGE", specIndex = 1, specID = 64,
+        statsProArchonTargets = fixture,
+        statsProDB = { showOffensive = true, showHaste = true, showCrit = false,
+            showMastery = false, showVersatility = false },
+        getCombatRating = function(cr) reads = reads + 1 return ratings[cr] end,
+        issecretvalue = function(value) return rawequal(value, concealed) end,
+    })
+    env.IsShiftKeyDown = function() return held end
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local meta = test.buildRenderBlocks()[2].targetRows[1]
+    local function rows()
+        reads = 0
+        assert(addon.archonTargets.ShowTooltip(env.UIParent, meta))
+        local result = {}
+        for _, row in ipairs(test.getArchonTooltip().lines) do result[row.left] = row.right or true end
+        return result
+    end
+    local brief = rows()
+    assert(reads == 0 and brief["Shift · All ratings"] and brief["Difference:"]:find("+100", 1, true))
+    held = true
+    local expanded = rows()
+    assert(reads == 4 and expanded.Crit == "600  /  800   (-200)" and expanded.Haste == "1100  /  1000   (+100)"
+        and expanded.Mastery == "1000  /  1000   (0)" and expanded.Vers == "801  /  700   (+101)",
+        "Shift compares four clean ratings including hidden stats in one sample")
+    ratings[4] = concealed
+    local restricted = rows()
+    assert(not restricted.Crit and restricted["Current:"], "a protected sibling suppresses the entire overview")
+    ratings[4], ratings[2] = 801, 1200
+    assert(not rows().Crit, "a changed hovered rating cannot be mixed into an older comparison")
+    held = concealed
+    assert(rows()["Current:"] and reads == 0, "an unreadable modifier cannot trigger the overview")
+    held = false
+    test.getArchonTooltip():Hide()
+    assert(addon:RunUpdateStatsSafe())
+    for i, row in ipairs(test.panelTooltipState("main").lastTargetRows) do
+        if row and row.statKey == "haste" then test.fireMainPanelTooltipOverlayForSmoke(i, "OnEnter") end
+    end
+    local function onScreen()
+        local tooltip, visible = test.getArchonTooltip(), {}
+        assert(tooltip:IsShown(), "the hovered comparison remains visible")
+        for _, line in ipairs(tooltip.lines) do visible[line.left] = line.right or true end
+        return visible
+    end
+    assert(onScreen()["Shift · All ratings"])
+    held, reads = true, 0
+    env.__fireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+    assert(reads == 0, "the key callback does not resample ratings")
+    advanceTicker(env, 0.001)
+    assert(onScreen().Haste == "1200  /  1000   (+200)", "Shift press refreshes the comparison on the next frame")
+    held = false
+    env.__fireEvent("MODIFIER_STATE_CHANGED", "RSHIFT", 0)
+    advanceTicker(env, 0.001)
+    assert(onScreen()["Shift · All ratings"], "Shift release restores single-stat details on the next frame")
+    print("Retail Archon neutral comparisons and Shift overview passed")
+end
+
+if not forever then
     local phase = "clean"
     local protectedCoefficient, protectedEffect = {}, {}
     local env, addon, test = loadStatsPro("enUS", {
@@ -3330,25 +3472,25 @@ if not forever then
         return rows, meta
     end
     local cleanRows = tooltipRows()
-    assert(cleanRows["Target:"] == "1000 (~30.0%)")
+    assert(cleanRows["Reference:"] == "1000 (~30.0%)")
 
     phase = "mixed"
     local mixedRows, mixed = tooltipRows()
     assert(mixed.comparisonState == "exact" and mixedRows["Current:"] == "850 (~41.0%)"
-        and mixedRows["Target:"] == "1000" and mixedRows["Missing:"] == "150",
+        and mixedRows["Reference:"] == "1000" and mixedRows["Difference:"] == "-150",
         "an exact live rating cannot mix its clean percentage with an older Mastery target")
 
     phase = "restricted"
     local restrictedRows, restricted = tooltipRows()
     assert(restricted.comparisonState == "exact" and restrictedRows["Current:"] == "875 (~55.0%)"
-        and restrictedRows["Target:"] == "1000 (~30.0%)" and restrictedRows["Missing:"] == "125",
+        and restrictedRows["Reference:"] == "1000 (~30.0%)" and restrictedRows["Difference:"] == "-125",
         "a restricted effect remains live while only its clean rating participates in the comparison")
 
     phase = "unavailable"
     local cachedRows, lastKnown = tooltipRows()
     assert(lastKnown.comparisonState == "lastKnown"
-        and cachedRows["Target:"] == "1000 (~30.0%)" and cachedRows["Current:"] == "800 (~26.0%)"
-        and cachedRows["Missing:"] == "200 (~+4.0%)",
+        and cachedRows["Reference:"] == "1000 (~30.0%)" and cachedRows["Current:"] == "800 (~26.0%)"
+        and cachedRows["Difference:"] == "-200 (~-4.0%)",
         "a partial Mastery sample does not overwrite the coherent last-known comparison")
     print("Retail Archon mixed Mastery percentage regressions passed")
 end

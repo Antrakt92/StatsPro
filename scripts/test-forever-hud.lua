@@ -1072,6 +1072,20 @@ test.cacheSettings()
 rejectMP5 = true
 check(hasManaRow("Mana Regen / sec", "8"), "rejected paired base MP5 uses the per-second label")
 check(hasManaRow("Casting Mana Regen / sec", "6"), "rejected casting MP5 uses the per-second label")
+do
+    local original = settings.hudLayout
+    local layout = addon.hudLayout.Default()
+    layout.names = { showManaRegenMP5 = "MP5", showCastingManaRegenMP5 = "Casting MP5" }
+    settings.hudLayout = addon.hudLayout.Encode(layout)
+    test.cacheSettings()
+    check(addon:RunUpdateStatsSafe(), "renamed fallback rows render")
+    local panel = test.panelVisualState()
+    check(stripColor(panel.mainLabelText):find("Casting MP5:", 1, true)
+        and stripColor(panel.mainValueText):find("8/s", 1, true)
+        and stripColor(panel.mainValueText):find("6/s", 1, true),
+        "renamed MP5 rows identify the fallback unit after routing")
+    settings.hudLayout = original
+end
 settings.labelStyle = "hidden"
 test.cacheSettings()
 check(hasManaRow("", "8/s") and hasManaRow("", "6/s"),
@@ -1205,11 +1219,13 @@ do
     sampleTest.cacheSettings()
     normal, casting = 6, restrictedRegen
     rows = renderMana()
-    check(calls == 1 and classifications == 0 and rows["Mana Regen / 5 sec:"] == "30.00",
-        "single adaptive mana row does not classify the unused API result")
+    check(calls == 1 and classifications == 1 and rows["Mana Regen / 5 sec:"] == "30.00",
+        "single adaptive row checks the tooltip's sibling exactly once in the same API read")
+    check(sampleTest.buildRenderBlocks()[3].targetRows[1].detail == nil,
+        "a protected sibling never enters the tooltip pair")
     normal = 8
     local _, diagnostic = sampleAddon.selfTest.ProbeRow("ManaRegenMP5")
-    check(calls == 2 and diagnostic == 40,
+    check(calls == 3 and diagnostic == 40,
         "standalone self-test reads live independently of the HUD sample")
 end
 do
@@ -1983,7 +1999,7 @@ do
     check(hoverAddon:RunUpdateStatsSafe() and reads == 2 and not tooltip:IsShown(),
         "ending a drag does not reopen a retired hover")
     hoverTest.fireMainPanelTooltipOverlayForSmoke(2, "OnEnter")
-    hoverAddon.forever.ShowStatTooltip(tooltip:GetOwner(),
+    hoverAddon.statTooltips.ShowDetails(tooltip:GetOwner(),
         { key = "Strength", label = "Strength", state = "stale", display = "130" })
     check(#tooltip.lines == 2 and tooltip.lines[2].left == "Last reliable reading",
         "stale totals retain their status note")
@@ -2012,9 +2028,6 @@ do
     rateSettings.showTertiary, rateSettings.showManaRegenMP5 = true, true
     rateSettings.showItemLevel, rateSettings.showDurability, rateSettings.showRepairCost = false, false, false
     rateSettings.displayMode = "flat"
-    rateAddon.forever.BuildStatTooltip = function(meta, add)
-        if meta.key == "ManaRegenMP5" then add("Sample source", tostring(meta.value)) end
-    end
     rateTest.cacheSettings()
     check(rateAddon:RunUpdateStatsSafe(), "single adaptive MP5 draws before combat")
     rateTest.fireMainPanelTooltipOverlayForSmoke(1, "OnEnter")
@@ -2022,16 +2035,35 @@ do
     local owner = tooltip and tooltip:GetOwner()
     check(tooltip:IsShown() and tooltip.lines[1].right:find("35.00", 1, true),
         "hovering the adaptive MP5 starts with the resting rate")
+    check(#tooltip.lines == 3 and tooltip.lines[2].left == "Normal"
+        and tooltip.lines[2].right == "35.00" and tooltip.lines[2].style == "active"
+        and tooltip.lines[3].left == "While casting" and tooltip.lines[3].right == "5.00"
+        and not tooltip.lines[3].style, "adaptive MP5 compares a single clean pair")
     inCombat = true
     rateEnv.__fireEvent("PLAYER_REGEN_DISABLED")
     check(rateAddon:RunUpdateStatsSafe() and tooltip:IsShown() and tooltip:GetOwner() == owner
         and tooltip.lines[1].right:find("5.00", 1, true) and not tooltip.lines[1].right:find("35.00", 1, true),
         "the same hover stays open and updates to the casting rate")
+    check(tooltip.lines[3].style == "active" and not tooltip.lines[2].style,
+        "the highlighted rate tracks combat")
     inCombat = false
     rateEnv.__fireEvent("PLAYER_REGEN_ENABLED")
     check(rateAddon:RunUpdateStatsSafe() and tooltip:IsShown() and tooltip:GetOwner() == owner
         and tooltip.lines[1].right:find("35.00", 1, true),
         "the same hover restores the resting rate after combat")
+    local reads = 0
+    rateEnv.GetHealthRegen = function() reads = reads + 1 return 8, 3 end
+    rateSettings.showManaRegenMP5, rateSettings.showHealthRegenHP5 = false, true
+    rateTest.cacheSettings()
+    check(rateAddon:RunUpdateStatsSafe(), "HP5 draws before combat")
+    rateTest.fireMainPanelTooltipOverlayForSmoke(1, "OnEnter")
+    check(reads == 1 and tooltip.lines[2].style == "active" and tooltip.lines[2].right == "40.00"
+        and tooltip.lines[3].right == "15.00" and tooltip.lines[3].left == "In combat",
+        "HP5 hover uses the same pair without a second API call")
+    inCombat = true
+    rateEnv.__fireEvent("PLAYER_REGEN_DISABLED")
+    check(rateAddon:RunUpdateStatsSafe() and tooltip.lines[3].style == "active"
+        and tooltip.lines[1].right:find("15.00", 1, true), "HP5 highlights the current combat rate")
 end
 do
     local inCombat, restrictedResting = false, false
@@ -2225,7 +2257,7 @@ for _, forever in ipairs({ false, true }) do
     local anchor = env.CreateFrame("Button", nil, panel)
     local function showTooltip()
         if forever then
-            return addon.forever.ShowStatTooltip(anchor,
+            return addon.statTooltips.ShowDetails(anchor,
                 { key = "Strength", label = "Strength", state = "stale", display = "130" })
         end
         return addon.archonTargets.ShowTooltip(anchor,

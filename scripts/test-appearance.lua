@@ -298,4 +298,214 @@ for _, forever in ipairs({ false, true }) do
         "successful selection removes the warning and restores the compact layout")
     picker.Hide(appearanceAddon)
 end
-print("Appearance cold-client and cross-language regressions passed")
+for _, forever in ipairs({false, true}) do
+    local game, product, api = fixtures.loadStatsPro("enUS", {
+        forever=forever, unitClassToken="WARRIOR",
+        unitGUID=function() return "Player-1-SETUPS" end,
+        getSpecialization=function() return 1 end,
+        specID=73, specName="Protection", specRole="TANK", primaryStat=1,
+    })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    product:OpenConfigMenu()
+    product.profileUI.OpenManager(true)
+    local function click(button)
+        assert(button:IsShown() and button:IsEnabled(), button:GetName() or "control is disabled")
+        button:GetScript("OnClick")(button)
+    end
+    local function selectChoice(kind, name)
+        for _, row in ipairs(product.profileUI.choiceRows) do
+            local choice = row.choiceData
+            if row:IsShown() and choice.kind == kind and choice.name == name then
+                click(row)
+                return
+            end
+        end
+        error("choice missing: " .. kind)
+    end
+    local launch = game.StatsProProfileSetupsButton
+    local accept = game.StatsProProfileOperationConfirmButton
+    local input = game.StatsProProfileSetupName
+    local name = "PvP – Арена"
+    local initial = api.profileState()
+    local root = initial.root
+    local nextID, activeID = root.account.nextProfileID, product.dbRuntime.activeProfileID
+    local originalSize = initial.settings.fontSize
+    local ui = product.profileUI
+    local host = game.StatsProConfigFrame
+    local appearance = product.appearancePresets
+    local classSample = appearance.ui.buttons.class.statsProPresetPreview[1]
+    assert(classSample.stat:GetText() == (forever and "Agility" or "Crit"))
+    assert(classSample.value.textColor.r == .92, "warrior class accent visible")
+    assert(#ui.managerRows == (forever and 1 or 2), "Forever character uses one interactive row")
+    click(ui.managerRows[1])
+    assert(ui.selectedGUID == "Player-1-SETUPS" and ui.selectedSpecID)
+    assert(ui.managerRows[forever and 1 or 2].statsProSelected,
+        "only the resolved character or specialization row is selected")
+    click(launch)
+    selectChoice("save-setup")
+    assert(input:IsShown() and input:HasFocus())
+    input:SetText("|cffff0000invalid|r")
+    click(accept)
+    assert(input:IsShown() and root.account.namedSetups == nil, "invalid setup name leaves input open")
+    input:SetText(name)
+    input:GetScript("OnEnterPressed")(input)
+    assert(not input:IsShown() and not input:HasFocus())
+    local code = assert(root.account.namedSetups[name])
+    assert(product.profileTransfer.Parse(code).profileName == name, "setup names round-trip in UTF-8")
+    click(launch)
+    selectChoice("save-setup")
+    input:SetText(name)
+    click(accept)
+    assert(input:IsShown() and root.account.namedSetups[name] == code, "save never replaces implicitly")
+    input:GetScript("OnEscapePressed")(input)
+    assert(not input:IsShown())
+    local function prepare(kind)
+        click(launch)
+        selectChoice("setup", name)
+        selectChoice(kind)
+        assert(ui.pendingAction.kind == kind)
+    end
+    prepare("apply-setup")
+    root.account.namedSetups[name] = code .. "BAD"
+    click(accept)
+    assert(ui.operationStatusReason == "stale", "a changed snapshot invalidates an open confirmation")
+    prepare("apply-setup")
+    click(accept)
+    assert(ui.operationStatusReason == "invalid" and api.profileState().settings == initial.settings,
+        "invalid transfers cannot replace a profile")
+    root.account.namedSetups[name] = code
+    initial.settings.fontSize = 21
+    prepare("apply-setup")
+    initial.settings.fontSize = 20
+    click(accept)
+    assert(initial.settings.fontSize == 20 and ui.operationStatusReason == "stale",
+        "target profile changed after opening the setup")
+    prepare("apply-setup")
+    api.profileOps.setFailureStage("commit")
+    click(accept)
+    api.profileOps.setFailureStage(nil)
+    assert(api.profileState().settings == initial.settings and initial.settings.fontSize == 20,
+        "failed application restores the exact active profile")
+    prepare("apply-setup")
+    click(accept)
+    assert(api.profileState().settings.fontSize == originalSize and root.account.namedSetups[name] == code)
+    assert(root.account.nextProfileID == nextID and activeID == product.dbRuntime.activeProfileID)
+    api.profileState().settings.fontSize = 19
+    prepare("replace-setup")
+    click(accept)
+    assert(product.profileTransfer.Parse(root.account.namedSetups[name]).values.fontSize == 19)
+    prepare("delete-setup")
+    click(accept)
+    assert(root.account.namedSetups == nil and api.profileState().settings.fontSize == 19)
+    ui.HideManager()
+    host.SwitchToTab(3)
+    assert(appearance.StartPreview("compact"))
+    assert(api.panelFontState().mainLabelSize == 11)
+    host.SwitchToTab(2)
+    assert(not appearance.session and api.panelFontState().mainLabelSize == 19,
+        "leaving Appearance restores the committed text size")
+    ui.OpenManager(true)
+    click(game.StatsProProfileAccountWideButton)
+    click(accept)
+    assert(root.account.accountWideEnabled)
+    click(launch)
+    selectChoice("save-setup")
+    input:SetText(name)
+    click(accept)
+    local accountProfile = root.account.accountWideProfileID
+    api.profileState().settings.fontSize = 26
+    prepare("apply-setup")
+    click(accept)
+    assert(root.account.accountWideEnabled and root.account.accountWideProfileID == accountProfile
+        and api.profileState().settings.fontSize == 19,
+        "loading a setup keeps the account-wide assignment intact")
+    local account = root.account
+    for i = 2, product.profileOps.setupLimit do
+        account.namedSetups["Slot " .. i] = code
+    end
+    click(launch)
+    assert(not pcall(selectChoice, "save-setup"), "a full setup list prevents further saves")
+    selectChoice("setup", name)
+    selectChoice("delete-setup")
+    click(accept)
+    local _, names = product.profileOps.ReadSetups(root.account)
+    assert(#names == product.profileOps.setupLimit - 1, "deleting can free a slot at capacity")
+end
+
+do
+    local game, product = fixtures.loadStatsPro("enUS", { forever=true, unitClassToken="" })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    product:OpenConfigMenu()
+    local appearance = product.appearancePresets
+    local sample = appearance.ui.buttons.class.statsProPresetPreview[1].value
+    local blocked = false
+    game.UnitClass = function()
+        if blocked then error("temporarily blocked") end
+        return "Hunter", "HUNTER", 3
+    end
+    appearance.RefreshUI()
+    assert(sample.textColor.r == .71, "class accent recovers when the player identity arrives late")
+    blocked = true
+    appearance.RefreshUI()
+    assert(sample.textColor.r == .71, "a restricted read keeps the first clean class accent")
+end
+
+for _, forever in ipairs({ false, true }) do
+    local game, product, api = fixtures.loadStatsPro("enUS", {
+        forever=forever, unitGUID=function() return "Player-1-THEMES" end,
+        getSpecialization=function() return 1 end,
+        specID=73, specName="Protection", specRole="TANK", primaryStat=1,
+    })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    local appearance, transfer = product.appearancePresets, product.profileTransfer
+    local sections = { stats=true, layout=true, appearance=true }
+    for _, id in ipairs(appearance.order) do
+        if appearance.CurrentID() ~= id then
+            assert(appearance.StartPreview(id))
+            assert(appearance.ApplyPreview())
+        end
+        local settings = api.profileState().settings
+        local code = assert(transfer.Serialize("Theme", settings, sections))
+        local package = assert(transfer.Parse(code))
+        local imported = assert(transfer.BuildImportedSettings({}, package, sections,
+            product.dbRuntime.NewGraphBudget()))
+        assert(appearance.CurrentID(imported) == id,
+            "a saved setup must preserve the appearance preset: " .. id)
+        assert(imported.panelBackgroundAlpha == settings.panelBackgroundAlpha,
+            "a saved setup must preserve the background opacity: " .. id)
+    end
+end
+
+for _, locale in ipairs({ "enUS", "frFR", "deDE", "esES", "esMX", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW" }) do
+    for _, forever in ipairs({ false, true }) do
+        local game, product = fixtures.loadStatsPro("enUS", {
+            forever=forever, statsProDB={ forceLocale=locale }, uiParentWidth=500, uiParentHeight=260,
+        })
+        game.__fireEvent("PLAYER_ENTERING_WORLD")
+        product:OpenConfigMenu()
+        game.StatsProConfigFrame.SwitchToTab(3)
+        local function check(region)
+            assert(region:GetText() ~= "" and region:GetStringWidth() <= region:GetWidth(),
+                locale .. " theme text must fit: " .. region:GetText())
+        end
+        for _, button in pairs(product.appearancePresets.ui.buttons) do
+            check(button.statsProText)
+            for _, row in ipairs(button.statsProPresetPreview) do
+                check(row.stat)
+                check(row.value)
+            end
+        end
+        local setup = game.StatsProConfigFrame.tabContents[1].quickSetupView
+        for _, button in pairs(setup.buttons) do
+            check(button.statsProText)
+            local summary = button.statsProPresetSummary
+            if summary:GetStringWidth() > summary:GetWidth() then
+                assert(summary.wordWrap and summary.maxLines == 2 and summary:GetHeight() >= 26,
+                    locale .. " long setup description needs room for a second line")
+            end
+            if button.statsProBadge:GetText() ~= "" then check(button.statsProBadge) end
+        end
+    end
+end
+
+print("Appearance, preset and named setup regressions passed")

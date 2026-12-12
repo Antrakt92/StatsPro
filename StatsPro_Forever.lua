@@ -371,33 +371,40 @@ function F.BuildAttackPowerTooltip(meta, add)
     end
 end
 
-local function ReadManaRegen(index, sample)
-    if sample and sample[index] ~= nil then return sample[index], "clean" end
-    local fn = _G.GetManaRegen
+local function ReadRegenPair(fn, index, sample)
+    if sample and sample[index] ~= nil then return sample[index], "clean", nil, sample.pair end
     local ok, normal, casting
     if type(fn) == "function" then ok, normal, casting = pcall(fn) end
     if not ok then return nil, "unknown" end
-    if not sample then
-        if index == 1 then return Classify(normal) end
-        return Classify(casting)
-    end
-
     local normalValue, normalState = Classify(normal)
     local castingValue, castingState = Classify(casting)
-    -- Keep the first clean rate for each slot within a HUD pass. Retrying a
-    -- restricted sibling must not change a rate already used by another row.
-    if sample[1] == nil and normalState == "clean" then sample[1] = normalValue end
-    if sample[2] == nil and castingState == "clean" then sample[2] = castingValue end
-    if index == 1 then return normalValue, normalState end
-    return castingValue, castingState
+    -- Only expose a pair read together. A retried sibling can recover its HUD
+    -- value without silently replacing the other rate from an earlier read.
+    local pair
+    if normalState == "clean" and castingState == "clean"
+        and (not sample or (sample[1] == nil and sample[2] == nil)) then
+        pair = { normalValue, castingValue }
+        if sample then sample.pair = pair end
+    end
+    if sample then
+        if sample[1] == nil and normalState == "clean" then sample[1] = normalValue end
+        if sample[2] == nil and castingState == "clean" then sample[2] = castingValue end
+    end
+    if index == 1 then return normalValue, normalState, nil, pair end
+    return castingValue, castingState, nil, pair
+end
+
+local function ReadManaRegen(index, sample)
+    return ReadRegenPair(_G.GetManaRegen, index, sample)
 end
 
 local function ReadManaRegenMP5(index, sample)
-    local value, state = ReadManaRegen(index, sample)
+    local value, state, _, pair = ReadManaRegen(index, sample)
     -- The HUD can format this per-second value through Blizzard's API.
     if state == "secret" then return value, state end
     if state ~= "clean" then return nil, "unknown" end
-    return Classify(value * 5)
+    value, state = Classify(value * 5)
+    return value, state, nil, pair
 end
 
 local regenCombatHint
@@ -433,19 +440,20 @@ local function ReadHealthRegen(seconds, sample)
     local rate = sample and sample.healthRegen
     if not rate then
         local inCombat = ReadRegenCombatState()
-        local value, state, suffix
+        local value, state, suffix, pair
         if inCombat == nil then
             state = "unknown"
         else
-            value, state = Read("GetHealthRegen", inCombat and 2 or 1)
+            local _
+            value, state, _, pair = ReadRegenPair(_G.GetHealthRegen, inCombat and 2 or 1)
             suffix = inCombat and ":combat" or ":resting"
         end
-        rate = { value = value, state = state, suffix = suffix }
+        rate = { value = value, state = state, suffix = suffix, pair = pair }
         if sample then sample.healthRegen = rate end
     end
     local value, state = rate.value, rate.state
     if state == "clean" and seconds == 5 then value, state = Classify(value * 5) end
-    return value, state, rate.suffix
+    return value, state, rate.suffix, rate.pair
 end
 
 local function ReadAdaptiveManaRegenMP5(showBaseAlongsideCasting, sample)
@@ -453,9 +461,9 @@ local function ReadAdaptiveManaRegenMP5(showBaseAlongsideCasting, sample)
     local inCombat = false
     if not showBaseAlongsideCasting then inCombat = ReadRegenCombatState() end
     if inCombat == nil then return nil, "unknown" end
-    local value, state = ReadManaRegenMP5(inCombat and 2 or 1, sample)
+    local value, state, _, pair = ReadManaRegenMP5(inCombat and 2 or 1, sample)
     -- Hide Zero must remember a separate clean result for each rate.
-    return value, state, inCombat and ":casting" or ":resting"
+    return value, state, inCombat and ":casting" or ":resting", pair
 end
 
 -- The C formatter scales by 5 while keeping the result display-only.
@@ -1628,18 +1636,8 @@ do
 
     F.settingsStatDescriptionKeys.ManaRegenMP5 = F.manaRegenTooltip
 
-    translate({
-        "Last reliable reading",
-        "Последнее достоверное значение",
-        "Letzter verlässlicher Wert",
-        "Dernière valeur fiable",
-        "Última lectura fiable",
-        "Ultimo valore attendibile",
-        "Última leitura confiável",
-        "마지막으로 확인된 값",
-        "最近一次可靠读数",
-        "最近一次可靠讀數",
-    })
+    translate({ "Normal", "Обычно", "Normal", "Normal", "Normal", "Normale", "Normal", "기본", "平时", "平時" })
+    translate({ "While casting", "При произнесении", "Beim Wirken", "Pendant l’incantation", "Al lanzar hechizos", "Durante il lancio", "Ao lançar feitiços", "시전 중", "施法时", "施法時" })
 
     translate({
         "Attack power from Strength",
@@ -1756,32 +1754,6 @@ do
         "전체 아이템 레벨",
         "总体物品等级",
         "整體物品等級",
-    })
-
-    translate({
-        "Average Durability",
-        "Средняя прочность",
-        "Durchschnittliche Haltbarkeit",
-        "Durabilité moyenne",
-        "Durabilidad media",
-        "Integrità media",
-        "Durabilidade média",
-        "평균 내구도",
-        "平均耐久度",
-        "平均耐久度",
-    })
-
-    translate({
-        "Lowest Durability",
-        "Самая низкая прочность",
-        "Niedrigste Haltbarkeit",
-        "Durabilité la plus basse",
-        "Durabilidad más baja",
-        "Integrità più bassa",
-        "Menor durabilidade",
-        "최저 내구도",
-        "最低耐久度",
-        "最低耐久度",
     })
 
     translate({
@@ -2174,26 +2146,30 @@ do
     function F.BuildStatTooltip(meta, add)
         local key, state = meta.key, meta.state
         local detail = not issecretvalue(meta.detail) and type(meta.detail) == "table" and meta.detail
-        if key == "ItemLevel" or key == "Durability" then
+        if key == "ItemLevel" then
             if not detail or (state ~= "clean" and state ~= "stale") then return end
-            if key == "ItemLevel" then
-                local equipped, equippedState = Classify(detail.equipped)
-                local overall, overallState = Classify(detail.overall)
-                if equippedState == "clean" then addNumber(add, "Equipped Item Level", math.floor(equipped)) end
-                if overallState == "clean" then addNumber(add, "Overall Item Level", math.floor(overall)) end
-            else
-                if detail.showsWorst then
-                    addNumber(add, "Average Durability", detail.average, "%.1f%%")
-                else
-                    addNumber(add, "Lowest Durability", detail.worst, "%.1f%%")
-                end
-            end
+            local equipped, equippedState = Classify(detail.equipped)
+            local overall, overallState = Classify(detail.overall)
+            if equippedState == "clean" then addNumber(add, "Equipped Item Level", math.floor(equipped)) end
+            if overallState == "clean" then addNumber(add, "Overall Item Level", math.floor(overall)) end
             return
         end
         if state ~= "clean" then return end
         local value, valueState = Classify(meta.value)
         if valueState ~= "clean" then return end
-        if key:match("Hit$") and detail then
+        if key:find("Regen", 1, true) and detail then
+            local normal, firstState = Classify(detail[1])
+            local active, secondState = Classify(detail[2])
+            if firstState ~= "clean" or secondState ~= "clean" then return end
+            local health = key:match("^Health") ~= nil
+            local scale = key:match("P5$") and 5 or 1
+            normal, active = normal * scale, active * scale
+            local useSecond = key:match("^Casting") or meta.rate == ":casting" or meta.rate == ":combat"
+            if (useSecond and active or normal) ~= value or normal == active
+                or math.abs(normal) == math.huge or math.abs(active) == math.huge then return end
+            add(health and "Out of combat" or "Normal", string.format("%.2f", normal), not useSecond and "active" or nil)
+            add(health and "In combat" or "While casting", string.format("%.2f", active), useSecond and "active" or nil)
+        elseif key:match("Hit$") and detail then
             addPercent(add, "Hit from Rating", detail.rating)
             addPercent(add, "Hit Modifier", detail.modifier)
         elseif key == "RangedHaste" and detail then

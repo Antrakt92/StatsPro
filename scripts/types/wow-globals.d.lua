@@ -58,6 +58,21 @@ MAX_SPELL_SCHOOLS = 7
 ---@type (fun(): number?)?
 GetShapeshiftFormID = nil
 
+---@type (fun(): boolean, string)?
+IsInInstance = nil
+
+---@type (fun(): boolean)?
+IsControlKeyDown = nil
+
+---@type (fun(): boolean)?
+IsShiftKeyDown = nil
+
+---@type (fun(): number, number)?
+GetHealthRegen = nil
+
+---@type (fun(): number, number)?
+GetManaRegen = nil
+
 ---@type (fun(): number)?
 GetOverrideAPBySpellPower = nil
 

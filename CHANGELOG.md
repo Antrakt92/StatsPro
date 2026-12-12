@@ -1,5 +1,61 @@
 # Changelog
 
+## 1.32.0 - 12-Dec-2026 — Edit your HUD where you play
+
+### Start with your own stats
+
+- Open the new first-run setup or type `/ss setup` outside combat with Settings closed. Try Compact, DPS or Tank with live values from your character.
+- Compare five layouts and five starter looks on the same screen. Try Default, Class accent, Aurora, Studio or Midnight. Your current appearance stays intact unless you choose a style.
+- Choose **Use this setup** to start playing or **Apply & edit HUD** to place and fine-tune your panels right away.
+- Find a stat by its full name, abbreviation or custom label. **Only enabled** shortens the list to your current choices.
+
+### Move and edit rows on screen
+
+- Click **Edit HUD** or type `/ss edit` to move Settings out of the way. Select a row on the HUD to edit its name, color or alignment. Click a number to align its column independently.
+- Drag a whole row by its name or background. The rows make room and the highlighted gap shows exactly where it will land. Double-click a name or use the pencil to rename it. Clear the field to restore the original.
+- Right-click a row to hide it or send it to the other Split panel. Each panel keeps its own alignment and position.
+- Drag the handle above an unlocked panel to move it. Guides help line it up with the screen center or the other panel. Hold Shift to move freely. Positions save immediately. Locking a panel still allows row edits.
+- Set minimum column widths with the numbered handles in Flat, Sectioned and Split. Right-click a handle to restore automatic sizing. Longer readings can still expand the column.
+- Return to **Layout** with your draft intact or apply your changes and choose **Done**. Editing pauses when combat starts and the normal HUD takes over.
+
+### Arrange the whole layout in one place
+
+- **Horizontal** wraps rows across the screen. **Grid** pairs stats in two columns and switches to one on narrower screens. Both handle cell spacing automatically.
+- Edit in the live side preview when space allows. Smaller windows keep a compact preview for Horizontal and Grid. Oversized panels adapt to the available space.
+- Search **Add stats**, toggle a row or drag it into position. **+ Hidden** lets you arrange enabled rows before their values become available.
+- Ctrl-click to select multiple rows or Shift-click for a range. Move a selection between Split panels, see partially split categories at a glance and rearrange whole groups in Sectioned.
+- Choose a row to see its controls. Hover over the color swatch to check which other stats will change with it. Adjust row and column gaps, alignment and individual number positions.
+- **Undo** and **Redo** let you try changes safely. A dot marks an unsaved Layout draft. **Apply** saves edits including scale, colors and value settings. **Discard** or closing Settings cancels the draft.
+- **Reset Layout** also clears custom names, widths, placement, visibility rules and individual value formats. Pending changes are protected when switching profiles, setups or styles.
+
+### Show the right rows at the right time
+
+- Give individual rows combat, out-of-combat, dungeon, raid or PvP conditions. Druids can tie a row to their current form when available. Show durability or repair only when gear is damaged.
+- In **Auto rows for this profile**, choose different rows for the open world, dungeons, raids, battlegrounds and arenas, or rest areas. Pick a role, Gear or a copy of your current selection. Choose **Profile rows** to follow the profile again.
+- The editor always shows the underlying profile. Automatic selections stay local to it and take effect after you apply and close Settings. Copying an empty selection can no longer replace a saved choice.
+- Dim the HUD outside combat without changing its in-combat opacity.
+- Turn on **Show stat changes** for brief signed gains and losses. Tight rows light up instead. Comparisons restart after a restricted reading to avoid misleading jumps. **Reduce motion** removes the fade. Both preferences and the refresh interval apply across your account.
+
+### Keep your favorite looks and setups
+
+- Preview 26 appearance presets on your HUD. Hover to try one, move away to restore your look or click to keep the preview until you apply or cancel it.
+- Try **Tactical** for percentage bars, **Dashboard** for separate row backgrounds, **Runic** for gold trim or **Class crest** for class colors. Manual styling returns to Custom and clears decorative trim.
+- Save your current look or a preview in **A** or **B** and compare them across characters. Replacing a saved look takes a second click. Switching styles preserves your rows, layout, scale and panel positions.
+- Browse characters and specializations without changing assignments. **Profiles → My setups** stores up to 12 named copies of your stats, layout and appearance. Apply, update or delete a copy without reassigning characters.
+
+### Read the details behind the numbers
+
+- With both global value columns enabled, select a supported row and use **123|%** to cycle between rating, percentage and both. Turning off a global column temporarily overrides individual choices.
+- Archon tooltips show your specialization, snapshot details, comparison bars and the difference from the reference. Hold Shift to compare all four secondary ratings together when a complete sample is available, including rows hidden on the HUD.
+- Restricted readings keep the reference visible. A previous comparison is labeled **Last known** in the tooltip. The references are benchmarks, not caps.
+- Hover over Durability to compare your average with the weakest equipped slot. Repair cost appears when enabled and the full cost is known.
+
+### Settings and readability
+
+- Settings now uses class accents, grouped controls and actions that stay in reach while scrolling. Improved window positioning, scrolling and preview sizing on smaller screens.
+- Long translated labels, color options and starter cards fit better at smaller UI scales. Custom labels can use a compatible font for their alphabet while numbers keep your selected HUD font.
+- Retail now uses the same mint SP icon as Forever.
+
 ## 1.31.1 - 12-Dec-2026 — Archon target refresh
 
 - Updated Retail Archon stat targets for Mythic+ and Normal, Heroic, and Mythic raids.

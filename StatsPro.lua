@@ -10889,7 +10889,7 @@ function Panel:ApplyViewportFit()
     return true
 end
 
-function Panel:SavePositionTo(db, fromDrag)
+function Panel:SavePositionTo(db, fromDrag, logout)
     -- A viewport fallback is only for display. An explicit move replaces it.
     if (self.positionUsesViewportFallbackX or self.positionUsesViewportFallbackY) and not fromDrag then return end
     local point, _, relativePoint, xOfs, yOfs = self.frame:GetPoint()
@@ -10900,6 +10900,13 @@ function Panel:SavePositionTo(db, fromDrag)
         or not SAFE_NUM.IsCleanFiniteNumber(xOfs) or not SAFE_NUM.IsCleanFiniteNumber(yOfs) then return end
     local factor = self.viewportOffsetFactor or 1
     xOfs, yOfs = xOfs / factor, yOfs / factor
+    -- A style/profile transaction must not copy a temporary projection into
+    -- the profile. Logout can persist the visible top for the next login.
+    local pin = self.topPin
+    if not fromDrag and not logout and pin and point == pin.anchor and relativePoint == pin.rp
+        and math.abs(yOfs - pin.top) < .001 then
+        point, yOfs = pin.point, pin.y
+    end
     if not addon.positionRuntime.IsPortableOffset(xOfs)
         or not addon.positionRuntime.IsPortableOffset(yOfs) then return end
     db[self:DBKey("point")] = point
@@ -10925,6 +10932,7 @@ function Panel:StartMouseDrag()
     self.dragSettings = settings
     self.dragActive = true
     self:BeginDragGuard()
+    self.topPin = nil
     return true
 end
 
@@ -10990,6 +10998,14 @@ function Panel:LoadPosition()
     local xOfs             = NormalizePositionOffset(db[xOfsKey], defaults[xOfsKey] or 0, "x")
     local yOfs             = NormalizePositionOffset(db[yOfsKey], defaults[yOfsKey] or 0, "y")
 
+    local pin = self.topPin
+    local savedY = yOfs
+    if pin and pin.profileID == addon.dbRuntime.activeProfileID and pin.point == point and pin.rp == relativePoint
+        and math.abs(pin.y - yOfs) < .001 and addon.positionRuntime.IsValidOffset(pin.top, "y") then
+        point, yOfs = pin.anchor, pin.top
+    else
+        pin = nil
+    end
     local oldPoint, oldRelativeTo, oldRelativePoint, oldX, oldY = self.frame:GetPoint()
     local factor = self.viewportOffsetFactor or 1
     self.frame:ClearAllPoints()
@@ -11013,7 +11029,8 @@ function Panel:LoadPosition()
         error("panel position apply failed")
     end
     self.positionUsesViewportFallbackX = addon.positionRuntime.IsPortableOffset(db[xOfsKey]) and db[xOfsKey] ~= xOfs
-    self.positionUsesViewportFallbackY = addon.positionRuntime.IsPortableOffset(db[yOfsKey]) and db[yOfsKey] ~= yOfs
+    self.positionUsesViewportFallbackY = addon.positionRuntime.IsPortableOffset(db[yOfsKey]) and db[yOfsKey] ~= savedY
+    self.topPin, self.anchorHeight = pin, nil
     self.positionLoaded = true
 end
 
@@ -11031,6 +11048,49 @@ end
 function addon.positionRuntime.AnchorFractions(point)
     return point:find("RIGHT", 1, true) and 1 or (point:find("LEFT", 1, true) and 0 or 0.5),
         point:find("BOTTOM", 1, true) and 1 or (point:find("TOP", 1, true) and 0 or 0.5)
+end
+
+function addon.positionRuntime.TopAnchor(point)
+    return point:find("RIGHT", 1, true) and "TOPRIGHT" or point:find("LEFT", 1, true) and "TOPLEFT" or "TOP"
+end
+
+-- Native dragging can choose a center or bottom anchor. Keep the first
+-- measured layout exactly where the player put it, then grow down from its
+-- top. Resolve this before resizing so screen clamping cannot change the
+-- reference. Preview and measurement frames never load a saved position.
+function Panel:PrepareHeight(height)
+    if not self.positionLoaded or self.anchorHeight == height then return end
+    local old = self.anchorHeight
+    if not old or self.dragActive then
+        self.anchorHeight = height
+        return
+    end
+    local frame = self.frame
+    local ok, point, relative, rp, x, y = pcall(frame.GetPoint, frame)
+    if not ok or not addon.dbRuntime.IsCleanType(point, "string") or not VALID_ANCHOR_POINTS[point]
+        or not addon.dbRuntime.IsCleanType(rp, "string") or not VALID_ANCHOR_POINTS[rp]
+        or issecretvalue(relative) or (relative and relative ~= UIParent)
+        or not SAFE_NUM.IsCleanFiniteNumber(x) or not SAFE_NUM.IsCleanFiniteNumber(y) then return end
+    local _, vertical = addon.positionRuntime.AnchorFractions(point)
+    if vertical > 0 then
+        local anchor = addon.positionRuntime.TopAnchor(point)
+        local top = y + old * vertical
+        local factor = self.viewportOffsetFactor or 1
+        if not addon.positionRuntime.IsValidOffset(top / factor, "y") then return end
+        frame:ClearAllPoints()
+        if not pcall(frame.SetPoint, frame, anchor, relative, rp, x, top)
+            or not pcall(frame.SetUserPlaced, frame, true) then
+            frame:ClearAllPoints()
+            frame:SetPoint(point, relative, rp, x, y)
+            return
+        end
+        -- A same-profile style refresh reloads the position. Reuse this
+        -- projection until the normal position save, without writing the
+        -- profile from a combat update or an appearance preview.
+        self.topPin = { profileID = addon.dbRuntime.activeProfileID, point = point, rp = rp,
+            y = y / factor, anchor = anchor, top = top / factor }
+    end
+    self.anchorHeight = height
 end
 
 function Panel:PreserveLayoutOrigin(before, settings, zoomRatio)
@@ -11064,7 +11124,10 @@ function Panel:PreserveLayoutOrigin(before, settings, zoomRatio)
     self.frame:SetPoint(point, relativeTo, relativePoint, changeX and nextX or x, changeY and nextY or y)
     self.frame:SetUserPlaced(true)
     if changeX then settings[self:DBKey("xOfs")] = nextX / factor end
-    if changeY then settings[self:DBKey("yOfs")] = nextY / factor end
+    if changeY then
+        if self.topPin then settings[self:DBKey("point")] = point end
+        settings[self:DBKey("yOfs")] = nextY / factor
+    end
 end
 
 function Panel:NeedsViewportPositionRefresh(settings)
@@ -12700,6 +12763,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         -- row the final baseline has no spare room in the sample.
         height = height + 2 + math.ceil(lineCount / 2)
     end
+    self:PrepareHeight(height)
     self:ApplyWidth(self.frame, "lastFrameWidth", totalW)
     if lineCount ~= self.lastLineCount or hasRepair ~= self.lastHasRepair
         or self.heightDirty or height ~= self.lastFrameHeight then
@@ -13138,13 +13202,14 @@ do
         -- draft's origin even when the underlying panel is hidden or narrower.
         local draft = addon.hudLayout.screenPanels[panel == mainPanel and 1 or 2]
         dx, dy = dx or 0, dy or 0
-        local reanchor = draft and draft.anchored and draft.trackSourceAnchor and draft.projectAnchor ~= p
+        local projected = draft and draft.pinTop and addon.positionRuntime.TopAnchor(p) or p
+        local reanchor = draft and draft.anchored and draft.trackSourceAnchor and draft.projectAnchor ~= projected
         if reanchor then
             local mirror = draft.frame
             local w, h, mw, mh, ms = frame:GetWidth(), frame:GetHeight(), mirror:GetWidth(), mirror:GetHeight(), mirror:GetScale()
             if not clean(w) or not clean(h) or not clean(mw) or not clean(mh) or not clean(ms) or ms <= 0 then return end
             local a, b = addon.positionRuntime.AnchorFractions(draft.projectAnchor)
-            local c, d = addon.positionRuntime.AnchorFractions(p)
+            local c, d = addon.positionRuntime.AnchorFractions(projected)
             dx = dx + (a - c) * (w * s / rootScale - mw * ms)
             dy = dy + (d - b) * (h * s / rootScale - mh * ms)
         end
@@ -13160,7 +13225,7 @@ do
             frame:SetPoint(p, relative, rp, x, y)
             return false
         elseif reanchor then
-            addon.hudLayout.AnchorDraft(draft, panel, p)
+            addon.hudLayout.AnchorDraft(draft, panel, projected)
         end
         return true
     end
@@ -15711,8 +15776,8 @@ local function OnPlayerLogout()
     if addon.profileRuntime.pendingResolution and addon.profileRuntime.activeGUID == nil then return end
     local settings = addon.dbRuntime.activeSettings
     if addon.dbRuntime.IsCleanTable(settings) then
-        mainPanel:SavePositionTo(settings, rawequal(mainDrag, settings))
-        defensivePanel:SavePositionTo(settings, rawequal(defensiveDrag, settings))
+        mainPanel:SavePositionTo(settings, rawequal(mainDrag, settings), true)
+        defensivePanel:SavePositionTo(settings, rawequal(defensiveDrag, settings), true)
     end
 end
 

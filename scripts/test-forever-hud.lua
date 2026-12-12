@@ -2908,4 +2908,63 @@ do
         key = "Durability", label = "Durability", state = "clean", display = "90%", detail = { worst = 85 },
     }) and not tip.source:IsShown() and not tip.subject:IsShown() and noBars(), "gear never inherits the Archon header")
 end
+-- A temporary resistance buff changes the live panel height. The mock records
+-- anchors, so project the physical top from GetPoint rather than mocking GetTop.
+do
+    local schools = { Holy = 1, Fire = 2, Nature = 3, Frost = 4, Shadow = 5, Arcane = 6 }
+    local function fraction(point)
+        return point:find("TOP") and 0 or point:find("BOTTOM") and 1 or .5
+    end
+    for _, mode in ipairs({ "flat", "sectioned", "split", "grid", "horizontal" }) do
+        for _, anchor in ipairs({ "CENTER", "BOTTOM" }) do
+            local buff = 0
+            local buffProfile = {
+                dbVersion = 9, displayMode = mode, scale = 1.5, fontSize = 14,
+                point = anchor, relativePoint = "CENTER", yOfs = -50,
+                defensive_point = anchor, defensive_relativePoint = "CENTER", defensive_yOfs = -50,
+                splitDefensive = true, splitCharacter = false, hideZeroDefensive = true,
+            }
+            for id in pairs(addon.hudLayout.ids) do buffProfile[id] = false end
+            buffProfile.showAgility, buffProfile.showArmor, buffProfile.showDefensive = true, true, true
+            for name in pairs(schools) do buffProfile["show" .. name .. "Resistance"] = true end
+            local client, _, view = fixtures.loadStatsPro("enUS", {
+                forever = true, statsProDB = buffProfile, unitClassToken = "HUNTER",
+                foreverAPIs = {
+                    UnitStat = function() return 20, 30 end,
+                    UnitArmor = function() return 60, 100 end,
+                    Enum = { Damageclass = schools },
+                    UnitResistance = function(_, school) return 0, 0, school == schools.Holy and 0 or buff, 0 end,
+                },
+            })
+            client.__fireEvent("PLAYER_ENTERING_WORLD")
+            local panel = mode == "split" and client.StatsProDefensiveFrame or client.StatsProFrame
+            local name = mode .. " " .. anchor .. " resistance buff"
+            tickHUD(client, 1)
+            local initial, height = panel:GetHeight(), client.UIParent:GetHeight()
+            local expected = height / 2 + (initial * fraction(anchor) - 50) * 1.5
+            local function stable(phase)
+                local point, parent, relative, _, y = panel:GetPoint()
+                local top = height * (1 - fraction(relative)) + (y + panel:GetHeight() * fraction(point)) * panel:GetScale()
+                check(panel:IsShown() and parent == client.UIParent and math.abs(top - expected) < 1e-6,
+                    name .. " " .. phase .. " expected top " .. expected .. ", got " .. top)
+            end
+            stable("initial")
+            for cycle = 1, 2 do
+                buff = 40
+                tickHUD(client, 1)
+                local expanded = panel:GetHeight()
+                local _, rows = table.concat(view.buildRenderBlocks()[4].labels):gsub("Resistance", "")
+                check(rows == 5 and expanded > initial, name .. " adds five rows")
+                stable("gain " .. cycle)
+                buff = 0
+                tickHUD(client, 1)
+                check(panel:GetHeight() == expanded, name .. " retains one unconfirmed zero")
+                stable("first zero")
+                tickHUD(client, 1)
+                check(panel:GetHeight() == initial, name .. " shrinks after two confirmed samples")
+                stable("expiry " .. cycle)
+            end
+        end
+    end
+end
 print("StatsPro Forever HUD integration: PASS (" .. count .. " checks)")

@@ -1473,5 +1473,89 @@ do
     equal("valid axes retain their physical positions", t.getDB("yOfs") == -140 and t.getDB("defensive_yOfs") == 224, true)
 end
 
+-- A native drag may leave the panel anchored at any corner or edge. Check
+-- the visible top rather than the name of the implementation's anchor.
+do
+    local e, a, t = fixtures.loadStatsPro("enUS", {
+        forever = forever, statsProDB = { scale = 1.5, isLocked = false },
+        issecretvalue = function(value) return rawequal(value, hiddenDimension) end,
+    })
+    e.__fireEvent("PLAYER_ENTERING_WORLD")
+    local hud, db = e.StatsProFrame, t.profileState().settings
+    local function draw(rows)
+        for _, name in ipairs({ "label", "value", "rating" }) do
+            t.setPanelMeasurementOverride("main", name, 32, rows * 14)
+        end
+        t.renderMainPanelForSmoke("Crit:", "32", "10%", rows)
+    end
+    local function top()
+        local p, parent, rp, x, y = hud:GetPoint()
+        assert(parent == e.UIParent and rp == "CENTER" and x == 45)
+        local fraction = p:match("^TOP") and 0 or p:match("^BOTTOM") and 1 or .5
+        return (y + hud:GetHeight() * fraction) * hud:GetScale()
+    end
+    for _, point in ipairs({ "CENTER", "LEFT", "RIGHT", "BOTTOM", "BOTTOMLEFT", "BOTTOMRIGHT", "TOP" }) do
+        db.point, db.relativePoint, db.xOfs, db.yOfs = point, "CENTER", 45, -90
+        a.profileRuntime.restoreActivePositions()
+        draw(2)
+        local first, h = top(), hud:GetHeight()
+        assert(hud:GetPoint() == point and select(5, hud:GetPoint()) == -90)
+        draw(7)
+        assert(hud:GetHeight() > h)
+        equal(point .. " grows below its original top", top(), first)
+        equal(point .. " keeps horizontal alignment", hud:GetPoint():match("LEFT$") or hud:GetPoint():match("RIGHT$"),
+            point:match("LEFT$") or point:match("RIGHT$"))
+        draw(2)
+        equal(point .. " returns to the original top", top(), first)
+        equal(point .. " passive refresh leaves settings alone", db.point == point and db.yOfs == -90, true)
+    end
+    hud.scripts.OnDragStart(hud)
+    hud:ClearAllPoints()
+    hud:SetPoint("BOTTOM", e.UIParent, "CENTER", 45, -200)
+    draw(4)
+    equal("height change during drag leaves the gesture alone", hud:GetPoint(), "BOTTOM")
+    hud.scripts.OnDragStop(hud)
+    local dropped = top()
+    draw(1)
+    equal("shrink follows the new drop", top(), dropped)
+    a.profileRuntime.saveActivePositions(db)
+    a.profileRuntime.restoreActivePositions()
+    draw(6)
+    equal("restoring the position while the buff changes keeps the top", top(), dropped)
+end
+
+-- Toggling a row in Layout must predict the same top before and after Apply.
+do
+    local e, a, t = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitStat = function() return 20, 20 end,
+        foreverAPIs = { UnitStat = function() return 20, 20 end },
+        getAverageItemLevel = function() return 610, 608 end,
+    })
+    e.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = t.profileState().settings
+    for id in pairs(a.hudLayout.ids) do db[id] = false end
+    db.displayMode, db.showStamina, db.isVisible = "flat", true, true
+    db.point, db.relativePoint, db.yOfs = "CENTER", "CENTER", -100
+    a.profileRuntime.restoreActivePositions()
+    t.cacheSettings()
+    assert(a:RunUpdateStatsSafe())
+    a:OpenConfigMenu()
+    local ui = a.settingsUI.context
+    ui.switchToTab(2)
+    local source, draft = e.StatsProFrame, e.StatsProHUDMainDraft
+    assert(ui.layoutDraft:Set("showItemLevel", true))
+    local first = -100 + source:GetHeight() / 2
+    assert(draft:GetHeight() > source:GetHeight())
+    equal("draft grows from the same top as the live HUD", draft:GetPoint(), "TOP")
+    local button = e.StatsProLayoutEditorapply
+    button.scripts.OnClick(button, "LeftButton")
+    equal("committed top matches the draft", select(5, source:GetPoint()), first)
+    a.profileRuntime.saveActivePositions(db)
+    equal("style transactions leave the original profile anchor untouched",
+        db.point == "CENTER" and db.yOfs == -100, true)
+    a.profileRuntime.restoreActivePositions()
+    equal("reapplying the same profile keeps its visible top", select(5, source:GetPoint()), first)
+end
+
 if #errors > 0 then error(table.concat(errors, "\n"), 0) end
 print((forever and "Forever" or "Retail") .. " HUD clean/restricted geometry and visibility passed")

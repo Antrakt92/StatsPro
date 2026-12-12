@@ -2450,15 +2450,20 @@ function addon.InstallLayoutEditor(runtime)
             local viewport = addon.panelEditRuntime
             local scale = math.min(routing.scale or 1, (viewport.viewportWidth or 1920) / w,
                 (viewport.viewportHeight or 1080) / h)
-            -- Apply preserves the content origin for a moved cell, but a
-            -- newly enabled panel and a mode-only switch retain their anchor.
+            -- A cell edit keeps the content origin. A taller or shorter
+            -- routed draft follows the same top edge as the live panel.
             local anchor = "TOPLEFT"
             panel.trackSourceAnchor = not source:IsShown() or not board.geometryChanged
             if source.editDragging and panel.projectAnchor then
                 anchor = panel.projectAnchor
             elseif panel.trackSourceAnchor then
                 local point = source.frame:GetPoint()
-                if addon.dbRuntime.IsCleanType(point, "string") then anchor = point end
+                panel.pinTop = not empty and source:IsShown() and source.anchorHeight and source.anchorHeight ~= h
+                if addon.dbRuntime.IsCleanType(point, "string") then
+                    anchor = panel.pinTop and addon.positionRuntime.TopAnchor(point) or point
+                end
+            else
+                panel.pinTop = nil
             end
             model.AnchorDraft(panel, source, anchor)
             frame:SetScale(scale)
@@ -4285,6 +4290,7 @@ function addon.InstallWorkspace(runtime)
             x = x + span + gutter
         end
         local w, h = math.max(1, width), math.max(1, y + pitch - layout.rowGap)
+        panel:PrepareHeight(h)
         if panel.lastFrameWidth ~= w or panel.lastFrameHeight ~= h then
             panel.lastFrameWidth, panel.lastFrameHeight = nil, nil
             panel.frame:SetSize(w, h)

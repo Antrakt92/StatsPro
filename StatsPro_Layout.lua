@@ -477,19 +477,31 @@ function addon.InstallLayoutEditor(runtime)
             local fit = math.min(1, (panel.width - panel.left - 5 - reserve) / math.max(1, geometry and geometry.width or 0))
             return fit, panel.left + reserve - math.min(reserve, (geometry and geometry.leftPad or 0) * fit)
         end
-        -- A mouse hook on a full-board frame can make the decorative layer
-        -- intercept the cells. Keep the insertion line a mouse-transparent region.
-        local marker = board:CreateTexture(nil, "OVERLAY")
+        -- Child row backdrops paint over their parent's textures. Use a tiny
+        -- non-interactive owner above the rows, never a full-board hit target.
+        local guides = CreateFrame("Frame", nil, board)
+        guides:SetSize(1, 1)
+        guides:SetPoint("TOPLEFT", board, "TOPLEFT", -2, 0)
+        guides:SetFrameLevel(board:GetFrameLevel() + 4)
+        guides:EnableMouse(false)
+        local marker = guides:CreateTexture(nil, "OVERLAY")
         style.SetTextureSurfaceColor(marker, "accent")
         marker:SetHeight(2)
         marker:Hide()
-        local snapCell, snapGuide = board:CreateTexture(nil, "OVERLAY"), board:CreateTexture(nil, "OVERLAY")
+        local snapCell, snapGuide = guides:CreateTexture(nil, "ARTWORK"), guides:CreateTexture(nil, "OVERLAY")
         board.snapCell, board.snapGuide = snapCell, snapGuide
-        style.SetTextureSurfaceColor(snapCell, "accentMuted")
-        style.SetTextureSurfaceColor(snapGuide, "accent")
+        style.SetTextureSurfaceColor(snapCell, "accent", 0.15)
+        style.SetTextureSurfaceColor(snapGuide, "accent", 0.78)
+        local snapEdge = guides:CreateTexture(nil, "OVERLAY")
+        board.snapEdge = snapEdge
+        snapEdge:SetPoint("BOTTOMLEFT", snapCell, "BOTTOMLEFT")
+        snapEdge:SetPoint("BOTTOMRIGHT", snapCell, "BOTTOMRIGHT")
+        snapEdge:SetHeight(2)
+        style.SetTextureSurfaceColor(snapEdge, "accent")
         local function hideSnap()
             snapCell:Hide()
             snapGuide:Hide()
+            snapEdge:Hide()
         end
         hideSnap()
         local function showSnap(panel, left, y, span, align)
@@ -504,10 +516,11 @@ function addon.InstallLayoutEditor(runtime)
             snapGuide:SetPoint("TOPLEFT", board, "TOPLEFT", panel.x + edge, -top)
             snapGuide:SetSize(1, (#panel.rows - 1) * panel.pitch + rowHeight)
             snapGuide:Show()
+            snapEdge:Show()
         end
 
         -- Hit testing and the drop always use the final slot. Only the
-        -- neighboring rows ease into place, with no timer after release.
+        -- neighboring rows ease into place.
         local function positionRow(row, shift)
             if (row.renderShift or 0) == shift then return end
             row.renderShift = shift
@@ -541,6 +554,7 @@ function addon.InstallLayoutEditor(runtime)
         local function clearDrag()
             if gesture then
                 for _, panel in ipairs(panels) do
+                    panel.dropRail:Hide()
                     for _, row in ipairs(panel.pool) do
                         previewRow(row, 0, 1)
                     end
@@ -668,6 +682,7 @@ function addon.InstallLayoutEditor(runtime)
             end
             local removed = plan and plan.moved or source.selected or { [source.id] = true }
             for side, panel in ipairs(panels) do
+                if board.split and side == targetSide then panel.dropRail:Show() else panel.dropRail:Hide() end
                 local skip = 0
                 for index, item in ipairs(panel.rows) do
                     local row = panel.pool[index]
@@ -755,7 +770,11 @@ function addon.InstallLayoutEditor(runtime)
                 rowGhost.spine:SetPoint("TOPLEFT")
                 rowGhost.spine:SetSize(3, rowHeight)
                 style.SetTextureSurfaceColor(rowGhost.spine, "accent")
-                rowGhost.outline = { rowGhost.edge, rowGhost.base, rowGhost.spine, rowGhost.tint }
+                local tail = rowGhost:CreateTexture(nil, "OVERLAY")
+                tail:SetPoint("RIGHT", rowGhost.background, "RIGHT")
+                tail:SetSize(3, rowHeight)
+                style.SetTextureSurfaceColor(tail, "accent")
+                rowGhost.outline = { rowGhost.edge, rowGhost.base, rowGhost.spine, tail, rowGhost.tint }
                 rowGhost.labels = { l = text(rowGhost, "LEFT"), r = text(rowGhost, "LEFT"), v = text(rowGhost, "LEFT") }
             end
             rowGhost:SetAlpha(gesture.preview and 1 or 0.65)
@@ -786,12 +805,45 @@ function addon.InstallLayoutEditor(runtime)
                 selected = selected and selected[row.rowID] and selected or nil,
                 grabY = math.max(0, math.min(rowHeight, y - row.boardTop)) }
         end
+        -- Hover and the short landing highlight share one idle-free transition.
+        local function fadeFeedback(row, elapsed)
+            local delta = elapsed / 0.075
+            local current = row.hover:GetAlpha()
+            local alpha = row.hovered and math.min(1, current + delta) or math.max(0, current - delta)
+            row.hover:SetAlpha(alpha)
+            if row.landed then
+                row.landed = math.max(0, row.landed - elapsed / 0.28)
+                row.flash:SetAlpha(row.landed ^ 2)
+                if row.landed == 0 then row.landed = nil end
+            end
+            if not row.landed and (alpha == 1 or alpha == 0) then row:SetScript("OnUpdate", nil) end
+        end
+        local function flashDrop(row, anchor)
+            if not row.flash then
+                row.flash = row:CreateTexture(nil, "ARTWORK")
+                style.SetTextureSurfaceColor(row.flash, "accent", 0.26)
+            end
+            row.flash:ClearAllPoints()
+            row.flash:SetAllPoints(anchor or row)
+            row.flash:SetAlpha(1)
+            row.landed = 1
+            row:SetScript("OnUpdate", fadeFeedback)
+        end
         local function finishRow()
             local source = gesture
-            local targetSide, target, after = destination(point(nil, board))
+            local targetSide, target, after, plan = destination(point(nil, board))
             clearDrag()
             if source and targetSide and writable() then
                 actions.move(source.side, targetSide, source.id, target, after, source.selected)
+                -- A no-op preview has no reordered rows. The model may also
+                -- reject a late drop, so confirm the new slots before flashing.
+                if plan and plan.rows then
+                    local panel = panels[targetSide]
+                    for id in pairs(plan.moved) do
+                        local row = panel.pool[plan.slots[id]]
+                        if row and row.rowID == id then flashDrop(row) end
+                    end
+                end
             end
         end
         local function editName(row)
@@ -804,7 +856,12 @@ function addon.InstallLayoutEditor(runtime)
                 if input.SetTextInsets then input:SetTextInsets(7, 7, 0, 0) end
                 RegisterConfigFont(input, 11, nil, "statName", true)
                 wheel(input)
-                addon.settingsDesign.CreateTextureSurface(input, "raised"):SetAllPoints(input)
+                local surface = style.CreateTextureSurface(input, "raised")
+                input.surface = surface
+                surface:SetAllPoints(input)
+                input:SetScript("OnTextChanged", function()
+                    style.SetTextureSurfaceBorder(surface, "accent")
+                end)
                 input:SetScript("OnEscapePressed", closeName)
                 input:SetScript("OnEditFocusLost", closeName)
                 input:SetScript("OnEnterPressed", function(self)
@@ -814,6 +871,8 @@ function addon.InstallLayoutEditor(runtime)
                         closeName()
                     elseif actions.rename(id, raw) then
                         closeName()
+                    else
+                        style.SetTextureSurfaceBorder(surface, "danger")
                     end
                 end)
             end
@@ -821,35 +880,49 @@ function addon.InstallLayoutEditor(runtime)
             input:ClearAllPoints()
             input:SetAllPoints(row)
             input:SetText(editing.initial)
+            style.SetTextureSurfaceBorder(input.surface, "accent")
             input:Show()
             input:SetFocus()
             input:HighlightText()
         end
+        local function doubleClick(row, side, button)
+            if button ~= "LeftButton" or board.IsDragging() or not writable() or not row.rowID then return end
+            -- A native double-click can arrive while the second press is still
+            -- being tracked. Do not start a drag underneath the focused field.
+            clearDrag()
+            lastClick = nil
+            if actions.select(side, row.rowID, "l") then editName(row) end
+        end
 
         -- The row and its independently positioned buttons share one hover
         -- surface. Crossing a column boundary must not flash the whole row.
-        local function fadeHover(row, elapsed)
-            local delta = math.min(1, elapsed / 0.075)
-            local current = row.hover:GetAlpha()
-            local alpha = row.hovered and math.min(1, current + delta) or math.max(0, current - delta)
-            row.hover:SetAlpha(alpha)
-            if alpha == 1 or alpha == 0 then row:SetScript("OnUpdate", nil) end
-        end
         local function clearHover(row)
             row.hovered = false
             row.hover:SetAlpha(0)
+            row.cellHint:Hide()
+            if row.landed then
+                row.landed = nil
+                row.flash:SetAlpha(0)
+            end
             row:SetScript("OnUpdate", nil)
         end
         local function hoverTarget(button, row)
             button:SetScript("OnEnter", function()
-                if board.IsDragging() then return end
+                if board.IsDragging() or not writable() then return end
                 row.hovered = true
-                row:SetScript("OnUpdate", fadeHover)
+                if button ~= row then
+                    row.cellHint:ClearAllPoints()
+                    row.cellHint:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 0, 1)
+                    row.cellHint:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 1)
+                    row.cellHint:Show()
+                end
+                row:SetScript("OnUpdate", fadeFeedback)
             end)
             button:SetScript("OnLeave", function()
                 if not row.hovered then return end
                 row.hovered = false
-                row:SetScript("OnUpdate", fadeHover)
+                row.cellHint:Hide()
+                row:SetScript("OnUpdate", fadeFeedback)
             end)
         end
         local function newCell(panel, side, row, region, key)
@@ -866,7 +939,6 @@ function addon.InstallLayoutEditor(runtime)
                     lastClick = nil
                     return
                 end
-                if key ~= "l" then lastClick = nil; return end
                 local now = GetTime()
                 if lastClick and lastClick.handle == handle and lastClick.id == row.rowID
                     and now >= lastClick.time and now - lastClick.time <= 0.35 then
@@ -877,11 +949,7 @@ function addon.InstallLayoutEditor(runtime)
                 end
             end
             handle:SetScript("OnDoubleClick", function(_, button)
-                if button == "LeftButton" and key == "l" and not movingCell and writable() and row.rowID
-                    and actions.select(side, row.rowID, key) then
-                    lastClick = nil
-                    editName(row)
-                end
+                doubleClick(row, side, button)
             end)
             local function begin()
                 if not writable() or (not handle.box and key ~= "l") or not pressed or not pressed[3] or pressed[1] ~= handle
@@ -954,8 +1022,9 @@ function addon.InstallLayoutEditor(runtime)
                 local moved = movingCell
                 if gesture then finishRow(); return end
                 clearDrag()
-                if moved and moved.target and not moved.reorder then
-                    actions.moveCell(side, moved.id, key, moved.dx, moved.target)
+                if moved and moved.target and not moved.reorder
+                    and actions.moveCell(side, moved.id, key, moved.dx, moved.target) then
+                    flashDrop(row, handle)
                 end
             end
             handle:SetScript("OnDragStop", finish)
@@ -965,6 +1034,11 @@ function addon.InstallLayoutEditor(runtime)
                     local sameRow = pressed[2] == row.rowID
                     local x, y = point(nil, board, true)
                     local movedAway = pressMoved(pressed, x, y)
+                    -- A quick gesture can finish before the first OnUpdate.
+                    if sameRow and movedAway then
+                        begin()
+                        if movingCell then finish(); return end
+                    end
                     clearDrag()
                     if sameRow and not movedAway then click() end
                     return
@@ -988,6 +1062,9 @@ function addon.InstallLayoutEditor(runtime)
             row.hover = row:CreateTexture(nil, "ARTWORK")
             row.hover:SetAllPoints(row)
             style.SetTextureSurfaceColor(row.hover, "rowHover")
+            row.cellHint = row:CreateTexture(nil, "ARTWORK")
+            row.cellHint:SetHeight(1)
+            style.SetTextureSurfaceColor(row.cellHint, "accent", 0.6)
             clearHover(row)
             hoverTarget(row, row)
             row:SetScript("OnHide", clearHover)
@@ -1024,8 +1101,10 @@ function addon.InstallLayoutEditor(runtime)
                 end
             end
             row:SetScript("OnClick", function(self)
+                if self.justDragged then self.justDragged = nil; return end
                 if writable() and self.rowID then actions.select(side, self.rowID, "l") end
             end)
+            row:SetScript("OnDoubleClick", function(self, button) doubleClick(self, side, button) end)
             local function start()
                 if not writable() or not pressed or not pressed[3] or pressed[1] ~= row or pressed[2] ~= row.rowID then return end
                 clearHover(row)
@@ -1036,6 +1115,7 @@ function addon.InstallLayoutEditor(runtime)
             end
             row:SetScript("OnMouseDown", function(self, button)
                 if button == "LeftButton" and writable() and self.rowID and not movingCell and not gesture then
+                    self.justDragged = nil
                     lastClick = nil
                     local x, y = point(nil, board, true)
                     pressed = { self, self.rowID, x, y }
@@ -1051,8 +1131,14 @@ function addon.InstallLayoutEditor(runtime)
             end)
             row:SetScript("OnMouseUp", function(self, button)
                 if button ~= "LeftButton" then return end
-                if gesture and gesture.row == self then finishRow()
-                elseif pressed and pressed[1] == self then clearDrag() end
+                if pressed and pressed[1] == self then
+                    if pressMoved(pressed, point(nil, board)) then start() end
+                    if not gesture then clearDrag() end
+                end
+                if gesture and gesture.row == self then
+                    self.justDragged = true
+                    finishRow()
+                end
             end)
             row:SetScript("OnDragStart", start)
             row:SetScript("OnDragStop", function(self)
@@ -1073,6 +1159,12 @@ function addon.InstallLayoutEditor(runtime)
             panel.titleButton:SetScript("OnClick", function() if writable() then actions.selectPanel(side) end end)
             panel.title, panel.empty = text(panel.titleButton, "LEFT"), text(panel, "LEFT")
             panel.title:SetPoint("LEFT", 3, 0)
+            panel.dropRail = panel.titleButton:CreateTexture(nil, "ARTWORK")
+            panel.dropRail:SetPoint("BOTTOMLEFT")
+            panel.dropRail:SetPoint("BOTTOMRIGHT")
+            panel.dropRail:SetHeight(2)
+            style.SetTextureSurfaceColor(panel.dropRail, "accent")
+            panel.dropRail:Hide()
             panel.empty:SetPoint("TOPLEFT", 5, -top - 4)
             panel.empty:SetWidth(half - 10)
             wheel(panel)
@@ -1127,6 +1219,7 @@ function addon.InstallLayoutEditor(runtime)
                 for index, item in ipairs(rows) do
                     local row = panel.pool[index] or newRow(panel, side, index)
                     panel.pool[index] = row
+                    if row.rowID ~= item.id then clearHover(row) end
                     row.rowID = item.id
                     local b, i = item.block, item.index
                     local rowY = top + (index - 1) * panel.pitch
@@ -1233,6 +1326,425 @@ function addon.InstallLayoutEditor(runtime)
             return height, boardWidth
         end
         return board
+    end
+
+    -- Project the draft over the real anchors only while Layout is open. The
+    -- underlying panels keep receiving committed readings, even during a drag.
+    local function screenEditor(board, route, actions)
+        local model, style = addon.hudLayout, addon.settingsDesign
+        local sources, mirrors, zones = { mainPanel, defensivePanel }, {}, {}
+        local original = {}
+        local drag, editing, input, caret, ghost, lastClick
+        local function setMode(mode)
+            local state = addon.panelEditRuntime
+            if state.draftMode == mode then return end
+            state.draftMode = mode
+            state.Refresh()
+        end
+        local function suppress(side)
+            if original[side] then return true end
+            local frame = sources[side].frame
+            local alpha = frame:GetAlpha()
+            if not SAFE_NUM.IsCleanFiniteNumber(alpha) then return false end
+            original[side] = alpha
+            sources[side]:SetDraftSuppressed(true)
+            frame:SetAlpha(0)
+            return true
+        end
+        local function closeName()
+            if not editing then return end
+            editing = nil
+            input:ClearFocus()
+            input:Hide()
+        end
+        local function stop()
+            if drag then
+                drag.hit:SetScript("OnUpdate", nil)
+                drag.hit.tint:Hide()
+                drag = nil
+            end
+            if caret then caret:Hide() end
+            if ghost then ghost:Hide() end
+        end
+        local function cancel()
+            stop()
+            closeName()
+            lastClick = nil
+        end
+
+        local function hideZone(zone)
+            if not zone then return end
+            if drag and drag.hit.zone == zone then stop() end
+            if editing and editing.hit.zone == zone then closeName() end
+            for _, hit in ipairs(zone.hits) do hit:Hide() end
+            zone.count = 0
+        end
+        local function restore(side, suppressed)
+            local panel, source = mirrors[side], sources[side]
+            if original[side] and not suppressed then
+                source:SetDraftSuppressed(false)
+                source.frame:SetAlpha(original[side])
+                original[side] = nil
+            end
+            if panel and panel.anchored then
+                source:AnchorEditOutline(source.frame)
+                panel.anchored = nil
+            end
+            hideZone(zones[side])
+            if panel then panel.frame:Hide() end
+            if suppressed then suppress(side) end
+        end
+        local function hide()
+            cancel()
+            for i = 1, 2 do
+                restore(i)
+                hideZone(zones[i + 2])
+            end
+            setMode(nil)
+        end
+        local function cursor(frame)
+            local x, y = GetCursorPosition()
+            local scale, left, top = frame:GetEffectiveScale(), frame:GetLeft(), frame:GetTop()
+            if SAFE_NUM.IsCleanFiniteNumber(x) and SAFE_NUM.IsCleanFiniteNumber(y)
+                and SAFE_NUM.IsCleanFiniteNumber(scale) and scale > 0
+                and SAFE_NUM.IsCleanFiniteNumber(left) and SAFE_NUM.IsCleanFiniteNumber(top) then
+                return x / scale - left, top - y / scale
+            end
+        end
+        local function valid(hit)
+            return hit.id and hit:IsVisible() and actions.allowed() and not board.IsDragging()
+        end
+        local function openName(hit)
+            if not valid(hit) then return end
+            stop()
+            lastClick = nil
+            if not input then
+                input = CreateFrame("EditBox", "StatsProHUDName", UIParent)
+                input:SetFrameStrata("FULLSCREEN_DIALOG")
+                input:SetClampedToScreen(true)
+                if input.SetAutoFocus then input:SetAutoFocus(false) end
+                input:EnableMouse(true)
+                if input.SetTextInsets then input:SetTextInsets(8, 8, 0, 0) end
+                RegisterConfigFont(input, 13, nil, "statName", true)
+                local surface = style.CreateTextureSurface(input, "raised")
+                input.surface = surface
+                surface:SetAllPoints(input)
+                local line = input:CreateTexture(nil, "ARTWORK")
+                line:SetPoint("BOTTOMLEFT")
+                line:SetPoint("BOTTOMRIGHT")
+                line:SetHeight(2)
+                style.SetTextureSurfaceColor(line, "accent")
+                input:SetScript("OnTextChanged", function()
+                    style.SetTextureSurfaceBorder(surface, "accent")
+                end)
+                input:SetScript("OnEscapePressed", closeName)
+                input:SetScript("OnEditFocusLost", closeName)
+                input:SetScript("OnEnterPressed", function()
+                    local e = editing
+                    if not e or e.id ~= e.hit.id or not valid(e.hit) then closeName(); return end
+                    local name = input:GetText()
+                    if not addon.dbRuntime.IsCleanType(name, "string") then return end
+                    if name == e.initial or actions.rename(e.id, name) then closeName()
+                    else style.SetTextureSurfaceBorder(surface, "danger") end
+                end)
+            end
+            local initial = route:CustomName(hit.id) or hit.name
+            editing = { hit = hit, id = hit.id, initial = initial }
+            input:ClearAllPoints()
+            input:SetPoint("LEFT", hit, "LEFT", -6, 0)
+            input:SetSize(math.min(280, math.max(170, hit:GetWidth())), 26)
+            input:SetText(initial)
+            style.SetTextureSurfaceBorder(input.surface, "accent")
+            input:Show()
+            input:SetFocus()
+            input:HighlightText()
+        end
+
+        local function locate(zone)
+            local frame = zone.panel.frame
+            if not zone.count or zone.count == 0 or not frame:IsVisible() then return end
+            local x, y = cursor(frame)
+            if not x or x < -5 or x > frame:GetWidth() + 5 or y < -7 or y > frame:GetHeight() + 7 then return end
+            local best, distance
+            for i = 1, zone.count do
+                local hit = zone.hits[i]
+                local dx = math.max(0, hit.x - x, x - hit.x - hit.w)
+                local dy = math.max(0, hit.y - y, y - hit.y - hit.h)
+                local d = dx * dx + dy * dy
+                if not distance or d < distance then best, distance = hit, d end
+            end
+            if not best then return end
+            local after
+            if zone.flow then after = x > best.x + best.w / 2
+            else after = y > best.y + best.h / 2 end
+            return best, after
+        end
+        local function target()
+            for index = 4, 1, -1 do
+                if zones[index] then
+                    local hit, after = locate(zones[index])
+                    if hit then
+                        local from, to = drag.hit.zone.side, hit.zone.side
+                        local plan = actions.plan(from, to, drag.id, hit.id, after, drag.ids)
+                        if plan then return hit, after end
+                        return
+                    end
+                end
+            end
+        end
+        local function float()
+            if not ghost then
+                ghost = CreateFrame("Frame", nil, UIParent)
+                ghost:SetFrameStrata("TOOLTIP")
+                ghost:EnableMouse(false)
+                ghost:SetClampedToScreen(true)
+                style.CreateTextureSurface(ghost, "raised"):SetAllPoints(ghost)
+                ghost.text = ghost:CreateFontString(nil, "OVERLAY")
+                style.ApplyTextRole(ghost.text, "body")
+                ghost.text:SetPoint("LEFT", 10, 0)
+                ghost.text:SetPoint("RIGHT", -10, 0)
+                ghost.text:SetWordWrap(false)
+                caret = CreateFrame("Frame", nil, UIParent)
+                caret:SetFrameStrata("TOOLTIP")
+                caret:EnableMouse(false)
+                local ink = caret:CreateTexture(nil, "ARTWORK")
+                ink:SetAllPoints(caret)
+                style.SetTextureSurfaceColor(ink, "accent")
+            end
+            local hit = drag.hit
+            ghost:SetSize(math.max(120, math.min(380, hit.w + 36)), 26)
+            ghost.text:SetText(hit.caption)
+            ghost:Show()
+            hit.tint:Show()
+            lastClick = nil
+            drag.moving = true
+        end
+        local function track()
+            if not drag or not valid(drag.hit) or drag.id ~= drag.hit.id then stop(); return end
+            local x, y = cursor(UIParent)
+            if not x then stop(); return end
+            if not drag.moving then
+                if math.abs(x - drag.x) < 4 and math.abs(y - drag.y) < 4 then return end
+                float()
+            end
+            ghost:ClearAllPoints()
+            ghost:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x + 16, -y - 14)
+            local hit, after = target()
+            if not hit then caret:Hide(); return end
+            local edge = after and "BOTTOM" or "TOP"
+            if hit.zone.flow then edge = after and "RIGHT" or "LEFT" end
+            caret:ClearAllPoints()
+            caret:SetPoint("CENTER", hit, edge)
+            local a, b = hit:GetParent():GetEffectiveScale(), UIParent:GetEffectiveScale()
+            if not SAFE_NUM.IsCleanFiniteNumber(a) or not SAFE_NUM.IsCleanFiniteNumber(b) or b <= 0 then stop(); return end
+            local scale = a / b
+            if hit.zone.flow then caret:SetSize(3, hit.h * scale)
+            else caret:SetSize(hit.w * scale, 3) end
+            caret:Show()
+        end
+
+        local function press(hit, button)
+            if button ~= "LeftButton" or not valid(hit) then return end
+            closeName()
+            stop()
+            local x, y = cursor(UIParent)
+            if not x then return end
+            drag = { hit = hit, id = hit.id, x = x, y = y, ids = actions.selection(hit.id, hit.zone.side) }
+            hit:SetScript("OnUpdate", track)
+        end
+        local function release(hit)
+            if not drag or hit ~= drag.hit then return end
+            track()
+            local d = drag
+            if not d then return end
+            if d.moving then
+                local dest, after = target()
+                stop()
+                if dest then actions.move(hit.zone.side, dest.zone.side, d.id, dest.id, after, d.ids) end
+            else
+                stop()
+                if not actions.select(hit.zone.side, d.id, "l") then lastClick = nil; return end
+                local now = GetTime()
+                if lastClick and lastClick.hit == hit and lastClick.id == d.id and now >= lastClick.time
+                    and now - lastClick.time <= 0.35 then openName(hit)
+                else lastClick = { hit = hit, id = d.id, time = now } end
+            end
+        end
+        local function newHit(zone, index)
+            local frame = zone.panel.frame
+            local hit = CreateFrame("Button", frame:GetName() .. "EditRow" .. index, frame)
+            hit.zone = zone
+            hit:EnableMouse(true)
+            hit:RegisterForDrag("LeftButton")
+            hit:SetFrameLevel(frame:GetFrameLevel() + 2)
+            hit.tint = hit:CreateTexture(nil, "OVERLAY")
+            style.SetTextureSurfaceColor(hit.tint, "accent", 0.18)
+            hit.tint:SetAllPoints(hit)
+            hit.tint:Hide()
+            hit:SetScript("OnEnter", function()
+                if not drag then hit.tint:Show() end
+            end)
+            hit:SetScript("OnLeave", function()
+                if not drag or drag.hit ~= hit then hit.tint:Hide() end
+            end)
+            hit:SetScript("OnMouseDown", press)
+            hit:SetScript("OnMouseUp", function(_, key) if key == "LeftButton" then release(hit) end end)
+            hit:SetScript("OnDragStop", release)
+            hit:SetScript("OnDoubleClick", function(_, key)
+                if key == "LeftButton" and lastClick and lastClick.hit == hit and lastClick.id == hit.id
+                    and valid(hit) and not (drag and drag.moving) then openName(hit) end
+            end)
+            hit:SetScript("OnHide", function()
+                if drag and drag.hit == hit then stop() end
+                if editing and editing.hit == hit then closeName() end
+                if lastClick and lastClick.hit == hit then lastClick = nil end
+                hit.tint:Hide()
+            end)
+            zone.hits[index] = hit
+            return hit
+        end
+
+        local function bind(index, panel, side, bucket, empty)
+            local zone = zones[index]
+            if not zone then
+                zone = { hits = {}, panel = panel, side = side }
+                zones[index] = zone
+            end
+            local frame, count = panel.frame, 0
+            local repair = bucket.repairIndex
+            local total = #bucket.labels
+            if not repair and bucket.repairStr ~= "" then repair, total = total + 1, total + 1 end
+            zone.flow = panel.screenTiles ~= nil and not empty
+            for i = 1, math.max(total, 1) do
+                local id = i == repair and "showRepairCost" or bucket.layoutIDs[i]
+                if id or empty then
+                    count = count + 1
+                    local hit = zone.hits[count] or newHit(zone, count)
+                    if hit.id ~= id then
+                        if lastClick and lastClick.hit == hit then lastClick = nil end
+                        if (editing and editing.hit == hit) or (drag and drag.hit == hit) then cancel() end
+                        hit.id = id
+                    end
+                    local cell = zone.flow and panel.screenTiles[i]
+                    local x, y, w, h = 0, 0, frame:GetWidth(), frame:GetHeight()
+                    if cell then
+                        x, y, w, h = cell.hitX, cell.y, cell.hitWidth, cell.hitHeight
+                    elseif not empty then
+                        y = model.RowY(i, panel.lastLineH, bucket.sectionGaps)
+                        h = math.min(h - y, panel.lastLineH)
+                    end
+                    if hit.x ~= x or hit.y ~= y or hit.w ~= w or hit.h ~= h then
+                        hit.x, hit.y, hit.w, hit.h = x, y, w, h
+                        hit:ClearAllPoints()
+                        hit:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -y)
+                        hit:SetSize(math.max(1, w), math.max(1, h))
+                    end
+                    if id then
+                        local label = i == repair and bucket.repairLabelStr or bucket.labels[i]
+                        local rating = bucket.ratings[i]
+                        local value = bucket.values[i]
+                        if i == repair then value = bucket.repairStr end
+                        hit.name = not issecretvalue(label) and label and label ~= "" and
+                            label:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub(":$", "") or L(model.ids[id])
+                        hit.caption = route:CustomName(id) or hit.name
+                        if not issecretvalue(rating) and rating and rating ~= "" then hit.caption = hit.caption .. "  " .. rating end
+                        if not issecretvalue(value) and value and value ~= "" then hit.caption = hit.caption .. "  " .. value end
+                    end
+                    hit:Show()
+                end
+            end
+            for i = count + 1, #zone.hits do zone.hits[i]:Hide() end
+            zone.count = count
+        end
+
+        local function reflect(side, bucket, layout, routing)
+            local source = sources[side]
+            local panel = mirrors[side]
+            if not panel then
+                panel = model.NewGridMeasurement(UIParent, side == 1 and "StatsProHUDMainDraft" or "StatsProHUDSideDraft")
+                mirrors[side] = panel
+                local frame = panel.frame
+                frame:SetFrameStrata("LOW")
+                frame:SetClampedToScreen(true)
+                panel.prompt = frame:CreateFontString(nil, "OVERLAY")
+                style.ApplyTextRole(panel.prompt, "controlMetadata")
+                panel.prompt:SetPoint("CENTER")
+                panel.prompt:Hide()
+            end
+            local frame = panel.frame
+            local empty = #bucket.labels == 0 and bucket.repairStr == ""
+            if empty and routing.displayMode ~= "split" then return restore(side, true) end
+            if empty then
+                if not panel.prompt:IsShown() then
+                    panel:Hide()
+                    for _, region in ipairs(panel:FontRegions()) do region:Hide() end
+                end
+                panel.lastFrameWidth, panel.lastFrameHeight = nil, nil
+                model.StyleMeasurement(panel, source)
+                frame:SetSize(134, 24)
+                panel.prompt:SetText("+  " .. L(side == 1 and "Main Panel" or "Side Panel"))
+                panel.prompt:Show()
+                frame:Show()
+            else
+                if panel.prompt:IsShown() then
+                    panel.prompt:Hide()
+                    panel.labelText:Show()
+                    panel.ratingText:Show()
+                    panel.valueText:Show()
+                end
+                model.DrawPreviewPanel(panel, source, bucket, layout, routing, math.huge)
+            end
+            local w, h = frame:GetWidth(), frame:GetHeight()
+            if not SAFE_NUM.IsCleanFiniteNumber(w) or not SAFE_NUM.IsCleanFiniteNumber(h) or w <= 0 or h <= 0 then
+                return restore(side)
+            end
+            local viewport = addon.panelEditRuntime
+            local scale = math.min(routing.scale or 1, (viewport.viewportWidth or 1920) / w,
+                (viewport.viewportHeight or 1080) / h)
+            -- Apply preserves the content origin for a moved cell, but a
+            -- newly enabled panel and a mode-only switch retain their anchor.
+            local anchor = "TOPLEFT"
+            if not source:IsShown() or not board.geometryChanged then
+                local point = source.frame:GetPoint()
+                if addon.dbRuntime.IsCleanType(point, "string") then anchor = point end
+            end
+            if panel.projectAnchor ~= anchor then
+                frame:ClearAllPoints()
+                frame:SetPoint(anchor, source.frame, anchor)
+                panel.projectAnchor = anchor
+            end
+            frame:SetScale(scale)
+            bind(side, panel, side, bucket, empty)
+            if not suppress(side) then return restore(side) end
+            if not panel.anchored then
+                source:AnchorEditOutline(frame)
+                panel.anchored = true
+            end
+        end
+        model.screenPanels = mirrors
+        function model.BindDockRows(buckets, dockPanels, routing)
+            local active = dockPanels and actions.allowed()
+            for i = 1, 2 do
+                local panel = active and dockPanels[i]
+                if (i == 1 or routing.displayMode == "split") and panel and panel.frame:IsVisible() then
+                    bind(i + 2, panel, i, buckets[i])
+                else hideZone(zones[i + 2]) end
+            end
+        end
+        function model.DrawScreenDraft(buckets, layouts, routing)
+            if not actions.allowed() then hide(); return end
+            if not buckets then model.BindDockRows(nil, nil, routing) end
+            local unlocked = not GetDB("isLocked") and GetDB("isVisible")
+            local project = unlocked and not routing.isLocked
+            setMode(unlocked and (project and routing.isVisible and routing.displayMode or "hidden") or nil)
+            for i = 1, 2 do
+                local wanted = i == 1 or routing.displayMode == "split"
+                if wanted and project and routing.isVisible then
+                    reflect(i, buckets[i], layouts[i], routing)
+                else restore(i, project or not routing.isVisible) end
+            end
+        end
+        model.HideScreenDraft = hide
     end
 
     function addon.hudLayout.BuildEditor(context, cursor)
@@ -1360,6 +1872,7 @@ function addon.InstallLayoutEditor(runtime)
             spacingGesture, scaleGesture = nil, nil
             wipe(history)
             if board then board.CancelDrag() end
+            if model.HideScreenDraft then model.HideScreenDraft() end
             if route.cancelCatalogDrag then route.cancelCatalogDrag() end
             return true
         end
@@ -1485,30 +1998,6 @@ function addon.InstallLayoutEditor(runtime)
                 end
             end
             return x, y
-        end
-
-        function model.StyleMeasurement(preview, source)
-            if source.appliedFont and (preview.appliedFont ~= source.appliedFont
-                or preview.appliedSize ~= source.appliedSize or preview.appliedFontFlags ~= source.appliedFontFlags) then
-                local applied = true
-                for _, region in ipairs(preview:FontRegions()) do
-                    if not addon.fontRuntime.setRegionFont(region, source.appliedFont,
-                        source.appliedSize, source.appliedFontFlags) then applied = false end
-                end
-                if applied then
-                    preview.appliedFont, preview.appliedSize, preview.appliedFontFlags =
-                        source.appliedFont, source.appliedSize, source.appliedFontFlags
-                else
-                    preview.appliedFont = nil
-                end
-                preview.cachedLabelW, preview.cachedRatingW, preview.cachedValueW = nil, nil, nil
-                preview.cachedLabelH, preview.cachedRatingH, preview.cachedValueH = nil, nil, nil
-                preview.cachedRepairW, preview.cachedRepairLabelW = nil, nil
-                preview.cachedRepairH, preview.cachedRepairLabelH = nil, nil
-                preview.heightDirty = true
-            end
-            preview:ApplyTextAlpha(cached.textAlpha or 1)
-            preview.backgroundTexture:SetColorTexture(0, 0, 0, cached.panelBackgroundAlpha or 0)
         end
 
         local function measure(panel, rows, previewLayout)
@@ -1915,7 +2404,18 @@ function addon.InstallLayoutEditor(runtime)
                 label:SetText(string.format(L(title), layouts[activePanel][key]))
             end
             PushLocalizedLabel(updateCaption)
-            sliders[key] = function()
+            sliders[key] = function(rail)
+                if slider.inRail ~= rail then
+                    slider.inRail = rail
+                    local size = rail and spacing:GetWidth() or span
+                    local left, top = rail and 0 or x, rail and x > 0 and -51 or 0
+                    label:ClearAllPoints()
+                    label:SetPoint("TOPLEFT", left, top)
+                    label:SetWidth(size)
+                    slider:ClearAllPoints()
+                    slider:SetPoint("TOPLEFT", spacing, "TOPLEFT", left, top - 17)
+                    slider:SetWidth(size)
+                end
                 syncing = true
                 local value = layouts[activePanel][key]
                 if slider:GetValue() ~= value then slider:SetValue(value) end
@@ -2057,7 +2557,49 @@ function addon.InstallLayoutEditor(runtime)
             move = moveRow, moveCell = moveCell, select = selectCell, rename = rename,
             measure = measure, selectPanel = selectPanel,
         })
-        spacing:SetPoint("TOPLEFT", board, "BOTTOMLEFT", 0, -spacingPad)
+        screenEditor(board, route, {
+            select = selectCell, move = moveRow, rename = rename,
+            allowed = function()
+                return writable() and addon.hudPresets.combatState ~= true and not addon.dbRuntime.readOnly
+                    and not addon.profileRuntime.BlocksUserWrites() and owner
+                    and rawequal(owner, addon.dbRuntime.GetActiveSettings()) and activation == addon.profileRuntime.activationCount
+            end,
+            selection = function(id, side)
+                return selectedCell and selectedCell.panel == side and selectedCell.ids[id] and selectedCell.ids or nil
+            end,
+            plan = function(from, to, id, target, after, ids)
+                return model.MoveRow(nil, visibleRows[to], id, target, after, model.GroupsRows(routing.displayMode, routing),
+                    ids, from ~= to and visibleRows[from] or nil)
+            end,
+        })
+        -- One-column lists leave room beside the rows. Keep both controls in
+        -- reach, with the same horizontal ranges throughout a slider gesture.
+        local divider = spacing:CreateTexture(nil, "ARTWORK")
+        divider:SetPoint("TOPLEFT", -12, -1)
+        divider:SetPoint("BOTTOMLEFT", -12, 4)
+        divider:SetWidth(1)
+        style.ApplySeparator(divider)
+        local function arrangeSpacing(split)
+            local railWidth = math.floor(width * 0.38)
+            local rail = not split and #visibleRows[1] >= 3 and board:GetWidth() + railWidth + 24 <= width
+            if spacingGesture and spacing.inRail ~= nil then rail = spacing.inRail end
+            if spacing.inRail ~= rail then
+                spacing.inRail = rail
+                spacing:ClearAllPoints()
+                if rail then
+                    spacing:SetSize(railWidth, 96)
+                    spacing:SetPoint("TOPRIGHT", editor, "TOPRIGHT", 0, -toolbarHeight)
+                    divider:Show()
+                else
+                    spacing:SetSize(width, 45)
+                    spacing:SetPoint("TOPLEFT", board, "BOTTOMLEFT", 0, -spacingPad)
+                    divider:Hide()
+                end
+            end
+            for _, sync in pairs(sliders) do sync(rail) end
+            return rail and math.max(board:GetHeight(), spacing:GetHeight())
+                or board:GetHeight() + spacingPad + spacing:GetHeight()
+        end
         refresh = function(nextBlocks)
             if not editor:IsVisible() then return end
             syncOwner()
@@ -2070,7 +2612,7 @@ function addon.InstallLayoutEditor(runtime)
                     break
                 end
             end
-            if model.PreviewDraft then model.PreviewDraft(sample, routing, layouts) end
+            local previewSample = sample
             if includeHidden or sample ~= blocks then sample = withHidden(sample) end
             local mode = routing.displayMode or "flat"
             local split = mode == "split"
@@ -2086,17 +2628,20 @@ function addon.InstallLayoutEditor(runtime)
                 if not remaining[selectedCell.anchor] then selectedCell.anchor = selectedCell.id end
                 if not remaining[selectedCell.id] then selectedCell = nil end
             end
-            local height = WithDraft(routing, function()
-                return board.Refresh(visibleRows[1], visibleRows[2], layouts[1], layouts[2],
+            board.geometryChanged = encode() ~= baseline
+            if model.PreviewDraft then model.PreviewDraft(previewSample, routing, layouts) end
+            WithDraft(routing, function()
+                board.Refresh(visibleRows[1], visibleRows[2], layouts[1], layouts[2],
                     split, model.GroupsRows(mode, routing), selectedCell, activePanel, model.IsFlow(mode))
             end)
-            local editorHeight = toolbarHeight + height + spacingPad + spacing:GetHeight()
+            local editorHeight = toolbarHeight + arrangeSpacing(split)
             if editor:GetHeight() ~= editorHeight then editor:SetHeight(editorHeight) end
             updateAlignment(1, true)
             updateAlignment(2, split)
-            for _, sync in pairs(sliders) do sync() end
             local canUndo = #history > 0
-            local dirty = encode() ~= baseline or routingChanged()
+            local dirty = board.geometryChanged or routingChanged()
+            local dot = context.frame.layoutPending
+            if dirty then dot:Show() else dot:Hide() end
             style.SetControlBlocked(buttons.undo, "dependency", not canUndo)
             if canUndo then buttons.undo:Show() else buttons.undo:Hide() end
             style.SetControlBlocked(buttons.apply, "dependency", not dirty, "message", "No layout changes to apply.")
@@ -2110,11 +2655,13 @@ function addon.InstallLayoutEditor(runtime)
         style.RegisterMutationControl(buttons.apply)
         editor:SetScript("OnShow", function() refresh(BuildRenderBlocks()) end)
         editor:SetScript("OnHide", function()
+            model.HideScreenDraft()
             board.CancelDrag()
             finishSlider()
             blocks = nil
         end)
         context.frame:HookScript("OnHide", function()
+            context.frame.layoutPending:Hide()
             owner, activation, baseline, selectedCell = nil, nil, nil, nil
             includeHidden = false
         end)
@@ -2218,7 +2765,7 @@ function addon.InstallWorkspace(runtime)
     function model.ClearFlow(panel)
         if not panel.flowBucket then return end
         hideUnused(panel, 0)
-        panel.flowBucket = nil
+        panel.flowBucket, panel.screenTiles = nil, nil
         panel.labelText:Show()
         panel.ratingText:Show()
         panel.valueText:Show()
@@ -2302,6 +2849,7 @@ function addon.InstallWorkspace(runtime)
             panel.lastFrameWidth, panel.lastFrameHeight = w, h
         end
         panel:ApplyViewportFit()
+        if panel.previewLayout then panel.screenTiles = cells end
         panel:ApplyTooltipRows(nil, 0, cells)
     end
 
@@ -2349,20 +2897,20 @@ function addon.InstallCatalogue(runtime)
     local strings = {
         enUS = { "Horizontal", "Grid", "Add stats", "Always", "In combat", "Out of combat",
             "Dungeon", "Raid", "Arena / BG", "Gear damaged", "Current form", "Show %", "Hide",
-            "Drag to move. Double-click to rename.", "Click to toggle or drag onto the panel.", "Form", "Select a stat", "Wrap to fit", "Two columns",
+            "Drag here or on the HUD. Double-click to rename.", "Drag to move. Double-click to rename.", "Click to toggle or drag onto the panel.", "Form", "Select a stat", "Wrap to fit", "Two columns",
             "Ctrl / Shift to select multiple rows.", "Account" },
         ruRU = { "В строку", "Сетка", "Выбрать статы", "Всегда", "В бою", "Вне боя",
             "Подземелье", "Рейд", "Арена / БГ", "Есть износ", "Текущая форма", "Показать %", "Скрыть",
-            "Тяни строку. Двойной клик меняет название.", "Нажми для переключения или перетащи на панель.", "Форма", "Выбери стат", "С переносом", "Две колонки",
+            "Тяни здесь или на HUD. Двойной клик меняет имя.", "Тяни строку. Двойной клик меняет название.", "Нажми для переключения или перетащи на панель.", "Форма", "Выбери стат", "С переносом", "Две колонки",
             "Ctrl / Shift для выбора нескольких строк.", "Аккаунт" },
-        deDE = { "Horizontal", "Raster", "Werte wählen", "Immer", "Im Kampf", "Außer Kampf", "Dungeon", "Schlachtzug", "Arena / SF", "Verschleiß", "Aktuelle Form", "% zeigen", "Ausblenden", "Ziehen zum Verschieben. Doppelklick zum Umbenennen.", "Klicken oder auf ein Panel ziehen.", "Form", "Wert wählen", "Mit Umbruch", "Zwei Spalten", "Strg / Umschalt für Mehrfachauswahl.", "Account" },
-        esES = { "Horizontal", "Cuadrícula", "Añadir", "Siempre", "En combate", "Fuera de combate", "Mazmorra", "Banda", "Arena / CdB", "Equipo dañado", "Forma actual", "Mostrar %", "Ocultar", "Arrastra para mover. Doble clic para renombrar.", "Haz clic o arrastra al panel.", "Forma", "Elige un atributo", "Con ajuste", "Dos columnas", "Ctrl / Mayús para seleccionar varias filas.", "Cuenta" },
-        frFR = { "Horizontal", "Grille", "Ajouter", "Toujours", "En combat", "Hors combat", "Donjon", "Raid", "Arène / JcJ", "Équipement usé", "Forme actuelle", "Afficher %", "Masquer", "Glissez pour déplacer. Double-clic pour renommer.", "Cliquez ou glissez vers le panneau.", "Forme", "Choisir une stat", "Retour à la ligne", "Deux colonnes", "Ctrl / Maj pour sélectionner plusieurs lignes.", "Compte" },
-        itIT = { "Orizzontale", "Griglia", "Aggiungi", "Sempre", "In combattimento", "Fuori combattimento", "Spedizione", "Incursione", "Arena / CdB", "Equip. usurato", "Forma attuale", "Mostra %", "Nascondi", "Trascina per spostare. Doppio clic per rinominare.", "Fai clic o trascina sul pannello.", "Forma", "Scegli statistica", "A capo", "Due colonne", "Ctrl / Maiusc per la selezione multipla.", "Account" },
-        ptBR = { "Horizontal", "Grade", "Adicionar", "Sempre", "Em combate", "Fora de combate", "Masmorra", "Raide", "Arena / CB", "Equip. danificado", "Forma atual", "Mostrar %", "Ocultar", "Arraste para mover. Clique duas vezes para renomear.", "Clique ou arraste até o painel.", "Forma", "Escolher atributo", "Ajustar linhas", "Duas colunas", "Ctrl / Shift para selecionar várias linhas.", "Conta" },
-        koKR = { "가로", "격자", "능력치 추가", "항상", "전투 중", "비전투 중", "던전", "공격대", "투기장 / 전장", "장비 손상", "현재 변신", "% 표시", "숨기기", "드래그하여 이동하고 더블 클릭하여 이름을 변경합니다.", "클릭하거나 패널로 드래그합니다.", "변신", "능력치 선택", "자동 줄 바꿈", "두 열", "Ctrl / Shift로 여러 행 선택", "계정" },
-        zhCN = { "横向", "网格", "添加属性", "总是", "战斗中", "非战斗", "地下城", "团队副本", "竞技场 / 战场", "装备受损", "当前形态", "显示 %", "隐藏", "拖动以移动，双击重命名。", "单击切换或拖到面板上。", "形态", "选择属性", "自动换行", "两列", "Ctrl / Shift 多选。", "账号" },
-        zhTW = { "橫向", "格線", "新增屬性", "永遠", "戰鬥中", "非戰鬥", "地城", "團隊副本", "競技場 / 戰場", "裝備受損", "目前形態", "顯示 %", "隱藏", "拖曳移動，按兩下重新命名。", "點擊切換或拖曳至面板。", "形態", "選擇屬性", "自動換行", "兩欄", "Ctrl / Shift 多選。", "帳號" },
+        deDE = { "Horizontal", "Raster", "Werte wählen", "Immer", "Im Kampf", "Außer Kampf", "Dungeon", "Schlachtzug", "Arena / SF", "Verschleiß", "Aktuelle Form", "% zeigen", "Ausblenden", "Hier oder im HUD ziehen. Doppelklick benennt um.", "Ziehen zum Verschieben. Doppelklick zum Umbenennen.", "Klicken oder auf ein Panel ziehen.", "Form", "Wert wählen", "Mit Umbruch", "Zwei Spalten", "Strg / Umschalt für Mehrfachauswahl.", "Account" },
+        esES = { "Horizontal", "Cuadrícula", "Añadir", "Siempre", "En combate", "Fuera de combate", "Mazmorra", "Banda", "Arena / CdB", "Equipo dañado", "Forma actual", "Mostrar %", "Ocultar", "Arrastra aquí o en el HUD. Doble clic para renombrar.", "Arrastra para mover. Doble clic para renombrar.", "Haz clic o arrastra al panel.", "Forma", "Elige un atributo", "Con ajuste", "Dos columnas", "Ctrl / Mayús para seleccionar varias filas.", "Cuenta" },
+        frFR = { "Horizontal", "Grille", "Ajouter", "Toujours", "En combat", "Hors combat", "Donjon", "Raid", "Arène / JcJ", "Équipement usé", "Forme actuelle", "Afficher %", "Masquer", "Glissez ici ou sur le HUD. Double-clic pour renommer.", "Glissez pour déplacer. Double-clic pour renommer.", "Cliquez ou glissez vers le panneau.", "Forme", "Choisir une stat", "Retour à la ligne", "Deux colonnes", "Ctrl / Maj pour sélectionner plusieurs lignes.", "Compte" },
+        itIT = { "Orizzontale", "Griglia", "Aggiungi", "Sempre", "In combattimento", "Fuori combattimento", "Spedizione", "Incursione", "Arena / CdB", "Equip. usurato", "Forma attuale", "Mostra %", "Nascondi", "Trascina qui o sull'HUD. Doppio clic per rinominare.", "Trascina per spostare. Doppio clic per rinominare.", "Fai clic o trascina sul pannello.", "Forma", "Scegli statistica", "A capo", "Due colonne", "Ctrl / Maiusc per la selezione multipla.", "Account" },
+        ptBR = { "Horizontal", "Grade", "Adicionar", "Sempre", "Em combate", "Fora de combate", "Masmorra", "Raide", "Arena / CB", "Equip. danificado", "Forma atual", "Mostrar %", "Ocultar", "Arraste aqui ou no HUD. Clique duplo para renomear.", "Arraste para mover. Clique duas vezes para renomear.", "Clique ou arraste até o painel.", "Forma", "Escolher atributo", "Ajustar linhas", "Duas colunas", "Ctrl / Shift para selecionar várias linhas.", "Conta" },
+        koKR = { "가로", "격자", "능력치 추가", "항상", "전투 중", "비전투 중", "던전", "공격대", "투기장 / 전장", "장비 손상", "현재 변신", "% 표시", "숨기기", "여기나 HUD에서 드래그하세요. 더블 클릭으로 이름 변경.", "드래그하여 이동하고 더블 클릭하여 이름을 변경합니다.", "클릭하거나 패널로 드래그합니다.", "변신", "능력치 선택", "자동 줄 바꿈", "두 열", "Ctrl / Shift로 여러 행 선택", "계정" },
+        zhCN = { "横向", "网格", "添加属性", "总是", "战斗中", "非战斗", "地下城", "团队副本", "竞技场 / 战场", "装备受损", "当前形态", "显示 %", "隐藏", "在此处或 HUD 上拖动，双击重命名。", "拖动以移动，双击重命名。", "单击切换或拖到面板上。", "形态", "选择属性", "自动换行", "两列", "Ctrl / Shift 多选。", "账号" },
+        zhTW = { "橫向", "格線", "新增屬性", "永遠", "戰鬥中", "非戰鬥", "地城", "團隊副本", "競技場 / 戰場", "裝備受損", "目前形態", "顯示 %", "隱藏", "在這裡或 HUD 上拖曳，按兩下重新命名。", "拖曳移動，按兩下重新命名。", "點擊切換或拖曳至面板。", "形態", "選擇屬性", "自動換行", "兩欄", "Ctrl / Shift 多選。", "帳號" },
     }
     strings.esMX = strings.esES
     for locale, entries in pairs(strings) do
@@ -2667,7 +3215,9 @@ function addon.InstallCatalogue(runtime)
                 hide:Hide()
             end
             if not selected and not missing then
-                hint:SetText(L("Drag to move. Double-click to rename."))
+                local direct = addon.panelEditRuntime.draftMode
+                hint:SetText(L(direct and direct ~= "hidden" and "Drag here or on the HUD. Double-click to rename."
+                    or "Drag to move. Double-click to rename."))
                 hint:Show()
             else hint:Hide() end
         end

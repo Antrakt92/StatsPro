@@ -15319,7 +15319,7 @@ do
         eq(prefix .. ".welcome.note_wrap", welcomeUI.note.wordWrap, true)
         check(prefix .. ".welcome.note_localized",
             locale == "enUS" or welcomeUI.note:GetText()
-                ~= "This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged.",
+                ~= "Secondary stats only",
             "Welcome note fell back to English")
         welcome:Hide()
 
@@ -26685,7 +26685,7 @@ do
     fireEvent("appearance.presets.pew", presetEnv, "PLAYER_ENTERING_WORLD")
     local service = presetTest.appearancePresets
     local expectedOrder = {
-        "default", "studio", "neon", "classic", "modern", "minimal", "glass", "class", "compact",
+        "default", "studio", "neon", "elegant", "cyberpunk", "glass", "blizzard", "classic", "modern", "minimal", "class", "compact",
         "clean-dark", "midnight", "monochrome", "high-contrast",
     }
     assertDeepEqual("appearance.presets.registry.order", service.order(), expectedOrder)
@@ -27697,7 +27697,7 @@ do
     eq("hud.welcome.fresh.shown", state.welcomeShown, true)
     local frame = welcomeEnv.StatsProQuickSetupWelcome
     exists("hud.welcome.fresh.frame", frame)
-    eq("hud.welcome.fresh.width", frame:GetWidth(), 470)
+    eq("hud.welcome.fresh.width", frame:GetWidth(), 528)
     eq("hud.welcome.fresh.height", frame:GetHeight(), 438)
     eq("hud.welcome.fresh.strata", frame.frameStrata, "DIALOG")
     eq("hud.welcome.fresh.no_overlay", frame:GetParent(), welcomeEnv.UIParent)
@@ -27716,7 +27716,7 @@ do
     end
     eq("hud.welcome.fresh.starting_copy",
         frame.statsProView.note:GetText(),
-        "This sets up the current profile. Appearance, scale, positions, language, and profile assignments stay unchanged.")
+        "Secondary stats only")
     local assignmentsBefore = {
         roles = deepCopy(welcomeTest.profileState().root.roleTemplates),
         characters = deepCopy(welcomeTest.profileState().root.characters),

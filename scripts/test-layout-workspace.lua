@@ -333,4 +333,207 @@ for _, forever in ipairs({ false, true }) do
     assert(addon:RunUpdateStatsSafe() and dock:IsVisible() and not env.StatsProFrame:IsShown())
     click(cancel)
 end
+-- Simulate native press/release ordering at non-unit scale, including releases
+-- that arrive before the first animation tick. Only the draft should change.
+for _, forever in ipairs({ false, true }) do
+    local x, y, now, combat = 0, 0, 0, false
+    local function stat(_, id) return 20, 20 + id end
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitStat = stat, foreverAPIs = { UnitStat = stat },
+        specIndex = 3, getSpecializationInfo = function() return 64, "Frost", "", 0, "DAMAGER", 4 end,
+        getCursorPosition = function() return x, y end,
+        getTime = function() return now end, inCombatLockdown = function() return combat end,
+    })
+    local function origin(frame, left, top, scale)
+        frame.GetTop = function() return top end
+        frame.GetLeft = function() return left end
+        frame.GetEffectiveScale = function() return scale end
+    end
+    origin(env.UIParent, 0, 1000, 1)
+    env.UIParent:SetSize(1620, 1000)
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db, model = test.profileState().settings, addon.hudLayout
+    local primary = forever and "showStrength" or "showMainStat"
+    for key in pairs(model.ids) do db[key] = false end
+    db.displayMode, db.labelStyle, db.showStamina, db[primary] = "flat", "full", true, true
+    db.isVisible, db.isLocked, db.splitCharacter = true, false, false
+    test.cacheSettings()
+    assert(addon:RunUpdateStatsSafe())
+    local live = env.StatsProFrame
+    live:SetAlpha(0.83)
+    addon:OpenConfigMenu()
+    local ui = addon.settingsUI.context
+    origin(env.StatsProConfigFrame, 500, 930, 1)
+    env.StatsProConfigFrame.GetRight = function() return 1120 end
+    ui.switchToTab(2)
+    local route, cancel, apply = ui.layoutDraft, env.StatsProLayoutEditorcancel, env.StatsProLayoutEditorapply
+    local frame = assert(env.StatsProHUDMainDraft)
+    assert(frame:IsVisible() and live:GetAlpha() == 0 and not live:IsMouseEnabled() and not model.previewErrors)
+    origin(frame, 1180, 670, 1)
+    assert(addon:RunUpdateStatsSafe() and env.StatsProHUDPreview:GetPoint() == "RIGHT",
+        "the dock moves to the other edge when it would cover a HUD drop target")
+    origin(frame, 50, 900, 0.75)
+    assert(addon:RunUpdateStatsSafe() and env.StatsProHUDPreview:GetPoint() == "LEFT")
+    origin(env.StatsProPreviewMain, 1140, 940, 1)
+    local function point(hit, fraction)
+        local f = hit:GetParent()
+        x = (f:GetLeft() + hit.x + hit.w / 2) * f:GetEffectiveScale()
+        y = (f:GetTop() - hit.y - hit.h * (fraction or 0.5)) * f:GetEffectiveScale()
+    end
+    local function start(hit)
+        assert(hit:IsVisible() and hit:IsMouseEnabled())
+        point(hit)
+        fire(hit, "OnMouseDown", "LeftButton")
+    end
+    local function release(hit) fire(hit, "OnMouseUp", "LeftButton") end
+    local function tap(hit)
+        now = now + 0.1
+        start(hit)
+        release(hit)
+    end
+    local a, b = env.StatsProHUDMainDraftEditRow1, env.StatsProHUDMainDraftEditRow2
+    assert(a.id == primary and b.id == "showStamina")
+    local before = db.hudLayout
+    start(a)
+    point(b, 0.9)
+    fire(a, "OnMouseUp", "RightButton")
+    assert(not route:IsDirty() and a:GetScript("OnUpdate"))
+    release(a)
+    assert(a.id == "showStamina" and b.id == primary and route:IsDirty() and db.hudLayout == before)
+    click(cancel)
+    assert(a.id == primary and not route:IsDirty())
+    start(a)
+    x, y = 1400, 20
+    fire(a, "OnUpdate", 0.016)
+    release(a)
+    assert(not route:IsDirty() and not a:GetScript("OnUpdate"))
+    tap(a)
+    tap(a)
+    local input = assert(env.StatsProHUDName)
+    assert(input:IsVisible())
+    input:SetText("Мощь")
+    fire(input, "OnEnterPressed")
+    assert(not input:IsVisible() and route:CustomName(primary) == "Мощь" and db.hudLayout == before)
+    click(apply)
+    assert(not route:IsDirty() and db.hudLayout ~= before and a.name == "Мощь")
+    local saved = db.hudLayout
+    local dock = assert(env.StatsProPreviewMainEditRow1)
+    tap(dock)
+    tap(dock)
+    assert(input:IsVisible())
+    fire(input, "OnEscapePressed")
+    assert(not input:IsVisible() and not route:IsDirty())
+    tap(a)
+    assert(route:Set(primary, false))
+    fire(a, "OnDoubleClick", "LeftButton")
+    assert(a.id == "showStamina" and not input:IsVisible(), "reused rows never inherit a double-click")
+    click(cancel)
+    click(env.StatsProLayoutMode3)
+    local side = assert(env.StatsProHUDSideDraft)
+    origin(side, 350, 900, 0.75)
+    local target = assert(env.StatsProHUDSideDraftEditRow1)
+    assert(side:IsVisible() and not target.id)
+    start(a)
+    point(target)
+    fire(a, "OnUpdate", 0.016)
+    fire(a, "OnDragStop")
+    release(a)
+    assert(target.id == primary and a.id == "showStamina" and db.displayMode == "flat")
+    click(apply)
+    assert(db.displayMode == "split" and db.hudLayout ~= saved)
+    click(env.StatsProLayoutMode1)
+    assert(not side:IsVisible() and env.StatsProDefensiveFrame:GetAlpha() == 0)
+    assert(addon:RunUpdateStatsSafe() and env.StatsProDefensiveFrame:GetAlpha() == 0)
+    click(cancel)
+    assert(side:IsVisible() and target.id == primary)
+    assert(route:Set("isVisible", false) and not frame:IsVisible() and live:GetAlpha() == 0)
+    assert(route:Set("isLocked", true) and live:GetAlpha() == 0 and not live:IsMouseEnabled())
+    assert(not env.StatsProDefensiveFrame:IsMouseEnabled())
+    click(cancel)
+    assert(route:Set("isLocked", true) and not frame:IsVisible() and live:GetAlpha() == 0.83)
+    click(cancel)
+    tap(a)
+    tap(a)
+    combat = true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    assert(not frame:IsVisible() and not side:IsVisible() and not input:IsVisible() and live:GetAlpha() == 0.83)
+    combat = false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    assert(addon:RunUpdateStatsSafe() and frame:IsVisible() and not model.previewErrors)
+    start(a)
+    ui.switchToTab(3)
+    release(a)
+    assert(not frame:IsVisible() and not dock:IsVisible() and live:GetAlpha() == 0.83 and not route:IsDirty())
+    ui.switchToTab(2)
+    local draw = model.DrawPreviewPanel
+    model.DrawPreviewPanel = function(panel, ...)
+        if panel.frame == side then error("simulated failed second projection") end
+        return draw(panel, ...)
+    end
+    assert(addon:RunUpdateStatsSafe() and model.previewErrors == 1 and not frame:IsVisible()
+        and live:GetAlpha() == 0.83 and env.StatsProDefensiveFrame:GetAlpha() == 1)
+    model.DrawPreviewPanel = draw
+    assert(addon:RunUpdateStatsSafe() and frame:IsVisible() and side:IsVisible())
+    ui.frame:Hide()
+    assert(live:GetAlpha() == 0.83 and not frame:IsVisible() and not dock:IsVisible())
+    assert(live:IsMouseEnabled() and env.StatsProDefensiveFrame:IsMouseEnabled())
+end
+-- A side panel can be an empty drop target for several different themes.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local model, db = addon.hudLayout, test.profileState().settings
+    for id in pairs(model.ids) do db[id] = false end
+    db.displayMode, db.splitCharacter, db.showStamina = "flat", false, true
+    test.cacheSettings()
+    assert(addon:RunUpdateStatsSafe())
+    addon:OpenConfigMenu()
+    local ui, service = addon.settingsUI.context, addon.appearancePresets
+    local function preview(id)
+        ui.switchToTab(3)
+        assert(service.StartPreview(id) and service.ApplyPreview())
+        ui.switchToTab(2)
+        click(env.StatsProLayoutMode3)
+        local panel = model.screenPanels[2]
+        assert(panel.frame:IsVisible() and panel.prompt:IsVisible() and not model.previewErrors)
+        assert(panel.statsProSkinID == model.screenPanels[1].statsProSkinID,
+            "empty drop target inherits the same theme as the populated panel")
+        click(env.StatsProLayoutEditorcancel)
+        return panel
+    end
+    local neon = preview("neon")
+    assert(neon.statsProSkinID == "neon")
+    local classic = preview("classic")
+    assert(not classic.statsProSkinID and classic.statsProSkinAlpha == 0)
+    for _, stroke in ipairs(classic.statsProSkinLines) do assert(not stroke:IsShown()) end
+end
+-- A dragged settings window can retain its old offset across a display change.
+for _, forever in ipairs({ false, true }) do
+    local env, addon = fixtures.loadStatsPro("enUS", { forever = forever })
+    env.UIParent:SetSize(1117, 768)
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local frame = env.StatsProConfigFrame
+    local left, top = 239, 840
+    function frame:GetLeft() return left end
+    function frame:GetTop() return top end
+    local function fit()
+        assert(addon.settingsUI.ApplyFrameSize(addon))
+        local point, parent, edge, dx, dy = frame:GetPoint()
+        assert(point == "TOPLEFT" and edge == "TOPLEFT" and parent == env.UIParent)
+        return dx, dy
+    end
+    frame.statsProMoving = true
+    local original = frame:GetPoint()
+    assert(addon.settingsUI.ApplyFrameSize(addon) and frame:GetPoint() == original)
+    frame.statsProMoving = nil
+    local x, y = fit()
+    assert(x == left and y <= 0 and y > -32, "recover title without shifting the other axis")
+    left, top = 912, 230
+    x, y = fit()
+    assert(x + frame:GetWidth() <= 1117 and frame:GetHeight() - y <= 768, "recover the window on both axes")
+    left, top = 60, 700
+    local lastX, lastY = fit()
+    assert(lastX == x and lastY == y, "in-bounds frames keep their anchors")
+end
 print("Retail and Forever catalogue, visibility, wrapped rows, grid and HUD preview checks passed")

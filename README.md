@@ -127,7 +127,8 @@ All five Forever presets include movement speed, durability and repair cost, wit
 on its own, it switches to the casting rate in combat and returns to the normal
 rate afterward.
 
-On first login, try a role, a layout and a theme together. **Use this setup**
+On first login, try a role, a layout and a theme together. The preview uses
+your character’s current stats. **Use this setup**
 saves all three choices to the active profile. Choosing **Split** with Retail
 **Compact** adds Item Level so the second panel has something to show.
 Close the window or press Escape to keep your current settings. The welcome
@@ -221,9 +222,12 @@ Use the alignment buttons above the columns and the gap sliders to tune spacing.
 In Flat, Sectioned and Split, drag a number sideways to adjust its position.
 Horizontal and Grid place cells automatically.
 
-When there’s room beside Settings, **HUD Preview** shows your changes with
-your character’s current stats. In Layout, the HUD itself keeps your saved
-arrangement until you select **Apply**. The preview steps aside during combat.
+With **Layout** open and the HUD unlocked, drag a row directly on the HUD.
+The line marks where it will land. Double-click to edit its name. The small
+handle above a panel moves the whole panel. When there's room beside Settings,
+**HUD Preview** also lets you move and rename rows, even with positions locked.
+Both views share the same draft. A dot on the Layout tab marks unsaved edits.
+During combat, the regular HUD returns and editing pauses.
 On narrow screens, Horizontal and Grid show a compact preview above the list.
 
 **Undo** reverses the last edit. **Reset Layout** clears custom placement,
@@ -306,9 +310,11 @@ to compatible fonts for the selected language. Language applies to the whole
 account.
 
 Adjust fonts, colors and scale yourself, or expand **Appearance Presets** to
-compare sample HUDs. Try **Studio** for soft labels and mint numbers,
-**Neon** for bright colors, or **Class accent** for numbers in your class
-color. Click a theme to preview it. **Apply** and **Cancel preview** stay
+compare 16 sample HUDs. Try **Studio** for soft labels and mint numbers,
+**Elegant** for warm gold, **Cyberpunk** for electric pink and blue,
+or **Blizzard** for a classic framed panel. Click a theme to preview it.
+Changing its styling manually switches to Custom and removes the theme's
+decorative trim. **Apply** and **Cancel preview** stay
 at the bottom of the window as you scroll.
 
 Appearance themes change presentation while keeping your chosen stats, layout,

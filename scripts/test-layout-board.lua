@@ -90,8 +90,9 @@ for _, forever in ipairs({ false, true }) do
     local first, second, third = main.pool[1], main.pool[2], main.pool[3]
     local function idle()
         assert(not board.IsDragging() and not board:GetScript("OnUpdate"))
-        assert(not board.snapCell:IsShown() and not board.snapGuide:IsShown())
+        assert(not board.snapCell:IsShown() and not board.snapGuide:IsShown() and not board.snapEdge:IsShown())
         for _, panel in ipairs({ main, side }) do
+            assert(not panel.dropRail:IsShown())
             for _, row in ipairs(panel.pool) do
                 assert((row.renderShift or 0) == 0 and row:GetAlpha() == 1, "idle rows are back on the grid")
             end
@@ -99,12 +100,29 @@ for _, forever in ipairs({ false, true }) do
     end
     idle()
     local spacing = env.StatsProLayoutEditorrowGap:GetParent()
-    local _, relative, anchor, _, pad = spacing:GetPoint()
-    assert(relative == board and anchor == "BOTTOMLEFT" and pad < 0, "spacing follows the visible grid")
     local _, _, _, _, boardTop = board:GetPoint()
     local _, _, _, _, toolsTop = env.StatsProLayoutEditoralignCenter:GetPoint()
     assert(toolsTop >= boardTop + env.StatsProLayoutEditoralignCenter:GetHeight())
-    assert(env.StatsProLayoutEditor:GetHeight() >= -boardTop + board:GetHeight() - pad + spacing:GetHeight())
+    local function verifySpacing()
+        local _, relative, anchor, _, pad = spacing:GetPoint()
+        if relative == board then
+            assert(anchor == "BOTTOMLEFT" and pad < 0, "wide lists keep spacing below the grid")
+            assert(env.StatsProLayoutEditor:GetHeight() >= -boardTop + board:GetHeight() - pad + spacing:GetHeight())
+        else
+            local editor = env.StatsProLayoutEditor
+            assert(relative == editor and anchor == "TOPRIGHT" and spacing:GetWidth() + board:GetWidth() < editor:GetWidth())
+            assert(editor:GetHeight() >= -pad + math.max(board:GetHeight(), spacing:GetHeight()))
+            local _, _, _, _, rowY = env.StatsProLayoutEditorrowGap:GetPoint()
+            local _, _, _, _, columnY = env.StatsProLayoutEditorcolumnGap:GetPoint()
+            assert(columnY + env.StatsProLayoutEditorrowGap:GetHeight() < rowY)
+        end
+    end
+    verifySpacing()
+    assert(route:Set("displayMode", "split"))
+    verifySpacing()
+    assert(not spacing.inRail and select(2, spacing:GetPoint()) == board)
+    button("cancel")
+    verifySpacing()
     do
         local preview = model.NewGridMeasurement(env.StatsProLayoutEditor, "StatsProLayoutStyleFixture")
         local current = test.panelFontState()
@@ -120,15 +138,64 @@ for _, forever in ipairs({ false, true }) do
             "a font change invalidates both normal and repair measurements")
     end
     fire(first.handles.l, "OnEnter")
+    assert(first.cellHint:IsShown() and select(2, first.cellHint:GetPoint()) == first.handles.l)
     fire(first, "OnUpdate", 0.016)
     assert(first.hover:GetAlpha() > 0 and first.hover:GetAlpha() < 1)
     fire(first.handles.l, "OnLeave")
+    assert(not first.cellHint:IsShown(), "crossing the label edge removes its underline")
     fire(first, "OnEnter")
     fire(first, "OnUpdate", 1)
     assert(first.hover:GetAlpha() == 1 and not first:GetScript("OnUpdate"))
     fire(first, "OnLeave")
     fire(first, "OnUpdate", 1)
     assert(first.hover:GetAlpha() == 0 and not first:GetScript("OnUpdate"))
+    do
+        local function flick(frame, sx, sy, dx, dy)
+            x, y = sx, 400 - sy
+            fire(frame, "OnMouseDown", "LeftButton")
+            x, y = sx + dx, 400 - sy - dy
+            fire(frame, "OnMouseUp", "LeftButton")
+        end
+        for _, frame in ipairs({ first, first.handles.l }) do
+            flick(frame, 5, 6, 0, 34)
+            idle()
+            order(main, stamina, primary, level, gear)
+            if frame == first then fire(first, "OnClick") end
+            assert(route:Selected() == primary, "a late click cannot select the row that replaced the source")
+            assert(second.flash:GetAlpha() == 1 and not first.landed)
+            fire(second, "OnUpdate", 0.1)
+            assert(second.flash:GetAlpha() > 0 and second.flash:GetAlpha() < 1)
+            fire(second, "OnUpdate", 0.2)
+            assert(second.flash:GetAlpha() == 0 and not second:GetScript("OnUpdate"))
+            button("undo")
+            order(main, primary, stamina, level, gear)
+        end
+        local n = first.handles.v:IsShown() and first.handles.v or first.handles.r
+        flick(n, n.cellX, 5, -12, 0)
+        assert(route:IsDirty() and first.flash.allPointsTarget == n)
+        fire(first, "OnUpdate", 0.4)
+        button("undo")
+        flick(first, 5, 6, -15, 5)
+        idle()
+        assert(not route:IsDirty() and not first.landed, "a cancelled drag cannot signal a drop")
+        for _, frame in ipairs({first, first.handles.l, n}) do
+            fire(frame, "OnMouseDown", "LeftButton")
+            fire(frame, "OnDoubleClick", "LeftButton")
+            idle()
+            local edit = env.StatsProSplitName
+            assert(edit:IsVisible() and edit.highlightedText == first.editName)
+            local border = edit.surface.statsProBorders[1]
+            local normal = border.colorTexture
+            edit:SetText("|r")
+            fire(edit, "OnEnterPressed")
+            assert(edit:IsVisible() and border.colorTexture.g == addon.settingsDesign.Color("danger")[2])
+            edit:SetText("Test")
+            fire(edit, "OnTextChanged", true)
+            assert(border.colorTexture.g == normal.g)
+            fire(edit, "OnEscapePressed")
+            assert(not edit:IsShown() and not route:IsDirty())
+        end
+    end
     button("alignCenter")
     assert(env.StatsProLayoutEditoralignCenter.statsProButtonRole == "choice")
     assert(env.StatsProLayoutEditoralignLeft.statsProButtonRole == "quiet")
@@ -183,7 +250,9 @@ for _, forever in ipairs({ false, true }) do
     fire(first, "OnDragStop")
     idle()
     order(main, level, gear, primary, stamina)
+    assert(main.pool[3].landed and main.pool[4].landed, "a section drop highlights all moved rows")
     button("undo")
+    assert(not main.pool[3].landed and not main.pool[4].landed, "a recycled row cannot inherit a drop flash")
     order(main, primary, stamina, level, gear)
     button("cancel")
 
@@ -199,8 +268,12 @@ for _, forever in ipairs({ false, true }) do
     local _, _, _, snap, dy = numeric.text:GetPoint()
     assert(snap < 0 and snap > -35 and dy == 0, "preview clamps against the adjacent stat name")
     local _, _, _, guideX = board.snapCell:GetPoint()
-    assert(board.snapCell:IsShown() and board.snapGuide:IsShown() and math.abs(guideX - origin - snap) < 0.01,
+    assert(board.snapCell:IsShown() and board.snapGuide:IsShown() and board.snapEdge:IsShown()
+        and math.abs(guideX - origin - snap) < 0.01,
         "the cell outline tracks the clamped value")
+    local guides = board.snapCell:GetParent()
+    assert(not guides:IsMouseEnabled() and guides:GetFrameLevel() > first:GetFrameLevel()
+        and guides:GetWidth() == 1, "the guide clears row backdrops without becoming a hit target")
     move(-1, 5)
     assert(not board.snapCell:IsShown() and not board.snapGuide:IsShown())
     move(origin - 35, 5)
@@ -288,7 +361,9 @@ for _, forever in ipairs({ false, true }) do
     fire(second, "OnClick")
     shift = false
     start(second, 5, 53)
+    assert(main.dropRail:IsVisible() and not side.dropRail:IsShown())
     move(side.x + 10, 26)
+    assert(not main.dropRail:IsShown() and side.dropRail:IsVisible(), "the destination header follows a transfer")
     assert(side.pool[1]:GetAlpha() == 0 and side.pool[2]:GetAlpha() == 0,
         "the overflowing drop preview does not extend into settings below")
     move(side.x + 10, 65)
@@ -296,6 +371,7 @@ for _, forever in ipairs({ false, true }) do
     assert(tail == -side.pool[1].boardTop, "the preview keeps a bottom drop in view")
     move(side.x + 10, 26)
     fire(second, "OnDragStop")
+    idle()
     order(main)
     order(side, primary, stamina, level, gear)
     assert(route:CategoryState("splitCharacter") == true)

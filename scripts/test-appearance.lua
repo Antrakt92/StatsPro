@@ -460,14 +460,50 @@ for _, forever in ipairs({ false, true }) do
         getSpecialization=function() return 1 end,
         specID=73, specName="Protection", specRole="TANK", primaryStat=1,
     })
-    game.__fireEvent("PLAYER_ENTERING_WORLD")
     local appearance, transfer = product.appearancePresets, product.profileTransfer
+    local paint, panels = appearance.PaintBackdrop, {}
+    appearance.PaintBackdrop = function(panel, ...)
+        if panel.frame == game.StatsProFrame or panel.frame == game.StatsProDefensiveFrame then
+            panels[panel.frame] = panel
+        end
+        return paint(panel, ...)
+    end
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    product:OpenConfigMenu()
+    game.StatsProConfigFrame.SwitchToTab(3)
+    local main, side = assert(panels[game.StatsProFrame]), assert(panels[game.StatsProDefensiveFrame])
+    local function verifySurface(panel, id)
+        local card = appearance.ui.buttons[id].statsProSamplePanel
+        local color = card.backgroundTexture.colorTexture
+        local actual = panel.backgroundTexture.colorTexture
+        assert(color.r == actual.r and color.g == actual.g and color.b == actual.b and color.a == actual.a,
+            "card and panel agree on color and opacity for " .. id)
+        local strokes = card.statsProSkinLines or {}
+        local visible = 0
+        for i, line in ipairs(panel.statsProSkinLines or {}) do
+            if line:IsShown() then
+                visible = visible + 1
+                local sample = strokes[i].colorTexture
+                assert(line.points[1][2] == panel.backgroundTexture and line:GetDrawLayer() == "BACKGROUND")
+                local c = line.colorTexture
+                assert(c.r == sample.r and c.g == sample.g and c.b == sample.b and c.a == sample.a)
+            end
+        end
+        assert(visible == #strokes and visible <= 6, "no stale accents for " .. id)
+        if id == "studio" or id == "neon" or id == "glass" or id == "elegant"
+            or id == "cyberpunk" or id == "blizzard" then assert(visible > 0) end
+        if id == "default" or id == "classic" then assert(visible == 0) end
+    end
     local sections = { stats=true, layout=true, appearance=true }
     for _, id in ipairs(appearance.order) do
         if appearance.CurrentID() ~= id then
             assert(appearance.StartPreview(id))
+            verifySurface(main, id)
+            verifySurface(side, id)
             assert(appearance.ApplyPreview())
         end
+        verifySurface(main, id)
+        verifySurface(side, id)
         local settings = api.profileState().settings
         local code = assert(transfer.Serialize("Theme", settings, sections))
         local package = assert(transfer.Parse(code))
@@ -478,6 +514,29 @@ for _, forever in ipairs({ false, true }) do
         assert(imported.panelBackgroundAlpha == settings.panelBackgroundAlpha,
             "a saved setup must preserve the background opacity: " .. id)
     end
+    local firstLine = main.statsProSkinLines[1]
+    assert(appearance.StartPreview("glass") and appearance.ApplyPreview())
+    assert(appearance.StartPreview("cyberpunk"))
+    api.profileOps.setFailureStage("commit")
+    assert(not appearance.ApplyPreview())
+    api.profileOps.setFailureStage(nil)
+    verifySurface(main, "cyberpunk")
+    assert(appearance.CancelPreview())
+    verifySurface(main, "glass")
+    verifySurface(side, "glass")
+    assert(main.statsProSkinLines[1] == firstLine and #main.statsProSkinLines == 6)
+    local background = game.StatsProPanelBackgroundSlider
+    background:SetValue(45)
+    assert(appearance.CurrentID() == "custom")
+    for _, panel in ipairs({ main, side }) do
+        assert(not panel.statsProSkinID and panel.backgroundTexture.colorTexture.a == .45)
+        for _, line in ipairs(panel.statsProSkinLines) do assert(not line:IsShown()) end
+    end
+    assert(appearance.StartPreview("elegant") and appearance.ApplyPreview())
+    assert(appearance.StartPreview("blizzard"))
+    game.__fireEvent("PLAYER_REGEN_DISABLED")
+    verifySurface(main, "elegant")
+    verifySurface(side, "elegant")
 end
 
 for _, locale in ipairs({ "enUS", "frFR", "deDE", "esES", "esMX", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW" }) do

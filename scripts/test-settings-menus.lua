@@ -1222,14 +1222,18 @@ for _, forever in ipairs({ false, true }) do
     context.switchToTab(2)
     local model = addon.hudLayout
     local function countPreviewMeasurements()
-        local buildBucket = model.BuildBucket
-        local count = 0
-        model.BuildBucket = function(...)
-            count = count + 1
-            return buildBucket(...)
+        -- Count the board geometry passes independently from the live draft.
+        local styleMeasurement = model.StyleMeasurement
+        local count, projected = 0, 0
+        model.StyleMeasurement = function(panel, source)
+            local name = panel.frame:GetName()
+            if name:match("^StatsProLayoutMeasure%d$") then count = count + 1 end
+            if name:match("^StatsProHUD%a+Draft$") then projected = projected + 1 end
+            return styleMeasurement(panel, source)
         end
         model.RefreshPreview()
-        model.BuildBucket = buildBucket
+        model.StyleMeasurement = styleMeasurement
+        check(projected == count and not model.previewErrors, "one draft projection per non-empty panel")
         return count
     end
     check(countPreviewMeasurements() == 1, "Flat measures only its visible panel")

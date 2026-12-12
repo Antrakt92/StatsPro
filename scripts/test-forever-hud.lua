@@ -1374,10 +1374,12 @@ end
 -- First run previews role, layout and theme together. Use the actual controls:
 -- no SavedVariables writes while browsing, even on combat or a failed commit.
 do
+    local restrictedWidth = 222.375
     local function openWelcome(forever, locale, classToken)
         local client, subject, view = fixtures.loadStatsPro(locale or "enUS", {
             forever = forever, statsProDB = {}, testWelcomeEnabled = true, unitClassToken = classToken,
             unitGUID = function() return "Player-Welcome-Presets" end,
+            issecretvalue = function(value) return rawequal(value, restrictedWidth) end,
             getSpecialization = function() return 1 end,
             specID = 73, specName = "Protection", specRole = "TANK", primaryStat = 1,
         })
@@ -1390,6 +1392,12 @@ do
         button.scripts.OnClick(button)
     end
     for _, forever in ipairs({ false, true }) do
+        do
+            local hidden, instance, _, page = openWelcome(forever)
+            hidden.SlashCmdList.STATSPRO("hide")
+            check(instance:RunUpdateStatsSafe() and not page.sample.main.frame:IsVisible()
+                and page.sample.message:IsVisible(), "hiding the HUD removes the old welcome sample")
+        end
         local client, subject, view, ui = openWelcome(forever)
         local frame = client.StatsProQuickSetupWelcome
         local service, style = view.hudPresets, view.appearancePresets
@@ -1399,7 +1407,34 @@ do
         end
         check(ui.buttons.compact.statsProSelected and ui.mode.flat.statsProSelected
             and ui.theme.default.statsProSelected, "fresh welcome reflects all three defaults")
+        local sample = ui.sample
+        local first, second = sample.main.frame, sample.side.frame
+        local function matchesMain()
+            return first:IsVisible() and not sample.message:IsShown()
+                and sample.main.labelText:GetText() == view.panelFontState().mainFontRegions[1]:GetText()
+        end
+        check(matchesMain() and not second:IsVisible(), "welcome opens with this character's actual HUD")
+        local compact = ui.buttons.compact
+        local title, summary = compact.statsProTooltipProvider(compact)
+        check(title and summary == ui.note:GetText(), "role hover explains the active preset")
+        local getWidth, fail = first.GetWidth, false
+        first.GetWidth = function()
+            if fail then error("sample unavailable") end
+            return restrictedWidth
+        end
+        check(subject:RunUpdateStatsSafe() and sample.message:IsVisible() and not first:IsVisible()
+            and not subject.hudLayout.previewErrors and unchanged(), "restricted sample size cannot drive layout")
+        fail = true
+        check(subject:RunUpdateStatsSafe() and sample.message:IsVisible() and not first:IsVisible()
+            and subject.hudLayout.previewErrors == 1 and unchanged(), "sample failure leaves regular HUD updates intact")
+        first.GetWidth = getWidth
+        check(subject:RunUpdateStatsSafe() and matchesMain(), "a clean sample restores the preview")
         click(ui.mode.split)
+        check(matchesMain() and second:IsVisible(), "Split shows both panels before Apply")
+        local originalLabels = sample.main.labelText:GetText()
+        click(ui.theme.studio)
+        check(matchesMain() and sample.main.labelText:GetText() ~= originalLabels and unchanged(),
+            "theme swatch updates the actual preview colors before Apply")
         check(view.getDB("displayMode") == "split" and view.getDB("splitItemLevel")
             and (forever or view.getDB("showItemLevel")), "Split gives Compact a second panel")
         click(ui.theme.midnight)
@@ -1413,12 +1448,15 @@ do
         click(ui.mode.sectioned)
         check(view.getDB("displayMode") == "sectioned" and ui.theme.midnight.statsProSelected,
             "changing mode preserves role and theme")
+        check(matchesMain() and not second:IsVisible(), "Sectioned combines the sample panels")
         client.__fireEvent("PLAYER_REGEN_DISABLED")
+        check(not first:IsVisible() and not second:IsVisible(), "combat hides all pending sample rows")
         check(not frame:IsShown() and not service.state().active and unchanged()
             and view.getDB("displayMode") == "flat" and view.getDB("panelBackgroundAlpha") == 0,
             "combat restores committed geometry and appearance without dismissing welcome")
         client.__fireEvent("PLAYER_REGEN_ENABLED")
-        check(frame:IsShown() and ui.mode.flat.statsProSelected and ui.theme.default.statsProSelected,
+        check(frame:IsShown() and ui.mode.flat.statsProSelected and ui.theme.default.statsProSelected
+            and matchesMain() and not second:IsVisible(),
             "combat recovery drops every pending option")
         style.setRuntimeFailureCount(1)
         local ok, reason = service.startPreview("compact", { theme = "midnight" })
@@ -1438,7 +1476,8 @@ do
         view.profileOps.setFailureStage(nil)
         click(ui.apply)
         local saved = view.profileState().settings
-        check(not frame:IsShown() and service.state().welcomeSeen and saved.showDefensive
+        check(not frame:IsShown() and not second:IsVisible() and not first:IsVisible()
+            and service.state().welcomeSeen and saved.showDefensive
             and saved.displayMode == "split" and saved.splitDurability and style.currentID() == "midnight",
             "retry commits role, routing, palette and marker")
         check(subject.presetRuntime.ValuesEqual(original.characters, view.profileState().root.characters)
@@ -1497,13 +1536,28 @@ do
 
     for _, locale in ipairs({ "enUS", "ruRU", "deDE", "frFR", "itIT", "ptBR", "esES", "esMX",
         "zhCN", "zhTW", "koKR" }) do
-        local _, _, _, ui = openWelcome(true, locale)
-        for _, row in ipairs({ ui.mode, ui.theme }) do
-            for _, button in pairs(row) do
-                local text = button.statsProText
-                check(text:GetText() ~= "" and text:GetStringWidth() <= text:GetWidth(),
-                    locale .. " first-run choice fits: " .. text:GetText())
-                check(button:GetHeight() >= 24 and button:GetWidth() >= 24, "welcome hit target")
+        for _, forever in ipairs({ false, true }) do
+            local _, _, _, ui = openWelcome(forever, locale)
+            for _, row in ipairs({ ui.mode, ui.theme, ui.buttons }) do
+                for _, button in pairs(row) do
+                    local text = button.statsProText
+                    check(text:GetText() ~= "" and text:GetStringWidth() <= text:GetWidth(),
+                        locale .. " first-run choice fits: " .. text:GetText())
+                    check(button:GetHeight() >= 24 and button:GetWidth() >= 24, "welcome hit target")
+                end
+            end
+            for _, mode in ipairs({ "split", "sectioned", "flat" }) do
+                click(ui.mode[mode])
+                local sample = ui.sample
+                check(not sample.message:IsShown(), locale .. " first-run sample visible in " .. mode)
+                for _, panel in ipairs({ sample.main.frame, sample.side.frame }) do
+                    if panel:IsVisible() then
+                        local _, _, _, dx, dy = panel:GetPoint()
+                        check((panel:GetWidth() + 2 * math.abs(dx)) * panel:GetScale() <= sample.stage:GetWidth()
+                            and (panel:GetHeight() + 2 * math.abs(dy)) * panel:GetScale() <= sample.stage:GetHeight(),
+                            locale .. " first-run panel stays in preview bounds in " .. mode)
+                    end
+                end
             end
         end
     end
@@ -1515,6 +1569,8 @@ local welcomeUI = welcome.statsProView
 check(welcomeUI ~= nil, "welcome has testable layout")
 for _, warning in ipairs({ false, true }) do
     welcomeUI.refreshLayout(true, warning)
+    check(welcome:GetWidth() == 528 and welcome:GetHeight() == 438 and welcomeUI.note:IsShown() ~= warning,
+        "warning replaces the summary without shifting the controls")
     for _, button in ipairs({ welcomeUI.cancel, welcomeUI.apply }) do
         local _, _, _, _, top = button:GetPoint()
         check(-top + button:GetHeight() + 16 <= welcome:GetHeight(),

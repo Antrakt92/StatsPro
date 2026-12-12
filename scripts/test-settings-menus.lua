@@ -41,6 +41,49 @@ local function fire(control, event)
     if control.scripts[event] then control.scripts[event](control) end
     for _, hook in ipairs(control.hooks[event] or {}) do hook(control) end
 end
+
+-- A popup can move between owners. Compare the simulated tree to its
+-- creation-order registry after each change, including native template parts.
+do
+    local env = fixtures.loadStatsPro("enUS", {})
+    local function verify(frame)
+        local children = { frame:GetChildren() }
+        local n = 0
+        for _, child in ipairs(env.__frames) do
+            if child:GetParent() == frame then
+                n = n + 1
+                check(children[n] == child, "direct children keep their registry order")
+            end
+        end
+        check(#children == n, "no stale, duplicate or indirect children")
+    end
+    local first = env.CreateFrame("Frame", nil, env.UIParent)
+    local second = env.CreateFrame("Frame", nil, env.UIParent)
+    verify(first)
+    local popup = env.CreateFrame("Frame", nil, first)
+    local dropdown = env.CreateFrame("Frame", "TestMenuDropdown", first, "UIDropDownMenuTemplate")
+    local scroll = env.CreateFrame("ScrollFrame", "TestMenuScroll", second, "UIPanelScrollFrameTemplate")
+    first:CreateTexture()
+    verify(first)
+    verify(dropdown)
+    verify(second)
+    verify(scroll)
+    verify(scroll.ScrollBar)
+    for _, owner in ipairs({ second, first, first }) do
+        popup:SetParent(owner)
+        verify(first)
+        verify(second)
+    end
+    popup:SetParent(nil)
+    verify(first)
+    dropdown.Button:SetParent(second)
+    verify(dropdown)
+    verify(second)
+    dropdown.Button:SetParent(dropdown)
+    verify(dropdown)
+    verify(second)
+end
+
 for _, forever in ipairs({ false, true }) do
     local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever })
     env.__fireEvent("PLAYER_ENTERING_WORLD")

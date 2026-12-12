@@ -1107,18 +1107,46 @@ local function makeEnv(locale, opts)
     env.PlaySound = function() end
     env.SOUNDKIT = {}
 
+    -- Layer checks repeatedly walk the same tree. Index direct children in
+    -- creation order, rebuilding only after registration or reparenting.
+    local childrenByParent
+    local function getChildren(self)
+        if not childrenByParent then
+            local index = {}
+            for _, child in ipairs(env.__frames) do
+                local owner = child.parent
+                if owner then
+                    local list = index[owner]
+                    if not list then
+                        list = {}
+                        index[owner] = list
+                    end
+                    list[#list + 1] = child
+                end
+            end
+            childrenByParent = index
+        end
+        local list = childrenByParent[self]
+        if list then return unpack(list) end
+    end
+    local function reparent(self, parent)
+        if self.parent ~= parent then
+            self.parent = parent
+            childrenByParent = nil
+        end
+    end
+    local function registerFrame(frame)
+        frame.GetChildren = getChildren
+        frame.SetParent = reparent
+        env.__frames[#env.__frames + 1] = frame
+        childrenByParent = nil
+    end
+
     env.CreateFrame = function(frameType, name, parent, template)
         local frame = makeFrame(name, opts.setFontResult, parent)
         if parent then
             frame.frameLevel = parent:GetFrameLevel() + 1
             frame.frameStrata = parent:GetFrameStrata()
-        end
-        function frame:GetChildren()
-            local children = {}
-            for _, candidate in ipairs(env.__frames) do
-                if candidate.parent == self then children[#children + 1] = candidate end
-            end
-            return unpack(children)
         end
         function frame:SetFocus()
             local previous = env.__focusedFrame
@@ -1182,7 +1210,7 @@ local function makeEnv(locale, opts)
             texture:SetDrawLayer(drawLayer or "ARTWORK", sublevel or 0)
             return texture
         end
-        env.__frames[#env.__frames + 1] = frame
+        registerFrame(frame)
         if name then
             env[name] = frame
             env[name .. "Text"] = env[name .. "Text"] or makeFrame(name .. "Text", opts.setFontResult)
@@ -1196,8 +1224,7 @@ local function makeEnv(locale, opts)
             frame.Button.parent = frame
             frame.Button.frameLevel = frame:GetFrameLevel() + 1
             frame.Button.frameStrata = frame:GetFrameStrata()
-            frame.Button.GetChildren = frame.GetChildren
-            env.__frames[#env.__frames + 1] = frame.Button
+            registerFrame(frame.Button)
             -- The shipped toggle template opens its legacy menu on mouse-down,
             -- before an OnClick replacement can run on release.
             frame.Button:SetScript("OnMouseDown", function(button)
@@ -1227,12 +1254,9 @@ local function makeEnv(locale, opts)
             end
             function scrollBar:GetThumbTexture() return thumb end
             frame.ScrollBar = scrollBar
-            scrollBar.GetChildren = frame.GetChildren
-            up.GetChildren = frame.GetChildren
-            down.GetChildren = frame.GetChildren
-            env.__frames[#env.__frames + 1] = scrollBar
-            env.__frames[#env.__frames + 1] = up
-            env.__frames[#env.__frames + 1] = down
+            registerFrame(scrollBar)
+            registerFrame(up)
+            registerFrame(down)
             if scrollBarName then
                 env[scrollBarName] = scrollBar
                 env[scrollBarName .. "ScrollUpButton"] = up

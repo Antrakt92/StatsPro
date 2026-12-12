@@ -15870,6 +15870,20 @@ local function AlignSwatchColumn(rows, gap, fixedTextWidth)
     tinsert(alignmentGroups, { rows = rows, gap = gap, fixedTextWidth = fixedTextWidth })
 end
 
+-- Keep field positions independent of font changes, language previews and
+-- pixel rounding at small UI scales. Reserve the actual native frame width.
+local function AlignDropdownFields(rows, width, pad)
+    local labelWidth = addon.settingsDesign.tokens.geometry.dropdownLabelMaxWidth
+    for _, row in ipairs(rows) do
+        local available = width - row.dropdownX_base - CONFIG_DROPDOWN_GAP - row.dropdown:GetWidth() - pad
+        if row.marker then available = available - row.marker:GetWidth() - CONFIG_DROPDOWN_GAP end
+        labelWidth = math.min(labelWidth, math.max(0, available))
+        row.text:SetWordWrap(false)
+        row.text:SetJustifyH("LEFT")
+    end
+    AlignSwatchColumn(rows, CONFIG_DROPDOWN_GAP, labelWidth)
+end
+
 -- PushLocalizedLabel: register a setter closure that calls fs:SetText with a fresh L()-resolved
 -- string. RefreshConfigLocalization() replays every setter when forceLocale changes, then
 -- re-aligns all groups (label widths shift on translation: "Versatility" → "Унив" is shorter,
@@ -22737,7 +22751,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
             end)
     end
     CreateCheckbox(layoutTab, "StatsProMatchColorCheck",
-        "Match Value Color to Stat", "matchValueColorToStat", cd.padX, cd.y, nil, nil, route)
+        "Match Value Color to Stat", "matchValueColorToStat", cd.padX, cd.y, nil, 320, route)
     CursorAdvance(cd, 22)
 
     CursorSection(cd, "Account")
@@ -22751,7 +22765,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
             RunCoalesced("updateInterval", 0.05, CacheSettings)
         end)
 
-    AlignSwatchColumn(layoutDropdownRows, CONFIG_DROPDOWN_GAP)
+    AlignDropdownFields(layoutDropdownRows, context.scrollChildWidth, cd.padX)
     for _, section in ipairs(layoutTab.statsProSections or {}) do
         tinsert(tab.statsProSections, section)
     end
@@ -23759,7 +23773,7 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
 
 
         tinsert(displayDropdownRows, {
-            text = fontLabel, dropdown = fontDropdown,
+            text = fontLabel, dropdown = fontDropdown, marker = self.sharedFonts.marker,
             maxTextWidth = addon.settingsDesign.tokens.geometry.dropdownLabelMaxWidth,
             dropdownX_base = cd.padX, dropdownY = rowY + CONFIG_DROPDOWN_Y_OFFSET, dropdownParent = appearanceBody,
         })
@@ -24018,19 +24032,7 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
     end
     context.refreshLanguageWarning()
 
-    -- Keep the interactive fields independent of previewed label metrics so a
-    -- font/language hover cannot move the menu underneath the pointer.
-    local fixedLabelWidth = addon.settingsDesign.tokens.geometry.dropdownLabelMaxWidth
-    for _, row in ipairs(displayDropdownRows) do
-        -- Reserve the info button even while hidden, using the actual template
-        -- frame width rather than assuming its chrome padding matches a client.
-        local markerWidth = row.dropdown == self.settingsUI.fontPicker.dropdown
-            and (self.sharedFonts.marker:GetWidth() + CONFIG_DROPDOWN_GAP) or 0
-        local available = scrollChildWidth - row.dropdownX_base - CONFIG_DROPDOWN_GAP
-            - row.dropdown:GetWidth() - markerWidth - cd.padX
-        fixedLabelWidth = math.min(fixedLabelWidth, math.max(0, available))
-    end
-    AlignSwatchColumn(displayDropdownRows, CONFIG_DROPDOWN_GAP, fixedLabelWidth)
+    AlignDropdownFields(displayDropdownRows, scrollChildWidth, cd.padX)
 
     -- SYNC: shell/localization verification reads the tab-level section registry.
     -- The movable body owns these surfaces visually, but the tab remains their logical

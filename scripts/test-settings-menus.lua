@@ -188,6 +188,14 @@ for _, forever in ipairs({ false, true }) do
         test.cacheSettings()
         addon.profileRuntime.RefreshConfigControls()
         local pack = labels[locale == "enGB" and "enUS" or locale]
+        local match = env.StatsProMatchColorCheckText
+        check(match:GetUnboundedStringWidth() <= match:GetWidth(), locale .. " shows the full value color setting")
+        for _, row in ipairs(context.layoutDropdownRows) do
+            check(row.text.wordWrap == false and row.text:GetUnboundedStringWidth() <= row.text:GetWidth(),
+                locale .. " keeps Layout field captions on one line")
+            check(select(4, row.dropdown:GetPoint()) + row.dropdown:GetWidth() <= context.scrollChildWidth,
+                locale .. " keeps the full dropdown inside the scroll child")
+        end
         local captions = {}
         for _, suffix in ipairs({ "undo", "reset", "cancel", "apply" }) do
             local caption = env["StatsProLayoutEditor" .. suffix].statsProText:GetText()

@@ -2555,14 +2555,23 @@ do
         if scenario.style ~= "hidden" then
             scenarioTest.setPanelMeasurementOverride("main", "label", secretWidth, secretHeight)
         end
-        scenarioTest.setPanelMeasurementOverride("main", "rating", secretWidth, secretHeight)
+        local ratingRegion = scenarioTest.setPanelMeasurementOverride("main", "rating", secretWidth, secretHeight)
         scenarioTest.setPanelMeasurementOverride("main", "value", secretWidth, secretHeight)
 
         local ok, err = pcall(scenarioTest.renderMainPanelForSmoke,
             scenario.label, scenario.rating, scenario.value, 2)
         check("panel.secret_cold." .. scenario.name .. ".render", ok, err)
         local cold = scenarioTest.panelVisualState()
-        local coldRatingX = pointX(cold.mainRatingPoints)
+        -- Compare the aligned column's visible edge. A left-aligned text
+        -- box can extend beyond the slot to protect the last glyph.
+        local function ratingEdge(state)
+            local right = pointX(state.mainRatingPoints)
+            if ratingRegion.justifyH == "LEFT" then
+                return right - ratingRegion:GetWidth() + state.mainRenderedRatingW
+            end
+            return right
+        end
+        local coldRatingX = ratingEdge(cold)
         local coldValueX = pointX(cold.mainValuePoints)
 
         positiveNumber("panel.secret_cold." .. scenario.name .. ".rating_width", cold.mainRenderedRatingW)
@@ -2606,7 +2615,7 @@ do
             scenario.value ~= "" and 40 or 0)
         scenarioTest.renderMainPanelForSmoke(scenario.label, scenario.rating, scenario.value, 2)
         local recovered = scenarioTest.panelVisualState()
-        local recoveredRatingX = pointX(recovered.mainRatingPoints)
+        local recoveredRatingX = ratingEdge(recovered)
         local recoveredValueX = pointX(recovered.mainValuePoints)
 
         eq("panel.secret_recovery." .. scenario.name .. ".rating_width", recovered.mainCachedRatingW, 63)

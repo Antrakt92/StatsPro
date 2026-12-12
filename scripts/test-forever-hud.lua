@@ -1436,6 +1436,11 @@ do
         end
         local client, subject, view, ui = openWelcome(forever)
         local frame = client.StatsProQuickSetupWelcome
+        local logo = frame.statsProLogo
+        local icon = forever and "forever-logo.png" or "logo.png"
+        check(logo and logo.texture == "Interface\\AddOns\\StatsPro\\textures\\" .. icon
+            and logo:GetWidth() == logo:GetHeight() and logo:GetWidth() >= 24,
+            "first-run header uses the packaged SP icon for this client")
         local service, style = view.hudPresets, view.appearancePresets
         local original = subject.presetRuntime.Clone(view.profileState().root)
         local function unchanged()

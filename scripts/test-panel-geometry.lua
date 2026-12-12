@@ -43,14 +43,15 @@ local function equal(message, actual, expected)
         errors[#errors + 1] = message .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual)
     end
 end
--- A soft break in just one multi-line column shifts every subsequent stat.
--- Cover the actual panel and the editor's independent measurement regions.
+-- A non-wrapping FontString can stop at the first newline in the game client.
+-- Repair has its own single-line regions. The other columns must allow all rows.
 do
     local preview = addon.hudLayout.NewGridMeasurement(frame, "StatsProWrapTest")
     for key, region in pairs({ labelText = label, ratingText = rating, valueText = value,
             repairText = coin, repairLabelText = repairLabel }) do
-        equal("HUD keeps explicit line breaks only: " .. key, region.wordWrap, false)
-        equal("preview keeps explicit line breaks only: " .. key, preview[key].wordWrap, false)
+        local multiline = key ~= "repairText" and key ~= "repairLabelText"
+        equal("HUD column permits its rows: " .. key, region.wordWrap, multiline)
+        equal("preview column permits its rows: " .. key, preview[key].wordWrap, multiline)
     end
 end
 local function count(key) return calls[key] or 0 end
@@ -70,6 +71,35 @@ end
 local render = test.renderMainPanelForSmoke
 local function renderStats(ratingText, valueText, repairCaption)
     render("Crit:", ratingText, valueText, 1, "coin", repairCaption)
+end
+
+-- Model the client that measures only its first line in single-line mode.
+-- The old setting moved Repair up beside the second stat even though GetText()
+-- still returned every name. Exercise the actual height and repair anchor.
+do
+    local originalHeight = label.GetStringHeight
+    function label:GetStringHeight()
+        local _, breaks = self:GetText():gsub("\n", "")
+        return self.wordWrap and 14 * (1 + breaks) or 14
+    end
+    for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+        env.__fireEvent(event)
+        render("Agility:\nStamina:\nRanged Crit:", "191\n274\n57", "191\n274\n15%", 3, "coin", "Repair:")
+        equal(event .. " all three rows plus repair", frame:GetHeight(), 57)
+        equal(event .. " repair follows every row", coin.points[1][5], -43)
+    end
+    label.GetStringHeight = originalHeight
+end
+
+-- A fractional glyph can round up after sizing. Even one long row must fit
+-- without displacing Repair or changing the column's logical right edge.
+do
+    setMeasure("label", 117.25, 14)
+    render("Movement Speed:", "", "100%", 1, "coin", "Repair:")
+    equal("label absorbs rounding", label:GetWidth() >= 118.25, true)
+    equal("right-aligned text retains the measured edge", label.points[1][4] + label:GetWidth(), 117.25)
+    equal("cache remains intrinsic", test.panelVisualState().mainCachedLabelW, 117.25)
+    setMeasure("label", 32)
 end
 
 -- At 125% UI scale, the final baseline can round past the measured height.
@@ -986,7 +1016,7 @@ do
         renderWithLayout("", "971", "28.3%")
         local ratingX, valueX = left(ratingRegion, 30), left(valueRegion, 35)
         renderWithLayout("R:0:6::12,-20,35", "971", "28.3%")
-        equal("custom label x", left(labelRegion, 32), 12)
+        equal("custom label x", left(labelRegion, 32) + labelRegion:GetWidth() - 32, 12)
         equal("custom rating x", left(ratingRegion, 30), ratingX - 20)
         equal("custom percentage x", left(valueRegion, 35), valueX + 35)
         equal("HUD bounds contain the shifted percentage", moveEnv.StatsProFrame:GetWidth(), valueX + 35 + 35)

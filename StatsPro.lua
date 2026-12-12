@@ -432,7 +432,7 @@ end
 -- when metadata is invalid); a package uses its exact project version, including the
 -- branch build suffix in CI dry runs.
 -- WARNING: bump CURRENT_RELEASE on every `git tag v*` so dev builds reflect the working base.
-local CURRENT_RELEASE = "1.32.0"
+local CURRENT_RELEASE = "2.0.0"
 
 function addon.ResolveAddonVersion(packagerProjectVersion, metadataVersion, sourceVersion)
     if type(packagerProjectVersion) == "string" then
@@ -10790,10 +10790,10 @@ function Panel:New(globalName, dbKeyPrefix)
     valueText:SetJustifyV("TOP")
     repairText:SetJustifyH("RIGHT")
     repairLabelText:SetJustifyH("RIGHT")
-    -- Each column is a single string with explicit row breaks. A soft wrap
-    -- caused by glyph rounding would put the next label beside the wrong value.
+    -- WoW can truncate even explicit newlines in single-line mode. Each stat
+    -- column contains the whole list. Only the repair row is a separate line.
     for _, region in ipairs(initialRegions) do
-        region:SetWordWrap(false)
+        region:SetWordWrap(region ~= repairLabelText and region ~= repairText)
         region:SetTextColor(1, 1, 1, 1)
     end
     if fontObject and not addon.fontRuntime.ownedRegionsMatch(
@@ -12000,7 +12000,15 @@ local function MeasuredOrCached(fs, current_cache, method, fallback, keepKnownSi
     return current_cache, current_cache
 end
 
-function Panel:ApplyColumnOffset(region, key, offset, anchorLeft)
+-- Expand only a fixed FontString's drawing area for pixel rounding. Offset
+-- the spare space according to justification so the original glyph anchors,
+-- gaps, hover rectangles and cached clean widths stay in the same place.
+Panel.COLUMN_PAD = 2
+function Panel:ApplyColumnOffset(region, key, offset, anchorLeft, fixedAlign)
+    if fixedAlign then
+        offset = offset + (anchorLeft and 0 or Panel.COLUMN_PAD)
+            - addon.hudLayout.AlignOffset(fixedAlign, Panel.COLUMN_PAD)
+    end
     local edge = anchorLeft and "LEFT" or "RIGHT"
     local edgeKey = key .. "Edge"
     if self[key] == offset and self[edgeKey] == edge then return end
@@ -12014,7 +12022,10 @@ function Panel:ApplyColumnOffset(region, key, offset, anchorLeft)
     self[key] = offset
 end
 
-function Panel:ApplyWidth(region, key, width)
+function Panel:ApplyWidth(region, key, width, measured)
+    if measured and width > 0 and width < measured + Panel.COLUMN_PAD then
+        width = width + Panel.COLUMN_PAD
+    end
     if self[key] == width then return end
     self[key] = nil
     region:SetWidth(width)
@@ -12386,10 +12397,10 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     local effectiveFontSize = self.appliedSize or cached.fontSize or GetNumberDB("fontSize")
     local aliases, aliasWidth, repairAliasWidth = self:MeasureAliases(not labelsHidden and cellBucket, effectiveFontSize)
     local labelW, ratingW, valueW = 0, 0, 0
-    local labelH, ratingH, valueH
+    local labelH, ratingH, valueH, minTextH
     local hasRatingText, hasValueText
     if hasRows then
-        local minTextH = lineCount * effectiveFontSize + (lineCount - 1) * rowGap
+        minTextH = lineCount * effectiveFontSize + (lineCount - 1) * rowGap
         -- An empty Forever column can report protected geometry after a combat update.
         hasRatingText = not addon.forever.enabled or issecretvalue(ratingStr) or (ratingStr and ratingStr ~= "")
         hasValueText = not addon.forever.enabled or issecretvalue(valueStr) or (valueStr and valueStr ~= "")
@@ -12397,15 +12408,11 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
             ratingW, self.cachedRatingW = MeasuredOrCached(
                 self.ratingText, self.cachedRatingW, (ratingAlign ~= "RIGHT" or (self.lastRatingWidth or 0) > 0) and "GetUnboundedStringWidth" or "GetStringWidth",
                 effectiveFontSize * Panel.SECRET_NUMERIC_WIDTH_UNITS, addon.forever.enabled)
-            ratingH, self.cachedRatingH = MeasuredOrCached(
-                self.ratingText, self.cachedRatingH, "GetStringHeight", minTextH)
         end
         if hasValueText then
             valueW, self.cachedValueW = MeasuredOrCached(
                 self.valueText, self.cachedValueW, (valueAlign ~= "LEFT" or (self.lastValueWidth or 0) > 0) and "GetUnboundedStringWidth" or "GetStringWidth",
                 effectiveFontSize * Panel.SECRET_NUMERIC_WIDTH_UNITS, addon.forever.enabled)
-            valueH, self.cachedValueH = MeasuredOrCached(
-                self.valueText, self.cachedValueH, "GetStringHeight", minTextH)
         end
         if not labelsHidden then
             local labelWidthUnits = labelStyle == "short"
@@ -12418,8 +12425,9 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
             -- room for the fractional glyph advance on the scaled frame.
             if aliasWidth then labelW = math.max(labelW, aliasWidth) end
             if self.welcomeSample and labelW > 0 then labelW = math.ceil(labelW * 1.06) + 2 end
-            labelW = model.ColumnWidth(layout, "l", labelW)
-            self:ApplyWidth(self.labelText, "lastLabelWidth", labelW)
+            local naturalLabelW = labelW
+            labelW = model.ColumnWidth(layout, "l", naturalLabelW)
+            self:ApplyWidth(self.labelText, "lastLabelWidth", labelW, naturalLabelW)
             -- labelText height drives Repair-row Y positioning; cache same way as widths.
             labelH, self.cachedLabelH = MeasuredOrCached(
                 self.labelText, self.cachedLabelH, "GetStringHeight", minTextH)
@@ -12435,20 +12443,30 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         valueW = 0
     end
 
-    ratingW = model.ColumnWidth(layout, ratingKey, ratingW)
-    valueW = model.ColumnWidth(layout, "v", valueW)
-
-    -- Fix the slot width for alternate alignment when the text can be measured.
-    -- Protected numeric text retains its natural width so a live proc can grow.
+    -- Only fixed-width columns need rounding room. Protected numeric text
+    -- keeps its natural width so a live proc can grow.
     local widths = layout and layout.widths
     local fitRating = ratingAlign ~= "RIGHT" or (addon.forever.enabled and widths and (widths[ratingKey] or 0) > 0)
+    local naturalRatingW, naturalValueW = ratingW, valueW
+    ratingW = model.ColumnWidth(layout, ratingKey, naturalRatingW)
+    valueW = model.ColumnWidth(layout, "v", naturalValueW)
     if fitRating or self.lastRatingWidth then
         local width = fitRating and not issecretvalue(ratingStr) and ratingW or 0
-        self:ApplyWidth(self.ratingText, "lastRatingWidth", width)
+        self:ApplyWidth(self.ratingText, "lastRatingWidth", width, naturalRatingW)
     end
     if valueAlign ~= "LEFT" or self.lastValueWidth then
         local width = valueAlign ~= "LEFT" and not issecretvalue(valueStr) and valueW or 0
-        self:ApplyWidth(self.valueText, "lastValueWidth", width)
+        self:ApplyWidth(self.valueText, "lastValueWidth", width, naturalValueW)
+    end
+    -- A longer value can wrap in the previous update's slot. Measure its
+    -- height only after the new widths are in place, including in combat.
+    if hasRatingText then
+        ratingH, self.cachedRatingH = MeasuredOrCached(
+            self.ratingText, self.cachedRatingH, "GetStringHeight", minTextH)
+    end
+    if hasValueText then
+        valueH, self.cachedValueH = MeasuredOrCached(
+            self.valueText, self.cachedValueH, "GetStringHeight", minTextH)
     end
     local hasRating = ratingW > 0
     local hasValue  = valueW > 0
@@ -12618,15 +12636,16 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         self.valueText:SetAlpha(columnAlpha)
         self.lastColumnAlpha = columnAlpha
     end
-    if self.lastLabelOffset ~= nil or labelShift ~= origin then
-        self:ApplyColumnOffset(self.labelText, "lastLabelOffset", labelShift - origin, true)
-    end
+    self:ApplyColumnOffset(self.labelText, "lastLabelOffset", labelShift - origin, true,
+        (self.lastLabelWidth or 0) > labelW and align)
     self:ApplyColumnOffset(self.ratingText, "lastRatingOffset",
-        ratingLeft - origin + (anchorRatingLeft and 0 or ratingW - totalW), anchorRatingLeft)
+        ratingLeft - origin + (anchorRatingLeft and 0 or ratingW - totalW), anchorRatingLeft,
+        (self.lastRatingWidth or 0) > ratingW and ratingAlign)
     -- Keep natural-width text on the leading edge of a widened slot.
     if valueAlign == "LEFT" and widths and (widths.v or 0) > 0 then anchorValueLeft = true end
     self:ApplyColumnOffset(self.valueText, "lastValueOffset",
-        valueLeft - origin + (anchorValueLeft and 0 or valueW - totalW), anchorValueLeft)
+        valueLeft - origin + (anchorValueLeft and 0 or valueW - totalW), anchorValueLeft,
+        (self.lastValueWidth or 0) > valueW and valueAlign)
 
     if hasRepair then
         local caption, coin = repairPositions and repairPositions.l, repairPositions and repairPositions.v
@@ -17963,7 +17982,6 @@ end
 -- fallback or extra frames are required, even on CJK clients.
 do
     local patterns = {
-        logo = { {0, 7, 4, 7}, {6, 3, 4, 11}, {12, 0, 4, 14} },
         focus = { {0, 0, 5, 1}, {0, 1, 1, 4}, {8, 0, 5, 1}, {12, 1, 1, 4},
             {0, 12, 5, 1}, {0, 8, 1, 4}, {8, 12, 5, 1}, {12, 8, 1, 4}, {5, 5, 3, 3} },
         compact = { {0, 1, 13, 2}, {0, 6, 13, 2}, {0, 11, 13, 2} },
@@ -17977,6 +17995,15 @@ do
         Appearance = { {0, 1, 13, 1}, {0, 6, 13, 1}, {0, 11, 13, 1},
             {3, 0, 3, 3}, {8, 5, 3, 3}, {4, 10, 3, 3} },
     }
+
+    function addon.settingsDesign.DrawLogo(parent, anchor, point, x, y)
+        local icon = parent:CreateTexture(nil, "ARTWORK")
+        local file = addon.forever.enabled and "forever-logo.png" or "logo.png"
+        icon:SetTexture("Interface\\AddOns\\StatsPro\\textures\\" .. file)
+        icon:SetSize(26, 26)
+        icon:SetPoint("CENTER", anchor, point, x, y)
+        parent.statsProLogo = icon
+    end
 
     function addon.settingsDesign.DrawGlyph(parent, key, anchor, point, x, y)
         local lines = {}
@@ -19615,7 +19642,7 @@ function addon.hudPresets.BuildWelcome()
 
     local title = frame:CreateFontString(nil, "OVERLAY")
     addon.settingsDesign.ApplyTextRole(title, "title")
-    addon.settingsDesign.DrawGlyph(frame, "logo", titleSurface, "LEFT", 12, 7)
+    addon.settingsDesign.DrawLogo(frame, titleSurface, "LEFT", 18, 0)
     title:SetPoint("LEFT", titleSurface, "LEFT", 36, 0)
     title:SetText("StatsPro")
 
@@ -22100,7 +22127,7 @@ function addon.profileUI.BuildSettingsUI(owner)
         ui.RefreshSafe()
     end)
 
-    style.DrawGlyph(manager, "logo", manager, "TOPLEFT", 17, -14)
+    style.DrawLogo(manager, manager, "TOPLEFT", 23, -22)
     local managerTitle = manager:CreateFontString(nil, "OVERLAY")
     style.ApplyTextRole(managerTitle, "title")
     managerTitle:SetPoint("TOPLEFT", 43, -13)
@@ -23165,7 +23192,7 @@ function addon.settingsUI.BuildShell(self)
         -shellGeometry.titleSurfaceInset)
     titleSurface:SetHeight(shellGeometry.titleSurfaceHeight)
 
-    self.settingsDesign.DrawGlyph(configFrame, "logo", titleSurface, "LEFT", 12, 7)
+    self.settingsDesign.DrawLogo(configFrame, titleSurface, "LEFT", 18, 0)
     local title = configFrame:CreateFontString(nil, "OVERLAY")
     self.settingsDesign.ApplyTextRole(title, "title")
     title:SetPoint("TOPLEFT", shellGeometry.titleTextInset, -shellGeometry.titleTextTop)
@@ -23447,7 +23474,7 @@ function addon.hudLayout.NewGridMeasurement(parent, name)
     for _, key in ipairs({ "labelText", "ratingText", "valueText", "repairLabelText", "repairText" }) do
         local text = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         text:SetJustifyV("TOP")
-        text:SetWordWrap(false)
+        text:SetWordWrap(key ~= "repairLabelText" and key ~= "repairText")
         text:SetJustifyH(key == "valueText" and "LEFT" or "RIGHT")
         text:SetTextColor(1, 1, 1, 1)
         panel[key] = text

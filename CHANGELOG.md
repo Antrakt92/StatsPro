@@ -1,5 +1,62 @@
 # Changelog
 
+## 2.0.0 - 12-Dec-2026 — Build your HUD where you play
+
+StatsPro 2.0 brings the new HUD editor to Retail and Forever under one version number. If you already installed Retail 1.32.0, you have the new controls. Your saved profiles and layouts carry over.
+
+### Fixes for players who already have the editor
+
+- Fixed a display issue that could leave only the first stat and Repair visible on the HUD and in HUD Preview, including when entering combat. Each column now has room for all its rows at fractional scales.
+- Setup, Settings, Profiles and Edit HUD now use the same mint SP icon as the AddOns list.
+
+### What’s new in StatsPro 2.0
+
+#### Start with your character
+
+- Open `/ss setup` outside combat with Settings closed. Try Compact, DPS or Tank on your character, then compare five layouts and five looks, all with your own stats.
+- Choose Default, Class accent, Aurora, Studio or Midnight, or keep your current appearance. **Use this setup** gets you playing. **Apply & edit HUD** puts the controls on your screen.
+- Search for the stat you want using its full name, a short label or your own name for it. **Only enabled** shows just the rows you use.
+
+#### Edit directly on the HUD
+
+- Click **Edit HUD** or type `/ss edit`. Drag anywhere on a row's name or background. Other rows move aside and the highlighted gap shows where yours will land.
+- Double-click a name or click the pencil to rename it. Clear the name to restore the original. Select a row to change its color or alignment. Click a number to align its column separately.
+- Right-click to hide a row or send it to the other Split panel. Position and align each panel independently. Drag an unlocked panel by the top handle to snap it to the screen center or the other panel. Hold Shift to move freely.
+- Panel positions save when you release the handle. Lock the panel to keep it in place while editing rows. Return to **Layout** without losing the draft, or use **Apply** and **Done**. Combat pauses editing and brings back the regular HUD.
+
+#### Make the layout fit
+
+- Use Flat for one list, Sectioned for groups or Split for two panels. Drag a numbered handle to set a minimum column width. Right-click it for automatic sizing. Long values can expand to fit.
+- Horizontal wraps across the screen. Grid pairs stats in two columns and drops to one when space is tight. Both manage spacing automatically. Edit in the live side preview. Oversized panels scale to fit. Horizontal and Grid keep a compact preview on smaller screens.
+- Search **Add stats** and click or drag a result into place. **+ Hidden** includes enabled rows that have no reading yet. Ctrl-click to select several rows, or Shift-click for a range. Move them across panels, spot split categories or reorder entire groups in Sectioned.
+- Adjust gaps, alignment and the position of individual numbers. Hover over a swatch to see which rows share its color. A dot marks unsaved changes. Try **Undo** and **Redo**, then **Apply** to keep the draft, including scale and colors. **Discard** or closing Settings cancels it.
+- Pending edits are protected when changing a profile, setup or style. **Reset Layout** clears custom labels, widths, row and cell placement, and visibility rules as well as individual number formats.
+
+#### Let rows follow your activity
+
+- Show a stat in or out of combat, in a dungeon, raid or PvP, or in a particular Druid form when available. Show durability and repair only when something needs fixing.
+- Choose rows for the open world, dungeons, raids, battlegrounds and arenas, or rest areas in **Auto rows for this profile**. Choose a role, Gear or a copy of your rows. **Profile rows** restores the usual selection.
+- The editor shows the underlying profile. Automatic choices stay with that profile and take effect after you apply and close Settings. An empty selection can no longer overwrite a saved choice.
+- Dim the HUD outside combat independently. **Show stat changes** briefly shows gains and losses or lights up compact rows. Comparisons restart after a restricted reading. **Reduce motion** removes the fade. These two preferences and the refresh interval apply account-wide.
+
+#### Keep more than one look
+
+- Hover over any of 26 styles to try it. Move away to go back, or click to hold a preview until you apply or cancel. Tactical adds percentage bars, Dashboard gives rows their own backgrounds, Runic adds gold trim and Class crest uses your class colors.
+- Save a look or preview in **A** or **B** to compare across characters. Replacing a favorite takes a second click. Styles preserve stats, layout, scale and panel positions. Manual changes return to Custom and clear decorative trim.
+- Browse characters and specializations without changing their assignments. **Profiles → My setups** keeps up to 12 named combinations of stats, layout and appearance. Apply, update or delete a copy independently.
+
+#### Understand each reading
+
+- On supported rows, enable both global value columns and click **123|%** to cycle between rating, percentage and both. Turning off a global column temporarily takes priority.
+- Archon tooltips show your specialization, the snapshot, comparison bars and the gap to each reference. Hold Shift to see all four secondary ratings together when the sample is complete, even for hidden rows.
+- References stay visible during restricted readings. The tooltip labels a previous comparison **Last known comparison**. Use these benchmarks for context, not as caps.
+- Hover over durability to compare the average with your weakest slot. When repair is enabled, the tooltip includes the cost once the full amount is known.
+
+#### Readability and controls
+
+- Settings groups related controls, uses class accents and keeps actions within reach as you scroll. Smaller screens get better window placement, preview sizing and room for translated labels, colors and starter cards.
+- Long labels stay on the same line as their values at fractional UI scales. The last row has enough room to render. A custom name can use a font that covers its alphabet while the numbers keep your chosen font.
+
 ## 1.32.0 - 12-Dec-2026 — Edit your HUD where you play
 
 ### Start with your own stats

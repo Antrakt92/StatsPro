@@ -52,6 +52,7 @@
 ### Settings and readability
 
 - Settings now uses class accents, grouped controls and actions that stay in reach while scrolling. Improved window positioning, scrolling and preview sizing on smaller screens.
+- Keep each label beside its own value when text measurements round differently at certain UI scales. A long label can no longer wrap onto the next stat. The last row also has room for fractional line heights.
 - Long translated labels, color options and starter cards fit better at smaller UI scales. Custom labels can use a compatible font for their alphabet while numbers keep your selected HUD font.
 
 ## 1.32.0 - 11-Dec-2026 — Direct HUD layout editing

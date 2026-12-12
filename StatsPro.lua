@@ -10523,6 +10523,10 @@ Panel.__index = Panel
 Panel.SECRET_FULL_LABEL_WIDTH_UNITS = 8
 Panel.SECRET_SHORT_LABEL_WIDTH_UNITS = 4
 Panel.SECRET_NUMERIC_WIDTH_UNITS = 4
+
+-- Keep the last baseline inside the text region even when display scaling
+-- rounds its height down. Top alignment leaves the actual panel size unchanged.
+Panel.COLUMN_DESCENT = 2
 Panel.SECRET_REPAIR_WIDTH_UNITS = 8
 
 -- Alpha alone leaves a WoW frame interactive. Its pooled hover regions
@@ -10639,7 +10643,7 @@ function Panel:New(globalName, dbKeyPrefix)
 
     local labelText = frame:CreateFontString(nil, "OVERLAY")
     labelText:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
-    labelText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+    labelText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, -Panel.COLUMN_DESCENT)
 
     -- ratingText sits between label and value. Anchored to the frame's RIGHT edge with
     -- a NEGATIVE x-offset = -(valueW + gap) so its right edge ends just before the value
@@ -10647,11 +10651,11 @@ function Panel:New(globalName, dbKeyPrefix)
     -- Initial offset 0; first render repositions it.
     local ratingText = frame:CreateFontString(nil, "OVERLAY")
     ratingText:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
-    ratingText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    ratingText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, -Panel.COLUMN_DESCENT)
 
     local valueText = frame:CreateFontString(nil, "OVERLAY")
     valueText:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
-    valueText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    valueText:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, -Panel.COLUMN_DESCENT)
 
     -- WHY 4th FontString outside the 3-column system: Repair coin string with embedded
     -- gold/silver/copper icons is much wider than typical percent values. Including it
@@ -10786,7 +10790,12 @@ function Panel:New(globalName, dbKeyPrefix)
     valueText:SetJustifyV("TOP")
     repairText:SetJustifyH("RIGHT")
     repairLabelText:SetJustifyH("RIGHT")
-    for _, region in ipairs(initialRegions) do region:SetTextColor(1, 1, 1, 1) end
+    -- Each column is a single string with explicit row breaks. A soft wrap
+    -- caused by glyph rounding would put the next label beside the wrong value.
+    for _, region in ipairs(initialRegions) do
+        region:SetWordWrap(false)
+        region:SetTextColor(1, 1, 1, 1)
+    end
     if fontObject and not addon.fontRuntime.ownedRegionsMatch(
             ownedRegions, fontObject, appliedFont, fontSize, appliedFlags) then
         for _, region in ipairs(ownedRegions) do tinsert(directRegions, region) end
@@ -12000,7 +12009,7 @@ function Panel:ApplyColumnOffset(region, key, offset, anchorLeft)
     self[key] = nil
     region:ClearAllPoints()
     region:SetPoint("TOP" .. edge, self.frame, "TOP" .. edge, offset, 0)
-    region:SetPoint("BOTTOM" .. edge, self.frame, "BOTTOM" .. edge, offset, 0)
+    region:SetPoint("BOTTOM" .. edge, self.frame, "BOTTOM" .. edge, offset, -Panel.COLUMN_DESCENT)
     self[edgeKey] = edge
     self[key] = offset
 end
@@ -19236,8 +19245,6 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
     local main = model.NewGridMeasurement(content, "StatsProWelcomeMain")
     local side = model.NewGridMeasurement(content, "StatsProWelcomeSide")
     main.welcomeSample, side.welcomeSample = true, true
-    main.labelText:SetWordWrap(false)
-    side.labelText:SetWordWrap(false)
     local function clear(reason, hint)
         content:Hide()
         live:Hide()
@@ -23440,12 +23447,13 @@ function addon.hudLayout.NewGridMeasurement(parent, name)
     for _, key in ipairs({ "labelText", "ratingText", "valueText", "repairLabelText", "repairText" }) do
         local text = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         text:SetJustifyV("TOP")
+        text:SetWordWrap(false)
         text:SetJustifyH(key == "valueText" and "LEFT" or "RIGHT")
         text:SetTextColor(1, 1, 1, 1)
         panel[key] = text
     end
     panel.labelText:SetPoint("TOPLEFT", frame, "TOPLEFT")
-    panel.labelText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT")
+    panel.labelText:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, -Panel.COLUMN_DESCENT)
     frame:Hide()
     return panel
 end

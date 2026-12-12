@@ -43,6 +43,16 @@ local function equal(message, actual, expected)
         errors[#errors + 1] = message .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual)
     end
 end
+-- A soft break in just one multi-line column shifts every subsequent stat.
+-- Cover the actual panel and the editor's independent measurement regions.
+do
+    local preview = addon.hudLayout.NewGridMeasurement(frame, "StatsProWrapTest")
+    for key, region in pairs({ labelText = label, ratingText = rating, valueText = value,
+            repairText = coin, repairLabelText = repairLabel }) do
+        equal("HUD keeps explicit line breaks only: " .. key, region.wordWrap, false)
+        equal("preview keeps explicit line breaks only: " .. key, preview[key].wordWrap, false)
+    end
+end
 local function count(key) return calls[key] or 0 end
 local function noAnchorWrites(prefix)
     for _, key in ipairs({ "rating", "value", "coin", "repairLabel" }) do
@@ -60,6 +70,16 @@ end
 local render = test.renderMainPanelForSmoke
 local function renderStats(ratingText, valueText, repairCaption)
     render("Crit:", ratingText, valueText, 1, "coin", repairCaption)
+end
+
+-- At 125% UI scale, the final baseline can round past the measured height.
+-- The text box must absorb that fraction without increasing the HUD footprint.
+do
+    render("Crit:\nHaste:", "15\n25", "3%\n5%", 2)
+    for _, column in ipairs({ label, rating, value }) do
+        equal("text stays top aligned", column.points[1][5], 0)
+        equal("fractional last baseline fits", (column.points[2][5] or 0) < 0, true)
+    end
 end
 
 local function labelToRatingGap()

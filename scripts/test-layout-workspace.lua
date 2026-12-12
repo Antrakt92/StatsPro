@@ -30,6 +30,43 @@ for _, forever in ipairs({ false, true }) do
     db.showAgility, db.showIntellect, db.showSpirit = false, false, false
     db[forever and "showStrength" or "showMainStat"] = true
     local custom = model.Default()
+    do
+        assert(model.Encode(custom) == "" and model.Decode("R:0:6:").widths == nil)
+        -- Migrated profiles can route percentage-only text through the
+        -- rating region. The hidden column must not swallow a requested width.
+        local oldRating, oldPercentage = db.showRating, db.showPercentage
+        db.showRating, db.showPercentage = false, true
+        local single = model.Default()
+        single.widths = { r = 300, v = 420 }
+        for _, align in ipairs({ "RIGHT", "CENTER", "LEFT" }) do
+            single.valueAlign = align
+            db.hudLayout = model.Encode(single)
+            test.cacheSettings()
+            assert(addon:RunUpdateStatsSafe())
+            local state, text = test.panelVisualState(), test.panelFontState().mainFontRegions[2]
+            assert(state.mainRenderedRatingW == 420 and state.mainRenderedValueW == 0)
+            assert(text.justifyH == align and (text:GetWidth() == 420
+                or (align == "RIGHT" and text:GetPoint() == "TOPRIGHT")))
+        end
+        db.showRating, db.showPercentage = oldRating, oldPercentage
+        local sized = model.Default()
+        sized.widths = { l = 96, v = 128 }
+        sized.names = { showStamina = "+12" }
+        sized.ratingAlign = "CENTER"
+        local encoded = model.Encode(sized)
+        local normal, copy = model.DecodePanels(encoded)
+        assert(model.Encode(normal) == encoded and normal.names.showStamina == "+12")
+        assert(normal.widths ~= copy.widths and normal.widths.v == 128 and copy.widths.l == 96)
+        assert(model.ColumnWidth(copy, "v", 0) == 0 and model.ColumnWidth(copy, "v", 220) == 220)
+        assert(model.ColumnWidth(copy, "l", 30) == 96)
+        copy.widths.l = 172
+        local main, side = model.DecodePanels(model.EncodePanels(normal, copy, true))
+        assert(main.widths.l == 96 and side.widths.l == 172)
+        for _, suffix in ipairs({ "+1", "+0,1", "+-1,0,1", "+0,2.1,3", "+0,0,0", "+0,0,513",
+                "+2,3,004", "+2,3,4,", "+1,2,3+1,2,3" }) do
+            assert(not model.Decode("R:0:6:" .. suffix), "invalid width " .. suffix)
+        end
+    end
     custom.names = { showStamina = "Vita! % ; ^" }
     db.hudLayout = model.Encode(custom)
     test.cacheSettings()
@@ -445,6 +482,37 @@ for _, forever in ipairs({ false, true }) do
     assert(model.canvasActive and route:IsDirty(), "a stale Done must never close an edited draft")
     click(env.StatsProLayoutEditorundo)
     assert(route:CustomName(primary) == nil and not route:IsDirty())
+    local undo, redo = env.StatsProLayoutEditorundo, assert(env.StatsProLayoutEditorredo)
+    assert(redo:IsVisible() and not undo:IsVisible())
+    now = now + 1
+    tap(a)
+    click(env.StatsProHUDRename)
+    directInput:SetText("ActiveText")
+    click(redo)
+    assert(not redo:IsEnabled() and not env.StatsProLayoutEditorreset:IsEnabled())
+    assert(directInput:IsVisible() and route:CustomName(primary) == nil and not route:IsDirty())
+    fire(directInput, "OnEscapePressed")
+    assert(redo:IsEnabled() and env.StatsProLayoutEditorreset:IsEnabled())
+    click(redo)
+    assert(route:CustomName(primary) == "Power" and undo:IsVisible() and not redo:IsVisible())
+    click(undo)
+    do
+        -- A context click must not start a drag or count as a double-click.
+        point(a)
+        fire(a, "OnMouseDown", "RightButton")
+        fire(a, "OnMouseUp", "RightButton")
+        local hide, move = assert(env.StatsProHUDHide), assert(env.StatsProHUDMove)
+        assert(hide:IsVisible() and not move:IsVisible() and not a:GetScript("OnUpdate"))
+        click(hide)
+        assert(a.id == "showStamina" and not tools:IsVisible() and not redo:IsVisible())
+        assert(not route:Get(primary) and db[primary] and undo:IsVisible())
+        click(undo)
+        assert(a.id == primary and not route:IsDirty())
+        click(redo)
+        assert(a.id == "showStamina" and not route:Get(primary) and not redo:IsVisible())
+        click(cancel)
+        assert(a.id == primary and not route:IsDirty() and not undo:IsVisible() and not redo:IsVisible())
+    end
     local function clickCell(fraction, native)
         point(a)
         x = (frame:GetLeft() + a.w * fraction) * frame:GetEffectiveScale()
@@ -456,6 +524,64 @@ for _, forever in ipairs({ false, true }) do
     now = now + 1
     clickCell(.01)
     assert(tools.key == "l")
+    do
+        local grip = assert(env.StatsProHUDResize)
+        assert(grip:IsVisible() and grip:GetWidth() >= 24 and grip:GetHeight() >= 24)
+        local function resizeInput(event, button)
+            fire(grip, event, button)
+            for _, hook in ipairs(grip.hooks[event] or {}) do hook(grip, button) end
+        end
+        local function dragWidth(dx)
+            resizeInput("OnMouseDown", "LeftButton")
+            x = x + dx * frame:GetEffectiveScale() / 2
+            fire(grip, "OnUpdate", 0.1)
+            x = x + dx * frame:GetEffectiveScale() / 2
+            resizeInput("OnMouseUp", "LeftButton")
+            assert(not grip:GetScript("OnUpdate"))
+        end
+        local panel = model.screenPanels[1]
+        local w = math.floor(panel.lastRenderedLabelW + 0.5)
+        -- Activation can interrupt a drag before the user releases the mouse.
+        -- Retire that grip immediately so it cannot change the next profile.
+        resizeInput("OnMouseDown", "LeftButton")
+        x = x + 28 * frame:GetEffectiveScale()
+        fire(grip, "OnUpdate", 0.1)
+        assert(route:IsDirty() and panel.lastRenderedLabelW == w + 28)
+        addon.profileRuntime.activationCount = addon.profileRuntime.activationCount + 1
+        model.RefreshPreview()
+        assert(not route:IsDirty() and not redo:IsVisible() and not undo:IsVisible())
+        assert(db.hudLayout == previousLayout and not grip:GetScript("OnUpdate"))
+        now = now + 1
+        clickCell(.01)
+        dragWidth(32)
+        assert(route:IsDirty() and panel.lastRenderedLabelW == w + 32 and db.hudLayout == previousLayout)
+        click(undo)
+        assert(not route:IsDirty(), "the entire resize is a single undo step")
+        click(redo)
+        assert(panel.lastRenderedLabelW == w + 32)
+        resizeInput("OnMouseDown", "RightButton")
+        assert(not route:IsDirty(), "right-click restores automatic width")
+        now = now + 1
+        clickCell(.99)
+        dragWidth(900)
+        assert(tools.key == "v" and panel.editPositions[primary].v.spec.width == model.maxColumnWidth)
+        click(apply)
+        local saved = model.Decode(db.hudLayout)
+        assert(saved.widths.v == model.maxColumnWidth and saved.widths.l == 0)
+        local spec = panel.editPositions[primary].v.spec
+        local anchor, _, _, offset = panel.valueText:GetPoint()
+        local actualLeft = anchor == "TOPLEFT" and offset
+            or panel.lastFrameWidth + offset - (panel.lastValueWidth or 0)
+        assert(spec.align == "LEFT" and math.abs(actualLeft - spec.x) < 0.1,
+            "left-aligned text must follow the leading edge of a widened value slot")
+        assert(not undo:IsVisible() and not redo:IsVisible())
+        click(env.StatsProLayoutEditorreset)
+        click(apply)
+        assert(not route:IsDirty() and (db.hudLayout or "") == (previousLayout or ""))
+        previousLayout = db.hudLayout
+        now = now + 1
+        clickCell(.01)
+    end
     clickCell(.99, true)
     assert(not directInput:IsVisible() and tools:IsVisible() and tools.key == "v")
     click(env.StatsProHUDColumn)
@@ -588,6 +714,15 @@ for _, forever in ipairs({ false, true }) do
     origin(env.StatsProPreviewMain, 918, 940, 1)
     tap(dock)
     assert(tools:GetPoint() == "TOP" and tools:GetFrameLevel() > ui.frame:GetFrameLevel())
+    do
+        local lower, grip = env.StatsProPreviewMain, env.StatsProHUDResize
+        origin(lower, 918, lower:GetHeight() + 10, 1)
+        tools:Refresh(dock, "l")
+        local toolPoint, _, _, _, toolY = tools:GetPoint()
+        local gripPoint, _, _, _, gripY = grip:GetPoint()
+        assert(toolPoint == "BOTTOM" and gripPoint == "BOTTOM" and toolY >= gripY + grip:GetHeight() + 2,
+            "alignment buttons above a docked panel must clear the resize grip")
+    end
     origin(ui.frame, 500, 930, 1)
     hostRight = 1120
     env.UIParent:SetWidth(1620)
@@ -606,6 +741,23 @@ for _, forever in ipairs({ false, true }) do
     origin(side, 350, 900, 0.75)
     local target = assert(env.StatsProHUDSideDraftEditRow1)
     assert(side:IsVisible() and not target.id)
+    do
+        point(a)
+        fire(a, "OnMouseDown", "RightButton")
+        local move = assert(env.StatsProHUDMove)
+        assert(move:IsVisible() and move:GetText() == "Side Panel")
+        click(move)
+        assert(target.id == primary and a.id == "showStamina")
+        point(target)
+        fire(target, "OnMouseDown", "RightButton")
+        assert(move:IsVisible() and move:GetText() == "Main Panel")
+        click(undo)
+        assert(not target.id and a.id == primary)
+        click(redo)
+        assert(target.id == primary and a.id == "showStamina")
+        click(undo)
+        assert(not target.id and a.id == primary)
+    end
     do
         assert(route:SetMany({ splitSectionHeaders = true, showItemLevel = true, showDurability = true,
             splitItemLevel = true, splitDurability = true }))

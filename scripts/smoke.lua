@@ -4014,7 +4014,7 @@ do
     local defaults = test.copyDefaults()
     for key in pairs(defaults) do
         local expectedAccount = key == "forceLocale" or key == "updateInterval"
-            or key == "quickSetupSeen" or key == "reduceMotion"
+            or key == "quickSetupSeen" or key == "reduceMotion" or key == "showStatChanges"
         eq("profiles.scope_classification." .. key,
             registry.accountSettingKeys[key] == true, expectedAccount)
     end
@@ -14974,6 +14974,7 @@ do
         end
     end
     local editableBools = tableKeySet(cachedBoolKeys)
+    editableBools.showStatChanges = true
     editableBools.reduceMotion = true -- account control, independent of the profile cache
     assertSameSet("registry.bool_cached_controls", editableBools, boolControls)
 
@@ -15255,7 +15256,7 @@ do
                 control.width >= 24 and control.height >= 24,
                 "localized control is smaller than 24x24px")
         end
-        eq(prefix .. ".checkbox_count", counts.checkbox, 43)
+        eq(prefix .. ".checkbox_count", counts.checkbox, 44)
         local motionLabel = localeEnv.StatsProReduceMotionCheckText
         check(prefix .. ".motion_label_fit",
             motionLabel:GetStringWidth() <= motionLabel:GetWidth() and motionLabel:GetText() ~= "")
@@ -15272,7 +15273,7 @@ do
         eq(prefix .. ".swatch_count", counts.swatch, 19)
         eq(prefix .. ".slider_count", counts.slider, 7)
         eq(prefix .. ".dropdown_count", counts.dropdown, 6)
-        eq(prefix .. ".button_count", counts.button, 66)
+        eq(prefix .. ".button_count", counts.button, 70)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
         for _, name in ipairs({ "undo", "reset", "apply", "cancel" }) do
             local control = localeEnv["StatsProLayoutEditor" .. name]
@@ -17476,6 +17477,7 @@ do
         settings.updateInterval = nil
         settings.quickSetupSeen = nil
         settings.reduceMotion = nil
+        settings.showStatChanges = nil
         return {
             dbVersion = corruptTest.currentDBVersion(),
             account = {
@@ -24345,6 +24347,7 @@ do
     settings.forceLocale = "deDE"
     settings.updateInterval = 0.1
     settings.quickSetupSeen = false
+    settings.showStatChanges = true
     settings.reduceMotion = true
     local accountBefore = deepCopy(root.account)
     accountBefore.nextProfileID = accountBefore.nextProfileID + 1
@@ -24358,6 +24361,7 @@ do
         rawget(imported, "updateInterval"), nil)
     eq("profiles.compat.import.account_keys.welcome_absent",
         rawget(imported, "quickSetupSeen"), nil)
+    eq("profiles.compat.import.account_keys.changes_absent", rawget(imported, "showStatChanges"), nil)
     eq("profiles.compat.import.account_keys.motion_absent",
         rawget(imported, "reduceMotion"), nil)
     assertDeepEqual("profiles.compat.import.account_keys.account_preserved",
@@ -24978,6 +24982,7 @@ do
     expectedDefaults.updateInterval = nil
     expectedDefaults.quickSetupSeen = nil
     expectedDefaults.reduceMotion = nil
+    expectedDefaults.showStatChanges = nil
     assertDeepEqual("profiles.ops.reset.defaults", root.profiles.p2.settings, expectedDefaults)
     assertNoSharedTables("profiles.ops.reset.isolated",
         root.profiles.p1.settings, root.profiles.p2.settings)
@@ -26259,7 +26264,7 @@ do
             control.height >= 24 and control.width >= 24,
             "interactive control is smaller than 24x24px")
     end
-    eq("config.control_design.checkbox_count", counts.checkbox, 43)
+    eq("config.control_design.checkbox_count", counts.checkbox, 44)
     eq("config.control_design.swatch_count", counts.swatch, 19)
     eq("config.control_design.slider_count", counts.slider, 7)
     eq("config.control_design.dropdown_trigger_count", counts.dropdown, 6)
@@ -26801,7 +26806,7 @@ do
     local service = presetTest.appearancePresets
     local expectedOrder = {
         "default", "class", "obsidian", "arcane", "golden-legacy", "ember",
-        "aurora", "sundial",
+        "aurora", "sundial", "runic", "tactical", "tiles", "crest",
         "studio", "glass", "elegant", "blizzard", "neon", "cyberpunk",
         "minimal", "compact", "modern", "classic", "clean-dark", "midnight", "monochrome", "high-contrast",
     }

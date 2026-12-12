@@ -62,6 +62,9 @@ GetShapeshiftFormID = nil
 IsInInstance = nil
 
 ---@type (fun(): boolean)?
+IsResting = nil
+
+---@type (fun(): boolean)?
 IsControlKeyDown = nil
 
 ---@type (fun(): boolean)?

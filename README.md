@@ -195,7 +195,9 @@ off disables its individual controls while keeping your selections.
 Hover **Durability** on either client to see average durability and your most
 worn slot. The tooltip includes the repair total when repair tracking is on and
 the scan is complete. On Forever, hover a regeneration row to compare the
-available rates in the same units as the HUD.
+available rates in the same units as the HUD. Hover a Forever crit row to
+see what Agility or Intellect contributes. A separate rating bonus appears
+only when the client provides one for that attack type.
 
 ## Layouts
 
@@ -244,7 +246,13 @@ Horizontal and Grid place cells automatically.
 Click **Edit HUD** or type `/ss edit` to move Settings out of the way.
 Select a stat directly on the HUD to change its name or color. Click a number
 to align its column. In Retail, you can also switch between rating, percentage
-or both on supported rows. Horizontal and Grid use automatic spacing.
+or both on supported rows.
+
+Drag the small numbered handle under a selected column to set its minimum
+width. Right-click the handle to restore automatic sizing. Longer values
+can still widen the column. Horizontal and Grid use automatic spacing.
+Right-click a HUD row in the editor to hide it or move it to the other
+panel in Split mode.
 
 Drag a row to the insertion line. Double-click a name, type the new label
 and press Enter to confirm it. Escape cancels the rename.
@@ -261,11 +269,23 @@ side preview when there's room. A dot on the Layout tab marks unsaved edits.
 During combat, the regular HUD returns and editing pauses.
 On narrow screens, Horizontal and Grid show a compact preview above the list.
 
-**Undo** reverses the last edit. **Reset Layout** clears custom placement,
-names, formats and visibility rules. **Apply** saves the draft, including scale,
+**Undo** reverses the last edit. Use **Redo** to restore it.
+**Reset Layout** clears custom placement, column widths, names, formats and
+visibility rules. **Apply** saves the draft, including scale,
 colors and value settings. **Discard** reverts the draft, as does closing Settings.
-Under **Layout → Account**, choose **Reduce motion** for instant transitions.
-This setting and the refresh interval take effect immediately across the account.
+Under **Layout → Account**, enable **Show stat changes** to briefly see gains
+and losses next to supported rows. A change from 16% to 19% displays as
+**+3.0%**. When space is tight, the row itself lights up. The comparison
+restarts after a restricted reading. **Reduce motion** removes the fade.
+Both options and the refresh interval take effect across your account.
+
+Open **Layout → Auto rows for this profile** to choose separate rows for the
+open world, dungeons, raids, battlegrounds and arenas, or rest areas.
+For example, select **Gear** for rest areas and **Copy current rows** for raids.
+The copy remembers which stats you enabled at that point. Choose **Profile
+rows** to follow the profile again. You can also lower the HUD opacity outside
+combat. Apply and close Settings to see the automatic selection. The editor
+always shows your underlying profile. These choices stay local to the profile.
 
 Panels resize to fit their rows, with rating and percentage columns aligned.
 Fresh and reset panels have a transparent background; add a darker backing in
@@ -345,12 +365,20 @@ to compatible fonts for the selected language. Language applies to the whole
 account.
 
 Adjust fonts, colors and scale yourself, or expand **Appearance Presets** to
-compare 22 sample HUDs. Try **Aurora** for mint values and violet accents,
-**Sundial** for warm gold and rose, or **Obsidian** for cool white numbers. Hover over a card to try it on your HUD. Move away
+compare 26 sample HUDs. **Tactical** shows a bar behind supported percentages
+from 0 to 100. **Dashboard** gives each row a separate background. **Runic**
+uses gold trim, while **Class crest** picks up your class color.
+
+Hover over a card to try it on your HUD. Move away
 to restore your current look, or click to keep the preview until you apply or cancel it.
 Changing its styling manually switches to Custom and removes the theme's
 decorative trim. **Apply** and **Cancel preview** stay
 at the bottom of the window as you scroll.
+
+Use **Save style** to store your current look or a selected preview in **A**
+or **B**. Click the swatches to compare the two looks on your HUD. Click
+**Apply** to keep one. Replacing a saved look takes a second click.
+Both slots are available to other characters on the same account and client.
 
 Appearance themes change presentation while keeping your chosen stats, layout,
 scale and panel positions. They apply to the current character or Retail
@@ -379,7 +407,8 @@ have changed; use the instructions above for current profile and Quick Setup too
 
 Hover Crit, Haste, Mastery or Versatility to see an **Archon reference rating for
 your specialization**, the snapshot date and a comparison with your current
-rating when available.
+rating when available. The two bars share a scale so you can compare
+their lengths directly.
 
 Choose from the available datasets in Settings:
 

@@ -773,4 +773,210 @@ for _, locale in ipairs({ "enUS", "frFR", "deDE", "esES", "esMX", "itIT", "koKR"
     end
 end
 
+-- The overlays share the exact HUD read; a hidden or restricted sample breaks
+-- the comparison. A second-row change also exercises sparse flash ownership.
+for _, forever in ipairs({ false, true }) do
+    local strength, stamina = 26, 40
+    local function stat(_, index)
+        local value = index == 3 and stamina or strength
+        return value, value
+    end
+    local game, product, api = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitStat = stat, foreverAPIs = { UnitStat = stat },
+        unitClassToken = "DRUID", classID = 11, specIndex = 3,
+        getSpecializationInfo = function() return 64, "Frost", "", 0, "DAMAGER", 4 end,
+        issecretvalue = function(value) return value == 98765 or value == 98766 end,
+    })
+    local styles, panel = product.appearancePresets, nil
+    local render = styles.RenderTiles
+    styles.RenderTiles = function(owner, ...)
+        if owner.frame == game.StatsProFrame then panel = owner end
+        return render(owner, ...)
+    end
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings = api.profileState().settings
+    local layout = product.hudLayout.Default()
+    layout.rowGap = 16
+    settings.hudLayout = product.hudLayout.Encode(layout)
+    settings.displayMode = "flat"
+    settings.showStrength, settings.showMainStat, settings.showStamina = true, true, true
+    settings.showAgility, settings.showIntellect, settings.showSpirit = false, false, false
+    settings.showOffensive, settings.showTertiary, settings.showDefensive = false, false, false
+    settings.showDurability, settings.showItemLevel, settings.showRepairCost = false, false, false
+    api.cacheSettings()
+    assert(product:RunUpdateStatsSafe())
+    assert(panel and not panel.flashes and not panel.readings)
+    local f = panel.frame
+    local left = 120
+    function f:GetEffectiveScale() return 1 end
+    function f:GetLeft() return left end
+    function f:GetRight() return left + self:GetWidth() end
+    function game.UIParent:GetEffectiveScale() return 1 end
+    function game.UIParent:GetWidth() return 1024 end
+    game.StatsProDB.account.showStatChanges = true
+    api.cacheSettings()
+    assert(product:RunUpdateStatsSafe())
+    assert(panel.readings[2] and panel.readings[2].id == "showStamina")
+    local width = panel.lastFrameWidth
+    stamina = 42
+    assert(product:RunUpdateStatsSafe())
+    local badge = assert(panel.flashes[2])
+    assert(badge:IsShown() and badge.text:GetText() == "+2" and not panel.flashes[1])
+    assert(width == panel.lastFrameWidth, "badges cannot resize the HUD")
+    assert(badge.points[1][1] == "TOPLEFT")
+    assert(-badge.points[1][5] + badge:GetHeight() <= panel.lastFrameHeight + .1)
+    badge:GetScript("OnUpdate")(badge, 2)
+    assert(not badge:IsShown())
+    left, stamina = 1024 - width, 39
+    assert(product:RunUpdateStatsSafe())
+    assert(badge.points[1][1] == "TOPRIGHT" and badge.text:GetText() == "-3")
+    panel:Hide()
+    assert(not badge:IsShown() and not panel.readings)
+    for _, value in ipairs({ 40, 98765, 98766, 49 }) do
+        stamina = value
+        assert(product:RunUpdateStatsSafe())
+        assert(not badge:IsShown(), "never compare against a protected sample")
+    end
+    assert(styles.StartPreview("tiles") and styles.ApplyPreview())
+    assert(panel.statTiles[2].base:IsShown())
+    local tile = panel.statTiles[2].base
+    assert(tile.y + tile.h <= panel.lastFrameHeight, "final tile stays within the HUD")
+    local oldY = tile.y
+    assert(panel:ApplyStyle(panel.appliedFont, 22, true))
+    panel:Reflow()
+    assert(tile.y > oldY and tile.y + tile.h <= panel.lastFrameHeight, "font changes immediately repaint each row")
+    assert(styles.StartPreview("runic"))
+    assert(not tile:IsShown())
+    assert(styles.CancelPreview() and tile:IsShown())
+    game.StatsProDB.account.showStatChanges = false
+    api.cacheSettings()
+    assert(product:RunUpdateStatsSafe() and not panel.readings)
+end
+
+-- A protected percentage is still rendered by the HUD. Neither the tactical
+-- meter nor the signed change may reveal it or bridge a restricted interval.
+do
+    local percent = 16
+    local game, product, api = fixtures.loadStatsPro("enUS", {
+        getHaste = function() return percent end,
+        issecretvalue = function(value) return value == 31.7 or value == 65.8 end,
+    })
+    local styles, panel = product.appearancePresets, nil
+    local render = styles.RenderTiles
+    styles.RenderTiles = function(owner, ...)
+        if owner.frame == game.StatsProFrame then panel = owner end
+        return render(owner, ...)
+    end
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings = api.profileState().settings
+    settings.showOffensive, settings.showHaste, settings.showPercentage = true, true, true
+    settings.showCrit, settings.showMastery, settings.showVersatility = false, false, false
+    settings.showMainStat, settings.showStamina = false, false
+    settings.showTertiary, settings.showDefensive = false, false
+    settings.showDurability, settings.showItemLevel, settings.showRepairCost = false, false, false
+    settings.displayMode = "flat"
+    game.StatsProDB.account.showStatChanges = true
+    api.cacheSettings()
+    assert(styles.StartPreview("tactical") and styles.ApplyPreview())
+    assert(product:RunUpdateStatsSafe())
+    assert(panel and panel.statTiles and panel.readings)
+    local tile = panel.statTiles[1]
+    assert(tile.percent == 16 and tile.mark:IsShown())
+    assert(math.abs(tile.mark.w / tile.base.w - .16) < .001)
+    for _, value in ipairs({ 31.7, 65.8 }) do
+        percent = value
+        assert(product:RunUpdateStatsSafe())
+        assert(not tile.mark:IsShown() and not tile.percent and not panel.readings[1])
+    end
+    percent = 40
+    assert(product:RunUpdateStatsSafe() and tile.mark:IsShown())
+    assert(not panel.flashes or not panel.flashes[1] or not panel.flashes[1]:IsShown())
+    settings.displayMode = "grid"
+    api.cacheSettings()
+    assert(product:RunUpdateStatsSafe())
+    percent = 43.1
+    assert(product:RunUpdateStatsSafe())
+    local badge = panel.flashes[1]
+    assert(badge:IsShown() and not badge.text:IsShown(), "in-grid feedback stays inside the cell")
+    percent = 102
+    assert(product:RunUpdateStatsSafe() and not tile.mark:IsShown(), "no misleading magnitude above 100%")
+end
+
+-- Bookmarks survive reloads but never replace the active profile on preview.
+for _, forever in ipairs({ false, true }) do
+    local function open(saved, class, inCombat)
+        local game, product, api = fixtures.loadStatsPro("enUS", {
+            forever = forever, statsProDB = saved, unitClassToken = class, inCombatLockdown = inCombat,
+        })
+        game.__fireEvent("PLAYER_ENTERING_WORLD")
+        product:OpenConfigMenu()
+        game.StatsProConfigFrame.SwitchToTab(3)
+        local header = game.StatsProAppearancePresetsDisclosure
+        header:GetScript("OnClick")(header)
+        return game, product, api
+    end
+    local function click(button)
+        assert(button:IsVisible(), button:GetName())
+        button:GetScript("OnClick")(button, "LeftButton")
+    end
+    local game, product, api = open()
+    local styles = product.appearancePresets
+    local settings = api.profileState().settings
+    settings.fontSize, settings.appearancePresetID = 19, "custom"
+    click(game.StatsProStyleSaveA)
+    local first = assert(game.StatsProDB.account.savedStyleA)
+    assert(styles.StartPreview("tactical"))
+    click(game.StatsProStyleSaveB)
+    assert(game.StatsProDB.account.savedStyleB and styles.CancelPreview())
+    assert(api.profileState().settings.fontSize == 19)
+    game, product, api = open(game.StatsProDB)
+    styles = product.appearancePresets
+    click(game.StatsProStyleB)
+    assert(styles.session.slot == "B" and styles.session.presetID == "tactical")
+    click(game.StatsProStyleSaveA)
+    assert(game.StatsProDB.account.savedStyleA == first, "replacement requires confirmation")
+    assert(styles.ApplyPreview() and styles.CurrentID() == "tactical")
+    local layoutBefore = api.profileState().settings.hudLayout
+    click(game.StatsProStyleA)
+    assert(styles.session.slot == "A" and styles.session.candidate.fontSize == 19)
+    assert(styles.ApplyPreview() and styles.CurrentID() == "custom")
+    assert(api.profileState().settings.fontSize == 19 and api.profileState().settings.hudLayout == layoutBefore)
+    click(game.StatsProStyleB)
+    click(game.StatsProStyleSaveA)
+    click(game.StatsProStyleSaveA)
+    assert(game.StatsProDB.account.savedStyleA ~= first)
+    assert(styles.CancelPreview())
+
+    local combat = false
+    game, product = open(nil, "DRUID", function() return combat end)
+    styles = product.appearancePresets
+    game.__fireEvent("PLAYER_REGEN_ENABLED")
+    local account = game.StatsProDB.account
+    combat = true
+    click(game.StatsProStyleSaveA)
+    combat = nil
+    click(game.StatsProStyleB)
+    assert(not account.savedStyleA and not account.savedStyleB, "late combat checks must block both writes")
+    combat = false
+    account.savedStyleA = {}
+    assert(styles.StartPreview("crest"))
+    click(game.StatsProStyleSaveA)
+    assert(type(account.savedStyleA) == "table")
+    click(game.StatsProStyleSaveA)
+    click(game.StatsProStyleSaveB)
+    assert(styles.CancelPreview())
+    click(game.StatsProStyleA)
+    assert(styles.session.slot == "A")
+    click(game.StatsProStyleB)
+    assert(styles.session.slot == "B" and styles.CancelPreview())
+    game, product = open(game.StatsProDB, "")
+    styles = product.appearancePresets
+    game.UnitClass = function() return "Mage", "MAGE", 8 end
+    styles.RefreshUI()
+    click(game.StatsProStyleA)
+    assert(styles.session.presetID == "crest" and styles.session.candidate.colors.rating.r == .34,
+        "an account style follows even a late class read on the next character")
+    assert(styles.ApplyPreview() and styles.ActiveFinish() == "crest")
+end
+
 print("Appearance, preset and named setup regressions passed")

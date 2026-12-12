@@ -2605,4 +2605,154 @@ for _, forever in ipairs({ false, true }) do
             "Forever moves the restored tooltip to the side with more room")
     end
 end
+do
+    local hidden = {}
+    local agility, total, rangedPoints, bonus = 80, 5.45, 28, 1.25
+    local lastChannel, changing
+    local _, adapter = fixtures.loadStatsPro("enUS", {
+        forever = true,
+        issecretvalue = function(value) return rawequal(value, hidden) end,
+        foreverAPIs = {
+            CR_CRIT_MELEE = 9, CR_CRIT_RANGED = 10, CR_CRIT_SPELL = 11,
+            UnitStat = function(_, index) return 1, index == 2 and agility or 50 end,
+            GetCritChance = function() return 5.4 end,
+            GetRangedCritChance = function() return total end,
+            GetSpellCritChance = function() return 6 end,
+            GetCombatRating = function(cr) return cr == 10 and rangedPoints or 22 end,
+            GetCombatRatingBonus = function(cr)
+                lastChannel = cr
+                if changing then changing() end
+                return bonus
+            end,
+            GetCritChanceFromStat = function() return .02 end,
+            GetSpellCritChanceFromStat = function() return .03 end,
+        },
+    })
+    local function crit(key, chance, state)
+        local entries = {}
+        adapter.forever.BuildStatTooltip({
+            key = key, state = state or "clean", value = chance,
+        }, function(label, text) entries[label] = text end)
+        return entries
+    end
+    for _, case in ipairs({ { "MeleeCrit", 5.4, 9 }, { "RangedCrit", 5.45, 10 }, { "SpellCrit", 6, 11 } }) do
+        local info = crit(case[1], case[2])
+        check(lastChannel == case[3] and info["Crit from Rating"] == "1.25%"
+            and info["Crit Rating"] == (case[3] == 10 and "28" or "22"), "use the hovered attack's own crit rating")
+        if case[3] == 11 then
+            check(info.Intellect == "50" and info["Spell Crit from Intellect"] == "3.00%", "spell crit source")
+        else
+            check(info.Agility == "80" and info["Physical Crit from Agility"] == "2.00%", "physical crit source")
+        end
+    end
+    for locale, labels in pairs(adapter.forever.labels) do
+        check(labels["Crit from Rating"] and labels["Crit Rating"], locale .. " crit rating captions")
+    end
+    bonus = hidden
+    local info = crit("RangedCrit", 5.45)
+    check(not info["Crit from Rating"] and not info["Crit Rating"] and info.Agility, "isolated secret crit bonus")
+    bonus, rangedPoints = 1.25, hidden
+    info = crit("RangedCrit", 5.45)
+    check(info["Crit from Rating"] == "1.25%" and not info["Crit Rating"], "a readable bonus can stand alone")
+    rangedPoints, bonus = 0, 0
+    check(not crit("RangedCrit", 5.45)["Crit from Rating"], "empty contribution omitted")
+    rangedPoints, bonus = 28, 1.25
+    changing = function() total = 6.45 end
+    check(next(crit("RangedCrit", 5.45)) == nil, "changed total rejects the entire source breakdown")
+    total = 5.45
+    changing = function() rangedPoints = 29 end
+    info = crit("RangedCrit", 5.45)
+    check(not info["Crit Rating"] and not info["Crit from Rating"], "changed rating rejects the old contribution")
+    changing, agility = nil, hidden
+    info = crit("RangedCrit", 5.45)
+    check(not info.Agility and not info["Physical Crit from Agility"] and info["Crit Rating"],
+        "a hidden attribute cannot leak through the rating detail")
+    check(next(crit("RangedCrit", 5.45, "stale")) == nil, "no live breakdown for a stale crit total")
+end
+
+do
+    local hidden, held = {}, false
+    local ratings = { 600, 1100, 1000, 801 }
+    local client, product = fixtures.loadStatsPro("enUS", {
+        unitGUID = function() return "Player-Reference" end,
+        specIndex = 1, specID = 64, specName = "Frost", unitClassToken = "MAGE",
+        getCombatRating = function(cr) return ratings[cr] end,
+        issecretvalue = function(value) return rawequal(value, hidden) end,
+    })
+    client.IsShiftKeyDown = function() return held end
+    client.__fireEvent("PLAYER_ENTERING_WORLD")
+    local targets = product.archonTargets
+    local data = { crit = 800, haste = 1000, mastery = 1000, versatility = 700 }
+    local meta = targets.BuildMeta("haste", 1100, client.CR_HASTE_MELEE, 21, nil, nil, nil, nil, {
+        resolved = true, snapshot = { targets = data }, snapshotRoot = { capturedAt = "2026-11-11" },
+        classToken = "MAGE", specKey = "frost", snapshotKey = "mythicPlusCurrent",
+    })
+    local tip = targets.GetTooltip()
+    local function draw()
+        check(targets.ShowTooltip(client.UIParent, meta), "render Archon comparison")
+    end
+    local function find(label)
+        for i, line in ipairs(tip.lines) do if line.left == label then return tip.regions[i] end end
+    end
+    local function noBars()
+        for _, row in ipairs(tip.regions) do
+            if (row.currentBar and row.currentBar:IsShown()) or (row.referenceBar and row.referenceBar:IsShown()) then
+                return false
+            end
+        end
+        return true
+    end
+    draw()
+    check(tip.subject and tip.subject:GetText() == "Haste" and tip.source:GetText():find("Frost", 1, true),
+        "stat and matching specialization identify the reference")
+    local ref, own = find("Reference:").referenceBar, find("Current:").currentBar
+    check(ref:IsShown() and own:IsShown() and math.abs(ref:GetWidth() / own:GetWidth() - 10/11) < 1e-6,
+        "an above-reference rating extends past the comparison without clamping")
+    local lines = tip.lines
+    draw()
+    check(tip.lines == lines and find("Reference:").referenceBar == ref, "same readings reuse measured rows and bars")
+    held = true
+    draw()
+    check(find("Crit").currentBar and math.abs(find("Crit").currentBar:GetWidth() / find("Haste").referenceBar:GetWidth()
+        - .6) < 1e-6, "all overview pairs share a single scale")
+    local height = tip:GetHeight()
+    ratings[1] = 0
+    draw()
+    check(not find("Crit").currentBar:IsShown() and find("Crit").referenceBar:IsShown(), "zero has no false visible bar")
+    check(tip:GetHeight() == height, "a zero rating reserves its place without shifting the other three")
+    for _, invalid in ipairs({ -5, math.huge, 0/0, hidden }) do
+        ratings[1] = invalid
+        draw()
+        check(not find("Crit") and find("Current:"), "an invalid sibling cannot scale the overview")
+    end
+    held = false
+    meta.comparisonState = "lastKnown"
+    draw()
+    check(noBars() and find("Current:"), "a cached comparison keeps numbers but no live graph")
+    meta.comparisonState, meta.specKey = "exact", "fire"
+    meta.currentPctDisplay = hidden
+    draw()
+    check(noBars() and not tip.source:GetText():find("Frost", 1, true), "restricted percentage and mismatched specialization")
+    meta.currentPctDisplay, meta.current, meta.delta = nil, -1, -1001
+    draw()
+    check(noBars() and not find("Current:"), "negative current rating cannot draw a negative length")
+    meta.current, meta.delta = 1100, 100
+    draw()
+    height = tip:GetHeight()
+    meta.current, meta.delta = 0, -1000
+    draw()
+    check(tip:GetHeight() == height, "the current bar retains its space at zero")
+    check(not own:IsShown() and ref:IsShown(), "zero is still a valid reading")
+    meta.current, meta.delta, meta.target = 900, 900, 0
+    draw()
+    check(noBars(), "zero reference produces no ratio")
+    meta.target, meta.current, meta.comparisonState = 1000, hidden, "targetOnly"
+    draw()
+    check(noBars(), "restricted reading clears the graph")
+    local panel = client.CreateFrame("Frame", nil, client.UIParent)
+    local hover = client.CreateFrame("Button", nil, panel)
+    check(product.statTooltips.ShowDetails(hover, {
+        key = "Durability", label = "Durability", state = "clean", display = "90%", detail = { worst = 85 },
+    }) and not tip.source:IsShown() and not tip.subject:IsShown() and noBars(), "gear never inherits the Archon header")
+end
 print("StatsPro Forever HUD integration: PASS (" .. count .. " checks)")

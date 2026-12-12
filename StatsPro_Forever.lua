@@ -2004,6 +2004,32 @@ do
     })
 
     translate({
+        "Crit Rating",
+        "Рейтинг крита",
+        "Kritische Trefferwertung",
+        "Score de coup critique",
+        "Índice de crítico",
+        "Indice di critico",
+        "Índice de crítico",
+        "치명타 평점",
+        "暴击等级",
+        "致命一擊等級",
+    })
+
+    translate({
+        "Crit from Rating",
+        "Крит от рейтинга",
+        "Kritische Trefferchance durch Wertung",
+        "Critique conféré par le score",
+        "Crítico por índice",
+        "Critico dall’indice",
+        "Crítico do índice",
+        "평점으로 얻는 치명타 확률",
+        "等级提供的暴击率",
+        "等級提供的致命一擊機率",
+    })
+
+    translate({
         "Per point",
         "За 1 очко",
         "Pro Punkt",
@@ -2023,10 +2049,10 @@ do
         { "OffhandExpertise", "Offhand Expertise" },
         { "RangedExpertise", "Ranged Expertise" },
     }
-    local critTotals = {
-        MeleeCrit = "GetCritChance",
-        RangedCrit = "GetRangedCritChance",
-        SpellCrit = "GetSpellCritChance",
+    local critSources = {
+        MeleeCrit = { total = "GetCritChance", rating = "CR_CRIT_MELEE", index = 2 },
+        RangedCrit = { total = "GetRangedCritChance", rating = "CR_CRIT_RANGED", index = 2 },
+        SpellCrit = { total = "GetSpellCritChance", rating = "CR_CRIT_SPELL", index = 4 },
     }
     local critAttributes = {
         [2] = { api = "GetCritChanceFromStat", label = "Physical Crit from Agility" },
@@ -2069,12 +2095,17 @@ do
         if ok and not issecretvalue(value) then return value end
     end
 
-    local function addCritFromAttribute(add, index, attribute, totalAPI, total)
-        local source = critAttributes[index]
-        local contribution = readClean(source.api, 1, index, attribute)
-        if readClean("UnitStat", 2, "player", index) ~= attribute then return end
-        if totalAPI and readClean(totalAPI, 1) ~= total then return end
-        addFraction(add, source.label, contribution)
+    local function critFromAttribute(index, attribute)
+        if attribute == nil then return end
+        local contribution = readClean(critAttributes[index].api, 1, index, attribute)
+        if not contribution or readClean("UnitStat", 2, "player", index) ~= attribute then return end
+        local percent, state = Classify(contribution * 100)
+        if state == "clean" then return string.format("%.2f%%", percent) end
+    end
+
+    local function addCritFromAttribute(add, index, attribute)
+        local text = critFromAttribute(index, attribute)
+        if text then add(critAttributes[index].label, text) end
     end
 
     local function addArmorFromAgility(add, agility)
@@ -2123,11 +2154,33 @@ do
     end
 
     local function addCrit(key, value, add)
-        local totalAPI = critTotals[key]
-        if not totalAPI or readClean(totalAPI, 1) ~= value then return end
-        local index = key == "SpellCrit" and 4 or 2
+        local source = critSources[key]
+        if not source or readClean(source.total, 1) ~= value then return end
+        local index = source.index
         local attribute = readClean("UnitStat", 2, "player", index)
-        if attribute ~= nil then addCritFromAttribute(add, index, attribute, totalAPI, value) end
+        local id, idState = Classify(_G[source.rating])
+        local rating, bonus
+        if idState == "clean" and id > 0 and id == math.floor(id) then
+            rating = readClean("GetCombatRating", 1, id)
+            bonus = readClean("GetCombatRatingBonus", 1, id)
+            if rating ~= readClean("GetCombatRating", 1, id) then bonus = nil end
+        end
+        -- The stat API returns a fraction. The rating API already returns
+        -- percentage points. Neither reading explains all other modifiers.
+        local text = critFromAttribute(index, attribute)
+        if readClean(source.total, 1) ~= value then return end
+        if text then
+            addNumber(add, index == 4 and "Intellect" or "Agility", attribute)
+            add(critAttributes[index].label, text, "rate")
+        end
+        if bonus and bonus > 0 then
+            if rating and rating > 0 then
+                addNumber(add, "Crit Rating", rating)
+                add("Crit from Rating", string.format("%.2f%%", bonus), "rate")
+            else
+                addPercent(add, "Crit from Rating", bonus)
+            end
+        end
     end
 
     local function addSpellPower(key, value, add)

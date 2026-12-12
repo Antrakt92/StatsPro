@@ -15318,6 +15318,15 @@ do
             math.abs(compactBodyY) + presetUI.lowerBody.contentHeight)
 
         local quickUI = localeEnv.StatsProConfigFrame.tabContents[1].quickSetupView
+        for _, name in ipairs({ "minimal", "gladiator", "mythic", "aurora", "classic", "tactical", "dashboard", "obsidian" }) do
+            local label = quickUI.collections[name].statsProText
+            check(prefix .. ".quick_setup_collection." .. name,
+                label:GetText() ~= "" and label:GetStringWidth() <= label:GetWidth(),
+                "localized collection label overflows")
+        end
+        check(prefix .. ".quick_setup_keep_fit",
+            quickUI.keepStats.statsProText:GetStringWidth() <= quickUI.keepStats.statsProText:GetWidth(),
+            "localized Keep my stats label overflows")
         for _, presetID in ipairs({ "compact", "dps", "tank" }) do
             local button = quickUI.buttons[presetID]
             check(prefix .. ".quick_setup_label_fit." .. presetID,
@@ -15357,6 +15366,9 @@ do
         local welcome = exists(prefix .. ".welcome.frame",
             welcomeEnv.StatsProQuickSetupWelcome)
         local welcomeUI = exists(prefix .. ".welcome.view", welcome.statsProView)
+        check(prefix .. ".welcome.revert_fit",
+            welcomeUI.revert.statsProText:GetStringWidth() <= welcomeUI.revert:GetWidth() - 16,
+            "localized Welcome Cancel preview label overflows")
         check(prefix .. ".welcome.apply_fit",
             welcomeUI.apply.statsProText:GetStringWidth()
                 <= welcomeUI.apply:GetWidth() - 16,
@@ -27829,7 +27841,7 @@ do
     local frame = welcomeEnv.StatsProQuickSetupWelcome
     exists("hud.welcome.fresh.frame", frame)
     eq("hud.welcome.fresh.width", frame:GetWidth(), 644)
-    eq("hud.welcome.fresh.height", frame:GetHeight(), 544)
+    eq("hud.welcome.fresh.height", frame:GetHeight(), 684)
     eq("hud.welcome.fresh.strata", frame.frameStrata, "DIALOG")
     eq("hud.welcome.fresh.no_overlay", frame:GetParent(), welcomeEnv.UIParent)
     eq("hud.welcome.fresh.special_frame",

@@ -4098,10 +4098,9 @@ do
         ["Secondary stats only"] = "Secondary stats only",
         ["DPS and tertiary stats with gear status"] = "DPS and tertiary stats with gear status",
         ["DPS, tertiary, and defensive stats with gear status"] = "DPS, tertiary, and defensive stats with gear status",
-        ["Choose a finished HUD layout. Click a card to preview it."] = "Choose a finished HUD layout. Click a card to preview it.",
         ["Current setup: %s"] = "Current setup: %s",
         ["Use this setup"] = "Use this setup",
-        ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged.",
+        ["Collections set the style and layout. Choose a role for different stats. Scale and panel positions stay yours."] = "Collections set the style and layout. Choose a role for different stats. Scale and panel positions stay yours.",
         ["Choose what to change in your current profile."] = "Choose what to change in your current profile.",
     },
     ruRU = {
@@ -4112,10 +4111,9 @@ do
         ["Secondary stats only"] = "Только вторичные характеристики",
         ["DPS and tertiary stats with gear status"] = "ДПС, третичные характеристики и экипировка",
         ["DPS, tertiary, and defensive stats with gear status"] = "ДПС, третичные, защитные характеристики и экипировка",
-        ["Choose a finished HUD layout. Click a card to preview it."] = "Выберите готовую раскладку HUD. Нажмите карточку для предпросмотра.",
         ["Current setup: %s"] = "Текущая раскладка: %s",
         ["Use this setup"] = "Использовать",
-        ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Могут измениться строки характеристик, отображение значений, сводка прочности и раскладка панелей. Внешний вид, масштаб, позиции, язык и назначения профилей сохраняются.",
+        ["Collections set the style and layout. Choose a role for different stats. Scale and panel positions stay yours."] = "Коллекции меняют вид и расположение. Выбери роль, чтобы изменить набор статов. Масштаб и позиции панелей сохранятся.",
         ["Choose what to change in your current profile."] = "Выбери, что изменить в текущем профиле.",
     },
     deDE = {
@@ -4126,10 +4124,9 @@ do
         ["Secondary stats only"] = "Nur Sekundärwerte",
         ["DPS and tertiary stats with gear status"] = "DPS- und Tertiärwerte mit Ausrüstung",
         ["DPS, tertiary, and defensive stats with gear status"] = "DPS-, Tertiär- und Defensivwerte mit Ausrüstung",
-        ["Choose a finished HUD layout. Click a card to preview it."] = "Wähle ein fertiges HUD-Layout. Klicke auf eine Karte für die Vorschau.",
         ["Current setup: %s"] = "Aktuelles Layout: %s",
         ["Use this setup"] = "Dieses Layout verwenden",
-        ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Wertezeilen, Wertanzeige, Haltbarkeitsübersicht und Panel-Layout können sich ändern. Aussehen, Skalierung, Positionen, Sprache und Profilzuweisungen bleiben unverändert.",
+        ["Collections set the style and layout. Choose a role for different stats. Scale and panel positions stay yours."] = "Kollektionen ändern Layout und Stil. Wähle eine Rolle für andere Werte. Größe und Position der Fenster bleiben erhalten.",
         ["Choose what to change in your current profile."] = "Wähle, was du im aktuellen Profil ändern möchtest.",
     },
     frFR = {
@@ -4140,10 +4137,9 @@ do
         ["Secondary stats only"] = "Caractéristiques secondaires uniquement",
         ["DPS and tertiary stats with gear status"] = "DPS, tertiaires et état de l’équipement",
         ["DPS, tertiary, and defensive stats with gear status"] = "DPS, tertiaires, défense et équipement",
-        ["Choose a finished HUD layout. Click a card to preview it."] = "Choisissez une disposition HUD prête à l’emploi. Cliquez sur une carte pour l’aperçu.",
         ["Current setup: %s"] = "Disposition actuelle : %s",
         ["Use this setup"] = "Utiliser cette disposition",
-        ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Les lignes de caractéristiques, l’affichage des valeurs, le résumé de durabilité et la disposition peuvent changer. Apparence, échelle, positions, langue et affectations restent inchangées.",
+        ["Collections set the style and layout. Choose a role for different stats. Scale and panel positions stay yours."] = "Les collections changent la disposition et le style. Choisissez un rôle pour les stats. Échelle et positions sont conservées.",
         ["Choose what to change in your current profile."] = "Choisissez ce que vous souhaitez modifier dans le profil actuel.",
     },
     esES = {
@@ -4154,10 +4150,9 @@ do
         ["Secondary stats only"] = "Solo estadísticas secundarias",
         ["DPS and tertiary stats with gear status"] = "DPS, estadísticas terciarias y estado del equipo",
         ["DPS, tertiary, and defensive stats with gear status"] = "DPS, terciarias, defensas y estado del equipo",
-        ["Choose a finished HUD layout. Click a card to preview it."] = "Elige un diseño de HUD listo. Haz clic en una tarjeta para previsualizarlo.",
         ["Current setup: %s"] = "Diseño actual: %s",
         ["Use this setup"] = "Usar este diseño",
-        ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Pueden cambiar las filas de estadísticas, los valores, el resumen de durabilidad y el diseño. La apariencia, escala, posiciones, idioma y asignaciones de perfil no cambian.",
+        ["Collections set the style and layout. Choose a role for different stats. Scale and panel positions stay yours."] = "Las colecciones cambian el diseño y el estilo. Elige un rol para cambiar las estadísticas. Se conservan la escala y las posiciones.",
         ["Choose what to change in your current profile."] = "Elige qué cambiar en el perfil actual.",
     },
     itIT = {
@@ -4168,10 +4163,9 @@ do
         ["Secondary stats only"] = "Solo statistiche secondarie",
         ["DPS and tertiary stats with gear status"] = "DPS, statistiche terziarie e stato equipaggiamento",
         ["DPS, tertiary, and defensive stats with gear status"] = "DPS, terziarie, difese e stato equipaggiamento",
-        ["Choose a finished HUD layout. Click a card to preview it."] = "Scegli un layout HUD completo. Fai clic su una scheda per l’anteprima.",
         ["Current setup: %s"] = "Layout attuale: %s",
         ["Use this setup"] = "Usa questo layout",
-        ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "Possono cambiare le righe delle statistiche, i valori, il riepilogo durabilità e il layout. Aspetto, scala, posizioni, lingua e assegnazioni restano invariati.",
+        ["Collections set the style and layout. Choose a role for different stats. Scale and panel positions stay yours."] = "Le collezioni cambiano stile e disposizione. Scegli un ruolo per le statistiche. Scala e posizioni restano invariate.",
         ["Choose what to change in your current profile."] = "Scegli cosa modificare nel profilo attuale.",
     },
     ptBR = {
@@ -4182,10 +4176,9 @@ do
         ["Secondary stats only"] = "Somente atributos secundários",
         ["DPS and tertiary stats with gear status"] = "DPS, atributos terciários e estado do equipamento",
         ["DPS, tertiary, and defensive stats with gear status"] = "DPS, terciários, defesas e estado do equipamento",
-        ["Choose a finished HUD layout. Click a card to preview it."] = "Escolha um layout de HUD pronto. Clique em um cartão para visualizar.",
         ["Current setup: %s"] = "Layout atual: %s",
         ["Use this setup"] = "Usar este layout",
-        ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "As linhas de atributos, os valores, o resumo de durabilidade e o layout podem mudar. Aparência, escala, posições, idioma e atribuições de perfil não mudam.",
+        ["Collections set the style and layout. Choose a role for different stats. Scale and panel positions stay yours."] = "As coleções mudam o layout e o estilo. Escolha uma função para trocar os atributos. A escala e as posições são mantidas.",
         ["Choose what to change in your current profile."] = "Escolha o que alterar no perfil atual.",
     },
     koKR = {
@@ -4196,10 +4189,9 @@ do
         ["Secondary stats only"] = "보조 능력치만 표시",
         ["DPS and tertiary stats with gear status"] = "공격 및 3차 능력치와 장비 상태",
         ["DPS, tertiary, and defensive stats with gear status"] = "공격, 3차 및 방어 능력치와 장비 상태",
-        ["Choose a finished HUD layout. Click a card to preview it."] = "완성된 HUD 구성을 선택하세요. 카드를 클릭하면 미리 볼 수 있습니다.",
         ["Current setup: %s"] = "현재 구성: %s",
         ["Use this setup"] = "이 구성 사용",
-        ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "능력치 행, 값 표시, 내구도 요약 및 패널 배치가 변경될 수 있습니다. 외형, 크기, 위치, 언어 및 프로필 지정은 유지됩니다.",
+        ["Collections set the style and layout. Choose a role for different stats. Scale and panel positions stay yours."] = "컬렉션은 배치와 스타일을 바꿉니다. 역할을 선택하여 능력치를 바꾸세요. 크기와 패널 위치는 유지됩니다.",
         ["Choose what to change in your current profile."] = "현재 프로필에서 변경할 항목을 선택하세요.",
     },
     zhCN = {
@@ -4210,10 +4202,9 @@ do
         ["Secondary stats only"] = "仅显示次要属性",
         ["DPS and tertiary stats with gear status"] = "输出、第三属性和装备状态",
         ["DPS, tertiary, and defensive stats with gear status"] = "输出、第三属性、防御属性和装备状态",
-        ["Choose a finished HUD layout. Click a card to preview it."] = "选择一套完整的 HUD 布局。点击卡片即可预览。",
         ["Current setup: %s"] = "当前布局：%s",
         ["Use this setup"] = "使用此布局",
-        ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "属性行、数值显示、耐久度汇总和面板布局可能会更改。外观、缩放、位置、语言和配置分配保持不变。",
+        ["Collections set the style and layout. Choose a role for different stats. Scale and panel positions stay yours."] = "精选方案可更改布局和样式。选择职责可更改属性。保留缩放比例和面板位置。",
         ["Choose what to change in your current profile."] = "选择要在当前配置中更改的内容。",
     },
     zhTW = {
@@ -4224,10 +4215,9 @@ do
         ["Secondary stats only"] = "僅顯示次要屬性",
         ["DPS and tertiary stats with gear status"] = "輸出、第三屬性和裝備狀態",
         ["DPS, tertiary, and defensive stats with gear status"] = "輸出、第三屬性、防禦屬性和裝備狀態",
-        ["Choose a finished HUD layout. Click a card to preview it."] = "選擇一套完整的 HUD 版面。點擊卡片即可預覽。",
         ["Current setup: %s"] = "目前版面：%s",
         ["Use this setup"] = "使用此版面",
-        ["Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."] = "屬性列、數值顯示、耐久度摘要和面板版面可能會變更。外觀、縮放、位置、語言和設定檔指派保持不變。",
+        ["Collections set the style and layout. Choose a role for different stats. Scale and panel positions stay yours."] = "精選組合會變更版面和樣式。選擇角色定位即可變更屬性。保留縮放比例和面板位置。",
         ["Choose what to change in your current profile."] = "選擇要在目前設定檔中變更的項目。",
     },
 }
@@ -16561,6 +16551,7 @@ addon.settingsUI.CloseColorPicker = COLOR_PICKER_STATE.Close
 local function OpenColorPicker(btn, statName, draft)
     if not ColorPickerFrame or type(ColorPickerFrame.SetupColorPickerAndShow) ~= "function" then return end
     if not addon.appearancePresets.BeforeManualEdit("colors") then return end
+    if not addon.hudPresets.BeforeManualEdit("colors") then return end
     local db = addon.dbRuntime.GetWritableSettings(true)
     if not db then return end
     COLOR_PICKER_STATE.EnsureFrameHook()
@@ -18663,6 +18654,7 @@ end
 
 function addon.presetRuntime.CancelPreview(service, silent)
     if not service.session then return false end
+    if service.session.hover then return service.ForceCancelPreview() end
     if not addon.presetRuntime.RestoreCommittedRuntime(service) then
         service.RefreshUI()
         return false, "restore-failed"
@@ -18765,7 +18757,7 @@ end
 
 function addon.presetRuntime.ApplyPreview(service)
     local session = service.session
-    if not session then return false, "no-preview" end
+    if not session or session.hover then return false, "no-preview" end
     if not addon.presetRuntime.SessionIsCurrent(service, session) then
         local cancelled, reason = service.CancelPreview(true)
         return false, cancelled and "stale" or reason
@@ -18934,10 +18926,6 @@ function addon.appearancePresets.RefreshUI()
 end
 
 function addon.appearancePresets.CancelPreview(silent)
-    local session = addon.appearancePresets.session
-    if session and session.hover then
-        return addon.appearancePresets.ForceCancelPreview()
-    end
     return addon.presetRuntime.CancelPreview(addon.appearancePresets, silent)
 end
 
@@ -18948,10 +18936,6 @@ function addon.appearancePresets.StartPreview(presetID)
 end
 
 function addon.appearancePresets.ApplyPreview()
-    local session = addon.appearancePresets.session
-    if session and session.hover then
-        return false, "no-preview"
-    end
     return addon.presetRuntime.ApplyPreview(addon.appearancePresets)
 end
 
@@ -18967,8 +18951,8 @@ function addon.hudPresets.BuildCandidate(definition)
     return addon.presetRuntime.Clone(definition.values)
 end
 
--- Only an explicit first-run theme choice widens the transaction. Quick Setup
--- in Settings otherwise has no authority over appearance or its saved marker.
+-- Only an explicit style or collection widens the transaction. Choosing
+-- a role alone never grants access to appearance or its saved marker.
 function addon.hudPresets.BuildWelcomeCandidate(definition, choices, settings)
     local hud, appearance = addon.hudPresets, addon.appearancePresets
     local candidate
@@ -18986,6 +18970,12 @@ function addon.hudPresets.BuildWelcomeCandidate(definition, choices, settings)
             -- one category, so include iLvl as a visible second panel.
             candidate.splitItemLevel, candidate.splitDurability, candidate.splitRepairCost = true, true, true
             if not candidate.showDurability then candidate.showItemLevel = true end
+            if choices.collection == "gladiator" then candidate.splitTertiary = true end
+            if choices.collection == "obsidian" then candidate.splitDefensive = true end
+        elseif choices.mode == "horizontal" and choices.collection == "aurora" and definition then
+            -- A single line should stay legible even with longer localized names.
+            candidate.labelStyle = "short"
+            if not addon.forever.enabled then candidate.showRating = false end
         end
     end
     if not choices.theme then return candidate, hud end
@@ -19042,7 +19032,7 @@ function addon.hudPresets.ApplyRuntime(session)
     addon.durabilityRuntime.MarkDirty()
     addon.itemLevelRuntime.MarkDirty()
     if addon.panelEditRuntime.Refresh then addon.panelEditRuntime.Refresh() end
-    if type(addon.profileRuntime.RefreshConfigControls) == "function" then
+    if not (session and session.hover) and type(addon.profileRuntime.RefreshConfigControls) == "function" then
         addon.profileRuntime.RefreshConfigControls()
     end
     return addon:RunUpdateStatsSafe()
@@ -19051,6 +19041,20 @@ end
 function addon.hudPresets.RefreshUI()
     if #addon.hudPresets.views == 0 then return end
     local session = addon.hudPresets.session
+    if session and session.hover then
+        -- No footer, checkbox or scroll changes for a transient try-on.
+        for _, ui in ipairs(addon.hudPresets.views) do
+            ui.status:SetText(string.format(L("Previewing: %s"), L(session.previewLabel)))
+            if ui.welcome then
+                ui.tintSample(addon.appearancePresets.definitions[session.choices.theme],
+                    session.presetID, session.choices.mode)
+                local rows = addon.hudPresets.definitions[session.presetID]
+                ui.note:SetText(rows and addon.hudPresets.RoleSummary(session.presetID, rows, session.choices.mode)
+                    or L("Use your saved stats with the new layout and style."))
+            end
+        end
+        return
+    end
     local displayID = session and session.presetID or addon.hudPresets.CurrentID()
     local definition = addon.hudPresets.definitions[displayID]
     local displayLabel = definition and L(definition.label) or L("Custom")
@@ -19062,11 +19066,12 @@ function addon.hudPresets.RefreshUI()
     end
     for _, ui in ipairs(addon.hudPresets.views) do
         addon.hudPresets.RefreshWelcomeChoices(ui, session)
-        if ui.actionCaption then ui.actionCaption:SetText(displayLabel) end
+        local title = ui.activeRecipe and L(ui.activeRecipe.label) or displayLabel
+        if ui.actionCaption then ui.actionCaption:SetText(title) end
         if session then
-            ui.status:SetText(string.format(L("Previewing: %s"), displayLabel))
+            ui.status:SetText(string.format(L("Previewing: %s"), title))
         else
-            ui.status:SetText(string.format(L("Current setup: %s"), displayLabel))
+            ui.status:SetText(string.format(L("Current setup: %s"), title))
         end
         for presetID, button in pairs(ui.buttons) do
             addon.settingsDesign.SetListRowSelected(button, presetID == displayID)
@@ -19132,20 +19137,31 @@ function addon.hudLayout.CanReplaceSettings()
 end
 
 function addon.hudPresets.StartPreview(presetID, choices)
+    if not addon.hudPresets.EndTryOn() then return false, "restore-failed" end
     if not addon.hudLayout.CanReplaceSettings() then return false, "cancelled" end
     local session = addon.hudPresets.session
-    return addon.presetRuntime.StartPreview(addon.hudPresets, presetID,
-        choices or (session and session.choices))
+    if not choices and session and session.choices then
+        choices = CopyTable(session.choices)
+        choices.role, choices.keepStats, choices.resumeRole = presetID, false, nil
+    end
+    return addon.presetRuntime.StartPreview(addon.hudPresets, presetID, choices)
 end
 
-function addon.hudPresets.ChooseWelcomeOption(axis, value)
+function addon.hudPresets.ChooseWelcomeOption(ui, axis, value)
     local hud = addon.hudPresets
     if not hud.welcome or not hud.welcome:IsShown() or hud.CombatIsBlocked() then return end
+    if not hud.EndTryOn() then return end
     local session = hud.session
     local choices = session and session.choices and CopyTable(session.choices) or {}
-    choices[axis] = value
+    if session and not session.choices then choices.role = session.presetID end
     local role = session and session.presetID or hud.CurrentID()
-    addon.presetRuntime.ReportStartResult(hud.StartPreview(role, choices))
+    if not session and ui.keepStats.statsProSelected then
+        choices.keepStats, choices.role = true, ui.suspendedRole
+        choices.resumeRole, role = choices.role or role, "custom"
+    end
+    if choices[axis] ~= value then choices.collection = nil end
+    choices[axis] = value
+    ui.pinOptions(role, choices)
 end
 
 function addon.hudPresets.ApplyPreview()
@@ -19333,6 +19349,264 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
     end
 end
 
+-- Collections compose existing role, layout and style choices. Only the
+-- resulting settings are saved, so custom profiles and imports need no migration.
+do
+    local hud, design = addon.hudPresets, addon.settingsDesign
+    local recipes = {
+        { id = "minimal",   label = "Minimal",           mode = "flat",       theme = "minimal",  rows = "compact" },
+        { id = "gladiator", label = "Gladiator",         mode = "split",      theme = "neon",     rows = "dps" },
+        { id = "mythic",    label = "Mythic",            mode = "sectioned",  theme = "runic",    rows = "dps" },
+        { id = "aurora",    label = "Aurora collection", mode = "horizontal", theme = "aurora",   rows = "compact" },
+        { id = "classic",   label = "Classic",           mode = "flat",       theme = "classic",  rows = "dps" },
+        { id = "tactical",  label = "Tactical",          mode = "sectioned",  theme = "tactical", rows = "tank" },
+        { id = "dashboard", label = "Dashboard",         mode = "grid",       theme = "tiles",    rows = "compact" },
+        { id = "obsidian",  label = "Obsidian",          mode = "split",      theme = "obsidian", rows = "tank" },
+    }
+    local keys = { "Collections", "Keep my stats", "Gladiator", "Mythic", "Aurora collection",
+        "Hover to try a collection. Click to pin it.", "Use your saved stats with the new layout and style." }
+    local words = {
+        enUS = { "Collections", "Keep my stats", "Gladiator", "Mythic", "Aurora",
+            "Hover to try a collection. Click to pin it.", "Use your saved stats with the new layout and style." },
+        deDE = { "Kollektionen", "Meine Werte behalten", "Gladiator", "Mythisch", "Polarlicht",
+            "Mit der Maus testen, per Klick festhalten.", "Deine gespeicherten Werte mit neuem Layout und Stil anzeigen." },
+        esES = { "Colecciones", "Mantener mis estadísticas", "Gladiador", "Mítico", "Aurora",
+            "Pasa el ratón para probar. Haz clic para fijar.", "Usa tus estadísticas guardadas con el nuevo diseño y estilo." },
+        frFR = { "Collections", "Garder mes stats", "Gladiateur", "Mythique", "Aurore",
+            "Survolez pour essayer. Cliquez pour garder l’aperçu.", "Conservez vos stats avec le nouveau style et la nouvelle disposition." },
+        itIT = { "Collezioni", "Mantieni le mie statistiche", "Gladiatore", "Mitico", "Aurora",
+            "Passa il mouse per provare. Clicca per fissare.", "Usa le statistiche salvate con il nuovo stile e la nuova disposizione." },
+        ptBR = { "Coleções", "Manter meus atributos", "Gladiador", "Mítico", "Aurora",
+            "Passe o mouse para testar. Clique para fixar.", "Use seus atributos salvos com o novo layout e estilo." },
+        ruRU = { "Коллекции", "Оставить мои статы", "Гладиатор", "Мифик", "Сияние",
+            "Наведи для примерки. Нажми, чтобы закрепить.", "Применить новый вид и расположение к характеристикам из профиля." },
+        koKR = { "컬렉션", "내 능력치 유지", "검투사", "신화", "오로라",
+            "마우스를 올려 체험하고 클릭하여 고정하세요.", "저장된 능력치에 새 배치와 스타일을 적용합니다." },
+        zhCN = { "精选方案", "保留我的属性", "角斗士", "史诗", "极光",
+            "悬停预览，点击固定。", "将新布局和样式用于已保存的属性。" },
+        zhTW = { "精選組合", "保留我的屬性", "鬥士", "傳奇", "極光",
+            "移入游標即可預覽，點擊固定。", "將新版面和樣式套用至已儲存的屬性。" },
+    }
+    words.esMX = words.esES
+    for locale, values in pairs(words) do
+        for i, key in ipairs(keys) do LABELS_BY_LOCALE[locale][key] = values[i] end
+    end
+
+    local function defaultRole(recipe)
+        if not addon.forever.enabled or recipe.rows == "compact" then return recipe.rows end
+        local class = addon.forever.classToken
+        if recipe.rows == "tank" and (class == "WARRIOR" or class == "DRUID" or class == "PALADIN") then
+            return "tank"
+        end
+        if class == "HUNTER" or class == "WARRIOR" or class == "ROGUE" then return "physical" end
+        if class == "MAGE" or class == "WARLOCK" or class == "PRIEST" then return "caster" end
+        return "compact"
+    end
+
+    local function selection(recipe, ui)
+        local session = hud.session
+        local pinned = session and not session.hover and session
+        local choices = pinned and pinned.choices
+        local keep = ui.keepStats.statsProSelected
+        -- A role picked by hand takes priority over each card's starting rows.
+        local role = choices and choices.role or (pinned and not choices and pinned.presetID) or ui.suspendedRole
+        local preset = role or defaultRole(recipe)
+        return keep and "custom" or preset, { collection = recipe.id, mode = recipe.mode, theme = recipe.theme,
+            keepStats = keep, role = role, resumeRole = keep and preset or nil }
+    end
+
+    -- Draw tiny representations of the actual panel arrangements, with the
+    -- same palette as the HUD. They never use live values or measure text.
+    local function miniature(button, recipe)
+        local theme = addon.appearancePresets.definitions[recipe.theme]
+        local colors = theme.colors
+        local function bar(x, y, w, h, color, alpha)
+            local mark = button:CreateTexture(nil, "ARTWORK")
+            mark:SetPoint("TOP", button, "TOP", x + w / 2, -y)
+            mark:SetSize(w, h)
+            mark:SetColorTexture(color.r, color.g, color.b, alpha or 1)
+        end
+        local tones = { colors.crit, colors.haste, colors.mastery, colors.versatility }
+        local function line(x, y, w, i)
+            local color = tones[i]
+            local digits = i == 2 and 8 or 12
+            local length = w - 17 - (i == 1 and 5 or 0)
+            bar(x + w - 17 - length, y, length, 3, color)
+            bar(x + w - 12, y, digits, 3, theme.matchValueColorToStat and color or colors.percentage)
+        end
+        if recipe.mode == "grid" then
+            for i = 1, 4 do
+                local x, y = (i - 1) % 2 * 36 - 34, i <= 2 and 5 or 16
+                bar(x, y, 32, 9, tones[i], .20)
+                line(x + 2, y + 3, 28, i)
+            end
+        elseif recipe.mode == "horizontal" then
+            for i = 1, 4 do
+                local x = (i - 1) * 20 - 38
+                bar(x, 10, 16, 3, tones[i])
+                bar(x + 3, 17, 10, 3, colors.percentage)
+            end
+        elseif recipe.mode == "split" then
+            for i = 1, 3 do
+                line(-38, i * 7 - 1, 33, i)
+                if i < 3 then line(5, i * 7 - 1, 33, i + 2) end
+            end
+        elseif recipe.theme == "tactical" then
+            for i = 1, 3 do
+                bar(-30, i * 7 - 2, 60, 6, colors.percentage, .09)
+                bar(-30, i * 7 - 2, 58 - i * 12, 6, tones[i], .62)
+                bar(16, i * 7, 11, 2, colors.percentage)
+            end
+        elseif recipe.mode == "sectioned" then
+            for i = 1, 2 do
+                bar(-28, i * 12 - 8, 56, 1, colors.rating, .86)
+                line(-24, i * 12 - 4, 48, i)
+            end
+        else
+            for i = 1, 3 do line(-24, i * 7 - 1, 48, i) end
+        end
+    end
+
+    function hud.BuildCollections(parent, x, y, width, ui)
+        local prefix = ui.welcome and "StatsProWelcome" or "StatsProQuick"
+        local title = parent:CreateFontString(nil, "OVERLAY")
+        design.ApplyTextRole(title, "section")
+        title:SetPoint("TOPLEFT", x, y - 4)
+        title:SetHeight(16)
+        local toggle, text = design.CreatePresetCard(parent, prefix .. "KeepStats", "metadata")
+        toggle:SetSize(196, 24)
+        toggle:SetPoint("TOPRIGHT", parent, "TOPLEFT", x + width, y)
+        text:SetPoint("LEFT", 24, 0)
+        text:SetSize(168, 18)
+        local box = design.CreateTextureSurface(toggle, "viewport")
+        box:SetPoint("LEFT", 7, 0)
+        box:SetSize(11, 11)
+        design.SetTextureSurfaceBorder(box, "borderStrong")
+        local mark = toggle:CreateTexture(nil, "ARTWORK")
+        mark:SetPoint("CENTER", box)
+        mark:SetSize(7, 7)
+        design.SetTextureSurfaceColor(mark, "accent")
+        local function register(control, tooltip)
+            control.statsProBlocksInCombat = true
+            ui.mutationControls[#ui.mutationControls + 1] = control
+            design.RegisterMutationControl(control)
+            design.AttachTooltip(control, function(owner)
+                local heading, detail = design.DisabledControlTooltip(owner)
+                if heading then return heading, detail end
+                return tooltip()
+            end)
+        end
+        register(toggle, function()
+            return L("Keep my stats"), L("Use your saved stats with the new layout and style.")
+        end)
+        local function setKeep(keep)
+            design.SetListRowSelected(toggle, keep)
+            if not keep then ui.suspendedRole = nil end
+            if keep then mark:Show() else mark:Hide() end
+        end
+        setKeep(false)
+        ui.keepStats, ui.collections = toggle, {}
+        ui.pinOptions = function(role, choices)
+            local ok, reason = addon.presetRuntime.ReportStartResult(hud.StartPreview(role, choices))
+            -- Returning to the saved combination releases the transaction,
+            -- but should not change how the next collection is tried.
+            if ok or reason == "no-change" then
+                ui.suspendedRole = not hud.session and choices.keepStats and choices.role or nil
+                setKeep(choices.keepStats)
+            end
+        end
+        toggle:SetScript("OnClick", function()
+            if hud.CombatIsBlocked() or not hud.EndTryOn() then return end
+            local keep = not toggle.statsProSelected
+            local session = hud.session
+            if not session then
+                if not keep and ui.suspendedRole then
+                    local ok, reason = addon.presetRuntime.ReportStartResult(hud.StartPreview(ui.suspendedRole))
+                    if not ok and reason ~= "no-change" then return end
+                end
+                return setKeep(keep)
+            end
+            local choices = session.choices and CopyTable(session.choices) or { role = session.presetID }
+            local role = choices.resumeRole or session.presetID
+            choices.keepStats, choices.resumeRole = keep, keep and role or nil
+            ui.pinOptions(keep and "custom" or role, choices)
+        end)
+        toggle:HookScript("OnHide", function() setKeep(false) end)
+        if ui.welcome then
+            local revert = design.CreateShellButton(parent, "StatsProWelcomeCancelPreview", "quiet")
+            revert:SetPoint("RIGHT", toggle, "LEFT", -8, 0)
+            revert:SetSize(166, 24)
+            revert:SetScript("OnClick", function() hud.CancelPreview() end)
+            PushLocalizedLabel(function() revert:SetText(L("Cancel preview")) end)
+            ui.revert = revert
+        end
+        PushLocalizedLabel(function()
+            title:SetText(L("Collections"))
+            text:SetText(L("Keep my stats"))
+        end)
+
+        local step = (width + 6) / 4
+        for index, recipe in ipairs(recipes) do
+            local button, label = design.CreatePresetCard(parent, prefix .. "Collection" .. recipe.id, "metadata")
+            ui.collections[recipe.id] = button
+            button:SetPoint("TOPLEFT", x + (index - 1) % 4 * step, y - 30 - math.floor((index - 1) / 4) * 54)
+            button:SetSize(step - 6, 48)
+            design.SetTextureSurfaceBorder(button.statsProSurface, "transparent")
+            label:SetPoint("BOTTOM", 0, 3)
+            label:SetSize(step - 10, 16)
+            label:SetJustifyH("CENTER")
+            PushLocalizedLabel(function() label:SetText(L(recipe.label)) end)
+            miniature(button, recipe)
+            register(button, function()
+                local role = selection(recipe, ui)
+                local rows = hud.definitions[role]
+                return L(recipe.label), L(addon.hudLayout.modeLabels[recipe.mode]) .. "  ·  "
+                    .. (rows and L(rows.label) or L("Keep my stats")) .. "\n"
+                    .. L(ui.hadPreview and "Click another style to compare. Apply to save."
+                        or "Hover to try a collection. Click to pin it.")
+            end)
+            button:HookScript("OnEnter", function()
+                addon.presetRuntime.ScheduleTryOn(hud, button, ui, function(settings)
+                    local role, choices = selection(recipe, ui)
+                    local candidate, scope = hud.BuildWelcomeCandidate(hud.definitions[role], choices, settings)
+                    if candidate then
+                        return { hover = button, previewLabel = recipe.label, presetID = role,
+                            choices = choices, scope = scope, candidate = candidate }
+                    end
+                end)
+            end)
+            local function leave() hud.EndTryOn(button) end
+            button:HookScript("OnLeave", leave)
+            button:HookScript("OnHide", leave)
+            button:HookScript("OnDisable", leave)
+            button:SetScript("OnClick", function()
+                if hud.CombatIsBlocked() or not hud.EndTryOn() then return end
+                ui.pinOptions(selection(recipe, ui))
+            end)
+        end
+        ui.refreshCollections = function(session, mode, theme)
+            local choices = session and session.choices
+            ui.activeRecipe = nil
+            for _, recipe in ipairs(recipes) do
+                local selected = recipe.mode == mode and recipe.theme == theme
+                local button = ui.collections[recipe.id]
+                design.SetListRowSelected(button, selected)
+                design.SetTextureSurfaceBorder(button.statsProSurface, selected and "accent" or "transparent")
+                if selected then ui.activeRecipe = recipe end
+            end
+            if session or ui.hadPreview then setKeep(choices and choices.keepStats == true) end
+            ui.hadPreview = session ~= nil
+            if ui.revert then
+                if session then ui.revert:Show() else ui.revert:Hide() end
+            elseif ui.intro then
+                ui.intro:SetText(L(session and "Click another style to compare. Apply to save."
+                    or "Hover to try a collection. Click to pin it."))
+            end
+        end
+        return y - 140
+    end
+end
+
 function addon.hudPresets.BuildWelcomeChoices(parent, x, y, width, ui, axis, heading, order)
     local style = addon.settingsDesign
     local caption = parent:CreateFontString(nil, "OVERLAY")
@@ -19376,7 +19650,7 @@ function addon.hudPresets.BuildWelcomeChoices(parent, x, y, width, ui, axis, hea
         button.statsProBlocksInCombat = true
         ui.mutationControls[#ui.mutationControls + 1] = button
         button:SetScript("OnClick", function()
-            addon.hudPresets.ChooseWelcomeOption(axis, key)
+            addon.hudPresets.ChooseWelcomeOption(ui, axis, key)
         end)
         buttons[key] = button
     end
@@ -19393,11 +19667,12 @@ end
 
 function addon.hudPresets.RefreshWelcomeChoices(ui, session)
     local choices = session and session.choices
+    local appearance = addon.appearancePresets
+    if ui.welcome and not appearance.session and not (choices and choices.theme) then appearance.ResolveAccent() end
+    local theme = choices and choices.theme or appearance.CurrentID()
+    local mode = GetDB("displayMode")
+    ui.refreshCollections(session, mode, theme)
     if ui.welcome then
-        local appearance = addon.appearancePresets
-        if not appearance.session and not (choices and choices.theme) then appearance.ResolveAccent() end
-        local theme = choices and choices.theme or appearance.CurrentID()
-        local mode = GetDB("displayMode")
         for id, button in pairs(ui.mode) do
             addon.settingsDesign.SetListRowSelected(button, id == mode)
             for _, line in ipairs(button.layoutIcon) do
@@ -19432,7 +19707,7 @@ function addon.hudPresets.RefreshWelcomeChoices(ui, session)
     -- Open Settings can hand its pending preview to the Stats tab. Make every
     -- change visible there too, especially when a theme would replace colors.
     if choices then
-        local mode = addon.NormalizeDisplayMode(session.candidate.displayMode)
+        mode = addon.NormalizeDisplayMode(session.candidate.displayMode)
         local summary = L("Display Mode:") .. " " .. L(addon.hudLayout.modeLabels[mode])
         if choices.mode == "split" and not addon.forever.enabled and session.presetID == "compact" then
             summary = summary .. " + " .. L("Item Level")
@@ -19467,11 +19742,9 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
         intro:SetJustifyH("LEFT")
         intro:SetJustifyV("TOP")
         intro:SetWordWrap(true)
-        PushLocalizedLabel(function()
-            intro:SetText(L("Choose a finished HUD layout. Click a card to preview it."))
-        end)
         ui.intro = intro
         y = y - 34
+        y = addon.hudPresets.BuildCollections(parent, x, y, width, ui)
     end
 
     local cardHeight = addon.forever.enabled and 58 or 50
@@ -19550,7 +19823,7 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
     ui.note = note
     ui.noteKey = ui.welcome
         and "Choose what to change in your current profile."
-        or "Stat rows, value display, durability summary, and panel layout can change. Appearance, scale, positions, language, and profile assignments stay unchanged."
+        or "Collections set the style and layout. Choose a role for different stats. Scale and panel positions stay yours."
     if not ui.welcome then y = y - 46 end
 
     local warningParent = ui.actions or parent
@@ -19567,7 +19840,8 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
     if ui.welcome then
         -- The role summary yields to the shared-profile warning in place.
         -- Nothing moves under the pointer when the first preview starts.
-        y = addon.hudPresets.BuildWelcomeChoices(parent, x, y - 46, width, ui, "mode", "Layout",
+        y = addon.hudPresets.BuildCollections(parent, x, y - 46, width, ui)
+        y = addon.hudPresets.BuildWelcomeChoices(parent, x, y, width, ui, "mode", "Layout",
             { "flat", "sectioned", "split", "horizontal", "grid" })
         y = addon.hudPresets.BuildWelcomeChoices(parent, x, y, width, ui, "theme", "Appearance",
             { "default", "class", "aurora", "studio", "midnight" })
@@ -19622,7 +19896,7 @@ function addon.hudPresets.BuildWelcome()
     local firstSetter, firstFont = #localizedConfigLabels + 1, #localizedConfigFonts + 1
     local frame = CreateFrame("Frame", "StatsProQuickSetupWelcome", UIParent,
         "BackdropTemplate")
-    frame:SetSize(644, 544)
+    frame:SetSize(644, 684)
     frame:SetPoint("CENTER")
     frame:SetClampedToScreen(true)
     frame:SetFrameStrata("DIALOG")
@@ -19675,6 +19949,7 @@ function addon.hudPresets.BuildWelcome()
 
     local function commit(edit)
         local hud = addon.hudPresets
+        if not hud.EndTryOn() then return end
         if not frame:IsVisible() or hud.CombatIsBlocked() or (edit and not GetBoolDB("isVisible"))
             or (addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown()) then return end
         if hud.session then
@@ -19730,6 +20005,7 @@ function addon.hudPresets.BuildWelcome()
     frame:HookScript("OnHide", function()
         addon.profileUI.RemoveSpecialFrame("StatsProQuickSetupWelcome")
         addon.hudPresets.UnregisterView(ui)
+        addon.hudPresets.EndTryOn()
         for _, control in ipairs(ui.mutationControls) do
             addon.settingsDesign.UnregisterMutationControl(control)
         end
@@ -24921,25 +25197,32 @@ do
     end
 
     local presets = addon.appearancePresets
-    local pending
+    local hud = addon.hudPresets
 
-    -- One cancellable dwell for the whole gallery. Never close another
+    -- One cancellable dwell per service. Never close another
     -- control, discard a draft or replace a pinned choice just by hovering.
-    function presets.EndTryOn(button)
-        if pending and (not button or pending.button == button) then pending = nil end
-        local owner = presets.session and presets.session.hover
-        if owner and (not button or owner == button) then return presets.ForceCancelPreview() end
+    local function finish(service, button)
+        local pending = service.pendingTryOn
+        if pending and (not button or pending.button == button) then service.pendingTryOn = nil end
+        local owner = service.session and service.session.hover
+        if owner and (not button or owner == button) then return service.ForceCancelPreview() end
         return true
     end
 
-    local function blocked(button)
+    function presets.EndTryOn(button) return finish(presets, button) end
+    function hud.EndTryOn(button) return finish(hud, button) end
+
+    local function blocked(service, button, gallery)
         local ui = addon.settingsUI
         local profile = addon.profileRuntime
-        local context, host, gallery = ui.context, ui.frame, presets.ui
-        if not context or not host or not gallery then return true end
-        local draft = context.layoutDraft
+        local context, host = ui.context, ui.frame
+        if not gallery then return true end
+        if gallery.welcome then
+            if not hud.welcome or not hud.welcome:IsShown() then return true end
+        elseif not context or not host or host.statsProMoving or not gallery.expanded
+            or host.activeTabIndex ~= (service == hud and 1 or 3) then return true end
+        local draft = context and context.layoutDraft
         return not button.statsProHovered or not button:IsVisible() or not button:IsEnabled()
-            or host.activeTabIndex ~= 3 or host.statsProMoving or not gallery.expanded
             or presets.session or addon.hudPresets.session or (draft and draft:IsDirty())
             or profile.transitioning or profile.forceReapply or profile.suppressIntermediateRefresh
             or addon.hudPresets.CombatIsBlocked() or addon.profileOps.inProgress
@@ -24952,32 +25235,39 @@ do
             or mainPanel.editDragging or defensivePanel.editDragging
     end
 
-    function presets.ScheduleTryOn(button, id)
-        if not presets.EndTryOn() or blocked(button) then return end
+    function addon.presetRuntime.ScheduleTryOn(service, button, gallery, build)
+        if not service.EndTryOn() or blocked(service, button, gallery) then return end
         local generation, activation = addon.dbRuntime.generation, addon.profileRuntime.activationCount
         local token = { button = button }
-        pending = token
+        service.pendingTryOn = token
         local scheduled = pcall(C_Timer.After, .18, function()
-            if pending ~= token then return end
-            pending = nil
-            if blocked(button) or addon.profileRuntime.ReadCombatState() ~= false
-                or not addon.dbRuntime.GetWritableSettings(false)
-                or generation ~= addon.dbRuntime.generation or activation ~= addon.profileRuntime.activationCount
-                or id == presets.CurrentID() or ((id == "class" or id == "crest") and not presets.ResolveAccent()) then return end
+            if service.pendingTryOn ~= token then return end
+            service.pendingTryOn = nil
+            if blocked(service, button, gallery) or addon.profileRuntime.ReadCombatState() ~= false then return end
+            local settings = addon.dbRuntime.GetWritableSettings(false)
+            if not settings or generation ~= addon.dbRuntime.generation
+                or activation ~= addon.profileRuntime.activationCount then return end
 
-            -- Borrow the regular read-only style override and its combat,
-            -- profile and failure recovery. A click starts a fresh, validated
-            -- transaction. A hover never captures permission to save.
-            local session = { hover = button, presetID = id, candidate = presets.definitions[id],
-                scope = { allowlist = presets.allowlist } }
-            presets.session = session
-            if addon.presetRuntime.ApplyRuntimeSafe(presets) then
-                presets.RefreshUI()
+            -- A click starts a fresh, validated transaction. Hover never
+            -- captures write authority or changes the active assignment.
+            local session = build(settings)
+            if not session then return end
+            service.session = session
+            if addon.presetRuntime.ApplyRuntimeSafe(service) then
+                service.RefreshUI()
             else
-                presets.EndTryOn(button)
+                service.EndTryOn(button)
             end
         end)
-        if not scheduled and pending == token then pending = nil end
+        if not scheduled and service.pendingTryOn == token then service.pendingTryOn = nil end
+    end
+
+    function presets.ScheduleTryOn(button, id)
+        addon.presetRuntime.ScheduleTryOn(presets, button, presets.ui, function()
+            if id == presets.CurrentID() or ((id == "class" or id == "crest") and not presets.ResolveAccent()) then return end
+            return { hover = button, presetID = id, candidate = presets.definitions[id],
+                scope = { allowlist = presets.allowlist } }
+        end)
     end
 end
 
@@ -26277,6 +26567,9 @@ function addon.settingsUI.BuildStatsTab(self, context)
     local setupUI = self.settingsUI.CreatePresetDisclosure(statsTab,
         "StatsProQuickSetupDisclosure", "Quick Setup")
     self.hudPresets.BuildCardList(setupUI.choiceBody, cs.padX, 0, 426, setupUI)
+    context.scrollFrame:HookScript("OnVerticalScroll", function()
+        if setupUI.choiceBody:IsVisible() then self.hudPresets.EndTryOn() end
+    end)
     local statsBody = CreateFrame("Frame", nil, statsTab)
     statsBody:SetPoint("TOPLEFT", statsTab, "TOPLEFT", 0, setupUI.compactBodyTop)
     statsBody:SetPoint("TOPRIGHT", statsTab, "TOPRIGHT", 0, setupUI.compactBodyTop)

@@ -1391,7 +1391,155 @@ do
         check(button:IsEnabled() and button:IsVisible(), "welcome choice is interactive")
         button.scripts.OnClick(button)
     end
+    local function pointer(button, event)
+        local callback = button:GetScript(event)
+        if callback then callback(button) end
+        for _, hook in ipairs(button.hooks[event] or {}) do hook(button) end
+    end
+    local collections = {
+        minimal = { "minimal", "flat" }, gladiator = { "neon", "split" },
+        mythic = { "runic", "sectioned" }, aurora = { "aurora", "horizontal" },
+        classic = { "classic", "flat" }, tactical = { "tactical", "sectioned" },
+        dashboard = { "tiles", "grid" }, obsidian = { "obsidian", "split" },
+    }
     for _, forever in ipairs({ false, true }) do
+        for id, recipe in pairs(collections) do
+            local player, instance, state, page = openWelcome(forever)
+            local original = instance.presetRuntime.Clone(state.profileState().root)
+            local card = page.collections[id]
+            click(card)
+            check(card.statsProSelected and state.getDB("displayMode") == recipe[2]
+                and instance.presetRuntime.ValuesEqual(original, state.profileState().root),
+                id .. " pins its layout before writing settings")
+            click(page.apply)
+            check(not player.StatsProQuickSetupWelcome:IsShown() and not state.hudPresets.state().active
+                and state.profileState().settings.displayMode == recipe[2]
+                and state.appearancePresets.currentID() == recipe[1], id .. " commits both layout and theme")
+        end
+        for _, roleFirst in ipairs({ true, false }) do
+            local player, _, state, page = openWelcome(forever)
+            local role = forever and "healer" or "tank"
+            click(page.keepStats)
+            click(page.mode.grid)
+            click(page.collections.gladiator)
+            check(page.keepStats.statsProSelected and state.hudPresets.state().presetID == "custom",
+                "Keep before choosing a layout stays enabled across collections")
+            click(page.revert)
+            check(not page.revert:IsShown() and not state.hudPresets.state().active, "inline cancel restores the HUD")
+            click(page.buttons[role])
+            click(page.keepStats)
+            click(page.keepStats)
+            check(page.buttons[role].statsProSelected, "Keep on then off restores a role before pinning a collection")
+            click(page.revert)
+            if roleFirst then click(page.buttons[role]) end
+            click(page.mode.grid)
+            if not roleFirst then click(page.buttons[role]) end
+            click(page.collections.minimal)
+            check(page.buttons[role].statsProSelected, "manual role survives a layout and collection change")
+            click(page.keepStats)
+            click(page.theme.studio)
+            check(page.keepStats.statsProSelected and not page.collections.minimal.statsProSelected,
+                "changing theme keeps saved stats but clears collection selection")
+            click(page.collections.mythic)
+            check(page.keepStats.statsProSelected and state.hudPresets.state().presetID == "custom",
+                "a second collection still uses saved rows")
+            click(page.keepStats)
+            check(page.buttons[role].statsProSelected, "turning off Keep restores the explicit role")
+            click(page.cancel)
+            local quick = player.StatsProConfigFrame.tabContents[1].quickSetupView
+            click(quick.apply)
+            check(quick.status:GetText() == "Current setup: Mythic" and quick.collections.mythic.statsProSelected,
+                "Quick Setup recognizes an applied collection without changing the saved schema")
+            click(quick.disclosure)
+            click(quick.keepStats)
+            click(quick.collections.minimal)
+            click(quick.collections.mythic)
+            click(quick.collections.gladiator)
+            check(quick.keepStats.statsProSelected and state.hudPresets.state().presetID == "custom",
+                "returning to the saved collection while browsing does not reset Keep")
+        end
+        do
+            local player, instance, state, page = openWelcome(forever)
+            local original = instance.presetRuntime.Clone(state.profileState().root)
+            local function unchanged()
+                return instance.presetRuntime.ValuesEqual(original, state.profileState().root)
+            end
+            local split, grid = page.collections.gladiator, page.collections.dashboard
+            pointer(split, "OnEnter")
+            player.__flushTimers(.1)
+            check(not state.hudPresets.state().active, "moving across cards does not immediately replace the HUD")
+            pointer(split, "OnLeave")
+            player.__flushTimers(.2)
+            check(not state.hudPresets.state().active, "leaving before dwell invalidates pending try-on")
+            pointer(split, "OnEnter")
+            player.__flushTimers(.2)
+            check(state.getDB("displayMode") == "split" and unchanged(), "hover tries the whole collection")
+            check(not state.hudPresets.applyPreview() and unchanged(), "hover is never a transaction")
+            pointer(split, "OnLeave")
+            check(state.getDB("displayMode") == "flat" and not state.hudPresets.state().active and unchanged(),
+                "leaving a collection restores the original HUD")
+            pointer(grid, "OnEnter")
+            player.__flushTimers(.2)
+            click(grid)
+            pointer(grid, "OnLeave")
+            pointer(split, "OnEnter")
+            player.__flushTimers(.2)
+            check(grid.statsProSelected and state.getDB("displayMode") == "grid" and unchanged(),
+                "click pins a hovered collection against subsequent hovers")
+            pointer(split, "OnLeave")
+            state.profileOps.setFailureStage("apply")
+            click(page.apply)
+            check(grid.statsProSelected and player.StatsProQuickSetupWelcome:IsVisible() and unchanged(),
+                "failed collection apply preserves the entire preview for retry")
+            state.profileOps.setFailureStage(nil)
+            click(page.cancel)
+            local quick = player.StatsProConfigFrame.tabContents[1].quickSetupView
+            check(quick.collections.dashboard.statsProSelected and quick.apply:IsVisible(),
+                "opening Settings hands off the pinned collection")
+            click(quick.cancel)
+            check(not state.hudPresets.state().active and state.getDB("displayMode") == "flat"
+                and state.appearancePresets.currentID() == "default", "Settings cancels both parts of the collection")
+            click(quick.disclosure)
+            local height = quick.ownerTab.contentHeight
+            pointer(quick.collections.aurora, "OnEnter")
+            player.__flushTimers(.2)
+            check(state.getDB("displayMode") == "horizontal" and not quick.actions:IsShown()
+                and quick.ownerTab.contentHeight == height, "Stats hover leaves the page geometry alone")
+            pointer(instance.settingsUI.context.scrollFrame, "OnVerticalScroll")
+            check(not state.hudPresets.state().active and state.getDB("displayMode") == "flat",
+                "scrolling cancels collection hover")
+        end
+        do
+            local _, _, state, page = openWelcome(forever)
+            local baseline = state.profileState().settings
+            baseline.showItemLevel, baseline.showDurability, baseline.splitItemLevel = false, false, false
+            if not page.keepStats.statsProSelected then click(page.keepStats) end
+            click(page.collections.gladiator)
+            check(not state.getDB("showItemLevel") and not state.getDB("showDurability"),
+                "keeping rows before a Split selection never forces item level on")
+            click(page.keepStats)
+            check(not page.keepStats.statsProSelected and (state.getDB("showItemLevel") or state.getDB("showDurability")),
+                "switching to collection rows fills the second panel")
+            click(page.keepStats)
+            click(page.apply)
+            local saved = state.profileState().settings
+            check(saved.displayMode == "split" and saved.showItemLevel == false and saved.showDurability == false
+                and state.appearancePresets.currentID() == "neon", "keeping rows after pin also survives Apply")
+        end
+        do
+            local player, _, state, page = openWelcome(forever)
+            pointer(page.collections.dashboard, "OnEnter")
+            player.__fireEvent("PLAYER_REGEN_DISABLED")
+            player.__flushTimers(.2)
+            check(not state.hudPresets.state().active and state.getDB("displayMode") == "flat",
+                "a queued hover cannot replace the HUD in combat")
+            player.__fireEvent("PLAYER_REGEN_ENABLED")
+            click(page.collections.dashboard)
+            state.profileState().settings.appearancePresetID = "custom"
+            click(page.apply)
+            check(state.profileState().settings.appearancePresetID == "custom"
+                and state.profileState().settings.displayMode == "flat", "a stale collection cannot overwrite edits")
+        end
         do
             local hidden, instance, _, page = openWelcome(forever)
             hidden.SlashCmdList.STATSPRO("hide")
@@ -1650,7 +1798,7 @@ do
         "zhCN", "zhTW", "koKR" }) do
         for _, forever in ipairs({ false, true }) do
             local _, _, _, ui = openWelcome(forever, locale)
-            for _, row in ipairs({ ui.mode, ui.theme, ui.buttons }) do
+            for _, row in ipairs({ ui.mode, ui.theme, ui.buttons, ui.collections }) do
                 for _, button in pairs(row) do
                     local text = button.statsProText
                     check(text:GetText() ~= "" and text:GetStringWidth() <= text:GetWidth(),
@@ -1695,7 +1843,7 @@ local welcomeUI = welcome.statsProView
 check(welcomeUI ~= nil, "welcome has testable layout")
 for _, warning in ipairs({ false, true }) do
     welcomeUI.refreshLayout(true, warning)
-    check(welcome:GetWidth() == 644 and welcome:GetHeight() == 544 and welcomeUI.note:IsShown() ~= warning,
+    check(welcome:GetWidth() == 644 and welcome:GetHeight() == 684 and welcomeUI.note:IsShown() ~= warning,
         "warning replaces the summary without shifting the controls")
     for _, button in ipairs({ welcomeUI.cancel, welcomeUI.edit, welcomeUI.apply }) do
         local _, _, _, _, top = button:GetPoint()

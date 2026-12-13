@@ -462,6 +462,22 @@ for _, forever in ipairs({ false, true }) do
     click(cancel)
     assert(main.labelText:GetText() == initialLabel and not route:IsDirty())
 
+    -- Hovering a font changes the visible draft and the dock on this tick,
+    -- without waiting for the next stat sample or changing the profile.
+    click(env.StatsProLayoutMode4)
+    ui.switchToTab(3)
+    assert(addon:RunUpdateStatsSafe() and dock:IsVisible())
+    local fontPicker = addon.settingsUI.fontPicker
+    local glyph = main.flowTiles[1].l
+    local savedFont = glyph:GetFont()
+    local hoverFont = "Fonts\\ARIALN.TTF"
+    assert(savedFont ~= hoverFont and fontPicker.Preview(addon, hoverFont))
+    assert(glyph:GetFont() == hoverFont, "the preview must immediately follow font hover")
+    assert(fontPicker.CancelPreview(addon, true))
+    assert(glyph:GetFont() == savedFont, "leaving a font must immediately restore the dock")
+    ui.switchToTab(2)
+    click(cancel)
+
     addon.profileUI.OpenManager(true)
     assert(addon.profileUI.manager:IsVisible() and not dock:IsVisible(),
         "the profile manager immediately takes precedence over the dock")
@@ -521,12 +537,37 @@ for _, forever in ipairs({ false, true }) do
     end
 
     do
+        -- Between the hide and restore thresholds, changing the layout must
+        -- still restore a previously readable preview at the very same size.
+        local function changeMode(mode)
+            click(env["StatsProLayoutMode" .. mode])
+            assert(addon:RunUpdateStatsSafe())
+            return main.frame:GetWidth()
+        end
+        stamina = 123
+        local strip, grid = changeMode(4), changeMode(5)
+        local narrow, wide = 4, 5
+        if grid < strip then narrow, wide = 5, 4 end
+        local room = math.floor((strip + grid) * 0.45 / 2 + 0.5)
+        env.UIParent:SetWidth(host:GetRight() + 56 + room)
+        changeMode(narrow)
+        attached(true)
+        changeMode(wide)
+        assert(not dock:IsVisible())
+        changeMode(narrow)
+        assert(dock:IsVisible(), "a wider mode must not keep the previous mode hidden")
+        attached(true)
+        env.UIParent:SetWidth(1600)
+        click(cancel)
+    end
+
+    for mode = 4, 5 do
         -- Size the available space so that adding one digit takes the dock
         -- just below its readable scale. Allow 24 units for margins and 32 for padding.
-        click(env.StatsProLayoutMode4)
+        click(env["StatsProLayoutMode" .. mode])
         local width = env.StatsProLayoutEditorhorizontalWidth
         local inline = env.StatsProLayoutProjection
-        width:SetValue(700)
+        if mode == 4 then width:SetValue(700) end
         local function sample(value)
             stamina = value
             assert(addon:RunUpdateStatsSafe())
@@ -539,21 +580,25 @@ for _, forever in ipairs({ false, true }) do
         sample(999)
         attached(true)
         sample(1000)
-        assert(not dock:IsVisible() and inline:IsVisible(), "make room for the inline strip")
+        assert(not dock:IsVisible() and inline:IsVisible(), "make room for the inline preview")
         local height = ui.layoutTab.contentHeight
         for _, value in ipairs({ 999, 1000, 999, 1000 }) do
             sample(value)
             assert(not dock:IsVisible() and inline:IsVisible() and ui.layoutTab.contentHeight == height,
                 "a single changing digit must not bounce the preview between dock and inline")
         end
-        fire(width, "OnMouseDown", "LeftButton")
-        width:SetValue(300)
-        assert(ui.layoutTab.contentHeight == height, "keep the slider still while the strip wraps")
-        fire(width, "OnMouseUp", "LeftButton")
-        attached(true)
-        assert(not inline:IsVisible() and ui.layoutTab.contentHeight < height)
+        if mode == 4 then
+            fire(width, "OnMouseDown", "LeftButton")
+            width:SetValue(300)
+            assert(ui.layoutTab.contentHeight == height, "keep the slider still while the strip wraps")
+            fire(width, "OnMouseUp", "LeftButton")
+            attached(true)
+            assert(not inline:IsVisible() and ui.layoutTab.contentHeight < height)
+        end
         env.UIParent:SetWidth(1600)
         sample(123)
+        attached(true)
+        assert(not inline:IsVisible())
         click(cancel)
     end
 
@@ -1486,6 +1531,122 @@ for _, rating in ipairs({ 0, 420 }) do
     click(row)
     click(format)
     assert(not ui.layoutDraft:Format("showHaste") and row.handles.v:IsShown())
+end
+
+-- Model per-line pixel rounding before converting measurements back to frame units.
+local function roundMetrics(frame, regions, uiScale, lineHeight)
+    local function rounded(units)
+        local scale = uiScale * frame:GetScale()
+        return math.floor(units * scale + 0.5) / scale
+    end
+    for _, region in ipairs(regions) do
+        local width = region.GetUnboundedStringWidth
+        function region:GetUnboundedStringWidth() return rounded(width(self)) end
+        function region:GetStringHeight()
+            local _, breaks = self:GetText():gsub("\n", "")
+            return (breaks + 1) * rounded(lineHeight)
+        end
+    end
+end
+
+-- A dense, unchanged HUD must not oscillate between capped and requested scale.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitClassToken = "HUNTER", classID = 3, specIndex = 1, specID = 253,
+    })
+    env.UIParent:SetSize(1074, 660)
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db, frame = test.profileState().settings, env.StatsProFrame
+    db.scale, db.fontSize = 1.2, 14
+    addon.profileRuntime.applyActiveSettings()
+    local requested = frame:GetScale()
+    assert(math.abs(requested - db.scale) < 0.000001)
+    roundMetrics(frame, test.panelFontState().mainFontRegions, 1, 14)
+    local function render(count)
+        local labels = string.rep("Agility:\n", count - 1) .. "Durability:"
+        local values = string.rep("190\n", count - 1) .. "86.7%"
+        test.renderMainPanelForSmoke(labels, "", values, count, "23 25", "Repair:")
+    end
+    -- At 1.2 the rounded line is 17px. With repair, 38 rows straddle
+    -- the viewport limit depending on which scale measured them.
+    for _, count in ipairs({ 38, 42, 38, 12 }) do
+        render(count)
+        render(count)
+        local w, h, scale = frame:GetWidth(), frame:GetHeight(), frame:GetScale()
+        assert(h * scale <= 660.001 and db.scale == 1.2)
+        if count == 42 then assert(scale < requested) end
+        if count == 12 then assert(scale == requested) end
+        for _ = 1, 5 do
+            render(count)
+            assert(frame:GetWidth() == w and frame:GetHeight() == h and frame:GetScale() == scale,
+                "a fitted live HUD must not switch dimensions on every update")
+        end
+    end
+end
+
+-- Reproduce a full Quick Setup preview at fractional UI scale.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitClassToken = "HUNTER", classID = 3, specIndex = 1, specID = 253, statsProDB = {},
+        unitGUID = function() return "Player-Welcome-Presets" end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    env.SlashCmdList.STATSPRO("setup")
+    local welcome = assert(env.StatsProQuickSetupWelcome)
+    local sample = welcome.statsProView.sample
+    local panel = sample.main
+    local frame = panel.frame
+    local bucket = {
+        labels = { "Agility:", "Stamina:", "Ranged Crit:", "Ranged Hit:", "Ranged Haste:", "Ranged Attack Power:",
+            "Mana Regen / 5 sec:", "Health Regen / 5 sec:", "Movement Speed:", "Armor:", "Dodge:", "Parry:", "iLvl:", "Durability:" },
+        values = { "194", "272", "5.92%", "2.00%", "28.00%", "641", "93.51", "73.93", "100%", "2399", "6.99%", "9.00%", "54|54", "86.7%" },
+        ratings = {}, layoutIDs = {}, targetRows = {}, repairLabelStr = "Repair:", repairStr = "21 91",
+    }
+    for i in ipairs(bucket.labels) do
+        bucket.ratings[i], bucket.layoutIDs[i], bucket.targetRows[i] = "", "stat" .. i, false
+    end
+    roundMetrics(frame, panel:FontRegions(), 1.25, 13)
+    local function refresh()
+        welcome:RefreshSample(bucket, { labels = {} })
+        assert(frame:IsVisible() and not sample.message:IsShown() and not addon.hudLayout.previewErrors)
+    end
+    local changed, setScale, clear = 0, frame.SetScale, frame.ClearAllPoints
+    function frame:SetScale(value) changed = changed + 1; setScale(self, value) end
+    function frame:ClearAllPoints() changed = changed + 1; clear(self) end
+    local function steady()
+        refresh()
+        local w, h, scale = frame:GetWidth(), frame:GetHeight(), frame:GetScale()
+        assert(w * scale <= sample.stage:GetWidth() and h * scale <= sample.stage:GetHeight())
+        changed = 0
+        for _ = 1, 7 do
+            refresh()
+            assert(frame:GetWidth() == w and frame:GetHeight() == h and frame:GetScale() == scale,
+                "pixel rounding must not resize or rescale unchanged Quick Setup rows")
+        end
+        assert(changed == 0, "stable Quick Setup ticks must not reset scale or anchors")
+        return w, h, scale
+    end
+    local width, h, scale = steady()
+    bucket.values[2], bucket.repairStr = "349", "26 95"
+    refresh()
+    assert(panel.valueText:GetText():find("349") and panel.repairText:GetText() == "26 95",
+        "the live values and repair amount still refresh")
+    test.profileState().settings.labelStyle = "hidden"
+    test.cacheSettings()
+    bucket.repairLabelStr = nil
+    assert(steady() < width and panel.labelText:GetText() == "", "hidden labels must use the live numeric height")
+    test.profileState().settings.labelStyle = "full"
+    test.cacheSettings()
+    bucket.repairLabelStr = "Repair:"
+    for _ = 1, 5 do
+        for _, column in ipairs({ bucket.labels, bucket.ratings, bucket.values, bucket.layoutIDs, bucket.targetRows }) do
+            table.remove(column)
+        end
+    end
+    refresh()
+    assert(frame:GetHeight() < h and frame:GetScale() > scale and panel.labelText:GetText():find("Agility")
+        and not panel.labelText:GetText():find("Durability"),
+        "Quick Setup must refit when the visible rows change")
 end
 
 -- A dragged settings window can retain its old offset across a display change.

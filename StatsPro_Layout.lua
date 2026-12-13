@@ -2496,6 +2496,7 @@ function addon.InstallLayoutEditor(runtime)
 
         function model.AnchorDraft(panel, source, anchor)
             if panel.projectAnchor == anchor then return end
+            panel.projectAnchor = nil
             panel.frame:ClearAllPoints()
             panel.frame:SetPoint(anchor, source.frame, anchor)
             panel.projectAnchor = anchor
@@ -2539,8 +2540,8 @@ function addon.InstallLayoutEditor(runtime)
                 end
                 model.DrawPreviewPanel(panel, source, bucket, layout, routing, math.huge)
             end
-            local w, h = frame:GetWidth(), frame:GetHeight()
-            if not SAFE_NUM.IsCleanFiniteNumber(w) or not SAFE_NUM.IsCleanFiniteNumber(h) or w <= 0 or h <= 0 then
+            local w, h = panel:PreviewSize()
+            if not w or w <= 0 or h <= 0 then
                 return restore(side)
             end
             local viewport = addon.panelEditRuntime
@@ -2563,7 +2564,7 @@ function addon.InstallLayoutEditor(runtime)
                 panel.pinTop = nil
             end
             model.AnchorDraft(panel, source, anchor)
-            frame:SetScale(scale)
+            panel:SetPreviewScale(scale)
             bind(side, panel, side, bucket, empty)
             if not suppress(side) then return restore(side) end
             if not panel.anchored then
@@ -4796,9 +4797,9 @@ function addon.InstallWorkspace(runtime)
         local reserved = 0
         return function(mode, top)
             local rows, layout, routing, adjusting = route:FlowRows()
-            if not adjusting then reserved = 0 end
             if not model.IsFlow(mode) or #rows == 0 or model.useDock then
                 if preview then preview.frame:Hide() end
+                if not adjusting then reserved = 0 end
                 return reserved
             end
             if adjusting and reserved == 0 then return 0 end
@@ -4824,12 +4825,11 @@ function addon.InstallWorkspace(runtime)
                 end
                 model.RenderFlow(preview, bucket)
             end)
-            local frame = preview.frame
-            if not adjusting then reserved = math.min(130, frame:GetHeight()) + 10 end
-            local scale = math.min(1, (width - 16) / frame:GetWidth(), (reserved - 10) / frame:GetHeight())
-            frame:SetScale(scale)
-            frame:ClearAllPoints()
-            frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 6 / scale, -top / scale)
+            local w, h = preview:PreviewSize()
+            if not w or w <= 0 or h <= 0 then preview.frame:Hide(); return reserved end
+            if not adjusting then reserved = math.min(130, h) + 10 end
+            local scale = math.min(1, (width - 16) / w, (reserved - 10) / h)
+            preview:PlacePreview(scale, "TOPLEFT", parent, 6, -top)
             -- Width changes during combat must not move the controls under the cursor.
             return reserved
         end

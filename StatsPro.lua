@@ -12318,7 +12318,7 @@ function Panel:MeasureAliases(bucket, size)
         if not face then return end
         local probe = self.aliasProbe
         if not probe then
-            probe = self.frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            probe = UIParent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
             probe:Hide()
             self.aliasProbe = probe
         end
@@ -12346,7 +12346,7 @@ function Panel:PlaceCells(bucket, layout, geometry)
     local measureCells = not compactSections or self.previewLayout or (layout.cells and next(layout.cells))
     local probe = self.cellWidthProbe
     if not probe then
-        probe = self.frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        probe = UIParent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         probe:Hide()
         self.cellWidthProbe = probe
     end
@@ -12442,6 +12442,55 @@ function addon.hudLayout.RatingPayloadColumn()
     return "r"
 end
 
+function Panel:ColumnProbe(region)
+    local probe = region.statsProMetrics
+    if not probe then
+        -- Measure the live panel and its draggable copy at the player's
+        -- requested zoom, independent of temporary screen limits.
+        if (not self.previewLayout or self.moveOwner) and not self.metricsRoot then
+            self.metricsRoot = CreateFrame("Frame", nil, UIParent)
+            self.metricsRoot:Hide()
+        end
+        probe = (self.metricsRoot or UIParent):CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        probe:Hide()
+        region.statsProMetrics = probe
+    end
+    if self.metricsRoot and self.metricsScale ~= (self.requestedScale or 1) then
+        self.metricsRoot:SetScale(self.requestedScale or 1)
+        self.metricsScale = self.requestedScale or 1
+    end
+    return probe
+end
+
+-- Pixel rounding happens per line. Measuring the last fitted preview to
+-- choose its next zoom makes a long column oscillate even with identical text.
+-- After the live HUD hits the viewport cap, keep the same reference even
+-- when rounding alone would bring it just below the cap on the next tick.
+function Panel:WriteColumn(region, text, spacing)
+    region:SetText(text)
+    if not self.previewLayout and not self.fitMetrics then
+        if (self.viewportOffsetFactor or 1) == 1 then return region end
+        self.fitMetrics = true
+    end
+    if not self.appliedFont or not self.appliedSize or issecretvalue(text) then return region end
+    local probe = self:ColumnProbe(region)
+    local path, size, flags = self.appliedFont, self.appliedSize, self.appliedFontFlags
+    if probe.path ~= path or probe.size ~= size or probe.flags ~= flags then
+        probe.path = nil
+        if not addon.fontRuntime.attachOwnedFontObject(probe, self.fontObject)
+            and not addon.fontRuntime.setRegionFont(probe, path, size, flags) then return region end
+        probe:SetWordWrap(spacing ~= nil)
+        probe.path, probe.size, probe.flags = path, size, flags
+        probe.rowGap = nil
+    end
+    if spacing and spacing ~= probe.rowGap then
+        probe:SetSpacing(spacing)
+        probe.rowGap = spacing
+    end
+    probe:SetText(text)
+    return probe
+end
+
 function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, repairLabelStr, targetRows, repairIndex, cellBucket)
     local hasRows = lineCount and lineCount > 0
     local hasRepair = repairStr and repairStr ~= ""
@@ -12489,9 +12538,9 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         self.valueText:SetSpacing(rowGap)
         self.lastLayoutRowGap = rowGap
     end
-    self.labelText:SetText(hasRows and labelStr or "")
-    self.ratingText:SetText(hasRows and (ratingStr or "") or "")
-    self.valueText:SetText(hasRows and (valueStr or "") or "")
+    local labelMetrics = self:WriteColumn(self.labelText, hasRows and labelStr or "", rowGap)
+    local ratingMetrics = self:WriteColumn(self.ratingText, hasRows and (ratingStr or "") or "", rowGap)
+    local valueMetrics = self:WriteColumn(self.valueText, hasRows and (valueStr or "") or "", rowGap)
     self.lastLabelText = hasRows and labelStr or ""
     self.lastRatingText = ratingStr or ""
     self.lastValueText = hasRows and (valueStr or "") or ""
@@ -12512,12 +12561,12 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         hasValueText = not addon.forever.enabled or issecretvalue(valueStr) or (valueStr and valueStr ~= "")
         if hasRatingText then
             ratingW, self.cachedRatingW = MeasuredOrCached(
-                self.ratingText, self.cachedRatingW, (ratingAlign ~= "RIGHT" or (self.lastRatingWidth or 0) > 0) and "GetUnboundedStringWidth" or "GetStringWidth",
+                ratingMetrics, self.cachedRatingW, (ratingAlign ~= "RIGHT" or (self.lastRatingWidth or 0) > 0) and "GetUnboundedStringWidth" or "GetStringWidth",
                 effectiveFontSize * Panel.SECRET_NUMERIC_WIDTH_UNITS, addon.forever.enabled)
         end
         if hasValueText then
             valueW, self.cachedValueW = MeasuredOrCached(
-                self.valueText, self.cachedValueW, (valueAlign ~= "LEFT" or (self.lastValueWidth or 0) > 0) and "GetUnboundedStringWidth" or "GetStringWidth",
+                valueMetrics, self.cachedValueW, (valueAlign ~= "LEFT" or (self.lastValueWidth or 0) > 0) and "GetUnboundedStringWidth" or "GetStringWidth",
                 effectiveFontSize * Panel.SECRET_NUMERIC_WIDTH_UNITS, addon.forever.enabled)
         end
         if not labelsHidden then
@@ -12525,7 +12574,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
                 and Panel.SECRET_SHORT_LABEL_WIDTH_UNITS
                 or Panel.SECRET_FULL_LABEL_WIDTH_UNITS
             labelW, self.cachedLabelW = MeasuredOrCached(
-                self.labelText, self.cachedLabelW, "GetUnboundedStringWidth",
+                labelMetrics, self.cachedLabelW, "GetUnboundedStringWidth",
                 effectiveFontSize * labelWidthUnits)
             -- The welcome sample scales down after text is measured. Leave
             -- room for the fractional glyph advance on the scaled frame.
@@ -12537,7 +12586,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
             self:ApplyWidth(self.labelText, "lastLabelWidth", labelW, naturalLabelW)
             -- labelText height drives Repair-row Y positioning; cache same way as widths.
             labelH, self.cachedLabelH = MeasuredOrCached(
-                self.labelText, self.cachedLabelH, "GetStringHeight", minTextH)
+                labelMetrics, self.cachedLabelH, "GetStringHeight", minTextH)
         end
     end
 
@@ -12573,11 +12622,11 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     -- height only after the new widths are in place, including in combat.
     if hasRatingText then
         ratingH, self.cachedRatingH = MeasuredOrCached(
-            self.ratingText, self.cachedRatingH, "GetStringHeight", minTextH)
+            ratingMetrics, self.cachedRatingH, "GetStringHeight", minTextH)
     end
     if hasValueText then
         valueH, self.cachedValueH = MeasuredOrCached(
-            self.valueText, self.cachedValueH, "GetStringHeight", minTextH)
+            valueMetrics, self.cachedValueH, "GetStringHeight", minTextH)
     end
     local hasRating = ratingW > 0
     local hasValue  = valueW > 0
@@ -12620,10 +12669,10 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
 
         -- Measure the entire label before alignment: its previous width may truncate
         -- a longer translation. Keep the intrinsic cache separate from the stat width.
-        self.repairLabelText:SetText(repairLabelStr or "")
+        local captionMetrics = self:WriteColumn(self.repairLabelText, repairLabelStr or "")
         if repairLabelVisible then
             repairLabelW, self.cachedRepairLabelW = MeasuredOrCached(
-                self.repairLabelText, self.cachedRepairLabelW, "GetUnboundedStringWidth",
+                captionMetrics, self.cachedRepairLabelW, "GetUnboundedStringWidth",
                 effectiveFontSize * (labelStyle == "short"
                     and Panel.SECRET_SHORT_LABEL_WIDTH_UNITS or Panel.SECRET_FULL_LABEL_WIDTH_UNITS))
             -- Only the independent repair row widens for a long label; ordinary
@@ -12643,21 +12692,21 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
             self.repairLabelText:Hide()
         end
 
-        self.repairText:SetText(repairStr)
+        local coinMetrics = self:WriteColumn(self.repairText, repairStr)
         if not self.repairText:IsShown() then self.repairText:Show() end
 
         -- WHY measure here (not in width math below): coin width depends on Text just set.
         self.lastRenderedRepairW, self.cachedRepairW = MeasuredOrCached(
-            self.repairText, self.cachedRepairW, "GetStringWidth",
+            coinMetrics, self.cachedRepairW, "GetStringWidth",
             effectiveFontSize * Panel.SECRET_REPAIR_WIDTH_UNITS)
         -- Coin textures and the repair label can be taller than one stat line.
         -- The frame's screen clamp only accounts for its measured bounds.
         local coinH, captionH
         coinH, self.cachedRepairH = MeasuredOrCached(
-            self.repairText, self.cachedRepairH, "GetStringHeight", lineH)
+            coinMetrics, self.cachedRepairH, "GetStringHeight", lineH)
         if repairLabelVisible then
             captionH, self.cachedRepairLabelH = MeasuredOrCached(
-                self.repairLabelText, self.cachedRepairLabelH, "GetStringHeight", lineH)
+                captionMetrics, self.cachedRepairLabelH, "GetStringHeight", lineH)
         else
             self.cachedRepairLabelH = nil
         end
@@ -13743,6 +13792,7 @@ end
 local function ReflowAllPanels()
     mainPanel:Reflow()
     defensivePanel:Reflow()
+    if addon.hudLayout.ReflowCompanion then addon.hudLayout.ReflowCompanion() end
 end
 
 -- Login failures and read-only profiles need a bounded display retry.
@@ -19838,19 +19888,9 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
         message:SetText(hint and (L(reason) .. "\n\n" .. hint) or L(reason))
         message:Show()
     end
-    local function extent(panel)
-        if not panel:IsShown() then return 0, 0 end
-        local w, h = panel.frame:GetWidth(), panel.frame:GetHeight()
-        if not addon.IsCleanFiniteNumber(w) or not addon.IsCleanFiniteNumber(h)
-            or w <= 0 or h <= 0 then return end
-        return w, h
-    end
     local function place(panel, scale, dx, dy)
         if not panel:IsShown() then return end
-        local frame = panel.frame
-        frame:SetScale(scale)
-        frame:ClearAllPoints()
-        frame:SetPoint("CENTER", content, "CENTER", dx / scale, dy / scale)
+        panel:PlacePreview(scale, "CENTER", content, dx, dy)
     end
     local function draw(first, second)
         style.SetControlBlocked(ui.edit, "dependency", not first, "message", "Stats panel hidden")
@@ -19859,8 +19899,8 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
         local w, h = width - 24, height - 20
         model.DrawPreviewPanel(main, mainPanel, first, cached.hudLayout, cached, w)
         model.DrawPreviewPanel(side, defensivePanel, second, cached.sideHUDLayout, cached, w)
-        local a, b = extent(main)
-        local c, d = extent(side)
+        local a, b = main:PreviewSize()
+        local c, d = side:PreviewSize()
         if not a or not c then return clear("Unavailable") end
         if a + c == 0 then return clear("No visible stats", L("Open Settings")) end
         local gap = a > 0 and c > 0 and 16 or 0
@@ -19875,9 +19915,9 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
             place(main, stacked, 0, (d * stacked + gap) / 2)
             place(side, stacked, 0, -(b * stacked + gap) / 2)
         end
-        message:Hide()
-        live:Show()
-        content:Show()
+        if message:IsShown() then message:Hide() end
+        if not live:IsShown() then live:Show() end
+        if not content:IsShown() then content:Show() end
     end
     -- A rejected measurement must never block normal HUD updates or Apply.
     parent.RefreshSample = function(_, first, second)
@@ -24434,6 +24474,33 @@ function addon.settingsUI.BuildShell(self)
     return context
 end
 
+function Panel:PreviewSize()
+    if not self:IsShown() then return 0, 0 end
+    local w, h = self.frame:GetWidth(), self.frame:GetHeight()
+    if not SAFE_NUM.IsCleanFiniteNumber(w) or not SAFE_NUM.IsCleanFiniteNumber(h)
+        or w <= 0 or h <= 0 then return end
+    -- Native frame dimensions can round-trip through a scaled float. Fit the
+    -- logical dimensions we wrote, including when comparing draft anchors.
+    return self.lastFrameWidth or w, self.lastFrameHeight or h
+end
+
+function Panel:SetPreviewScale(scale)
+    if self.previewScale == scale then return end
+    self.previewScale = nil
+    self.frame:SetScale(scale)
+    self.previewScale = scale
+end
+
+function Panel:PlacePreview(scale, point, parent, dx, dy)
+    self:SetPreviewScale(scale)
+    local x, y = dx / scale, dy / scale
+    if self.previewX == x and self.previewY == y then return end
+    self.previewX = nil
+    self.frame:ClearAllPoints()
+    self.frame:SetPoint(point, parent, point, x, y)
+    self.previewX, self.previewY = x, y
+end
+
 function addon.hudLayout.NewGridMeasurement(parent, name)
     local frame = CreateFrame("Frame", name or "StatsProLayoutMeasure", parent)
     frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, -8)
@@ -24471,6 +24538,7 @@ function addon.hudLayout.StyleMeasurement(preview, source, customStyle)
                     source.appliedSize, source.appliedFontFlags) then applied = false end
         end
         if applied then
+            preview.fontObject = source.fontObject
             preview.appliedFont, preview.appliedSize, preview.appliedFontFlags =
                 source.appliedFont, source.appliedSize, source.appliedFontFlags
         else
@@ -24504,9 +24572,11 @@ end
 do
     local model, style = addon.hudLayout, addon.settingsDesign
     local dock, panels
+    local fontRoute, fontLayouts
     local livePanels = { mainPanel, defensivePanel }
     -- A temporary interruption must not reflow the board beneath a drag.
     function model.HideCompanion()
+        fontRoute, fontLayouts = nil, nil
         if dock then dock:Hide() end
         if model.HideScreenDraft then model.HideScreenDraft() end
     end
@@ -24583,15 +24653,25 @@ do
         if not dock then create(host) end
         local main = layouts and layouts[1] or cached.hudLayout
         local side = layouts and layouts[2] or cached.sideHUDLayout
-        local first, second = buckets[1], buckets[2]
         local inner = width - 32
-        model.DrawPreviewPanel(panels[1], mainPanel, first, main, routing, inner)
-        model.DrawPreviewPanel(panels[2], defensivePanel, second, side, routing, inner)
+        if buckets then
+            model.DrawPreviewPanel(panels[1], mainPanel, buckets[1], main, routing, inner)
+            model.DrawPreviewPanel(panels[2], defensivePanel, buckets[2], side, routing, inner)
+        else
+            -- Font hover changes geometry between stat ticks. Reuse the
+            -- current strings and tiles without polling the character again.
+            for i, panel in ipairs(panels) do
+                if panel:IsShown() then
+                    model.StyleMeasurement(panel, livePanels[i], routing.previewCustomStyle)
+                    panel:Reflow()
+                end
+            end
+        end
         local w, h, count = 0, 0, 0
         for _, panel in ipairs(panels) do
             if panel:IsShown() then
-                local pw, ph = panel.frame:GetWidth(), panel.frame:GetHeight()
-                if not addon.IsCleanFiniteNumber(pw) or not addon.IsCleanFiniteNumber(ph) then return hide() end
+                local pw, ph = panel:PreviewSize()
+                if not pw then return hide() end
                 panel.previewHeight = ph
                 w, h, count = math.max(w, pw), h + ph, count + 1
             end
@@ -24603,8 +24683,24 @@ do
         -- scale. Fall back to the inline flow preview on narrow screens.
         -- A single extra digit should not repeatedly switch previews and
         -- displace the editor. Leave a small margin before docking again.
-        local threshold = routing.displayMode == "horizontal" and not model.useDock and 0.48 or 0.45
-        if scale < threshold then return hide() end
+        -- Only keep that margin for live updates in the same configuration.
+        -- A mode change or a temporary font hover must be reversible.
+        local small = dock.tooSmall
+        local retry = small and small.mode == routing.displayMode and small.label == routing.labelStyle
+            and small.zoom == routing.scale and small.width == width and small.height == hostHeight
+            and small.font == mainPanel.appliedFont and small.size == mainPanel.appliedSize
+            and small.flags == mainPanel.appliedFontFlags
+            and small.wrap == main.horizontalWidth and small.rows == main.horizontalHeight
+        if scale < (retry and 0.48 or 0.45) then
+            if not retry then
+                dock.tooSmall = { mode = routing.displayMode, label = routing.labelStyle,
+                    zoom = routing.scale, width = width, height = hostHeight, font = mainPanel.appliedFont,
+                    size = mainPanel.appliedSize, flags = mainPanel.appliedFontFlags,
+                    wrap = main.horizontalWidth, rows = main.horizontalHeight }
+            end
+            return hide()
+        end
+        dock.tooSmall = nil
         local size = math.max(206, math.ceil(w * scale + 32))
         local height = math.ceil(66 + h * scale + gutter)
         local hud = layouts and addon.panelEditRuntime.draftMode and model.screenPanels or livePanels
@@ -24616,23 +24712,25 @@ do
                 return hide()
             end
         end
-        dock:SetSize(size, height)
+        if dock.previewWidth ~= size or dock.previewHeight ~= height then
+            dock.previewWidth = nil
+            dock:SetSize(size, height)
+            dock.previewWidth, dock.previewHeight = size, height
+        end
         if dock.attachRight ~= right then
-            dock.attachRight = right
+            dock.attachRight = nil
             dock:ClearAllPoints()
             dock:SetPoint(right and "LEFT" or "RIGHT", host, right and "RIGHT" or "LEFT", right and 12 or -12, 0)
+            dock.attachRight = right
         end
         local y = 50
         for _, panel in ipairs(panels) do
             if panel:IsShown() then
-                local frame = panel.frame
-                frame:SetScale(scale)
-                frame:ClearAllPoints()
-                frame:SetPoint("TOP", dock, "TOP", 0, -y / scale)
+                panel:PlacePreview(scale, "TOP", dock, 0, -y)
                 y = y + panel.previewHeight * scale + gutter
             end
         end
-        dock:Show()
+        if not dock:IsShown() then dock:Show() end
         model.useDock = true
     end
 
@@ -24652,12 +24750,18 @@ do
         if not model.canvasActive then width, right = room(host) end
         if not layouts and not width then model.useDock = false; return model.HideCompanion() end
         local function project()
+            if not blocks then
+                if width then preview(nil, routing, layouts, host, width, right) end
+                return
+            end
+            fontRoute, fontLayouts = nil, nil
             local buckets = { RouteRenderBlocks(blocks, routing.displayMode, routing, routing.labelStyle,
                 layouts and layouts[1] or cached.hudLayout, layouts and layouts[2] or cached.sideHUDLayout, layouts ~= nil) }
             if layouts and not readOnly and model.DrawScreenDraft then
                 model.DrawScreenDraft(buckets, layouts, routing)
             elseif model.HideScreenDraft then model.HideScreenDraft() end
             if width then preview(buckets, routing, layouts, host, width, right) else hide() end
+            if width and host.activeTabIndex == 3 then fontRoute, fontLayouts = routing, layouts end
             if layouts and not readOnly and model.BindDockRows then
                 model.BindDockRows(buckets, model.useDock and panels or nil, routing)
             end
@@ -24674,6 +24778,13 @@ do
             model.previewErrors = (model.previewErrors or 0) + 1
             model.useDock = false
             model.HideCompanion()
+        end
+    end
+
+    function model.ReflowCompanion()
+        local host = addon.settingsUI.frame
+        if fontRoute and host and host:IsVisible() and host.activeTabIndex == 3 then
+            model.PreviewDraft(nil, fontRoute, fontLayouts, true)
         end
     end
 end
@@ -29659,6 +29770,9 @@ if addon and addon.__statsproSmoke == true then
             if fs then
                 fs.statsProWidthOverride = width
                 fs.statsProHeightOverride = height
+                -- The simulated glyph size applies to the detached copy too.
+                local probe = panel:ColumnProbe(fs)
+                probe.statsProWidthOverride, probe.statsProHeightOverride = width, height
             end
             return fs
         end,

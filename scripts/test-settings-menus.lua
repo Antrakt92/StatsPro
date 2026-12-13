@@ -345,17 +345,20 @@ for _, forever in ipairs({ false, true }) do
             end
         end
         check(pcall(slider.SetValue, slider, 1.8), 'slider contains the native scale failure')
-        check(test.getDB('scale') == baseline and slider:GetValue() == baseline,
-            'failed scale restores the saved value and slider thumb')
+        fire(env.StatsProLayoutEditorapply, "OnClick")
+        check(test.getDB("scale") == baseline and slider:GetValue() == 1.8,
+            'failed scale preserves the saved value and pending slider thumb')
         check(main:GetScale() == baseline and defensive:GetScale() == baseline,
             'failed scale restores both panels, including a partially applied change')
-        check(env.StatsProScaleSliderText:GetText() == string.format('%.1f', baseline),
-            'failed scale restores the slider caption')
-        check(pcall(slider.SetValue, slider, 1.8) and test.getDB('scale') == 1.8
+        check(env.StatsProScaleSliderText:GetText() == string.format('%.1f', 1.8),
+            'failed scale retains the pending slider caption')
+        fire(env.StatsProLayoutEditorapply, 'OnClick')
+        check(test.getDB('scale') == 1.8
             and main:GetScale() == 1.8 and defensive:GetScale() == 1.8,
             'retry applies the requested scale after a transient native failure')
         failingPanel.SetScale = nativeScale
         slider:SetValue(baseline)
+        fire(env.StatsProLayoutEditorapply, 'OnClick')
     end
 end
 for _, forever in ipairs({ false, true }) do
@@ -370,7 +373,6 @@ for _, forever in ipairs({ false, true }) do
     check(slider:IsVisible() and not env.StatsProLayoutAdvanced,
         "Layout shows Refresh Rate immediately without an Advanced button")
     check(test.cachedUpdateInterval() == 0.5, "opening Layout keeps the default refresh interval")
-    window.SwitchToTab(1)
     local after = env.C_Timer.After
     local function tick(elapsed)
         for _, frame in pairs(env.__frames) do
@@ -390,7 +392,10 @@ for _, forever in ipairs({ false, true }) do
     tick(0.03)
     check(test.cachedUpdateInterval() == oldInterval, 'superseded slider fallback cannot run before latest grace expires')
     tick(0.03)
+    check(test.cachedUpdateInterval() == oldInterval, "pending interval is not used by the ticker")
+    fire(env.StatsProLayoutEditorapply, "OnClick")
     check(math.abs(test.cachedUpdateInterval() - 0.8) < 0.001, 'ticker applies the latest saved refresh interval')
+    window.SwitchToTab(1)
 
     local oldHeight = window:GetHeight()
     env.UIParent:SetHeight(450)
@@ -487,7 +492,7 @@ for _, forever in ipairs({ false, true }) do
                 if alternative then
                     local expected = alternative.info.value
                     fire(alternative, 'OnClick')
-                    if name == 'StatsProLabelStyleDropdown' then
+                    if name == 'StatsProLabelStyleDropdown' or name == 'StatsProTargetSnapshotDropdown' then
                         check(test.getDB(settingKeys[name]) ~= expected, name .. ' selection stays in the layout draft')
                         fire(env.StatsProLayoutEditorapply, 'OnClick')
                     end
@@ -538,7 +543,10 @@ for _, forever in ipairs({ false, true }) do
     menu.Show(addon, language)
     fire(russian, 'OnEnter')
     fire(russian, 'OnClick')
-    check(test.getDB('forceLocale') == 'ruRU', 'owned language button commits selection')
+    check(test.getDB('forceLocale') == 'ruRU' and test.profileState().root.account.forceLocale ~= 'ruRU',
+        'owned language button previews selection')
+    fire(env.StatsProLayoutEditorapply, 'OnClick')
+    check(test.profileState().root.account.forceLocale == 'ruRU', 'Apply commits language selection')
     check(not menu.frame:IsShown(), 'successful selection closes menu')
     check(not addon.settingsUI.localization.previewActive, 'commit clears preview state')
     menu.Show(addon, language)
@@ -624,6 +632,13 @@ do
     end
     check(current ~= nil, 'available Mythic Plus target remains selectable')
     fire(current, 'OnClick')
+    check(test.getDB('targetSnapshot') == 'raidNormal' and dropdown.dropdownText ~= 'Raid Normal (Unavailable)',
+        'a replacement is not saved until Apply')
+    fire(env.StatsProLayoutEditorcancel, 'OnClick')
+    check(dropdown.dropdownText == 'Raid Normal (Unavailable)', 'Discard restores unavailable caption')
+    check(menu.Show(addon, dropdown), 'target menu reopens after Discard')
+    fire(current, 'OnClick')
+    fire(env.StatsProLayoutEditorapply, 'OnClick')
     check(test.getDB('targetSnapshot') == 'mythicPlusCurrent', 'remaining option commits its own difficulty')
     check(not menu.frame:IsShown(), 'remaining option closes the target menu normally')
     specID = 70
@@ -636,6 +651,7 @@ do
     end
     check(normal ~= nil and heroic ~= nil, 'available raid difficulties return for another specialization')
     fire(normal, 'OnClick')
+    fire(env.StatsProLayoutEditorapply, 'OnClick')
     check(test.getDB('targetSnapshot') == 'raidNormal', 'restored difficulty can be selected')
     check(dropdown.dropdownText == 'Raid Normal', 'recovered availability restores the ordinary caption')
     check(menu.Show(addon, dropdown), 'available Heroic can be opened before the next specialization change')

@@ -15,6 +15,15 @@ local function toggle(control, checked)
     fire(control, "OnClick")
 end
 
+local function openStats(addon, env)
+    addon:OpenConfigMenu()
+    local frame = addon.settingsUI.frame
+    assert(frame:IsVisible() and frame.activeTabIndex == 2, "fresh Settings opens My HUD")
+    frame.SwitchToTab(1)
+    assert(frame.activeTabIndex == 1 and env.StatsProStatsSearch:IsVisible(), "All stats exposes search")
+    return addon.settingsUI.context.layoutDraft
+end
+
 local function point(frame)
     local _, relative, anchor, x, y = frame:GetPoint()
     if type(relative) == "number" then return relative, anchor end
@@ -37,7 +46,8 @@ for _, forever in ipairs({ false, true }) do
     db.hideZeroOffensive = true
     db.showDurability, db.useAutoColorDurability, db.useWorstDurability = true, false, true
     test.cacheSettings()
-    addon:OpenConfigMenu()
+    local draft = openStats(addon, env)
+    local apply, discard = env.StatsProLayoutEditorapply, env.StatsProLayoutEditorcancel
     local searchKey = addon.settingsUI.StatsSearchKey
     assert(searchKey("HÂTE") == "hate" and searchKey("ВКЛЮЧЁННЫЙ") == "включенный"
         and searchKey("急速") == "急速", "search folds case and accents without breaking CJK text")
@@ -49,6 +59,58 @@ for _, forever in ipairs({ false, true }) do
     local master = forever and env.StatsProForeveroffensiveMaster or env.StatsProOffensiveCheck
     local hideZero = forever and env.StatsProForeveroffensiveHideZero or env.StatsProHideZeroOffCheck
     local durability, autoColor, worst = env.StatsProDurabilityCheck, env.StatsProAutoColorCheck, env.StatsProWorstDurCheck
+    local quick = env.StatsProConfigFrame.tabContents[1].quickSetupView
+    fire(quick.disclosure, "OnClick")
+    assert(quick.buttons.compact:IsVisible() and quick.buttons.compact:IsEnabled(), "preset is available")
+    fire(quick.buttons.compact, "OnClick")
+    assert(quick.apply:IsVisible() and addon.hudPresets.session and stamina:IsEnabled()
+        and not stamina:GetChecked(), "the Compact preview leaves Stamina available to add")
+    toggle(stamina, true)
+    assert(not addon.hudPresets.session and not db.showStamina and draft:Get("showStamina") and draft:IsDirty(),
+        "a manual checkbox exits the role preview but still needs Apply")
+    fire(discard, "OnClick")
+    assert(not draft:IsDirty() and not db.showStamina and not stamina:GetChecked(),
+        "Discard restores the saved stat even after a role preview")
+    -- A filtered swatch edits the same draft as the row checkbox. The
+    -- native picker's OK accepts one edit, not the whole profile.
+    local swatch = crit.statsProSwatch
+    local savedRed = draft:Color("crit").r
+    local function checkSwatches(red, message)
+        assert(swatch.statsProColorWell.colorTexture.r == red, message)
+        if forever then
+            assert(env.StatsProForeverRangedCrit.statsProSwatch.statsProColorWell.colorTexture.r == red
+                and env.StatsProForeverSpellCrit.statsProSwatch.statsProColorWell.colorTexture.r == red,
+                "all three Forever crit swatches must agree: " .. message)
+        end
+    end
+    local function previewColor(red)
+        assert(swatch:IsVisible() and swatch:IsEnabled())
+        fire(swatch, "OnClick")
+        assert(env.ColorPickerFrame:IsShown())
+        env.__setColorPickerRGB(red, 0.41, 0.51)
+        env.ColorPickerFrame.swatchFunc()
+        checkSwatches(red, "the native picker previews its color")
+    end
+    local function chooseColor(red)
+        previewColor(red)
+        env.__acceptColorPicker()
+        checkSwatches(red, "the accepted draft keeps the new color")
+        assert(draft:IsDirty() and draft:Color("crit").r == red and db.colors.crit.r == savedRed,
+            "accepting a swatch previews the color until Apply")
+    end
+    if not quick.buttons.compact:IsVisible() then fire(quick.disclosure, "OnClick") end
+    fire(quick.buttons.compact, "OnClick")
+    assert(addon.hudPresets.session, "Compact is pinned again")
+    chooseColor(0.31)
+    assert(not addon.hudPresets.session, "a manual color change leaves the role preview")
+    previewColor(0.35)
+    env.__cancelColorPicker()
+    checkSwatches(0.31, "picker Cancel restores the accepted draft color")
+    assert(draft:Color("crit").r == 0.31 and db.colors.crit.r == savedRed)
+    fire(discard, "OnClick")
+    checkSwatches(savedRed, "Discard restores the saved color after the picker closes")
+    assert(not draft:IsDirty())
+    if quick.buttons.compact:IsVisible() then fire(quick.disclosure, "OnClick") end
     local originalHeight = addon.settingsUI.context.statsTab.contentHeight
     local originalX, originalY = point(stamina)
     assert(crit:IsShown() and stamina:IsShown() and master:IsShown() and not clear:IsShown() and not empty:IsShown())
@@ -65,6 +127,18 @@ for _, forever in ipairs({ false, true }) do
     assert(hideZero:IsShown(), "enabled-only keeps a checked control")
     toggle(hideZero, false)
     assert(not hideZero:IsShown(), "enabled-only immediately removes an unchecked group option")
+    assert(db.hideZeroOffensive and not draft:Get("hideZeroOffensive") and draft:IsDirty(),
+        "a filtered group option stays in the shared draft until Apply")
+    local undo = env.StatsProLayoutEditorundo
+    assert(undo:IsVisible() and undo:IsEnabled(), "Undo is available on All stats")
+    fire(undo, "OnClick")
+    assert(not draft:IsDirty() and hideZero:IsShown() and hideZero:GetChecked() and db.hideZeroOffensive,
+        "Undo refreshes enabled-only immediately")
+    toggle(hideZero, false)
+    assert(discard:IsVisible() and discard:IsEnabled(), "Discard is available on All stats")
+    fire(discard, "OnClick")
+    assert(not draft:IsDirty() and hideZero:IsShown() and hideZero:GetChecked() and db.hideZeroOffensive,
+        "Discard restores matching rows without clearing the filter")
     fire(clear, "OnClick")
     query(input, "iLvl")
     assert(env.StatsProItemLevelCheck:IsShown() and not crit:IsShown(), "search accepts the item-level HUD label")
@@ -99,9 +173,14 @@ for _, forever in ipairs({ false, true }) do
 
     toggle(master, false)
     assert(master:IsShown() and crit:IsShown() and not crit:IsEnabled(), "search keeps the switch to enable its inactive category")
+    fire(discard, "OnClick")
+    assert(master:GetChecked() and crit:IsEnabled() and crit:IsShown() and not draft:IsDirty(),
+        "Discard restores filtered child dependencies together with the master")
+    toggle(master, false)
     toggle(enabled, true)
     assert(not master:IsShown() and not crit:IsShown() and empty:IsShown(), "enabled-only excludes an inactive category with a saved checked stat")
-    assert(db[rowKey], "a disabled category preserves its saved row choices")
+    assert(db.showOffensive and not draft:Get("showOffensive") and db[rowKey] and draft:Get(rowKey),
+        "a disabled category preserves both draft and saved row choices")
     fire(clear, "OnClick")
     assert(input:GetText() == "" and not enabled:GetChecked() and not empty:IsShown() and not clear:IsShown())
     local restoredX, restoredY = point(stamina)
@@ -113,10 +192,25 @@ for _, forever in ipairs({ false, true }) do
     assert(crit:IsShown() and not stamina:IsShown(), "enabled-only reads settings rather than the sample HUD")
     assert(durability:IsShown() and not autoColor:IsShown() and worst:IsShown(),
         "enabled-only respects each durability option and its parent")
+    chooseColor(0.32)
     toggle(durability, false)
     assert(not worst:IsShown() and db.useWorstDurability, "disabled durability preserves its saved options")
     toggle(crit, false)
-    assert(not crit:IsShown() and not db[rowKey], "a disabled result disappears immediately from enabled-only")
+    assert(not crit:IsShown() and not draft:Get(rowKey) and db[rowKey],
+        "a disabled result disappears immediately from enabled-only without committing")
+    assert(db.showDurability and not draft:Get("showDurability") and draft:Get("useWorstDurability"),
+        "drafting durability does not overwrite its saved options")
+    addon.settingsUI.frame.SwitchToTab(2)
+    assert(draft:IsDirty() and not draft:Get(rowKey), "My HUD uses the All stats draft")
+    addon.settingsUI.frame.SwitchToTab(1)
+    assert(not crit:IsShown() and enabled:GetChecked(), "returning keeps the filter and draft")
+    assert(apply:IsVisible() and apply:IsEnabled(), "Apply is available on All stats")
+    fire(apply, "OnClick")
+    assert(not draft:IsDirty() and not db[rowKey] and not db.showDurability and db.useWorstDurability,
+        "Apply commits the rows together and keeps inactive child options")
+    assert(db.colors.crit.r == 0.32 and db.colors.crit.g == 0.41 and db.colors.crit.b == 0.51,
+        "Apply commits the filtered color and visibility changes together")
+    checkSwatches(0.32, "Apply keeps all swatches in sync even for filtered-out rows")
     fire(clear, "OnClick")
     assert(crit:IsShown() and stamina:IsShown())
     query(input, "[]%")
@@ -146,7 +240,7 @@ end
 for _, forever in ipairs({ false, true }) do
     local env, addon = fixtures.loadStatsPro("frFR", { forever = forever })
     env.__fireEvent("PLAYER_ENTERING_WORLD")
-    addon:OpenConfigMenu()
+    openStats(addon, env)
     local input = env.StatsProStatsSearch
     local haste = forever and env.StatsProForeverMeleeHaste or env.StatsProHasteCheck
     query(input, "Hâte")

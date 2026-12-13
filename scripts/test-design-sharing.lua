@@ -1,7 +1,7 @@
 -- Shared designs use a separate, appearance-only protocol on Retail and Forever.
 local fixtures = assert(loadfile("scripts/smoke.lua"))("fixtures")
 local function click(control)
-    assert(control:IsVisible(), control:GetName())
+    assert(control:IsVisible() and control:IsEnabled(), control:GetName())
     assert(control:GetScript("OnClick"))(control, "LeftButton")
 end
 local function start(forever, lateClass)
@@ -13,6 +13,7 @@ local function start(forever, lateClass)
     })
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     addon:OpenConfigMenu()
+    assert(env.StatsProConfigFrame.activeTabIndex == 2, "My HUD is the entry point")
     env.StatsProConfigFrame.SwitchToTab(3)
     click(env.StatsProAppearancePresetsDisclosure)
     local styles, transfer = addon.appearancePresets, addon.profileTransfer
@@ -122,5 +123,94 @@ for _, isForever in ipairs({ false, true }) do
         click(env.StatsProShareDesign)
         assert(env.StatsProDesignCode:GetText() == code)
     end
+end
+-- Imported designs and a layout change share a single draft and transaction.
+-- The exported style must stay portable even when this character has pending edits.
+for _, isForever in ipairs({ false, true }) do
+    local target = start(isForever)
+    local game, styles, api = target.env, target.styles, target.api
+    local route = target.addon.settingsUI.context.layoutDraft
+    local host, ui = game.StatsProConfigFrame, styles.ui
+    local before = game.CopyTable(game.StatsProDB)
+    local function stage()
+        host.SwitchToTab(2)
+        click(game.StatsProLayoutMode3)
+        assert(route:Get("displayMode") == "split" and api.profileState().settings.displayMode == "flat")
+        host.SwitchToTab(3)
+        game.StatsProDesignCode:SetText(target.pack("@arcane"))
+        click(game.StatsProPreviewDesign)
+        assert(styles.session.presetID == "arcane" and route:Get("displayMode") == "split")
+        click(game.StatsProShareDesign)
+        assert(game.StatsProDesignCode:GetText() == target.pack("@arcane"), "share only the draft design")
+        host.SwitchToTab(1)
+        assert(ui.actions == game.StatsProLayoutActions and ui.apply == game.StatsProLayoutEditorapply
+            and ui.cancel == game.StatsProLayoutEditorcancel, "all tabs share the same actions")
+        assert(target.addon.presetRuntime.ValuesEqual(before, game.StatsProDB))
+    end
+    stage()
+    click(game.StatsProLayoutEditorundo)
+    assert(not styles.session and route:Get("displayMode") == "split", "undo style, retain layout")
+    click(game.StatsProLayoutEditorundo)
+    assert(not styles.session and route:Get("displayMode") == "flat" and not ui.apply:IsEnabled())
+    host.SwitchToTab(3)
+    click(game.StatsProLayoutEditorredo)
+    assert(not styles.session and route:Get("displayMode") == "split")
+    click(game.StatsProLayoutEditorredo)
+    assert(styles.session.presetID == "arcane" and route:Get("displayMode") == "split")
+    click(ui.cancel)
+    assert(not styles.session and not route:HasActions() and route:Get("displayMode") == "flat")
+    stage()
+    host:Hide()
+    target.addon:OpenConfigMenu()
+    assert(not styles.session and not route:HasActions() and route:Get("displayMode") == "flat")
+    stage()
+    api.profileOps.setFailureStage("commit")
+    click(ui.apply)
+    api.profileOps.setFailureStage(nil)
+    assert(target.addon.presetRuntime.ValuesEqual(before, game.StatsProDB), "failed commit is atomic")
+    assert(styles.session.presetID == "arcane" and route:Get("displayMode") == "split", "retry the same draft")
+    click(ui.apply)
+    assert(not styles.session and not route:HasActions())
+    assert(styles.CurrentID() == "arcane" and api.profileState().settings.displayMode == "split")
+end
+-- Sharing and A/B capture the same colors as Apply, including an override
+-- made in All stats. Do not copy the pending panel arrangement into a style.
+for _, isForever in ipairs({ false, true }) do
+    local target = start(isForever)
+    local game, styles = target.env, target.styles
+    local host, route = game.StatsProConfigFrame, target.addon.settingsUI.context.layoutDraft
+    local before = game.CopyTable(target.api.profileState().settings)
+    click(styles.ui.buttons.arcane)
+    host.SwitchToTab(2)
+    click(game.StatsProLayoutMode3)
+    local match = not route:Get("matchValueColorToStat")
+    game.StatsProMatchColorCheck:SetChecked(match)
+    click(game.StatsProMatchColorCheck)
+    host.SwitchToTab(1)
+    local color = { r = .1234, g = .2, b = .1 }
+    assert(route:SetSwatch("crit", color))
+    local auto = not route:Get("useAutoColorDurability")
+    game.StatsProAutoColorCheck:SetChecked(auto)
+    click(game.StatsProAutoColorCheck)
+    assert(route:Get("matchValueColorToStat") == match and route:Get("useAutoColorDurability") == auto)
+    host.SwitchToTab(3)
+    click(game.StatsProShareDesign)
+    local shared = assert(styles.ReadDesign(game.StatsProDesignCode:GetText()))
+    assert(shared.id == "custom" and shared.payload.colors.crit.r == color.r,
+        "share includes unsaved swatches")
+    assert(shared.payload.matchValueColorToStat == match and shared.payload.useAutoColorDurability == auto,
+        "share includes the current color options")
+    assert(not shared.payload.hudLayout and not shared.payload.displayMode)
+    click(game.StatsProStyleSaveA)
+    assert(target.addon.presetRuntime.ValuesEqual(before, target.api.profileState().settings))
+    click(styles.ui.apply)
+    local applied = target.api.profileState().settings
+    assert(styles.CurrentID() == "custom" and applied.colors.crit.r == color.r and applied.displayMode == "split")
+    assert(applied.matchValueColorToStat == match and applied.useAutoColorDurability == auto,
+        "manual color options win even if the user's choice equals the pre-theme profile")
+    click(game.StatsProStyleA)
+    assert(styles.session.slot == "A" and styles.session.candidate.colors.crit.r == color.r)
+    assert(styles.session.candidate.matchValueColorToStat == match and styles.session.candidate.useAutoColorDurability == auto)
+    assert(not styles.session.candidate.displayMode and not styles.session.candidate.hudLayout)
 end
 print("StatsPro shared design round trips, preview and isolation passed")

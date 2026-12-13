@@ -3,7 +3,7 @@ local _, addon = ...
 local shared = addon.sharedFonts
 local function locale()
     local account = addon.dbRuntime.GetAccount()
-    local chosen = account and account.forceLocale
+    local chosen = addon.fontRuntime.DraftText("forceLocale") or (account and account.forceLocale)
     return shared.snapshot.messages[chosen] and chosen or GetLocale()
 end
 local function message(key, value) return shared.Message(locale(), key, value) end

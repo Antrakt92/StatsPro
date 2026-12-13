@@ -1,56 +1,56 @@
 {
   "schemaVersion": 2,
-  "totalAssertions": 71266,
+  "totalAssertions": 72418,
   "suites": [
     {
       "name": "core-panel-persistence",
-      "assertions": 2930,
-      "fingerprint": "58edd630"
+      "assertions": 2962,
+      "fingerprint": "3cc84296"
     },
     {
       "name": "runtime-rendering",
-      "assertions": 2215,
-      "fingerprint": "4a994c65"
+      "assertions": 2223,
+      "fingerprint": "1904af07"
     },
     {
       "name": "fonts",
-      "assertions": 17194,
-      "fingerprint": "62c43317"
+      "assertions": 17558,
+      "fingerprint": "085d582e"
     },
     {
       "name": "durability-repair",
-      "assertions": 718,
-      "fingerprint": "7265f84e"
+      "assertions": 721,
+      "fingerprint": "4be031fa"
     },
     {
       "name": "settings-compatibility",
-      "assertions": 35401,
-      "fingerprint": "4e483dff"
+      "assertions": 36118,
+      "fingerprint": "3e4cecc7"
     },
     {
       "name": "profile-context",
-      "assertions": 546,
-      "fingerprint": "151c150d"
+      "assertions": 554,
+      "fingerprint": "230b301b"
     },
     {
       "name": "profile-ui",
-      "assertions": 2647,
-      "fingerprint": "33d2186e"
+      "assertions": 2636,
+      "fingerprint": "1421dba0"
     },
     {
       "name": "profile-mutations",
-      "assertions": 4441,
-      "fingerprint": "74648264"
+      "assertions": 4453,
+      "fingerprint": "1d679f72"
     },
     {
       "name": "control-design",
-      "assertions": 1275,
-      "fingerprint": "4f3c6aad"
+      "assertions": 1281,
+      "fingerprint": "449a1676"
     },
     {
       "name": "presets-onboarding",
-      "assertions": 3899,
-      "fingerprint": "53c5e6f7"
+      "assertions": 3912,
+      "fingerprint": "3b668d7a"
     }
   ]
 }

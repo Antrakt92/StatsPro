@@ -4228,7 +4228,23 @@ do
 end
 
 -- WARNING: must precede ResolveActiveLocale — forward-ref to GetDB resolves as _G.GetDB at parse time.
+function addon.hudLayout.CurrentDraft(requireVisible)
+    local context = addon.settingsUI and addon.settingsUI.context
+    if context and (not requireVisible or addon.hudLayout.canvasActive or context.frame:IsVisible()) then
+        return context.layoutDraft
+    end
+end
+
+function addon.fontRuntime.DraftText(key)
+    local draft = addon.hudLayout.CurrentDraft()
+    if draft and draft.TextValue then return draft:TextValue(key) end
+end
+
 local function GetDB(key)
+    if key == "forceLocale" then
+        local chosen = addon.fontRuntime.DraftText(key)
+        if chosen then return chosen end
+    end
     local db = addon.dbRuntime.GetSettingStore(key)
     local v = db[key]
     local secretOK, secret = pcall(issecretvalue, v)
@@ -4261,7 +4277,7 @@ function addon.fontRuntime.savedPreference(settings)
 end
 
 local function GetFontDB()
-    local requested = addon.fontRuntime.savedPreference(addon.dbRuntime.GetActiveSettings())
+    local requested = addon.fontRuntime.DraftText("font") or addon.fontRuntime.savedPreference(addon.dbRuntime.GetActiveSettings())
     local usable, status
     if addon.fontRuntime.usablePath then
         usable, status = addon.fontRuntime.usablePath(requested)
@@ -10890,6 +10906,9 @@ function Panel:ApplyViewportFit()
 end
 
 function Panel:SavePositionTo(db, fromDrag, logout)
+    -- Neither a logout nor a profile transition commits a pending gesture.
+    local draft = addon.hudLayout.CurrentDraft()
+    if draft and draft.MovedPanel and draft:MovedPanel(self, db) then return end
     -- A viewport fallback is only for display. An explicit move replaces it.
     if (self.positionUsesViewportFallbackX or self.positionUsesViewportFallbackY) and not fromDrag then return end
     local point, _, relativePoint, xOfs, yOfs = self.frame:GetPoint()
@@ -10930,6 +10949,8 @@ function Panel:StartMouseDrag()
     -- a cursor offset on the first drag of a fresh install.
     self.frame:StartMoving(true)
     self.dragSettings = settings
+    local context = addon.settingsUI.context
+    self.dragDraft = context and (context.frame:IsVisible() or addon.hudLayout.canvasActive) and context.layoutDraft or nil
     self.dragActive = true
     self:BeginDragGuard()
     self.topPin = nil
@@ -10948,7 +10969,8 @@ end
 
 function Panel:FinishMouseDrag(savePosition, releasedHandle)
     if not self.dragActive then return end
-    local settings = self.dragSettings
+    local settings, draft = self.dragSettings, self.dragDraft
+    self.dragDraft = nil
     local align = self.alignDrop
     if align then self:StopAlignment() end
     -- Invalidate the gesture before native callbacks; delayed stop events must not
@@ -10960,7 +10982,13 @@ function Panel:FinishMouseDrag(savePosition, releasedHandle)
     if releasedHandle and align and settings and rawequal(settings, addon.dbRuntime.GetWritableSettings(false)) then
         align()
     end
-    if savePosition ~= false and settings then self:SavePosition(settings) end
+    local host = addon.settingsUI.frame
+    if draft and (savePosition == false or not (addon.hudLayout.canvasActive or (host and host:IsVisible()))) then
+        draft:RestorePanel(self, settings)
+        settings = nil
+    elseif savePosition ~= false and settings then
+        self:SavePosition(settings)
+    end
     self:ScheduleDragGuardRelease()
     if savePosition ~= false then pcall(self.ApplyViewportFit, self) end
     return settings
@@ -10981,14 +11009,16 @@ end
 function Panel:SavePosition(expectedSettings)
     local db = addon.dbRuntime.GetWritableSettings(false)
     if not db or (expectedSettings and not rawequal(db, expectedSettings)) then return end
+    local draft = addon.hudLayout.CurrentDraft()
+    if draft and draft.MovePanel and draft:MovePanel(self, db) then return end
     self:SavePositionTo(db, true)
 end
 
-function Panel:LoadPosition()
+function Panel:LoadPosition(override)
     -- The active settings may already be a replacement/target payload. Settle the
     -- old native gesture without persisting its coordinates into that payload.
     self:FinishMouseDrag(false)
-    local db = addon.dbRuntime.GetActiveSettings()
+    local db = override or addon.dbRuntime.GetActiveSettings()
     local pointKey         = self:DBKey("point")
     local relativePointKey = self:DBKey("relativePoint")
     local xOfsKey          = self:DBKey("xOfs")
@@ -13371,7 +13401,7 @@ function addon.fontRuntime.currentPath()
 end
 
 function addon.fontRuntime.preferredPath()
-    local saved = addon.fontRuntime.savedPreference(addon.dbRuntime.GetActiveSettings())
+    local saved = addon.fontRuntime.DraftText("font") or addon.fontRuntime.savedPreference(addon.dbRuntime.GetActiveSettings())
     return FontPathKey(saved) and saved or defaults.font
 end
 
@@ -13745,6 +13775,11 @@ end
 addon.readabilityConfig.getTextOutlineStyle = addon.readabilityConfig.getTextOutlineStyleDB
 
 addon.readabilityConfig.selectTextOutlineStyle = function(value, opt, dropdown)
+    if dropdown:IsVisible() then
+        local selected = addon.readabilityConfig.normalizeTextOutlineStyle(value)
+        CloseDropDownMenus()
+        return addon.appearancePresets.EditValue("textOutlineStyle", selected)
+    end
     if not addon.appearancePresets.BeforeManualEdit("textOutlineStyle") then
         CloseDropDownMenus()
         return false
@@ -15521,7 +15556,8 @@ local function UpdateStats()
         end
     end
     local host = addon.settingsUI and addon.settingsUI.frame
-    if host and host:IsVisible() and host.activeTabIndex ~= 2 then
+    local draft = addon.hudLayout.CurrentDraft()
+    if host and host:IsVisible() and host.activeTabIndex ~= 2 and not (draft and draft:HasActions()) then
         addon.hudLayout.PreviewDraft(blocks, cached)
     elseif addon.hudLayout.RefreshPreview and not (addon.hudLayout.canvasActive and cached.activeHUDContext) then
         -- A paused canvas owns a profile draft, never the transient combat rows.
@@ -15933,6 +15969,8 @@ local EVENT_HANDLERS = {
         end
         -- The event is authoritative even if InCombatLockdown() lags by one frame.
         addon.panelEditRuntime.Refresh(false)
+        local context = addon.settingsUI.context
+        if context and context.layoutDraft and context.layoutDraft.pausedStyle then context.layoutDraft:ResumeStyle() end
         if addon.hudLayout.canvasActive then addon.hudLayout.RefreshPreview() end
         if cached.showItemLevel and cached.itemLevelComplete == false then
             addon.itemLevelRuntime.MarkDirty()
@@ -15963,6 +16001,8 @@ local EVENT_HANDLERS = {
         if addon.hudLayout.CancelEditorInput then addon.hudLayout.CancelEditorInput() end
         addon.hudLayout.HideCompanion()
         addon.profileRuntime.CancelOwnedMutationPopups()
+        local context = addon.settingsUI.context
+        if context and context.layoutDraft and context.layoutDraft.PauseStyle then context.layoutDraft:PauseStyle() end
         addon.presetRuntime.ForceCancelAllPreviews()
         addon.hudPresets.SuspendWelcomeForCombat()
         addon.sharedFonts.HideNotice()
@@ -16735,6 +16775,7 @@ end
 local PushLocalizedLabel
 
 local function CreateCheckbox(parent, name, label, dbKey, x, y, onChange, textWidth, draft)
+    draft = draft or parent.statsProDraft
     local cb = CreateFrame("CheckButton", name, parent, "UICheckButtonTemplate")
     if addon.__statsproSmoke == true then
         cb.statsProDBKey = dbKey
@@ -16761,8 +16802,15 @@ local function CreateCheckbox(parent, name, label, dbKey, x, y, onChange, textWi
         -- whose refreshers restore every checkbox from the committed baseline.
         -- Preserve the state the user actually clicked before that restore runs.
         local requestedChecked = self:GetChecked() == true
+        if draft and addon.hudPresets.session and not addon.hudPresets.CancelPreview(true) then
+            self:SetChecked(readChecked())
+            addon.settingsDesign.RefreshControl(self)
+            return
+        end
         if draft and draft.active() then
-            draft:Set(dbKey, requestedChecked)
+            if draft:Set(dbKey, requestedChecked) and parent.statsProDraft and onChange then
+                onChange(requestedChecked)
+            end
             self:SetChecked(draft:CategoryState(dbKey) == true)
             addon.settingsDesign.RefreshControl(self)
             return
@@ -16976,7 +17024,8 @@ addon.settingsUI.CloseColorPicker = COLOR_PICKER_STATE.Close
 
 local function OpenColorPicker(btn, statName, draft)
     if not ColorPickerFrame or type(ColorPickerFrame.SetupColorPickerAndShow) ~= "function" then return end
-    if not addon.appearancePresets.BeforeManualEdit("colors") then return end
+    if draft and addon.hudPresets.session and not addon.hudPresets.CancelPreview(true) then return end
+    if not draft and not addon.appearancePresets.BeforeManualEdit("colors") then return end
     if not addon.hudPresets.BeforeManualEdit("colors") then return end
     local db = addon.dbRuntime.GetWritableSettings(true)
     if not db then return end
@@ -17015,7 +17064,8 @@ local function OpenColorPicker(btn, statName, draft)
                 local r, g, b = ColorPickerFrame:GetColorRGB()
                 if SAFE_NUM.IsCleanFiniteNumber(r) and SAFE_NUM.IsCleanFiniteNumber(g) and SAFE_NUM.IsCleanFiniteNumber(b) then
                     session.choice = { r = r, g = g, b = b }
-                    addon.settingsDesign.SetSwatchColor(btn, r, g, b)
+                    if btn.statsProFixedSwatch then COLOR_PICKER_STATE.RefreshSwatches(statName, r, g, b)
+                    else addon.settingsDesign.SetSwatchColor(btn, r, g, b) end
                 end
             end
             return
@@ -17077,9 +17127,18 @@ local function OpenColorPicker(btn, statName, draft)
         session.finishDraft = function()
             if session.choice and session.generation == addon.dbRuntime.generation
                 and rawequal(db, addon.dbRuntime.activeSettings) and id == draft:Selected() then
-                draft:SetColor(id, session.choice)
+                if btn.statsProFixedSwatch then
+                    draft:SetSwatch(statName, session.choice)
+                else
+                    draft:SetColor(id, session.choice)
+                end
             end
-            draft:RefreshSwatch()
+            if btn.statsProFixedSwatch then
+                local c = draft:Color(statName)
+                COLOR_PICKER_STATE.RefreshSwatches(statName, c.r, c.g, c.b)
+            else
+                draft:RefreshSwatch()
+            end
             draft:RefreshCanvasControls()
         end
     end
@@ -17149,10 +17208,17 @@ local function CreateColorSwatch(parent, statName, x, y, draft, buttonName)
     local initialColor = GetColor(statName)
     addon.settingsDesign.SetSwatchColor(btn, initialColor.r, initialColor.g, initialColor.b)
     btn:SetScript("OnClick", function(self)
-        if self:IsEnabled() then OpenColorPicker(self, statName) end
+        if self:IsEnabled() then
+            local context = addon.settingsUI.context
+            local route = self:IsVisible() and context and context.layoutDraft
+            self.statsProFixedSwatch = true
+            OpenColorPicker(self, statName, route)
+        end
     end)
     PushRefresher(function()
-        local c = GetColor(statName)
+        local context = addon.settingsUI.context
+        local route = context and context.layoutDraft
+        local c = route and route.Color and route:Color(statName) or GetColor(statName)
         addon.settingsDesign.SetSwatchColor(btn, c.r, c.g, c.b)
         addon.settingsDesign.RefreshControl(btn)
     end)
@@ -17287,6 +17353,8 @@ end
 
 addon.profileRuntime.RefreshConfigControls = function()
     if #configRefreshers == 0 then return true end
+    local context = addon.settingsUI.context
+    if context and context.layoutDraft and context.layoutDraft.Sync then context.layoutDraft.Sync() end
     local refreshed = {}
     for _, refresh in ipairs(configRefreshers) do
         local ok = pcall(refresh)
@@ -18846,6 +18914,11 @@ local function CreateConfigSlider(parent, name, labelText, dbKey, cd, minVal, ma
             SyncValue(draft:Get(dbKey) or GetNumberDB(dbKey))
             return
         end
+        if slider:IsVisible() and addon.appearancePresets.allowlist[dbKey] then
+            addon.appearancePresets.EditValue(dbKey, NormalizeNumberSetting(dbKey, value))
+            SyncValue(GetNumberDB(dbKey))
+            return
+        end
         if not addon.appearancePresets.BeforeManualEdit(dbKey) then
             local current = NUMBER_SETTING_META[dbKey]
                 and GetNumberDB(dbKey) or GetDB(dbKey)
@@ -18880,7 +18953,13 @@ local function CreateConfigSlider(parent, name, labelText, dbKey, cd, minVal, ma
         addon.settingsDesign.RefreshControl(slider)
     end)
 
-    if draft then draft.syncScale = SyncValue end
+    if draft then draft[dbKey == "scale" and "syncScale" or "syncInterval"] = SyncValue end
+    local route = addon.hudLayout.CurrentDraft()
+    if route and addon.appearancePresets.allowlist[dbKey] then
+        slider:HookScript("OnMouseDown", function() route:StyleGesture(true) end)
+        slider:HookScript("OnMouseUp", function() route:StyleGesture(false) end)
+        slider:HookScript("OnHide", function() route:StyleGesture(false) end)
+    end
     cd.y = sliderY - 50
     return slider, lbl
 end
@@ -19110,6 +19189,19 @@ function addon.presetRuntime.CancelAllPreviews(silent)
 end
 
 function addon.presetRuntime.StartPreview(service, presetID, choices, bookmark)
+    local draft = service == addon.appearancePresets and addon.hudLayout.CurrentDraft(true)
+    local prior = draft and draft:CaptureStyle()
+    local ok, reason = addon.presetRuntime.TryPreview(service, presetID, choices, bookmark)
+    if ok and draft then
+        draft:RecordStyle(prior)
+    elseif draft and prior and prior.theme and not service.session and addon.presetRuntime.SessionIsCurrent(service, prior.theme) then
+        -- Closing modals can unpin the last valid choice before painting its replacement.
+        draft:RestoreStyle(prior)
+    end
+    return ok, reason
+end
+
+function addon.presetRuntime.TryPreview(service, presetID, choices, bookmark)
     local definition = bookmark and bookmark.payload or service.definitions[presetID]
     if not definition and not (choices and presetID == "custom") then return false, "invalid-preset" end
     -- A class choice must snapshot the first real palette, never the
@@ -19192,7 +19284,12 @@ function addon.presetRuntime.ApplyPreview(service)
     local candidate = addon.presetRuntime.Clone(session.candidate)
     local expected = session.expected
     if not candidate then return false, "clone-failed" end
+    local draft = service == addon.appearancePresets and addon.hudLayout.CurrentDraft(true)
+    -- Freeze the accepted preview baseline through both the temporary rollback
+    -- and the final activation. Neither intermediate render is a new editor.
+    if draft then draft.publishing = true end
     if not addon.presetRuntime.RestoreCommittedRuntime(service) then
+        if draft then draft.publishing = nil end
         service.RefreshUI()
         return false, "restore-failed"
     end
@@ -19219,8 +19316,17 @@ function addon.presetRuntime.ApplyPreview(service)
         profiles[profileID] = changedProfile
         local transaction = addon.profileOps.NewTransaction(root)
         transaction.profiles = profiles
+        if draft and not draft:WriteTo(transaction, settings, profile.settings) then return nil, "stale" end
         return transaction, profileID
     end)
+    if draft then
+        draft.publishing = nil
+        if ok then
+            draft.Sync()
+            addon.profileRuntime.RefreshConfigControls()
+            addon.hudLayout.RefreshPreview()
+        end
+    end
     local retryable = result == "validate-failed" or result == "commit-failed"
         or result == "apply-failed"
     if not ok and retryable
@@ -19228,6 +19334,7 @@ function addon.presetRuntime.ApplyPreview(service)
         -- Rollback restored every identity checked above; only the DB generation
         -- changed. Do not re-read and silently adopt a different transaction graph.
         session.expected.generation = addon.dbRuntime.generation
+        if draft then draft:ResumeDraft() end
         service.session = session
         if not addon.presetRuntime.ApplyRuntimeSafe(service) then
             service.ForceCancelPreview()
@@ -19329,8 +19436,6 @@ function addon.appearancePresets.RefreshUI()
     if hovering then return end
     local warningVisible = false
     if session then
-        ui.apply:Show()
-        ui.cancel:Show()
         local impact = addon.profileUI.ProfileImpactText(addon.dbRuntime.activeProfileID)
         if impact ~= "" then
             warningVisible = true
@@ -19341,8 +19446,6 @@ function addon.appearancePresets.RefreshUI()
             addon.settingsDesign.SetWarningVisible(ui.warning, false)
         end
     else
-        ui.apply:Hide()
-        ui.cancel:Hide()
         ui.warning:SetText("")
         addon.settingsDesign.SetWarningVisible(ui.warning, false)
     end
@@ -19357,8 +19460,30 @@ end
 
 function addon.appearancePresets.StartPreview(presetID)
     if not addon.appearancePresets.EndTryOn() then return false, "restore-failed" end
-    if not addon.hudLayout.CanReplaceSettings() then return false, "cancelled" end
     return addon.presetRuntime.StartPreview(addon.appearancePresets, presetID)
+end
+
+-- Keep the pin and edits to its typography together. Session candidates
+-- are immutable once recorded by Undo, including any nested color tables.
+function addon.appearancePresets.EditValue(key, value)
+    local service = addon.appearancePresets
+    if not service.EndTryOn() or not service.allowlist[key] then return false end
+    local active = service.session
+    local settings = addon.dbRuntime.GetActiveSettings()
+    local payload = addon.presetRuntime.CapturePayload(service, active and active.candidate or settings)
+    if not payload then return false end
+    if payload[key] == value then return true end
+    payload[key] = value
+    local context = addon.settingsUI.context
+    if context and context.frame:IsVisible() then
+        context.layoutDraft:ProjectColors(payload)
+        payload.appearancePresetID = nil
+    end
+    if active and addon.presetRuntime.ValuesEqual(payload, active.baseline) then
+        local id = service.CurrentID(settings)
+        if id ~= "custom" then return service.StartPreview(id) end
+    end
+    return addon.presetRuntime.StartPreview(service, "custom", nil, { payload = payload })
 end
 
 function addon.appearancePresets.ApplyPreview()
@@ -19555,10 +19680,18 @@ end
 -- player decide what to do with that draft before replacing its owner.
 function addon.hudLayout.CanReplaceSettings()
     local context = addon.settingsUI.context
-    local draft = context and context.layoutDraft
-    if not draft or not draft.IsDirty or not draft:IsDirty() then return true end
-    if context and context.frame and context.frame:IsVisible() and context.switchToTab then context.switchToTab(2) end
-    PrintMsg(L("Layout") .. " — " .. L("Apply or cancel the preview first."))
+    if not context then return true end
+    local draft = context.layoutDraft
+    if not draft or not draft.HasPending or not draft:HasPending() then return true end
+    local apply = context.actions and context.actions.apply
+    if apply and apply:IsVisible() and GameTooltip then
+        GameTooltip:SetOwner(apply, "ANCHOR_TOP")
+        GameTooltip:SetText(L("Apply or cancel the preview first."))
+        GameTooltip:Show()
+        pcall(C_Timer.After, 2, function()
+            if GameTooltip.IsOwned and GameTooltip:IsOwned(apply) then GameTooltip:Hide() end
+        end)
+    end
     return false
 end
 
@@ -19792,30 +19925,57 @@ do
     local keys = { "Collections", "Keep my stats", "Gladiator", "Mythic", "Aurora collection",
         "Hover to try a collection. Click to pin it.", "Use your saved stats with the new layout and style." }
     local words = {
-        enUS = { "Collections", "Keep my stats", "Gladiator", "Mythic", "Aurora",
+        enUS = { "Collections", "Keep my stats", "Gladiator", "Mythic", "Aurora strip",
             "Hover to try a collection. Click to pin it.", "Use your saved stats with the new layout and style." },
-        deDE = { "Kollektionen", "Meine Werte behalten", "Gladiator", "Mythisch", "Polarlicht",
+        deDE = { "Kollektionen", "Meine Werte behalten", "Gladiator", "Mythisch", "Polarlicht-Leiste",
             "Mit der Maus testen, per Klick festhalten.", "Deine gespeicherten Werte mit neuem Layout und Stil anzeigen." },
-        esES = { "Colecciones", "Mantener mis estadísticas", "Gladiador", "Mítico", "Aurora",
+        esES = { "Colecciones", "Mantener mis estadísticas", "Gladiador", "Mítico", "Barra Aurora",
             "Pasa el ratón para probar. Haz clic para fijar.", "Usa tus estadísticas guardadas con el nuevo diseño y estilo." },
-        frFR = { "Collections", "Garder mes stats", "Gladiateur", "Mythique", "Aurore",
+        frFR = { "Collections", "Garder mes stats", "Gladiateur", "Mythique", "Barre Aurore",
             "Survolez pour essayer. Cliquez pour garder l’aperçu.", "Conservez vos stats avec le nouveau style et la nouvelle disposition." },
-        itIT = { "Collezioni", "Mantieni le mie statistiche", "Gladiatore", "Mitico", "Aurora",
+        itIT = { "Collezioni", "Mantieni le mie statistiche", "Gladiatore", "Mitico", "Barra Aurora",
             "Passa il mouse per provare. Clicca per fissare.", "Usa le statistiche salvate con il nuovo stile e la nuova disposizione." },
-        ptBR = { "Coleções", "Manter meus atributos", "Gladiador", "Mítico", "Aurora",
+        ptBR = { "Coleções", "Manter meus atributos", "Gladiador", "Mítico", "Barra Aurora",
             "Passe o mouse para testar. Clique para fixar.", "Use seus atributos salvos com o novo layout e estilo." },
-        ruRU = { "Коллекции", "Оставить мои статы", "Гладиатор", "Мифик", "Сияние",
+        ruRU = { "Коллекции", "Оставить мои статы", "Гладиатор", "Мифик", "Лента сияния",
             "Наведи для примерки. Нажми, чтобы закрепить.", "Применить новый вид и расположение к характеристикам из профиля." },
-        koKR = { "컬렉션", "내 능력치 유지", "검투사", "신화", "오로라",
+        koKR = { "컬렉션", "내 능력치 유지", "검투사", "신화", "오로라 바",
             "마우스를 올려 체험하고 클릭하여 고정하세요.", "저장된 능력치에 새 배치와 스타일을 적용합니다." },
-        zhCN = { "精选方案", "保留我的属性", "角斗士", "史诗", "极光",
+        zhCN = { "精选方案", "保留我的属性", "角斗士", "史诗", "极光条",
             "悬停预览，点击固定。", "将新布局和样式用于已保存的属性。" },
-        zhTW = { "精選組合", "保留我的屬性", "鬥士", "傳奇", "極光",
+        zhTW = { "精選組合", "保留我的屬性", "鬥士", "傳奇", "極光條",
             "移入游標即可預覽，點擊固定。", "將新版面和樣式套用至已儲存的屬性。" },
     }
     words.esMX = words.esES
     for locale, values in pairs(words) do
         for i, key in ipairs(keys) do LABELS_BY_LOCALE[locale][key] = values[i] end
+    end
+
+    local setup = {
+        enUS = { "Layout and style", "Suggested", "For your class",
+            "Stats, layout and style", "Layout and style only", "Change style only" },
+        ruRU = { "Оформление и раскладка", "Рекомендуем", "Для твоего класса",
+            "Статы, раскладка и стиль", "Только раскладка и стиль", "Изменить только стиль" },
+        deDE = { "Layout und Stil", "Empfohlen", "Für deine Klasse",
+            "Werte, Layout und Stil", "Nur Layout und Stil", "Nur Stil ändern" },
+        esES = { "Diseño y estilo", "Sugerido", "Para tu clase",
+            "Estadísticas, diseño y estilo", "Solo diseño y estilo", "Cambiar solo el estilo" },
+        frFR = { "Disposition et style", "Conseillé", "Pour votre classe",
+            "Stats, disposition et style", "Disposition et style uniquement", "Changer le style uniquement" },
+        itIT = { "Disposizione e stile", "Consigliato", "Per la tua classe",
+            "Statistiche, disposizione e stile", "Solo disposizione e stile", "Cambia solo lo stile" },
+        ptBR = { "Layout e estilo", "Sugerido", "Para sua classe",
+            "Atributos, layout e estilo", "Só layout e estilo", "Alterar apenas o estilo" },
+        koKR = { "배치 및 스타일 설정", "추천", "내 직업에 맞춤",
+            "능력치, 배치 및 스타일", "배치 및 스타일만", "스타일만 변경" },
+        zhCN = { "自定义布局和样式", "推荐", "适合你的职业",
+            "属性、布局和样式", "仅布局和样式", "仅更改样式" },
+        zhTW = { "自訂版面和樣式", "推薦", "適合你的職業",
+            "屬性、版面和樣式", "僅版面和樣式", "僅變更樣式" },
+    }
+    setup.esMX = setup.esES
+    for locale, values in pairs(setup) do
+        for i, key in ipairs(setup.enUS) do LABELS_BY_LOCALE[locale][key] = values[i] end
     end
 
     local function defaultRole(recipe)
@@ -19925,7 +20085,19 @@ do
         register(toggle, function()
             return L("Keep my stats"), L("Use your saved stats with the new layout and style.")
         end)
+        local scopeText
+        if ui.welcome then
+            scopeText = parent:CreateFontString(nil, "OVERLAY")
+            design.ApplyTextRole(scopeText, "metadata")
+            scopeText:SetPoint("LEFT", title, "RIGHT", 12, 0)
+            scopeText:SetPoint("RIGHT", toggle, "LEFT", -8, 0)
+            scopeText:SetJustifyH("LEFT")
+            scopeText:SetWordWrap(false)
+        end
         local function setKeep(keep)
+            if scopeText then
+                scopeText:SetText(L(keep and "Layout and style only" or "Stats, layout and style"))
+            end
             design.SetListRowSelected(toggle, keep)
             if not keep then ui.suspendedRole = nil end
             if keep then mark:Show() else mark:Hide() end
@@ -19957,18 +20129,12 @@ do
             choices.keepStats, choices.resumeRole = keep, keep and role or nil
             ui.pinOptions(keep and "custom" or role, choices)
         end)
-        toggle:HookScript("OnHide", function() setKeep(false) end)
-        if ui.welcome then
-            local revert = design.CreateShellButton(parent, "StatsProWelcomeCancelPreview", "quiet")
-            revert:SetPoint("RIGHT", toggle, "LEFT", -8, 0)
-            revert:SetSize(166, 24)
-            revert:SetScript("OnClick", function() hud.CancelPreview() end)
-            PushLocalizedLabel(function() revert:SetText(L("Cancel preview")) end)
-            ui.revert = revert
-        end
+        local resetOwner = ui.welcome and parent:GetParent() or toggle
+        resetOwner:HookScript("OnHide", function() setKeep(false) end)
         PushLocalizedLabel(function()
             title:SetText(L("Collections"))
             text:SetText(L("Keep my stats"))
+            if scopeText then setKeep(toggle.statsProSelected) end
         end)
 
         local step = (width + 6) / 4
@@ -20023,6 +20189,7 @@ do
             if session or ui.hadPreview then setKeep(choices and choices.keepStats == true) end
             ui.hadPreview = session ~= nil
             if ui.revert then
+                ui.customize:SetWidth(session and width - 174 or width)
                 if session then ui.revert:Show() else ui.revert:Hide() end
             elseif ui.intro then
                 ui.intro:SetText(L(session and "Click another style to compare. Apply to save."
@@ -20118,7 +20285,26 @@ function addon.hudPresets.RefreshWelcomeChoices(ui, session)
         ui.identity:SetText(addon.dbRuntime.IsCleanType(who, "string") and who or "")
         local role = session and session.presetID or addon.hudPresets.CurrentID()
         ui.tintSample(appearance.definitions[theme], role, mode)
+        local themeLabel = appearance.definitions[theme] and appearance.definitions[theme].label or "Custom"
+        ui.look:SetText(L(addon.hudLayout.modeLabels[mode] or "Custom") .. "  ·  " .. L(themeLabel))
+        -- Forever's Compact rows already follow class. Do not guess a hybrid's build.
+        local suggested
+        local welcome = addon.hudPresets.welcome
+        if welcome and welcome.statsProFirstRun then
+            suggested = "compact"
+            if not addon.forever.enabled and runtime.activeContextValid then
+                if runtime.activeRole == "TANK" then suggested = "tank"
+                elseif runtime.activeRole == "DAMAGER" then suggested = "dps" end
+            end
+        end
         for id, button in pairs(ui.buttons) do
+            local hint = button.statsProSuggestion
+            if hint:IsShown() ~= (id == suggested) then
+                local text = button.statsProText
+                text:ClearAllPoints()
+                text:SetPoint("LEFT", 34, id == suggested and 7 or 0)
+                if id == suggested then hint:Show() else hint:Hide() end
+            end
             for _, line in ipairs(button.statsProGlyph) do
                 addon.settingsDesign.SetTextureSurfaceColor(line, id == role and "accent" or "textSecondary")
             end
@@ -20146,6 +20332,64 @@ function addon.hudPresets.RefreshWelcomeChoices(ui, session)
     else
         ui.note:SetText(L(ui.noteKey))
     end
+end
+
+function addon.hudPresets.BuildCustomization(parent, x, y, width, ui)
+    -- Browsing is optional. Opening or folding the drawer never changes the
+    -- pinned choices, including the player's preference to keep their rows.
+    local style, hud = addon.settingsDesign, addon.hudPresets
+    local customize, text = style.CreatePresetCard(parent, "StatsProWelcomeCustomize", "body")
+    ui.customize = customize
+    customize:SetPoint("TOPLEFT", x, y - 46)
+    customize:SetSize(width, 30)
+    text:SetPoint("LEFT", 28, 0)
+    text:SetSize(168, 24)
+    PushLocalizedLabel(function() text:SetText(L("Layout and style")) end)
+    local indicator = customize:CreateFontString(nil, "OVERLAY")
+    style.ApplyTextRole(indicator, "section")
+    indicator:SetPoint("LEFT", 10, 0)
+    local summary = customize:CreateFontString(nil, "OVERLAY")
+    style.ApplyTextRole(summary, "metadata")
+    summary:SetPoint("LEFT", text, "RIGHT", 6, 0)
+    summary:SetPoint("RIGHT", -10, 0)
+    summary:SetWordWrap(false)
+    summary:SetMaxLines(1)
+    summary:SetJustifyH("RIGHT")
+    ui.look = summary
+    local revert = style.CreateShellButton(parent, "StatsProWelcomeCancelPreview", "quiet")
+    revert:SetPoint("TOPRIGHT", parent, "TOPLEFT", x + width, y - 46)
+    revert:SetSize(166, 30)
+    revert:SetScript("OnClick", function() hud.CancelPreview() end)
+    PushLocalizedLabel(function() revert:SetText(L("Cancel preview")) end)
+    ui.revert = revert
+
+    local details = CreateFrame("Frame", nil, parent)
+    details:SetPoint("TOPLEFT", x, y - 86)
+    details:Hide()
+    ui.details = details
+    local top = hud.BuildCollections(details, 0, 0, width, ui)
+    top = hud.BuildWelcomeChoices(details, 0, top, width, ui, "mode", "Layout",
+        { "flat", "sectioned", "split", "horizontal", "grid" })
+    top = hud.BuildWelcomeChoices(details, 0, top, width, ui, "theme", "Change style only",
+        { "default", "class", "aurora", "studio", "midnight" })
+    details:SetSize(width, -top)
+    ui.setExpanded = function(expanded)
+        indicator:SetText(expanded and "-" or "+")
+        if expanded then details:Show() else details:Hide() end
+        local footer = expanded and y - 86 + top or y - 90
+        for _, button in ipairs({ ui.cancel, ui.edit, ui.apply }) do
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", parent, "TOPLEFT", button.statsProWelcomeLeft, footer)
+        end
+        parent:SetHeight(46 - footer)
+        style.FitRootFrame(parent)
+    end
+    customize:SetScript("OnClick", function()
+        if parent:IsVisible() and not hud.CombatIsBlocked() and hud.EndTryOn() then
+            ui.setExpanded(not details:IsShown())
+        end
+    end)
+    return y - 90
 end
 
 function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
@@ -20176,7 +20420,7 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
     local cardHeight = addon.forever.enabled and 58 or 50
     local cardWidth = width
     if ui.welcome then
-        local stageHeight = 176
+        local stageHeight = 206
         cardWidth = 180
         cardHeight = (stageHeight + 4) / #addon.hudPresets.order - 4
         addon.hudPresets.BuildWelcomeSample(parent, x + cardWidth + 12, y,
@@ -20197,7 +20441,19 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
             addon.settingsDesign.SetTextureSurfaceColor(button.statsProSurface, "raised", 0.38)
             button.statsProGlyph = addon.settingsDesign.DrawGlyph(button, glyph, button, "LEFT", 14, 6)
             label:SetPoint("LEFT", 34, 0)
-            label:SetSize(cardWidth - 42, cardHeight - 4)
+            label:SetSize(cardWidth - 42, 18)
+            local hint = button:CreateFontString(nil, "OVERLAY")
+            addon.settingsDesign.ApplyTextRole(hint, "controlMetadata")
+            addon.settingsDesign.SetRegionColor(hint, "textAccent")
+            hint:SetPoint("LEFT", 34, -8)
+            hint:SetSize(cardWidth - 42, 14)
+            hint:SetJustifyH("LEFT")
+            hint:SetWordWrap(false)
+            hint:Hide()
+            PushLocalizedLabel(function()
+                hint:SetText(L(addon.forever.enabled and "For your class" or "Suggested"))
+            end)
+            button.statsProSuggestion = hint
             addon.settingsDesign.AttachTooltip(button, function(control)
                 local title, detail = addon.settingsDesign.DisabledControlTooltip(control)
                 if title then return title, detail end
@@ -20264,13 +20520,7 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
     ui.warning = warning
     ui.warningY = y
     if ui.welcome then
-        -- The role summary yields to the shared-profile warning in place.
-        -- Nothing moves under the pointer when the first preview starts.
-        y = addon.hudPresets.BuildCollections(parent, x, y - 46, width, ui)
-        y = addon.hudPresets.BuildWelcomeChoices(parent, x, y, width, ui, "mode", "Layout",
-            { "flat", "sectioned", "split", "horizontal", "grid" })
-        y = addon.hudPresets.BuildWelcomeChoices(parent, x, y, width, ui, "theme", "Appearance",
-            { "default", "class", "aurora", "studio", "midnight" })
+        y = addon.hudPresets.BuildCustomization(parent, x, y, width, ui)
     end
     if ui.choiceBody then
         ui.choiceBody.contentHeight = math.abs(y)
@@ -20322,7 +20572,7 @@ function addon.hudPresets.BuildWelcome()
     local firstSetter, firstFont = #localizedConfigLabels + 1, #localizedConfigFonts + 1
     local frame = CreateFrame("Frame", "StatsProQuickSetupWelcome", UIParent,
         "BackdropTemplate")
-    frame:SetSize(644, 684)
+    frame:SetWidth(644)
     frame:SetPoint("CENTER")
     frame:SetClampedToScreen(true)
     frame:SetFrameStrata("DIALOG")
@@ -20368,7 +20618,7 @@ function addon.hudPresets.BuildWelcome()
     })
     local cancel = addon.settingsDesign.CreateShellButton(frame, nil, "quiet")
     cancel:SetSize(162, 30)
-    cancel:SetPoint("TOPLEFT", frame, "TOPLEFT", 22, ui.compactBodyTop)
+    cancel.statsProWelcomeLeft = 22
     PushLocalizedLabel(function() cancel:SetText(L("Open Settings")) end)
     cancel:SetScript("OnClick", function() addon:OpenConfigMenu() end)
     ui.cancel = cancel
@@ -20394,7 +20644,7 @@ function addon.hudPresets.BuildWelcome()
         local button = addon.settingsDesign.CreateShellButton(frame, edit and "StatsProWelcomeEdit" or nil,
             edit and "field" or "primary")
         button:SetSize(width, 30)
-        button:SetPoint("TOPLEFT", frame, "TOPLEFT", left, ui.compactBodyTop)
+        button.statsProWelcomeLeft = left
         PushLocalizedLabel(function() button:SetText(L(label)) end)
         button.statsProBlocksInCombat = true
         ui.mutationControls[#ui.mutationControls + 1] = button
@@ -20403,6 +20653,7 @@ function addon.hudPresets.BuildWelcome()
     end
     ui.edit = action(true, "Apply & edit HUD", 192, 220)
     ui.apply = action(false, "Use this setup", 420, 202)
+    ui.setExpanded(false)
     ui.refreshLayout = function(_, warningVisible)
         if warningVisible then ui.note:Hide() else ui.note:Show() end
         addon.settingsDesign.FitRootFrame(frame)
@@ -20429,12 +20680,14 @@ function addon.hudPresets.BuildWelcome()
         addon:RunUpdateStatsSafe()
     end)
     frame:HookScript("OnHide", function()
+        frame.statsProFirstRun = nil
         addon.profileUI.RemoveSpecialFrame("StatsProQuickSetupWelcome")
         addon.hudPresets.UnregisterView(ui)
         addon.hudPresets.EndTryOn()
         for _, control in ipairs(ui.mutationControls) do
             addon.settingsDesign.UnregisterMutationControl(control)
         end
+        if not frame.statsProCombatSuspend and ui.details:IsShown() then ui.setExpanded(false) end
         if frame.statsProSettingsHandoff then return end
         if not frame.statsProCombatSuspend then
             addon.hudPresets.MarkWelcomeSeen()
@@ -20467,33 +20720,36 @@ function addon.hudPresets.MaybeShowWelcome()
         return false
     end
     local frame = addon.hudPresets.BuildWelcome()
+    frame.statsProFirstRun = true
     frame:Show()
     return true
 end
 
 function addon.hudPresets.OpenSetup()
     local hud, settings = addon.hudPresets, addon.settingsUI.frame
-    if hud.welcome and hud.welcome:IsShown() then return end
+    if hud.welcome and hud.welcome:IsShown() then return true end
     -- Hiding Settings here would discard an unfinished gesture, inline edit,
     -- or draft. The user must close it deliberately before changing views.
     if addon.hudLayout.canvasActive or (settings and settings:IsShown())
         or (addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown()) then
         PrintMsg(L("Close Settings before opening Quick Setup."))
-        return
+        return false
     end
     if not isLoaded or hud.combatState == true then
         PrintMsg(addon.profileUI.OperationErrorText(isLoaded and "combat" or "pending"))
-        return
+        return false
     end
     local root, reason = addon.profileOps.Gate(nil, false)
-    if not root then PrintMsg(addon.profileUI.OperationErrorText(reason)); return end
+    if not root then PrintMsg(addon.profileUI.OperationErrorText(reason)); return false end
     if hud.session or addon.appearancePresets.session or addon.wipeRuntime.pending
         or addon.resetRuntime.pending or addon.legacyImport.pending then
         PrintMsg(L("Apply or cancel the preview first."))
-        return
+        return false
     end
     addon.sharedFonts.HideNotice()
-    hud.BuildWelcome():Show()
+    local frame = hud.BuildWelcome()
+    frame:Show()
+    return frame:IsShown() == true
 end
 
 -- /ss reset uses the same confirmed, transactional active-profile operation as the
@@ -20928,7 +21184,9 @@ function addon.wipeRuntime.Request()
 end
 
 function addon.archonTargets.GetTargetSnapshotDropdownValue()
-    return addon.archonTargets.ResolveAvailableSnapshotKey(GetDB("targetSnapshot"))
+    local context = addon.settingsUI.context
+    local route = context and context.frame:IsVisible() and context.layoutDraft
+    return addon.archonTargets.ResolveAvailableSnapshotKey(route and route:Get("targetSnapshot") or GetDB("targetSnapshot"))
 end
 
 function addon.archonTargets.GetMissingSnapshotCaption(value)
@@ -20948,8 +21206,13 @@ function addon.archonTargets.SelectTargetSnapshotDropdownValue(value, opt, dropd
         CloseDropDownMenus()
         return false
     end
-    db.targetSnapshot = value
-    CacheSettings()
+    local context = addon.settingsUI.context
+    if context and context.frame:IsVisible() then
+        if not context.layoutDraft:Set("targetSnapshot", value) then CloseDropDownMenus(); return false end
+    else
+        db.targetSnapshot = value
+        CacheSettings()
+    end
     UIDropDownMenu_SetText(dropdown,
         addon.settingsUI.FormatSimpleDropdownOptionText(opt))
     CloseDropDownMenus()
@@ -21241,13 +21504,17 @@ function addon.profileUI.BuildOperationUI(manager)
     ui.sharingShown, ui.advancedShown = false, false
     sharingButton:SetScript("OnClick", function()
         ui.sharingShown = not ui.sharingShown
+        if ui.sharingShown then ui.SetAdvancedShown(false) end
         ui.LayoutActionButtons(ui.currentModel)
+        ui.RefreshOperationStatus(ui.currentModel)
     end)
     function ui.SetAdvancedShown(shown)
         ui.advancedShown = shown == true
+        if ui.advancedShown then ui.sharingShown = false end
         advancedButton:SetText(L(ui.advancedShown and "Hide advanced" or "Advanced..."))
         if type(ui.LayoutActionButtons) == "function" then
             ui.LayoutActionButtons(ui.currentModel)
+            if ui.RefreshOperationStatus then ui.RefreshOperationStatus(ui.currentModel) end
         end
     end
     function ui.ResetOperationPane()
@@ -21437,7 +21704,7 @@ function addon.profileUI.BuildOperationUI(manager)
             or (hasSavedAccountWide and "Use account-wide settings..."
                 or "Use these settings everywhere...")))
         sharingButton:SetText(L(ui.sharingShown and "Hide copy and share" or "Copy or share"))
-        local ordered = { accountWideButton, setupsButton, transferButton }
+        local ordered = { setupsButton, transferButton, accountWideButton }
         if not accountWide then
             ordered[#ordered + 1] = sharingButton
             if ui.sharingShown then
@@ -21514,7 +21781,8 @@ function addon.profileUI.BuildOperationUI(manager)
             message = L(addon.forever.enabled and "Every existing and future character uses these settings."
                                 or "Every existing and future specialization uses these settings.")
         else
-            message = L("Copy makes a separate snapshot. Sharing keeps future changes linked.")
+            message = L(ui.sharingShown and "Copy makes a separate snapshot. Sharing keeps future changes linked."
+                or "Save this HUD or load one from My setups.")
         end
         operationStatus:SetText(message)
         addon.settingsDesign.SetRegionColor(operationStatus, colorRole)
@@ -23532,10 +23800,15 @@ function addon.settingsUI.CreatePresetDisclosure(parent, name, titleKey)
     local ui = { buttons = {}, mutationControls = {}, ownerTab = parent,
         expanded = false, compactBodyTop = -60 }
     local geometry = addon.settingsDesign.tokens.geometry
-    local actions = CreateFrame("Frame", nil, addon.settingsUI.frame)
-    actions:SetPoint("BOTTOMLEFT", geometry.scrollLeft, geometry.scrollBottom)
-    actions:SetSize(geometry.contentWidth, geometry.layoutActionHeight)
-    actions:Hide()
+    ui.sharedActions = titleKey ~= "Quick Setup"
+    local context = addon.settingsUI.context
+    local actions = ui.sharedActions and context and context.layoutActions
+    if not actions then
+        actions = CreateFrame("Frame", nil, addon.settingsUI.frame)
+        actions:SetPoint("BOTTOMLEFT", geometry.scrollLeft, geometry.scrollBottom)
+        actions:SetSize(geometry.contentWidth, geometry.layoutActionHeight)
+        actions:Hide()
+    end
     ui.actions = actions
     parent.statsProPresetActions = actions
     local caption = actions:CreateFontString(nil, "OVERLAY")
@@ -23545,6 +23818,7 @@ function addon.settingsUI.CreatePresetDisclosure(parent, name, titleKey)
     caption:SetWordWrap(false)
     caption:SetJustifyH("LEFT")
     ui.actionCaption = caption
+    if ui.sharedActions then caption:Hide() end
     local header = CreateFrame("Button", name, parent)
     header:SetPoint("TOPLEFT", 12, -8)
     header:SetSize(426, 44)
@@ -23574,15 +23848,16 @@ function addon.settingsUI.CreatePresetDisclosure(parent, name, titleKey)
     local upright = header:CreateTexture(nil, "OVERLAY")
     upright:SetPoint("CENTER", expand)
     upright:SetSize(2, 12)
-    ui.disclosure, ui.status = header, status
+    ui.disclosure, ui.status, ui.title = header, status, title
     ui.expand, ui.upright = expand, upright
     ui.choiceBody = CreateFrame("Frame", nil, parent)
     ui.choiceBody:SetWidth(450)
     ui.choiceBody:Hide()
     header:SetScript("OnClick", function()
-        if ui.hasSession then return end
+        if ui.hasSession and not ui.refreshGallery then return end
         ui.expanded = not ui.expanded
-        if ui.refreshLayout then ui.refreshLayout(false, false) end
+        if ui.refreshGallery then addon.appearancePresets.RefreshUI()
+        elseif ui.refreshLayout then ui.refreshLayout(false, false) end
     end)
     return ui
 end
@@ -23614,18 +23889,16 @@ function addon.settingsUI.UpdateFooter()
     local context = addon.settingsUI.context
     if not context then return end
     local index = context.frame.activeTabIndex
-    local height = 0
-    for i, tab in ipairs(context.tabContents) do
-        local actions = i == 2 and context.layoutActions or tab.statsProPresetActions
-        if actions then
-            if i == index and (i == 2 or actions.pending) then
-                actions:Show()
-                height = actions:GetHeight()
-            else
-                actions:Hide()
-            end
-        end
+    local quick = context.statsTab.statsProPresetActions
+    local setup = index == 1 and quick and quick.pending
+    local actions = context.layoutActions
+    local draft = context.layoutDraft
+    local shared = not setup and (index == 2 or (draft and draft:HasActions()))
+    if quick then
+        if setup then quick:Show() else quick:Hide() end
     end
+    if shared then actions:Show() else actions:Hide() end
+    local height = setup and quick:GetHeight() or shared and actions:GetHeight() or 0
     if height == (context.footerHeight or 0) then return end
     context.footerHeight = height
     local geometry, scroll = addon.settingsDesign.tokens.geometry, context.scrollFrame
@@ -23638,17 +23911,18 @@ function addon.settingsUI.LayoutPresetDisclosure(ui, lowerBody, hasSession, warn
     addon.settingsUI.ReflowTab(function()
         ui.hasSession = hasSession
         local expanded = ui.expanded or hasSession
-        if hasSession then
+        local locked = hasSession and not ui.refreshGallery
+        if locked then
             ui.expand:Hide()
             ui.upright:Hide()
         else
             addon.settingsDesign.SetTextureSurfaceColor(ui.expand, "accent")
             addon.settingsDesign.SetTextureSurfaceColor(ui.upright, "accent")
             ui.expand:Show()
-            if expanded then ui.upright:Hide() else ui.upright:Show() end
+            if ui.expanded then ui.upright:Hide() else ui.upright:Show() end
         end
-        addon.settingsDesign.SetListRowSelected(ui.disclosure, expanded)
-        addon.settingsDesign.SetControlBlocked(ui.disclosure, "dependency", hasSession,
+        addon.settingsDesign.SetListRowSelected(ui.disclosure, ui.expanded or locked)
+        addon.settingsDesign.SetControlBlocked(ui.disclosure, "dependency", locked,
             "message", "Apply or cancel the preview first.")
         local y = ui.compactBodyTop
         -- Keep the choice under the pointer when the first preview starts.
@@ -23657,10 +23931,12 @@ function addon.settingsUI.LayoutPresetDisclosure(ui, lowerBody, hasSession, warn
         actions.pending = hasSession
         actions:SetHeight(addon.settingsDesign.tokens.geometry.layoutActionHeight
             + (warningVisible and 48 or 0))
-        ui.apply:ClearAllPoints()
-        ui.apply:SetPoint("BOTTOMRIGHT", actions, "BOTTOMRIGHT", -12, 2)
-        ui.cancel:ClearAllPoints()
-        ui.cancel:SetPoint("BOTTOMRIGHT", actions, "BOTTOMRIGHT", -140, 2)
+        if not ui.sharedActions then
+            ui.apply:ClearAllPoints()
+            ui.apply:SetPoint("BOTTOMRIGHT", actions, "BOTTOMRIGHT", -12, 2)
+            ui.cancel:ClearAllPoints()
+            ui.cancel:SetPoint("BOTTOMRIGHT", actions, "BOTTOMRIGHT", -140, 2)
+        end
         ui.warning:ClearAllPoints()
         ui.warning:SetPoint("TOPLEFT", actions, "TOPLEFT", 12, -6)
         addon.settingsUI.UpdateFooter()
@@ -23830,6 +24106,39 @@ function addon.windowLayers.Focus(self)
     if self.settingsUI.frame then _G.AntraktWindowLayers.Focus(self.settingsUI.frame) end
 end
 
+do
+    local profileHints = {
+        enUS = "Save this HUD or load one from My setups.",
+        deDE = "Unter „Meine Sets“ kannst du dein HUD speichern oder laden.",
+        esES = "Guarda este HUD o carga otro en Mis ajustes.",
+        frFR = "Enregistrez ou chargez votre HUD dans Mes configurations.",
+        itIT = "Salva o carica l’HUD in «Le mie configurazioni».",
+        ptBR = "Salve ou carregue a interface em Minhas configurações.",
+        ruRU = "В «Моих наборах» можно сохранить HUD или загрузить другой.",
+        koKR = "내 설정 모음에서 HUD를 저장하거나 불러오세요.",
+        zhCN = "在“我的方案”中保存或载入面板。",
+        zhTW = "在「我的配置」中儲存或載入面板。",
+    }
+    profileHints.esMX = profileHints.esES
+    for locale, message in pairs(profileHints) do LABELS_BY_LOCALE[locale][profileHints.enUS] = message end
+    local tabs = {
+        enUS = { "My HUD", "All stats", "Role presets" },
+        deDE = { "Mein HUD", "Alle Werte", "Rollenprofile" },
+        esES = { "Mi HUD", "Atributos", "Por función" },
+        frFR = { "Mon HUD", "Caractéristiques", "Par rôle" },
+        itIT = { "Il mio HUD", "Statistiche", "Per ruolo" },
+        ptBR = { "Meu HUD", "Atributos", "Por função" },
+        ruRU = { "Мой HUD", "Все статы", "Наборы по роли" },
+        koKR = { "내 HUD", "모든 능력치", "역할별 설정" },
+        zhCN = { "我的面板", "全部属性", "职责预设" },
+        zhTW = { "我的面板", "全部屬性", "角色預設" },
+    }
+    tabs.esMX = tabs.esES
+    for locale, entries in pairs(tabs) do
+        for i, key in ipairs(tabs.enUS) do LABELS_BY_LOCALE[locale][key] = entries[i] end
+    end
+end
+
 function addon.settingsUI.BuildShell(self)
     self.settingsDesign.ResolvePalette()
     --[[ ===== Frame ===== ]]
@@ -23859,7 +24168,9 @@ function addon.settingsUI.BuildShell(self)
         self.contextHUD.Refresh()
         self.settingsUI.ApplyFrameSize(self)
         self.panelEditRuntime.SetRequested(true)
-        if configFrame.GetLeft and configFrame.activeTabIndex ~= 2 then self:RunUpdateStatsSafe() end
+        if configFrame.activeTabIndex == 2 and self.hudLayout.RefreshPreview then
+            self.hudLayout.RefreshPreview()
+        elseif configFrame.GetLeft then self:RunUpdateStatsSafe() end
         if not self.profileUI.manager or not self.profileUI.manager:IsShown() then
             self.profileUI.PushSpecialFrame("StatsProConfigFrame")
         end
@@ -23875,9 +24186,11 @@ function addon.settingsUI.BuildShell(self)
         self.hudLayout.HideCompanion()
         self.profileUI.CancelSpecialFrameRestore("StatsProConfigFrame")
         self.profileUI.RemoveSpecialFrame("StatsProConfigFrame")
+        if not self.hudLayout.canvasActive then self.panelEditRuntime.FinishDrags(false) end
         self.panelEditRuntime.SetRequested(false)
         self.profileRuntime.CancelOwnedMutationPopups()
-        self.presetRuntime.ForceCancelAllPreviews()
+        -- The canvas shares the draft and footer while the window is hidden.
+        if not self.hudLayout.canvasActive then self.presetRuntime.ForceCancelAllPreviews() end
         pcall(_G.StaticPopup_Hide, self.developerLinks.popupKey)
         self.profileRuntime.CloseOwnedDropdownMenus()
         if self.settingsUI.CloseColorPicker then self.settingsUI.CloseColorPicker() end
@@ -23932,7 +24245,7 @@ function addon.settingsUI.BuildShell(self)
     self.settingsDesign.RegisterMutationControl(direct)
     for _, panel in ipairs({ mainPanel, defensivePanel }) do
         self.settingsDesign.AttachTooltip(panel.editHandle, function()
-            return L("Drag to move the panel. Its position is saved immediately."),
+            return L("Drag the panel. Choose Apply to save its position."),
                 L("Hold Shift to move freely without snapping.")
         end)
     end
@@ -24057,7 +24370,7 @@ function addon.settingsUI.BuildShell(self)
 
     local function SwitchToTab(idx, animate)
         if not tabContents[idx] then return end
-        if idx ~= 3 and addon.appearancePresets.session and not addon.appearancePresets.CancelPreview(true) then return end
+        if idx ~= 3 and not addon.appearancePresets.EndTryOn() then return end
         if idx ~= 1 and addon.hudPresets.session and not addon.hudPresets.CancelPreview(true) then return end
         self.settingsUI.SaveActiveScroll()
         local navigation = self.settingsUI.context
@@ -24078,6 +24391,7 @@ function addon.settingsUI.BuildShell(self)
                 self.settingsDesign.SetTabSelected(tabButtons[i], false)
             end
         end
+        if idx == 1 and navigation and navigation.refreshStats then navigation.refreshStats() end
         if navigation then navigation.restoringScroll = wasRestoring end
         if idx == 2 and addon.hudLayout.RefreshPreview then
             addon.hudLayout.RefreshPreview()
@@ -24092,14 +24406,20 @@ function addon.settingsUI.BuildShell(self)
 
     do
         local names = { "Stats", "Layout", "Appearance" }
-        for i, name in ipairs(names) do
+        local labels = { "All stats", "My HUD", "Appearance" }
+        local previous
+        -- Stable IDs keep links, saved scroll offsets and the canvas handoff independent of visual order.
+        for _, i in ipairs({ 2, 3, 1 }) do
+            local name = names[i]
             local btn = self.settingsDesign.CreateTab(tabStrip, name)
             btn:SetSize(shellGeometry.tabWidth, TAB_HEIGHT)
-            if i == 1 then
-                btn:SetPoint("LEFT", tabStrip, "LEFT", 0, 0)
+            if previous then
+                btn:SetPoint("LEFT", previous, "RIGHT", shellGeometry.tabGap, 0)
             else
-                btn:SetPoint("LEFT", tabButtons[i - 1], "RIGHT", shellGeometry.tabGap, 0)
+                btn:SetPoint("LEFT", tabStrip, "LEFT", 0, 0)
             end
+            previous = btn
+            PushLocalizedLabel(function() btn.statsProText:SetText(L(labels[i])) end)
             btn:SetScript("OnClick", function() SwitchToTab(i, true) end)
             if i == 2 then
                 local pending = btn:CreateTexture(nil, "OVERLAY")
@@ -24192,8 +24512,11 @@ function addon.hudLayout.StyleMeasurement(preview, source, customStyle)
         or preview.appliedSize ~= source.appliedSize or preview.appliedFontFlags ~= source.appliedFontFlags) then
         local applied = true
         for _, region in ipairs(preview:FontRegions()) do
-            if not addon.fontRuntime.setRegionFont(region, source.appliedFont,
-                source.appliedSize, source.appliedFontFlags) then applied = false end
+            -- Share the HUD's font object on clients that cannot set a cold
+            -- FontString directly. This also keeps draft measurements in sync.
+            if not addon.fontRuntime.attachOwnedFontObject(region, source.fontObject)
+                and not addon.fontRuntime.setRegionFont(region, source.appliedFont,
+                    source.appliedSize, source.appliedFontFlags) then applied = false end
         end
         if applied then
             preview.appliedFont, preview.appliedSize, preview.appliedFontFlags =
@@ -24360,7 +24683,7 @@ do
         model.useDock = true
     end
 
-    local function show(blocks, routing, layouts)
+    local function show(blocks, routing, layouts, readOnly)
         local host = addon.settingsUI.frame
         if not host or (not host:IsVisible() and not model.canvasActive) or host.statsProMoving
             or addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false
@@ -24369,7 +24692,7 @@ do
         end
         if routing.isVisible == false then
             hide()
-            if layouts and model.DrawScreenDraft then return model.DrawScreenDraft(nil, layouts, routing) end
+            if layouts and not readOnly and model.DrawScreenDraft then return model.DrawScreenDraft(nil, layouts, routing) end
             return model.HideCompanion()
         end
         local width, right
@@ -24378,11 +24701,11 @@ do
         local function project()
             local buckets = { RouteRenderBlocks(blocks, routing.displayMode, routing, routing.labelStyle,
                 layouts and layouts[1] or cached.hudLayout, layouts and layouts[2] or cached.sideHUDLayout, layouts ~= nil) }
-            if layouts and model.DrawScreenDraft then
+            if layouts and not readOnly and model.DrawScreenDraft then
                 model.DrawScreenDraft(buckets, layouts, routing)
             elseif model.HideScreenDraft then model.HideScreenDraft() end
             if width then preview(buckets, routing, layouts, host, width, right) else hide() end
-            if layouts and model.BindDockRows then
+            if layouts and not readOnly and model.BindDockRows then
                 model.BindDockRows(buckets, model.useDock and panels or nil, routing)
             end
         end
@@ -24390,11 +24713,11 @@ do
         project()
     end
 
-    function model.PreviewDraft(blocks, routing, layouts)
+    function model.PreviewDraft(blocks, routing, layouts, readOnly)
         -- Never recreate half-built named frames or interrupt a draft edit
         -- if a client rejects a measurement. A failed redraw can retry.
         if dock and not panels then return end
-        if not pcall(show, blocks, routing, layouts) then
+        if not pcall(show, blocks, routing, layouts, readOnly) then
             model.previewErrors = (model.previewErrors or 0) + 1
             model.useDock = false
             model.HideCompanion()
@@ -24406,6 +24729,8 @@ addon.hudLayout.routingKeys = {
     "displayMode", "splitSectionHeaders", "splitCharacter", "splitItemLevel", "splitOffensive",
     "splitTertiary", "splitDefensive", "splitDurability", "splitRepairCost",
     "scale", "labelStyle", "isVisible", "isLocked", "matchValueColorToStat",
+    "reduceMotion", "showStatChanges", "focusKey", "updateInterval",
+    "hideZeroDefensive", "hideZeroOffensive", "hideZeroTertiary", "useAutoColorDurability", "useWorstDurability",
     "showOffensive", "showTertiary", "showDefensive",
 }
 do
@@ -24413,6 +24738,7 @@ do
     for _, area in ipairs(addon.contextHUD.areas) do keys[#keys + 1] = area[1] end
     keys[#keys + 1] = "contextOpacity"
     if not addon.forever.enabled then
+        keys[#keys + 1] = "targetSnapshot"
         keys[#keys + 1] = "showRating"
         keys[#keys + 1] = "showPercentage"
     end
@@ -24440,16 +24766,16 @@ end
 
 do
     local canvas = {
-        enUS = { "Drag to move the panel. Its position is saved immediately.", "Edit HUD", "Select a stat to edit it. Drag a row to move it.", "Done", "Hold Shift to move freely without snapping.", "Apply & edit HUD", "Enter to confirm. Esc to cancel." },
-        deDE = { "Verschiebe das Fenster durch Ziehen. Die Position wird sofort gespeichert.", "HUD ändern", "Wert zum Bearbeiten auswählen. Zeile zum Verschieben ziehen.", "Fertig", "Umschalttaste halten, um das Einrasten zu deaktivieren.", "Anwenden & HUD ändern", "Enter bestätigt. Esc bricht ab." },
-        esES = { "Arrastra el panel para moverlo. La posición se guarda al instante.", "Editar HUD", "Elige un atributo para editarlo. Arrastra una fila para moverla.", "Listo", "Mantén Mayús para mover el panel sin ajuste automático.", "Aplicar y editar HUD", "Intro para aceptar. Esc para cancelar." },
-        frFR = { "Faites glisser le panneau pour le déplacer. Sa position est enregistrée immédiatement.", "Modifier le HUD", "Choisissez une statistique à modifier. Glissez une ligne pour la déplacer.", "Terminé", "Maintenez Maj pour déplacer le panneau sans alignement automatique.", "Appliquer et modifier", "Entrée pour valider. Échap pour annuler." },
-        itIT = { "Trascina il pannello per spostarlo. La posizione viene salvata subito.", "Modifica HUD", "Seleziona una statistica da modificare. Trascina una riga per spostarla.", "Fine", "Tieni premuto Maiusc per spostare il pannello liberamente.", "Applica e modifica HUD", "Invio per confermare. Esc per annullare." },
-        koKR = { "패널을 드래그하여 이동하세요. 위치가 즉시 저장됩니다.", "HUD 편집", "능력치를 선택해 편집하고 행을 끌어 이동하세요.", "완료", "Shift 키를 누른 채로 자유롭게 이동할 수 있습니다.", "적용 후 HUD 편집", "Enter로 확인, Esc로 취소" },
-        ptBR = { "Arraste o painel para movê-lo. A posição é salva na hora.", "Editar HUD", "Selecione um atributo para editar. Arraste a linha para movê-la.", "Pronto", "Segure Shift para mover o painel sem encaixe.", "Aplicar e editar HUD", "Enter confirma. Esc cancela." },
-        ruRU = { "Перетащи панель. Её положение сохранится сразу.", "Править HUD", "Нажми на стат для правки. Перетащи строку, чтобы переместить её.", "Готово", "Зажми Shift, чтобы двигать без привязки.", "Применить и править HUD", "Enter — сохранить имя. Esc — отменить." },
-        zhCN = { "拖动面板即可移动，位置会立即保存。", "编辑 HUD", "选择属性进行编辑，拖动整行可更改位置。", "完成", "按住 Shift 可自由移动，不自动吸附。", "应用并编辑 HUD", "按回车键确认，按 Esc 键取消。" },
-        zhTW = { "拖曳面板即可移動，位置會立即儲存。", "編輯 HUD", "選擇屬性進行編輯，拖曳整列即可移動。", "完成", "按住 Shift 可自由移動，不自動吸附。", "套用並編輯 HUD", "按 Enter 確認，按 Esc 取消。" },
+        enUS = { "Drag the panel. Choose Apply to save its position.", "Edit HUD", "Select a stat to edit it. Drag a row to move it.", "Done", "Hold Shift to move freely without snapping.", "Apply & edit HUD", "Enter to confirm. Esc to cancel." },
+        deDE = { "Verschiebe das Fenster und bestätige mit Anwenden.", "HUD ändern", "Wert zum Bearbeiten auswählen. Zeile zum Verschieben ziehen.", "Fertig", "Umschalttaste halten, um das Einrasten zu deaktivieren.", "Anwenden & HUD ändern", "Enter bestätigt. Esc bricht ab." },
+        esES = { "Arrastra el panel y pulsa Aplicar para guardar.", "Editar HUD", "Elige un atributo para editarlo. Arrastra una fila para moverla.", "Listo", "Mantén Mayús para mover el panel sin ajuste automático.", "Aplicar y editar HUD", "Intro para aceptar. Esc para cancelar." },
+        frFR = { "Déplacez le panneau, puis cliquez sur Appliquer.", "Modifier le HUD", "Choisissez une statistique à modifier. Glissez une ligne pour la déplacer.", "Terminé", "Maintenez Maj pour déplacer le panneau sans alignement automatique.", "Appliquer et modifier", "Entrée pour valider. Échap pour annuler." },
+        itIT = { "Trascina il pannello e premi Applica.", "Modifica HUD", "Seleziona una statistica da modificare. Trascina una riga per spostarla.", "Fine", "Tieni premuto Maiusc per spostare il pannello liberamente.", "Applica e modifica HUD", "Invio per confermare. Esc per annullare." },
+        koKR = { "패널을 드래그한 후 적용을 눌러 저장하세요.", "HUD 편집", "능력치를 선택해 편집하고 행을 끌어 이동하세요.", "완료", "Shift 키를 누른 채로 자유롭게 이동할 수 있습니다.", "적용 후 HUD 편집", "Enter로 확인, Esc로 취소" },
+        ptBR = { "Arraste o painel e clique em Aplicar.", "Editar HUD", "Selecione um atributo para editar. Arraste a linha para movê-la.", "Pronto", "Segure Shift para mover o painel sem encaixe.", "Aplicar e editar HUD", "Enter confirma. Esc cancela." },
+        ruRU = { "Перетащи панель и нажми «Применить».", "Править HUD", "Нажми на стат для правки. Перетащи строку, чтобы переместить её.", "Готово", "Зажми Shift, чтобы двигать без привязки.", "Применить и править HUD", "Enter — сохранить имя. Esc — отменить." },
+        zhCN = { "拖动面板，点击应用保存位置。", "编辑 HUD", "选择属性进行编辑，拖动整行可更改位置。", "完成", "按住 Shift 可自由移动，不自动吸附。", "应用并编辑 HUD", "按回车键确认，按 Esc 键取消。" },
+        zhTW = { "拖曳面板，按套用儲存位置。", "編輯 HUD", "選擇屬性進行編輯，拖曳整列即可移動。", "完成", "按住 Shift 可自由移動，不自動吸附。", "套用並編輯 HUD", "按 Enter 確認，按 Esc 取消。" },
     }
     for locale, entries in pairs(canvas) do
         for index, key in ipairs(canvas.enUS) do LABELS_BY_LOCALE[locale][key] = entries[index] end
@@ -24493,10 +24819,18 @@ addon.InstallLayoutEditor({
     PushLocalizedLabel = PushLocalizedLabel, PushRefresher = PushRefresher,
     BuildRenderBlocks = BuildRenderBlocks, NewRenderBucket = NewRenderBucket, RenderBucket = RenderBucket,
     WithDraft = addon.hudLayout.WithDraft, NormalizeNumberSetting = NormalizeNumberSetting,
+    RestoreDraftText = function()
+        CacheSettings()
+        MaybeAutoSwitchFont()
+        addon.settingsUI.fontPicker.RefreshCaption(addon)
+        RefreshConfigLocalization()
+        ReflowAllPanels()
+        addon:RunUpdateStatsSafe()
+    end,
     ApplyDraftSettings = function()
         local refreshGear = cached.showDurability ~= GetBoolDB("showDurability")
             or cached.showRepairCost ~= GetBoolDB("showRepairCost")
-        if refreshGear then addon.durabilityRuntime.MarkDirty() end
+        if refreshGear or cached.useWorstDurability ~= GetBoolDB("useWorstDurability") then addon.durabilityRuntime.MarkDirty() end
         if cached.showItemLevel ~= GetBoolDB("showItemLevel") then addon.itemLevelRuntime.MarkDirty() end
         CacheSettings()
         SetAllPanelsScale(cached.scale)
@@ -25240,7 +25574,9 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     setup:SetPoint("TOPLEFT", 12, -8)
     setup:SetWidth(context.scrollChildWidth - 24)
     setup:SetHeight(65)
-    local route = { active = function() return tab:IsVisible() end, checks = {} }
+    local route = { active = function()
+        return not addon.hudPresets.session and (tab:IsVisible() or context.statsTab:IsVisible())
+    end, checks = {} }
     function route.Get(_, key) return GetDB(key) end
     context.layoutDraft = route
     local displayModes = {}
@@ -25316,7 +25652,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     -- normal HUD rows.
     CursorSection(cd, "Value Display")
     if not addon.forever.enabled then
-    self.settingsUI.CreateSimpleDropdownRow(
+    local _, _, refreshTarget = self.settingsUI.CreateSimpleDropdownRow(
         layoutTab,
         layoutDropdownRows,
         "StatsProTargetSnapshotDropdown",
@@ -25326,6 +25662,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         self.archonTargets.GetTargetSnapshotDropdownValue,
         self.archonTargets.SelectTargetSnapshotDropdownValue,
         self.archonTargets.GetMissingSnapshotCaption)
+    route.refreshTarget = refreshTarget
     end
     if not addon.forever.enabled then
     do
@@ -25384,10 +25721,10 @@ function addon.settingsUI.BuildLayoutTab(self, context)
 
     CursorSection(cd, "Account")
     CreateCheckbox(layoutTab, "StatsProReduceMotionCheck",
-        "Reduce motion", "reduceMotion", cd.padX, cd.y, nil, 320)
+        "Reduce motion", "reduceMotion", cd.padX, cd.y, nil, 320, route)
     CursorAdvance(cd, 22)
     CreateCheckbox(layoutTab, "StatsProChangesCheck",
-        "Show stat changes", "showStatChanges", cd.padX, cd.y, nil, 245)
+        "Show stat changes", "showStatChanges", cd.padX, cd.y, nil, 245, route)
     addon.smartCompare.AddButton(layoutTab, cd)
     CursorAdvance(cd, 32)
     local focusDropdown, _, refreshFocus
@@ -25395,14 +25732,8 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         "StatsProFocusKey", "Focus key", {
             { label = "Hover only", value = "" }, { label = "Alt", value = "ALT" },
             { label = "Ctrl", value = "CTRL" }, { label = "Shift", value = "SHIFT" },
-        }, cd, function() return cached.focusKey end, function(key)
-            local root = addon.dbRuntime.GetWritableRoot(true)
-            if root and addon.profileRuntime.ReadCombatState() == false then
-                root.account.focusKey = key ~= "" and key or nil
-                cached.focusKey = key
-                addon.focus.Stop()
-                refreshFocus()
-            end
+        }, cd, function() return route:Get("focusKey") or "" end, function(key)
+            if route:Set("focusKey", key) then refreshFocus() end
             CloseDropDownMenus()
         end)
     addon.settingsDesign.AttachTooltip(focusDropdown.statsProTrigger, function()
@@ -25412,9 +25743,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     CreateConfigSlider(layoutTab, "StatsProRefreshSlider",
         "Refresh Rate (sec):", "updateInterval", cd,
         0.1, 1.0, 0.05, "0.1s", "1.0s", "%.2f",
-        function()
-            RunCoalesced("updateInterval", 0.05, CacheSettings)
-        end)
+        nil, route)
 
     local resizeLayoutTab, extraHeight = nil, 0
     local refreshAutomatic = addon.contextHUD.Build(layoutTab, cd, route, function(height)
@@ -25447,11 +25776,15 @@ function addon.settingsUI.BuildLayoutTab(self, context)
         local split = mode == "split"
         for key, cb in pairs(route.checks) do
             if not splitChecks[key] then
-                cb:SetChecked(route:Get(key) == true)
+                local checked = route:Get(key)
+                if addon.hudPresets.session then checked = GetBoolDB(key) end
+                cb:SetChecked(checked == true)
                 style.RefreshControl(cb)
             end
         end
         if route.syncScale then route.syncScale(route:Get("scale") or GetNumberDB("scale")) end
+        if route.syncInterval then route.syncInterval(route:Get("updateInterval") or GetNumberDB("updateInterval")) end
+        refreshFocus()
         local label = route:Get("labelStyle")
         UIDropDownMenu_SetText(route.labelDropdown, L(label == "hidden" and "Hidden" or label == "short" and "Short" or "Full"))
         local showCategories = split
@@ -25714,16 +26047,23 @@ function addon.settingsUI.fontPicker.Pick(self, font)
     if not applied then return false end
     local settings = self.dbRuntime.GetWritableSettings(false)
     if not settings then return false end
-    settings.font = font.path
-    self.fontRuntime.clearSavedAutoFont()
-    self.fontRuntime.repairSavedPaths()
+    local context = self.settingsUI.context
+    if context and context.frame:IsVisible() then
+        if not context.layoutDraft:EditText("font", font.path) then
+            picker.CancelPreview(self, true)
+            return false
+        end
+    else
+        settings.font = font.path
+        self.fontRuntime.clearSavedAutoFont()
+        self.fontRuntime.repairSavedPaths()
+    end
     ReflowAllPanels()
     picker.previewedPath = nil
     picker.CancelPreview(self, true)
     picker.hoverGeneration = picker.hoverGeneration + 1
     picker.RefreshCaption(self)
     CloseDropDownMenus()
-    local context = self.settingsUI.context
     if context and type(context.refreshLanguageWarning) == "function" then
         context.refreshLanguageWarning()
     end
@@ -26163,11 +26503,11 @@ function addon.settingsUI.localization.Preview(self, value)
     cached.activeLabels = LABELS_BY_LOCALE[locale] or LABELS_BY_LOCALE.enUS
     cached.activeLabelsLocale = LABELS_BY_LOCALE[locale] and locale or "enUS"
 
-    -- Always evaluate the hovered locale against the committed baseline. Otherwise
-    -- ruRU -> fallback -> deDE would compare against the fallback and fail to restore.
+    -- A temporary fallback for one script must not become the preference
+    -- used for the next language, including when a new font is still pending.
     local requirement = LOCALE_GLYPH_REQ[locale] or GLYPH_LATIN
     local current = self.fontRuntime.currentPath()
-    local fallback = FindCompatibleFont(GetSavedAutoFontDB() or current, requirement, locale)
+    local fallback = FindCompatibleFont(self.fontRuntime.preferredPath(), requirement, locale)
     if fallback and not SameFontPath(fallback, current) then
         local applied = ApplyTextStyleToAllPanels(fallback, GetNumberDB("fontSize"))
         if applied then state.previewSwappedFont = true end
@@ -26254,6 +26594,23 @@ do
 end
 
 do
+    local styleControls = {
+        enUS = { "All styles", "Recommended", "Text opacity & background", "Text & language" },
+        deDE = { "Alle Stile", "Empfohlen", "Textdeckkraft und Hintergrund", "Text und Sprache" },
+        esES = { "Todos los estilos", "Recomendados", "Opacidad del texto y fondo", "Texto e idioma" },
+        frFR = { "Tous les styles", "Sélection", "Opacité du texte et fond", "Texte et langue" },
+        itIT = { "Tutti gli stili", "Consigliati", "Opacità del testo e sfondo", "Testo e lingua" },
+        koKR = { "모든 스타일", "추천 스타일", "글자 불투명도 및 배경", "텍스트 및 언어" },
+        ptBR = { "Todos os estilos", "Recomendados", "Opacidade do texto e fundo", "Texto e idioma" },
+        ruRU = { "Все стили", "Подборка", "Прозрачность текста и фон", "Текст и язык" },
+        zhCN = { "全部样式", "推荐样式", "文字不透明度与背景", "文字和语言" },
+        zhTW = { "所有樣式", "推薦樣式", "文字不透明度與背景", "文字與語言" },
+    }
+    styleControls.esMX = styleControls.esES
+    for locale, values in pairs(styleControls) do
+        for i, key in ipairs(styleControls.enUS) do LABELS_BY_LOCALE[locale][key] = values[i] end
+    end
+
     local hint = {
         enUS = { "Hover to try a style on your HUD. Click to pin it.", "Click another style to compare. Apply to save." },
         deDE = { "Mit der Maus ansehen, mit einem Klick festhalten.", "Zum Vergleichen anderen Stil anklicken. Zum Speichern anwenden." },
@@ -26294,11 +26651,12 @@ do
         if not gallery then return true end
         if gallery.welcome then
             if not hud.welcome or not hud.welcome:IsShown() then return true end
-        elseif not context or not host or host.statsProMoving or not gallery.expanded
+        elseif not context or not host or host.statsProMoving
+            or not (gallery.expanded or button.statsProFeaturedStyle)
             or host.activeTabIndex ~= (service == hud and 1 or 3) then return true end
         local draft = context and context.layoutDraft
         return not button.statsProHovered or not button:IsVisible() or not button:IsEnabled()
-            or presets.session or addon.hudPresets.session or (draft and draft:IsDirty())
+            or presets.session or addon.hudPresets.session or (service == hud and draft and draft:IsDirty())
             or profile.transitioning or profile.forceReapply or profile.suppressIntermediateRefresh
             or addon.hudPresets.CombatIsBlocked() or addon.profileOps.inProgress
             or profile.BlocksUserWrites() or profile.noSpecRetryToken or addon.wipeRuntime.pending
@@ -26564,10 +26922,11 @@ do
 
     local function displayedSettings()
         local session = presets.session
-        if not session then return addon.dbRuntime.GetActiveSettings() end
-        if not addon.presetRuntime.SessionIsCurrent(presets, session) then return end
-        local settings = addon.profileRuntime.ShallowCopy(session.candidate)
-        settings.appearancePresetID = session.presetID
+        if session and not addon.presetRuntime.SessionIsCurrent(presets, session) then return end
+        local settings = addon.profileRuntime.ShallowCopy(session and session.candidate or addon.dbRuntime.GetActiveSettings())
+        if session then settings.appearancePresetID = session.presetID end
+        local context = addon.settingsUI.context
+        if context then context.layoutDraft:ProjectColors(settings) end
         return settings
     end
 
@@ -26622,7 +26981,7 @@ do
         end)
         local function try()
             if not preview:IsVisible() or addon.hudPresets.CombatIsBlocked()
-                or not addon.hudLayout.CanReplaceSettings() or not presets.EndTryOn() then return end
+                or not presets.EndTryOn() then return end
             local entry = presets.ReadDesign(input:GetText())
             if not entry then
                 PrintMsg(L("The profile string is invalid or damaged."))
@@ -26719,7 +27078,6 @@ do
                 if not card:IsVisible() or addon.hudPresets.CombatIsBlocked() or not presets.EndTryOn() then return end
                 refresh()
                 if not entry then save(slot, key, store); return end
-                if not addon.hudLayout.CanReplaceSettings() then return end
                 local ok, reason = addon.presetRuntime.StartPreview(presets, entry.id, nil, entry)
                 addon.presetRuntime.ReportStartResult(ok, reason)
             end)
@@ -26742,9 +27100,24 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         local presetUI = self.settingsUI.CreatePresetDisclosure(displayTab,
             "StatsProAppearancePresetsDisclosure", "Appearance Presets")
         local choiceBody = presetUI.choiceBody
-        cd = NewCursor(choiceBody, 12, 0)
+        local order = self.appearancePresets.order
+        local title = presetUI.disclosure.statsProText
+        title:SetWidth(206)
+        local browse = presetUI.disclosure:CreateFontString(nil, "OVERLAY")
+        self.settingsDesign.ApplyTextRole(browse, "metadata")
+        browse:SetPoint("TOPRIGHT", -36, -6)
+        browse:SetSize(140, 16)
+        browse:SetJustifyH("RIGHT")
+        browse:SetWordWrap(false)
+        presetUI.browse = browse
 
-        local hint = choiceBody:CreateFontString(nil, "OVERLAY")
+        -- These cards own one stable slot in both views. Expanding the gallery
+        -- adds rows below them, without recycling a hovered or pinned button.
+        local featured = CreateFrame("Frame", nil, displayTab)
+        featured:SetPoint("TOPLEFT", displayTab, "TOPLEFT", 0, presetUI.compactBodyTop)
+        featured:SetWidth(scrollChildWidth)
+        cd = NewCursor(featured, 12, 0)
+        local hint = featured:CreateFontString(nil, "OVERLAY")
         self.settingsDesign.ApplyTextRole(hint, "metadata")
         hint:SetPoint("TOPLEFT", cd.padX, cd.y)
         hint:SetSize(426, 17)
@@ -26764,23 +27137,32 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         choiceBody:HookScript("OnHide", stopTryOn)
         context.scrollFrame:HookScript("OnVerticalScroll", stopTryOn)
 
-        presetUI.refreshBookmarks = self.appearancePresets.BuildBookmarks(choiceBody, cd)
-        self.appearancePresets.BuildSharing(choiceBody, cd)
+        local more = CreateFrame("Frame", nil, choiceBody)
+        more:SetPoint("TOPLEFT")
+        more:SetWidth(scrollChildWidth)
         local headings = { studio = "Frames & accents", minimal = "Essentials" }
-        local order = self.appearancePresets.order
         for index, presetID in ipairs(order) do
+            if index == 5 then
+                featured:SetHeight(-cd.y)
+                cd.parent = more
+                CursorGap(cd, 6)
+                presetUI.refreshBookmarks = self.appearancePresets.BuildBookmarks(more, cd)
+                self.appearancePresets.BuildSharing(more, cd)
+                CursorGap(cd, 6)
+            end
             if headings[presetID] then
                 CursorGap(cd, 8)
                 CursorSection(cd, headings[presetID])
             end
             local column = (index - 1) % 2
             local button = self.appearancePresets.BuildCard(
-                choiceBody, presetID, cd.padX + column * 217, cd.y)
+                cd.parent, presetID, cd.padX + column * 217, cd.y)
+            button.statsProFeaturedStyle = cd.parent == featured
             presetUI.buttons[presetID] = button
             if column == 1 or index == #order then CursorAdvance(cd, button:GetHeight()) end
         end
 
-        local note = choiceBody:CreateFontString(nil, "OVERLAY")
+        local note = more:CreateFontString(nil, "OVERLAY")
         self.settingsDesign.ApplyTextRole(note, "metadata")
         note:SetPoint("TOPLEFT", cd.padX, cd.y)
         note:SetSize(426, 52)
@@ -26792,8 +27174,22 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         end)
         presetUI.note = note
         cd.y = cd.y - 58
-        choiceBody.contentHeight = math.abs(cd.y)
-        choiceBody:SetHeight(choiceBody.contentHeight)
+        more:SetHeight(-cd.y)
+        local function refreshBrowse()
+            browse:SetText(presetUI.expanded and L("Recommended") or L("All styles") .. " (" .. #order .. ")")
+        end
+        PushLocalizedLabel(refreshBrowse)
+        presetUI.refreshGallery = function(hasSession)
+            refreshBrowse()
+            browse:Show()
+            if presetUI.expanded then more:Show() else more:Hide() end
+            choiceBody.contentHeight = presetUI.expanded and more:GetHeight() or featured:GetHeight()
+            choiceBody:SetHeight(choiceBody.contentHeight)
+            -- The shared disclosure reserves the gallery area whenever its
+            -- footer opens. A compact, idle tab reserves the same area itself.
+            if presetUI.expanded or hasSession then return 0 end
+            return featured:GetHeight() + 8
+        end
 
         local warning = presetUI.actions:CreateFontString(nil, "OVERLAY")
         warning:SetPoint("TOPLEFT", cd.padX, cd.y)
@@ -26807,41 +27203,20 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         presetUI.warningY = cd.y
         cd.y = cd.y - 42
 
-        local cancel = self.settingsDesign.CreateShellButton(presetUI.actions, nil, "field")
-        cancel:SetPoint("TOPRIGHT", -140, cd.y)
-        cancel:SetSize(160, 28)
-        PushLocalizedLabel(function() cancel:SetText(L("Cancel preview")) end)
-        cancel:SetScript("OnClick", function() self.appearancePresets.CancelPreview() end)
-        presetUI.cancel = cancel
-
-        local apply = self.settingsDesign.CreateShellButton(presetUI.actions, nil, "primary")
-        apply:SetPoint("TOPRIGHT", -12, cd.y)
-        apply:SetSize(120, 28)
-        PushLocalizedLabel(function() apply:SetText(L("Apply")) end)
-        self.settingsDesign.RegisterMutationControl(apply)
-        apply:SetScript("OnClick", function()
-            local ok, reason = self.appearancePresets.ApplyPreview()
-            if not ok then PrintMsg(self.profileUI.OperationErrorText(reason)) end
-        end)
-        presetUI.apply = apply
-        cd.y = cd.y - 36
-
+        presetUI.cancel, presetUI.apply = context.actions.cancel, context.actions.apply
         self.appearancePresets.ui = presetUI
         self.appearancePresets.RefreshUI()
     end
 
-    -- Hidden preview actions must not reserve a permanent hole in the Appearance tab.
-    -- The lower body moves only when a live preview actually needs actions and, for a
-    -- shared profile, its warning. Keeping the body under one parent preserves every
-    -- Typography/Readability/Localization relative anchor during the reflow.
-    local appearanceBody = CreateFrame("Frame", nil, displayTab)
-    appearanceBody:SetPoint("TOPLEFT", displayTab, "TOPLEFT", 0, 0)
-    appearanceBody:SetPoint("TOPRIGHT", displayTab, "TOPRIGHT", 0, 0)
+    -- Keep all manual field anchors local when the gallery opens and closes.
+    local lowerBody = CreateFrame("Frame", nil, displayTab)
+    local appearanceBody = CreateFrame("Frame", nil, lowerBody)
+    appearanceBody:SetWidth(scrollChildWidth)
     cd = NewCursor(appearanceBody, 12, -4)
     local updateAppearanceHeight
 
-    -- Typography section: text rendering (font face + size).
-    CursorSection(cd, "Typography")
+    -- Keep all three everyday text controls within the ordinary viewport.
+    CursorSection(cd, "Text & language")
     do
         local rowY = cd.y
 
@@ -26898,7 +27273,6 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         end)
 
     CursorGap(cd, 4)
-    CursorSection(cd, "Localization")
     do
         local rowY = cd.y
 
@@ -26960,7 +27334,15 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
                     end
                     -- Commit supersedes any in-flight hover preview. MaybeAutoSwitchFont
                     -- is the authoritative font owner from this point on.
-                    db.forceLocale = opt.value
+                    if context.frame:IsVisible() then
+                        if not context.layoutDraft:EditText("forceLocale", opt.value) then
+                            CloseDropDownMenus()
+                            self.settingsUI.localization.CancelPreview(self)
+                            return false
+                        end
+                    else
+                        db.forceLocale = opt.value
+                    end
                     CacheSettings()
                     MaybeAutoSwitchFont()
                     -- WHY conditional restore AFTER MAS: hover preview may have swapped
@@ -27100,20 +27482,53 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         self.readabilityConfig.getTextOutlineStyle,
         self.readabilityConfig.selectTextOutlineStyle)
 
-    CreateConfigSlider(readability, "StatsProTextAlphaSlider", "Text Opacity:", "textAlpha", readabilityCursor,
+    local opacity, caption = self.settingsDesign.CreatePresetCard(readability, "StatsProAppearanceOpacity", "body")
+    opacity:SetPoint("TOPLEFT", readabilityCursor.padX, readabilityCursor.y - 6)
+    opacity:SetSize(426, 30)
+    caption:SetPoint("LEFT", 12, 0)
+    caption:SetSize(376, 20)
+    PushLocalizedLabel(function() caption:SetText(L("Text opacity & background")) end)
+    local bar = opacity:CreateTexture(nil, "OVERLAY")
+    bar:SetPoint("RIGHT", -14, 0)
+    bar:SetSize(12, 2)
+    self.settingsDesign.SetTextureSurfaceColor(bar, "accent")
+    local upright = opacity:CreateTexture(nil, "OVERLAY")
+    upright:SetPoint("CENTER", bar)
+    upright:SetSize(2, 12)
+    self.settingsDesign.SetTextureSurfaceColor(upright, "accent")
+    CursorAdvance(readabilityCursor, 36)
+    local closedHeight = CursorUsed(readabilityCursor)
+    local sliders = CreateFrame("Frame", nil, readability)
+    sliders:SetWidth(scrollChildWidth)
+    sliders:SetPoint("TOPLEFT", 0, readabilityCursor.y - 6)
+    local sliderCursor = NewCursor(sliders, 12, 0)
+    CreateConfigSlider(sliders, "StatsProTextAlphaSlider", "Text Opacity:", "textAlpha", sliderCursor,
         25, 100, 5, "25%", "100%", "%d%%",
         function(value)
             cached.textAlpha = value / 100
             ApplyTextAlphaToAllPanels(cached.textAlpha)
         end)
-    CreateConfigSlider(readability, "StatsProPanelBackgroundSlider", "Panel Background:", "panelBackgroundAlpha", readabilityCursor,
+    CreateConfigSlider(sliders, "StatsProPanelBackgroundSlider", "Panel Background:", "panelBackgroundAlpha", sliderCursor,
         0, 80, 5, "0%", "80%", "%d%%",
         self.readabilityConfig.changePanelBackgroundAlpha)
-    local readabilityHeight = CursorUsed(readabilityCursor)
-    readability:SetHeight(readabilityHeight)
+    sliders:SetHeight(-sliderCursor.y)
+    sliders:Hide()
+    opacity:SetScript("OnClick", function()
+        if sliders:IsShown() then
+            sliders:Hide()
+            upright:Show()
+        else
+            sliders:Show()
+            upright:Hide()
+        end
+        self.settingsDesign.SetListRowSelected(opacity, sliders:IsShown())
+        context.refreshLanguageWarning()
+    end)
     local presetUI = self.appearancePresets.ui
     updateAppearanceHeight = function(warningHeight)
         local bodyTop = cd.y - warningHeight
+        local readabilityHeight = closedHeight + (sliders:IsShown() and sliders:GetHeight() + 6 or 0)
+        readability:SetHeight(readabilityHeight)
         local bodyHeight = -bodyTop + readabilityHeight
         if appearanceBody.contentHeight == bodyHeight then return end
         readability:ClearAllPoints()
@@ -27137,9 +27552,14 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
     end
     do
         if not presetUI then error("StatsPro appearance preset layout is incomplete") end
-        presetUI.lowerBody = appearanceBody
+        presetUI.lowerBody = lowerBody
         presetUI.refreshLayout = function(hasSession, warningVisible)
-            self.settingsUI.LayoutPresetDisclosure(presetUI, appearanceBody, hasSession, warningVisible)
+            local offset = presetUI.refreshGallery(hasSession)
+            appearanceBody:ClearAllPoints()
+            appearanceBody:SetPoint("TOPLEFT", lowerBody, "TOPLEFT", 0, -offset)
+            lowerBody.contentHeight = appearanceBody.contentHeight + offset
+            lowerBody:SetHeight(lowerBody.contentHeight)
+            self.settingsUI.LayoutPresetDisclosure(presetUI, lowerBody, hasSession, warningVisible)
         end
         self.appearancePresets.RefreshUI()
     end
@@ -27425,6 +27845,12 @@ addon.settingsUI.dependentStatGroups = {
     },
 }
 
+function addon.settingsUI.ReadToggle(key)
+    local draft = addon.hudLayout.CurrentDraft()
+    if draft and draft.active() then return draft:Get(key) == true end
+    return GetBoolDB(key)
+end
+
 function addon.settingsUI.BuildDependentStatGroup(self, parent, cursor, definition, discovery)
     local group = discovery.begin(definition.section, definition.masterKey,
         definition.masterLabel, definition.hideZeroKey)
@@ -27467,9 +27893,9 @@ function addon.settingsUI.BuildDependentStatGroup(self, parent, cursor, definiti
     cursor.y = cursor.y - rowCount * rowPitch
     AlignSwatchColumn(columns[1])
     AlignSwatchColumn(columns[2])
-    ApplySubControlsEnabled(GetBoolDB(definition.masterKey))
+    ApplySubControlsEnabled(addon.settingsUI.ReadToggle(definition.masterKey))
     PushRefresher(function()
-        ApplySubControlsEnabled(GetBoolDB(definition.masterKey))
+        ApplySubControlsEnabled(addon.settingsUI.ReadToggle(definition.masterKey))
     end)
 end
 
@@ -27696,12 +28122,12 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
         if query ~= "" then updateIndex() end
         local y, found = firstY, false
         for _, group in ipairs(groups) do
-            local masterOn = not group.masterKey or GetBoolDB(group.masterKey)
+            local masterOn = not group.masterKey or addon.settingsUI.ReadToggle(group.masterKey)
             local sectionHit = query == "" or matches(words, group.search)
             local visibleRows, visibleKeys = {}, {}
             for _, row in ipairs(group.rows) do
-                local rowEnabled = not only or (masterOn and GetBoolDB(row.key)
-                    and (not row.follows or GetBoolDB(row.follows)))
+                local rowEnabled = not only or (masterOn and addon.settingsUI.ReadToggle(row.key)
+                    and (not row.follows or addon.settingsUI.ReadToggle(row.follows)))
                 local rowHit = rowEnabled and (sectionHit or matches(words, row.search) or visibleKeys[row.follows])
                 if rowHit then
                     visibleRows[#visibleRows + 1] = row
@@ -27712,7 +28138,7 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
             end
             local hasRows = #visibleRows > 0
             local showHideZero = group.hideZero and (hasRows or (query ~= ""
-                and (not only or (masterOn and GetBoolDB(group.hideZeroKey))) and matches(words, hideZeroSearch)))
+                and (not only or (masterOn and addon.settingsUI.ReadToggle(group.hideZeroKey))) and matches(words, hideZeroSearch)))
             local showMaster = group.master and (hasRows or showHideZero or (query ~= "" and (not only or masterOn)
                 and matches(words, group.masterSearch)))
             local visible = hasRows or showMaster or showHideZero
@@ -27800,11 +28226,30 @@ function addon.settingsUI.BuildStatsTab(self, context)
 
     local setupUI = self.settingsUI.CreatePresetDisclosure(statsTab,
         "StatsProQuickSetupDisclosure", "Quick Setup")
+    local launch = self.settingsDesign.CreateShellButton(statsTab, "StatsProSetupLauncher", "field")
+    launch:SetSize(144, 36)
+    launch:SetPoint("TOPRIGHT", -12, -12)
+    launch.statsProBlocksInCombat = true
+    self.settingsDesign.RegisterMutationControl(launch)
+    PushLocalizedLabel(function() launch:SetText(L("Quick Setup")) end)
+    launch:SetScript("OnClick", function()
+        local hud = addon.hudPresets
+        if hud.CombatIsBlocked() or not addon.hudLayout.CanReplaceSettings()
+            or hud.session or addon.appearancePresets.session or not addon.profileOps.Gate(nil, false)
+            or addon.resetRuntime.pending or addon.legacyImport.pending or addon.wipeRuntime.pending then return end
+        context.frame:Hide()
+        if not hud.OpenSetup() then context.frame:Show() end
+    end)
+    setupUI.disclosure:SetWidth(274)
+    setupUI.status:SetWidth(200)
+    setupUI.title:SetWidth(200)
+    PushLocalizedLabel(function() setupUI.title:SetText(L("Role presets")) end)
     self.hudPresets.BuildCardList(setupUI.choiceBody, cs.padX, 0, 426, setupUI)
     context.scrollFrame:HookScript("OnVerticalScroll", function()
         if setupUI.choiceBody:IsVisible() then self.hudPresets.EndTryOn() end
     end)
     local statsBody = CreateFrame("Frame", nil, statsTab)
+    statsBody.statsProDraft = context.layoutDraft
     statsBody:SetPoint("TOPLEFT", statsTab, "TOPLEFT", 0, setupUI.compactBodyTop)
     statsBody:SetPoint("TOPRIGHT", statsTab, "TOPRIGHT", 0, setupUI.compactBodyTop)
 
@@ -27826,6 +28271,7 @@ function addon.settingsUI.BuildStatsTab(self, context)
     setupUI.apply = setupApply
     setupUI.lowerBody = statsBody
     setupUI.refreshLayout = function(hasSession, warningVisible)
+        self.settingsDesign.SetControlBlocked(launch, "dependency", hasSession, "message", "Apply or cancel the preview first.")
         self.settingsUI.LayoutPresetDisclosure(setupUI, statsBody, hasSession, warningVisible)
     end
     if self.__statsproSmoke == true then
@@ -27833,6 +28279,7 @@ function addon.settingsUI.BuildStatsTab(self, context)
         statsTab.statsBody = statsBody
     end
 
+    local firstStatRefresh = #configRefreshers + 1
     cs = NewCursor(statsBody, 12, -4)
     local discovery = self.settingsUI.BuildStatsDiscovery(self, context, cs, setupUI)
 
@@ -27889,7 +28336,7 @@ function addon.settingsUI.BuildStatsTab(self, context)
             local function RefreshDependencies()
                 if not master then return end
                 for _, control in ipairs(subControls) do
-                    SetCheckboxEnabled(control, GetBoolDB(master), masterLabel)
+                    SetCheckboxEnabled(control, addon.settingsUI.ReadToggle(master), masterLabel)
                 end
             end
             local hideZeroKey = ({ offensive = "hideZeroOffensive", defensive = "hideZeroDefensive",
@@ -28009,6 +28456,12 @@ function addon.settingsUI.BuildStatsTab(self, context)
         + statsBody.contentHeight
     statsTab:SetHeight(statsTab.contentHeight)
     discovery.finish(statsBody.contentHeight)
+    local lastStatRefresh = #configRefreshers
+    context.refreshStats = function()
+        if context.statsTab:IsVisible() then
+            for i = firstStatRefresh, lastStatRefresh do configRefreshers[i]() end
+        end
+    end
     self.hudPresets.RegisterView(setupUI)
 end
 
@@ -28078,7 +28531,7 @@ function addon:OpenConfigMenu()
         --[[ ===== Initial state ===== ]]
         buildStage = "initial state"
         self.settingsDesign.RefreshMutationControls()
-        context.switchToTab(1)
+        context.switchToTab(fromSetup and self.hudPresets.session and 1 or 2)
         -- CreateFrame starts shown, before the OnShow hook above exists. Explicitly seed
         -- the first-open state; later opens are handled by the hook.
         self.panelEditRuntime.SetRequested(true)
@@ -30360,7 +30813,11 @@ local function SetVisible(visible)
     local hud = addon.hudPresets
     local preview = hud.welcome and hud.welcome:IsVisible() and hud.session
     if preview and not addon.presetRuntime.SessionIsCurrent(hud, preview) then preview = nil end
-    if not addon.profileRuntime.CloseOwnedSettingsModals() then return false end
+    local draft = addon.hudLayout.CurrentDraft(true)
+    if draft then draft:PauseStyle() end
+    local closed = addon.profileRuntime.CloseOwnedSettingsModals()
+    if draft then draft:ResumeStyle() end
+    if not closed then return false end
     local db = addon.dbRuntime.GetWritableSettings(true)
     if not db then
         local cb = _G["StatsProVisibleCheck"]

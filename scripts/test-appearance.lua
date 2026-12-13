@@ -228,6 +228,12 @@ for _, forever in ipairs({ false, true }) do
     local owner = assert(appearanceEnv.StatsProConfigFrame)
     owner.SwitchToTab(3)
     assert(not appearanceEnv.StatsProAppearanceSample, "Appearance opens without a separate HUD sample")
+    local geometry = appearanceTest.settingsDesignSnapshot().geometry
+    local language = appearanceEnv.StatsProLanguageDropdown
+    local fieldTop = select(5, language:GetPoint()) + select(5, language:GetParent():GetPoint())
+        + select(5, language:GetParent():GetParent():GetPoint())
+    assert(language:GetHeight() - fieldTop <= owner:GetHeight() - geometry.scrollTop - geometry.scrollBottom,
+        "language fits on the first screen at the regular window height")
     local chooseFont = assert(appearanceEnv.StatsProChooseCompatibleFont)
     local picker = appearanceAddon.settingsUI.fontPicker
     local function selectRow(dropdown, value)
@@ -239,8 +245,13 @@ for _, forever in ipairs({ false, true }) do
     end
     local function setSlider(name, value)
         local slider = assert(appearanceEnv[name])
+        assert(slider:IsVisible(), name .. " must exercise an actual user edit")
         slider:SetValue(value)
         slider:GetScript("OnValueChanged")(slider, value)
+    end
+    local function click(button)
+        assert(button:IsVisible() and button:IsEnabled(), button:GetName())
+        button:GetScript("OnClick")(button, "LeftButton")
     end
 
     assert(not chooseFont:IsShown(), "compatible English font leaves the warning action hidden")
@@ -251,8 +262,27 @@ for _, forever in ipairs({ false, true }) do
     picker.CancelPreview(appearanceAddon)
     assert(appearanceTest.profileState().settings.font == originalFont, "hover does not save a font")
 
-    setSlider("StatsProFontSlider", 32)
+    local original = appearanceEnv.CopyTable(appearanceEnv.StatsProDB)
+    local gallery = appearanceAddon.appearancePresets.ui
+    click(gallery.buttons.arcane)
+    local themedSize = appearanceTest.panelFontState().mainLabelSize
+    local slider = appearanceEnv.StatsProFontSlider
+    local function onSlider(event)
+        local handler = slider:GetScript(event)
+        if handler then handler(slider, "LeftButton") end
+        for _, hook in ipairs(slider.hooks[event] or {}) do hook(slider, "LeftButton") end
+    end
+    onSlider("OnMouseDown")
+    for size = themedSize + 1, 32 do setSlider("StatsProFontSlider", size) end
+    onSlider("OnMouseUp")
     assert(appearanceTest.panelFontState().mainLabelSize == 32, "text size applies to the HUD")
+    click(appearanceEnv.StatsProLayoutEditorundo)
+    assert(appearanceTest.panelFontState().mainLabelSize == themedSize
+        and slider:GetValue() == themedSize and gallery.buttons.arcane.statsProSelected,
+        "the entire slider gesture takes one undo step")
+    click(appearanceEnv.StatsProLayoutEditorredo)
+    assert(appearanceEnv.StatsProFontSlider:GetValue() == 32)
+    click(appearanceEnv.StatsProAppearanceOpacity)
     setSlider("StatsProTextAlphaSlider", 65)
     assert(appearanceTest.panelVisualState().mainLabelAlpha == 0.65)
     setSlider("StatsProPanelBackgroundSlider", 40)
@@ -260,6 +290,15 @@ for _, forever in ipairs({ false, true }) do
     selectRow(appearanceEnv.StatsProTextOutlineDropdown, "thick")
 
     assert(appearanceTest.panelFontState().mainAppliedTextOutlineStyle == "thick", "outline applies to the HUD")
+    assert(appearanceAddon.presetRuntime.ValuesEqual(original, appearanceEnv.StatsProDB),
+        "visible typography and opacity edits stay in the shared draft")
+    click(appearanceEnv.StatsProAppearanceOpacity)
+    owner.SwitchToTab(2)
+    click(gallery.apply)
+    local settings = appearanceTest.profileState().settings
+    assert(settings.fontSize == 32 and settings.textAlpha == 65 and settings.panelBackgroundAlpha == 40
+        and settings.textOutlineStyle == "thick" and settings.appearancePresetID == "custom")
+    owner.SwitchToTab(3)
 
     assert(appearanceAddon.appearancePresets.StartPreview("high-contrast"))
     assert(appearanceAddon.appearancePresets.CancelPreview())
@@ -402,8 +441,15 @@ for _, forever in ipairs({false, true}) do
     assert(appearance.StartPreview("compact"))
     assert(api.panelFontState().mainLabelSize == 11)
     host.SwitchToTab(2)
+    assert(appearance.session and api.panelFontState().mainLabelSize == 11,
+        "pinned style stays live on My HUD")
+    host.SwitchToTab(1)
+    assert(appearance.session and api.panelFontState().mainLabelSize == 11
+        and api.profileState().settings.fontSize == 19, "All stats keeps the preview without saving")
+    assert(appearance.ui.cancel:IsVisible() and appearance.ui.cancel == game.StatsProLayoutEditorcancel)
+    click(appearance.ui.cancel)
     assert(not appearance.session and api.panelFontState().mainLabelSize == 19,
-        "leaving Appearance restores the committed text size")
+        "Discard restores the committed text size from All stats")
     ui.OpenManager(true)
     click(game.StatsProProfileAccountWideButton)
     click(accept)
@@ -564,7 +610,10 @@ for _, forever in ipairs({ false, true }) do
             game.__flushTimers(.2)
         end
         local function idle()
-            assert(not appearance.session and not ui.actions:IsShown())
+            assert(not appearance.session and not ui.actions.pending)
+            assert(ui.actions:IsShown() == (game.StatsProConfigFrame.activeTabIndex == 2),
+                "without pending actions only My HUD shows the shared footer")
+            assert(not ui.apply:IsEnabled() and not ui.cancel:IsEnabled())
             verifySurface(main, "default")
             verifySurface(side, "default")
         end
@@ -637,6 +686,10 @@ for _, forever in ipairs({ false, true }) do
         assert(ui.actions:IsShown() and ui.hint:GetText() ~= intro)
         assert(ui.buttons.arcane.statsProSelected and appearance.session.expected)
         fire(game.StatsProEditHUD, "OnClick")
+        assert(appearance.session and appearance.session.expected and product.hudLayout.canvasActive,
+            "a pinned style is part of the on-screen draft")
+        fire(game.StatsProCanvasBack, "OnClick")
+        game.StatsProConfigFrame.SwitchToTab(3)
         assert(appearance.session and appearance.session.expected and not product.hudLayout.canvasActive)
         fire(ember, "OnClick")
         fire(ember, "OnLeave")
@@ -705,8 +758,12 @@ for _, forever in ipairs({ false, true }) do
     verifySurface(side, "glass")
     assert(main.statsProSkinLines[1] == firstLine and #main.statsProSkinLines == 6)
     local background = game.StatsProPanelBackgroundSlider
+    local toggle = game.StatsProAppearanceOpacity
+    toggle:GetScript("OnClick")(toggle)
+    assert(background:IsVisible())
     background:SetValue(45)
-    assert(appearance.CurrentID() == "custom")
+    assert(appearance.CurrentID() == "glass" and appearance.session.presetID == "custom")
+    assert(appearance.ApplyPreview() and appearance.CurrentID() == "custom")
     for _, panel in ipairs({ main, side }) do
         assert(not panel.statsProSkinID and panel.backgroundTexture.colorTexture.a == .45)
         for _, line in ipairs(panel.statsProSkinLines) do assert(not line:IsShown()) end
@@ -732,6 +789,60 @@ for _, locale in ipairs({ "enUS", "frFR", "deDE", "esES", "esMX", "itIT", "koKR"
         end
         local gallery = product.appearancePresets.ui
         check(gallery.hint)
+        local function click(button)
+            assert(button:IsVisible() and button:IsEnabled(), button:GetName())
+            button:GetScript("OnClick")(button, "LeftButton")
+        end
+        local function visibleCards()
+            local count = 0
+            for _, button in pairs(gallery.buttons) do
+                if button:IsVisible() then count = count + 1 end
+            end
+            return count
+        end
+        local before = game.CopyTable(game.StatsProDB)
+        local compact = gallery.ownerTab.contentHeight
+        assert(visibleCards() == 4, "four recommended styles are directly accessible")
+        assert(not game.StatsProStyleA:IsVisible() and not game.StatsProShareDesign:IsVisible())
+        assert(game.StatsProFontDropdown:IsVisible() and game.StatsProLanguageDropdown:IsVisible())
+        check(gallery.disclosure.statsProText)
+        check(gallery.browse)
+        assert(gallery.browse:GetText():find(tostring(#product.appearancePresets.order), 1, true))
+        local browse = gallery.browse:GetText()
+        check(game.StatsProAppearanceOpacity.statsProText)
+        assert(not game.StatsProPanelBackgroundSlider:IsVisible())
+        click(game.StatsProAppearanceOpacity)
+        assert(game.StatsProPanelBackgroundSlider:IsVisible() and game.StatsProTextAlphaSlider:IsVisible())
+        assert(gallery.ownerTab.contentHeight > compact)
+        click(game.StatsProAppearanceOpacity)
+        assert(gallery.ownerTab.contentHeight == compact)
+        local featured = gallery.buttons.arcane
+        local function event(name)
+            local handler = featured:GetScript(name)
+            if handler then handler(featured) end
+            for _, hook in ipairs(featured.hooks[name] or {}) do hook(featured) end
+        end
+        event("OnEnter")
+        game.__flushTimers(.2)
+        assert(product.appearancePresets.session.hover == featured, "featured styles support live try-on")
+        event("OnLeave")
+        assert(not product.appearancePresets.session)
+        click(featured)
+        assert(visibleCards() == 4 and gallery.actions:IsVisible(), "pinning must not expose the full gallery")
+        assert(gallery.browse:IsVisible(), "keep the gallery available during a preview")
+        click(gallery.disclosure)
+        assert(visibleCards() == #product.appearancePresets.order and product.appearancePresets.session)
+        click(gallery.disclosure)
+        assert(visibleCards() == 4 and product.appearancePresets.session)
+        assert(gallery.ownerTab.contentHeight == compact, "pinning must not push the font picker away")
+        click(gallery.cancel)
+        assert(visibleCards() == 4 and not gallery.actions:IsVisible())
+        click(gallery.disclosure)
+        assert(visibleCards() == #product.appearancePresets.order)
+        check(gallery.browse)
+        assert(gallery.browse:GetText() ~= browse)
+        assert(game.StatsProStyleA:IsVisible() and game.StatsProShareDesign:IsVisible())
+        assert(gallery.ownerTab.contentHeight > compact)
         local lastY
         for i, id in ipairs(product.appearancePresets.order) do
             local button = gallery.buttons[id]
@@ -760,6 +871,12 @@ for _, locale in ipairs({ "enUS", "frFR", "deDE", "esES", "esMX", "itIT", "koKR"
                 end
             end
         end
+        click(gallery.buttons.midnight)
+        assert(gallery.actions:IsVisible() and visibleCards() == #product.appearancePresets.order)
+        click(gallery.cancel)
+        click(gallery.disclosure)
+        assert(visibleCards() == 4 and gallery.ownerTab.contentHeight == compact and gallery.browse:GetText() == browse)
+        assert(product.presetRuntime.ValuesEqual(before, game.StatsProDB), "browsing never saves choices")
         local setup = game.StatsProConfigFrame.tabContents[1].quickSetupView
         for _, button in pairs(setup.buttons) do
             check(button.statsProText)
@@ -979,4 +1096,197 @@ for _, forever in ipairs({ false, true }) do
     assert(styles.ApplyPreview() and styles.ActiveFinish() == "crest")
 end
 
+-- Each explicit selection belongs to the same history, including a return to
+-- the committed look. Undo must retrieve the previous live style exactly once.
+for _, forever in ipairs({ false, true }) do
+    local game, product, api = fixtures.loadStatsPro("enUS", { forever = forever })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    product:OpenConfigMenu()
+    local host, styles = game.StatsProConfigFrame, product.appearancePresets
+    local ui = styles.ui
+    local original = game.CopyTable(game.StatsProDB)
+    local function step(button, expected)
+        assert(button:IsVisible() and button:IsEnabled(), button:GetName())
+        button:GetScript("OnClick")(button, "LeftButton")
+        local current = styles.session and styles.session.presetID or styles.CurrentID()
+        assert(current == expected and ui.buttons[expected].statsProSelected,
+            button:GetName() .. " expected " .. expected .. ", got " .. current)
+    end
+    host.SwitchToTab(3)
+    step(ui.buttons.arcane, "arcane")
+    step(ui.buttons.obsidian, "obsidian")
+    step(ui.buttons.default, "default")
+    host.SwitchToTab(2)
+    step(game.StatsProLayoutEditorundo, "obsidian")
+    step(game.StatsProLayoutEditorundo, "arcane")
+    step(game.StatsProLayoutEditorundo, "default")
+    assert(not game.StatsProLayoutEditorundo:IsVisible())
+    host.SwitchToTab(1)
+    step(game.StatsProLayoutEditorredo, "arcane")
+    step(game.StatsProLayoutEditorredo, "obsidian")
+    step(game.StatsProLayoutEditorredo, "default")
+    assert(not game.StatsProLayoutEditorredo:IsVisible() and not ui.apply:IsEnabled())
+    assert(product.presetRuntime.ValuesEqual(original, game.StatsProDB), "history does not commit styles")
+    -- Fail with a preview on both sides of the cursor. Rollback changes the
+    -- database generation, while each snapshot must still refer to this profile.
+    host.SwitchToTab(3)
+    step(ui.buttons.arcane, "arcane")
+    step(ui.buttons.obsidian, "obsidian")
+    assert(styles.StartPreview("tactical"))
+    step(game.StatsProLayoutEditorundo, "obsidian")
+    api.profileOps.setFailureStage("commit")
+    step(ui.apply, "obsidian")
+    api.profileOps.setFailureStage(nil)
+    assert(product.presetRuntime.ValuesEqual(original, game.StatsProDB))
+    step(game.StatsProLayoutEditorredo, "tactical")
+    assert(product.presetRuntime.SessionIsCurrent(styles, styles.session), "redo remains valid after rollback")
+    step(game.StatsProLayoutEditorundo, "obsidian")
+    step(game.StatsProLayoutEditorundo, "arcane")
+    step(ui.apply, "arcane")
+    assert(not styles.session and styles.CurrentID() == "arcane", "apply an earlier style after rollback")
+end
+-- Shared drafts across combat, recovery and local appearance controls.
+for _, forever in ipairs({ false, true }) do
+    local function open()
+        local game, product, api = fixtures.loadStatsPro("enUS", { forever = forever })
+        game.__fireEvent("PLAYER_ENTERING_WORLD")
+        product:OpenConfigMenu()
+        game.StatsProConfigFrame.SwitchToTab(3)
+        return game, product, api, product.appearancePresets.ui
+    end
+    local function click(button)
+        assert(button:IsVisible() and button:IsEnabled(), button:GetName())
+        button:GetScript("OnClick")(button, "LeftButton")
+    end
+    do
+        local game, product, api, ui = open()
+        local styles = product.appearancePresets
+        local draft = product.settingsUI.context.layoutDraft
+        local original = game.CopyTable(game.StatsProDB)
+        click(ui.buttons.arcane)
+        click(game.StatsProEditHUD)
+        assert(product.hudLayout.canvasActive and not game.StatsProCanvasDone:IsVisible())
+        assert(draft:Set("displayMode", "split"))
+        game.__fireEvent("PLAYER_REGEN_DISABLED")
+        game.__fireEvent("PLAYER_REGEN_ENABLED")
+        assert(styles.session and styles.session.presetID == "arcane")
+        click(game.StatsProLayoutEditorundo)
+        assert(styles.session and draft:Get("displayMode") ~= "split" and not game.StatsProCanvasDone:IsVisible())
+        click(game.StatsProLayoutEditorredo)
+        assert(product.presetRuntime.ValuesEqual(original, game.StatsProDB))
+        click(ui.apply)
+        assert(styles.CurrentID() == "arcane" and api.profileState().settings.displayMode == "split")
+        click(game.StatsProCanvasDone)
+        assert(not product.hudLayout.canvasActive)
+    end
+    do
+        local game, product, api, ui = open()
+        local styles, host = product.appearancePresets, game.StatsProConfigFrame
+        local original = game.CopyTable(game.StatsProDB)
+        local baseline = api.panelFontState().mainLabelSize
+        click(ui.buttons.arcane)
+        host.SwitchToTab(2)
+        click(game.StatsProLayoutMode3)
+        game.__fireEvent("PLAYER_REGEN_DISABLED")
+        assert(not styles.session and api.panelFontState().mainLabelSize == baseline,
+            "combat pauses the preview and restores the committed HUD")
+        game.__fireEvent("PLAYER_REGEN_ENABLED")
+        assert(styles.session and styles.session.presetID == "arcane" and ui.buttons.arcane.statsProSelected)
+        assert(api.panelFontState().mainLabelSize == styles.definitions.arcane.fontSize)
+        assert(product.presetRuntime.ValuesEqual(original, game.StatsProDB), "combat cannot commit a draft")
+        click(ui.apply)
+        assert(not styles.session and styles.CurrentID() == "arcane" and api.profileState().settings.displayMode == "split",
+            "the resumed theme and layout can be committed together")
+    end
+    do
+        local game, product, api, ui = open()
+        local styles = product.appearancePresets
+        local original = game.CopyTable(game.StatsProDB)
+        click(ui.buttons.arcane)
+        -- Fail once after the new look has already touched the HUD. A failure
+        -- on the preceding restore instead would test a different branch.
+        local runtime, failed = styles.ApplyRuntime, false
+        styles.ApplyRuntime = function(session)
+            local ok = runtime(session)
+            if not failed and session and session.presetID == "obsidian" then
+                failed = true
+                return false
+            end
+            return ok
+        end
+        click(ui.buttons.obsidian)
+        styles.ApplyRuntime = runtime
+        assert(failed and styles.session and styles.session.presetID == "arcane" and ui.buttons.arcane.statsProSelected,
+            "a failed replacement keeps the prior preview")
+        assert(api.panelFontState().mainLabelSize == styles.definitions.arcane.fontSize)
+        assert(product.presetRuntime.ValuesEqual(original, game.StatsProDB))
+        click(ui.apply)
+        assert(styles.CurrentID() == "arcane", "the prior draft remains valid for Apply")
+    end
+    do
+        local game, product, api, ui = open()
+        local host, route = game.StatsProConfigFrame, product.settingsUI.context.layoutDraft
+        click(ui.disclosure)
+        click(ui.buttons.monochrome)
+        assert(not route:Get("matchValueColorToStat") and not route:Get("useAutoColorDurability"))
+        host.SwitchToTab(2)
+        game.StatsProMatchColorCheck:SetChecked(true)
+        click(game.StatsProMatchColorCheck)
+        host.SwitchToTab(1)
+        game.StatsProAutoColorCheck:SetChecked(true)
+        click(game.StatsProAutoColorCheck)
+        host.SwitchToTab(3)
+        assert(game.StatsProFontSlider:IsVisible())
+        game.StatsProFontSlider:SetValue(24)
+        assert(route:Get("matchValueColorToStat") and route:Get("useAutoColorDurability"),
+            "editing text size keeps the color choices made after selecting a theme")
+        click(ui.apply)
+        local saved = api.profileState().settings
+        assert(saved.fontSize == 24 and saved.matchValueColorToStat and saved.useAutoColorDurability,
+            "the edited theme preserves both color choices on Apply")
+    end
+    do
+        local game, product, api, ui = open()
+        local picker = product.settingsUI.fontPicker
+        local original, oldFace = game.CopyTable(game.StatsProDB), api.panelFontState().mainLabelFont
+        local function pick(path)
+            picker.Show(product, game.StatsProFontDropdown)
+            for _, row in ipairs(picker.buttons) do
+                if row:IsVisible() and row.fontPath == path then
+                    click(row)
+                    assert(api.panelFontState().mainLabelFont == path, "the selected face is visible before saving")
+                    return
+                end
+            end
+            error("missing font row " .. path)
+        end
+        local path, other = "Fonts\\ARIALN.TTF", "Fonts\\MORPHEUS.TTF"
+        assert(oldFace ~= path)
+        pick(path)
+        assert(product.presetRuntime.ValuesEqual(original, game.StatsProDB), "a font choice waits for Apply")
+        click(ui.cancel)
+        assert(api.panelFontState().mainLabelFont == oldFace and product.presetRuntime.ValuesEqual(original, game.StatsProDB),
+            "Discard restores both the displayed and saved font")
+
+        pick(path)
+        local menu = game.StatsProLanguageDropdown
+        menu.dropdownInit()
+        for _, row in ipairs(menu.dropdownEntries) do
+            if row.value == "deDE" then row.func(); break end
+        end
+        click(ui.buttons.arcane)
+        pick(other)
+        click(game.StatsProLayoutEditorundo)
+        assert(api.panelFontState().mainLabelFont == path and api.getDB("forceLocale") == "deDE"
+            and ui.buttons.arcane.statsProSelected, "Undo preserves the earlier font, language and theme")
+        assert(product.presetRuntime.ValuesEqual(original, game.StatsProDB), "all three choices remain unsaved")
+        click(ui.apply)
+        assert(product.appearancePresets.CurrentID() == "arcane" and api.profileState().settings.font == path
+            and game.StatsProDB.account.forceLocale == "deDE", "Apply commits the font, language and theme together")
+        pick(other)
+        click(game.StatsProLayoutEditorundo)
+        assert(api.panelFontState().mainLabelFont == path and not ui.apply:IsEnabled(),
+            "Undo after Apply returns to the newly committed font")
+    end
+end
 print("Appearance, preset and named setup regressions passed")

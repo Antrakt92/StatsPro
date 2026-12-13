@@ -43,6 +43,12 @@ local function equal(message, actual, expected)
         errors[#errors + 1] = message .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual)
     end
 end
+
+local function clickLayout(e, action)
+    local button = e["StatsProLayoutEditor" .. action]
+    assert(button:IsVisible() and button:IsEnabled(), action .. " unavailable")
+    button.scripts.OnClick(button, "LeftButton")
+end
 -- A non-wrapping FontString can stop at the first newline in the game client.
 -- Repair has its own single-line regions. The other columns must allow all rows.
 do
@@ -898,6 +904,11 @@ do
     resize(280, 330)
 
     viewportAddon:OpenConfigMenu()
+    local ui = viewportAddon.settingsUI.context
+    equal("HUD editor opens first", ui.frame.activeTabIndex, 2)
+    -- Apply remeasures the live rows. Freeze the same row set for the
+    -- before/after comparison (Forever has no synthetic rating column).
+    assert(viewportAddon:RunUpdateStatsSafe())
     local slider = viewportEnv.StatsProScaleSlider
     local sideSetScale = side.SetScale
     local rejectNextScale = true
@@ -910,15 +921,25 @@ do
     end
     local priorScale = main:GetScale()
     slider:SetValue(1.8)
+    equal("zoom waits for Apply", view.getDB("scale") == 2 and rejectNextScale, true)
+    clickLayout(viewportEnv, "apply")
     equal("failed zoom preserves each panel's previous effective scale",
-        main:GetScale() == priorScale and side:GetScale() == 2, true)
-    equal("failed zoom preserves physical anchor and saved scale", near(physicalOffset(main), 50)
-        and view.getDB("scale") == 2 and slider:GetValue() == 2, true)
-    slider:SetValue(1.8)
+        not rejectNextScale and main:GetScale() == priorScale and side:GetScale() == 2, true)
+    equal("failed zoom preserves physical anchor, saved scale and pending edit", near(physicalOffset(main), 50)
+        and view.getDB("scale") == 2 and slider:GetValue() == 1.8 and ui.layoutDraft:IsDirty(), true)
+    clickLayout(viewportEnv, "apply")
     equal("retry commits requested zoom with main still capped",
         view.getDB("scale") == 1.8 and main:GetScale() == priorScale and side:GetScale() == 1.8, true)
     slider:SetValue(2)
+    clickLayout(viewportEnv, "apply")
 
+    -- Direct dragging belongs to the live panel outside the editor. Its
+    -- position still joins the shared draft while Settings is open.
+    ui.switchToTab(1)
+    equal("All stats restores the live HUD", not viewportEnv.StatsProHUDMainDraft:IsVisible()
+        and main:GetAlpha() > 0, true)
+    ui.switchToTab(3)
+    local priorY = view.getDB("yOfs")
     main.scripts.OnDragStart(main)
     resize(210, 220)
     equal("resizing does not interrupt the native drag", main.moving and main:GetScale() == priorScale, true)
@@ -927,7 +948,10 @@ do
     main.scripts.OnDragStop(main)
     equal("dropping applies the latest viewport without shifting the anchor",
         near(main:GetHeight() * main:GetScale(), 220) and near(physicalOffset(main), 90), true)
-    equal("a drop saves offsets in the requested scale's coordinates",
+    equal("a drop in Appearance leaves the profile untouched", near(view.getDB("xOfs"), 25)
+        and view.getDB("yOfs") == priorY and ui.layoutDraft:IsDirty(), true)
+    clickLayout(viewportEnv, "apply")
+    equal("Apply saves offsets in the requested scale's coordinates",
         near(view.getDB("xOfs"), 45) and near(view.getDB("yOfs"), 15), true)
 
     inCombat = true
@@ -1193,7 +1217,9 @@ do
     local function drag(panel, action)
         fire(panel, action, .016)
     end
+    local priorX, priorY
     local function start()
+        priorX, priorY = db.xOfs, db.yOfs
         drag("main", "OnDragStart")
         releasePoint(main)
         drag("main", "OnUpdate")
@@ -1202,6 +1228,8 @@ do
         drag("main", "OnDragStop")
         local p, owner, rp, x, y = main:GetPoint()
         equal(reason .. " keeps native anchor", p == "TOPRIGHT" and rp == p and owner == root, true)
+        equal(reason .. " waits for Apply", db.xOfs == priorX and db.yOfs == priorY, true)
+        if not combat and ui.layoutDraft:IsDirty() then clickLayout(e, "apply") end
         equal(reason .. " saves X", math.abs((db.xOfs + 200) * 1.5 - (dx or 0)) < .00001, true)
         equal(reason .. " saves Y", math.abs((db.yOfs + 150) * 1.5 - (dy or 0)) < .00001, true)
         equal(reason .. " shows saved position", db.xOfs == x and db.yOfs == y, true)
@@ -1278,9 +1306,12 @@ do
     finish("match center of a distant peer", 3)
     bounds(draft, 777, 618, 200, 80, 1.25)
     local oldMainX, oldMainY = db.xOfs, db.yOfs
+    local oldSideX, oldSideY = db.defensive_xOfs, db.defensive_yOfs
     drag("side", "OnDragStart")
     releasePoint(side)
     drag("side", "OnDragStop")
+    equal("side panel waits for Apply", db.defensive_xOfs == oldSideX and db.defensive_yOfs == oldSideY, true)
+    clickLayout(e, "apply")
     equal("side panel can align against main", math.abs(db.defensive_xOfs + 202) < .00001
         and math.abs(db.defensive_yOfs + 148) < .00001, true)
     equal("side movement never moves main", oldMainX == db.xOfs and oldMainY == db.yOfs, true)
@@ -1320,6 +1351,8 @@ do
     start()
     drag("main", "OnDragStop")
     equal("native scale converts the shift", math.abs((select(4, main:GetPoint()) + 200) * cappedScale + 3) < .00001, true)
+    equal("capped drop is still pending", db.xOfs == priorX and db.yOfs == priorY, true)
+    clickLayout(e, "apply")
     equal("saved offset uses requested scale", math.abs(db.xOfs * 1.5 + 200 * cappedScale + 3) < .00001, true)
     t.setPanelMeasurementOverride("main", "label", 100, 14)
     t.renderMainPanelForSmoke("Stats:", "", "30%", 1)
@@ -1337,7 +1370,6 @@ do
     start()
     finish("restricted draft geometry")
     draft.GetLeft = read
-    local priorX, priorY = db.xOfs, db.yOfs
     start()
     a.profileRuntime.pendingResolution = true
     drag("main", "OnUpdate")
@@ -1353,10 +1385,13 @@ do
     finish("interrupted gesture ignores late stop")
     combat = false
     e.__fireEvent("PLAYER_REGEN_ENABLED")
+    a.hudLayout.ReturnToLayout()
+    ui.frame:Hide()
     main.scripts.OnDragStart(main)
-    releasePoint(main)
+    main:ClearAllPoints()
+    main:SetPoint("TOPRIGHT", root, "TOPRIGHT", -175, -125)
     main.scripts.OnDragStop(main)
-    equal("direct frame dragging remains free", db.xOfs == -200 and db.yOfs == -150, true)
+    equal("direct frame dragging outside Settings saves immediately", db.xOfs == -175 and db.yOfs == -125, true)
 end
 
 -- Native dragging can switch the attachment corner mid-gesture. An empty
@@ -1392,13 +1427,107 @@ do
     equal("the draft uses the new corner immediately", other:GetPoint(), "TOPLEFT")
     assert(a:RunUpdateStatsSafe())
     local db = t.profileState().settings
+    equal("pending corner does not replace the saved anchor", db.defensive_point, "CENTER")
+    clickLayout(e, "apply")
     equal("drop converts a new corner without moving the draft", other:GetPoint() == "TOPLEFT"
+        and db.defensive_point == "TOPLEFT" and db.defensive_relativePoint == "TOPLEFT"
         and math.abs(db.defensive_xOfs - 200 - w * .5) < .00001
         and math.abs(db.defensive_yOfs + 150 + h * .5) < .00001, true)
 end
 
--- Draft zoom changes the size about the on-screen anchor. A handle drop
--- is already saved in the current profile's coordinate system at Apply.
+-- A drag can end without OnDragStop. Neither a pending position nor an
+-- unfinished gesture may be committed by a close, profile save or logout.
+do
+    local e, a, t = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitGUID = function() return "Player-Drag" end, specIndex = 1, specID = 64,
+        statsProDB = { isVisible = true, isLocked = false, scale = 1,
+            point = "TOPLEFT", relativePoint = "TOPLEFT", xOfs = 80, yOfs = -40 },
+    })
+    local root, main = e.UIParent, e.StatsProFrame
+    root:SetSize(1500, 1000)
+    e.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = t.profileState().settings
+    a:OpenConfigMenu()
+    local ui = a.settingsUI.context
+    local function expect(label, x, y)
+        local _, _, _, px, py = main:GetPoint()
+        equal(label .. " leaves the profile untouched", db.xOfs == 80 and db.yOfs == -40, true)
+        equal(label .. " keeps the expected position", px == x and py == y and not main.moving, true)
+    end
+    local function start(x, y)
+        t.firePanelEditHandleForSmoke("main", "OnDragStart")
+        assert(main.moving)
+        main:ClearAllPoints()
+        main:SetPoint("TOPLEFT", root, "TOPLEFT", x, y)
+    end
+    local function stop() t.firePanelEditHandleForSmoke("main", "OnDragStop") end
+    start(114, -58)
+    ui.frame:Hide()
+    stop()
+    expect("close during drag", 80, -40)
+    a:OpenConfigMenu()
+    start(115, -59)
+    a.profileRuntime.saveActivePositions(db)
+    stop()
+    expect("profile save during drag", 80, -40)
+    start(120, -60)
+    stop()
+    start(130, -70)
+    stop()
+    clickLayout(e, "undo")
+    expect("undo the second move", 120, -60)
+    clickLayout(e, "redo")
+    expect("redo the second move", 130, -70)
+    a.profileRuntime.saveActivePositions(db)
+    expect("profile save after drag", 130, -70)
+    ui.frame:Hide()
+    expect("close after drag", 80, -40)
+    a:OpenConfigMenu()
+
+    -- Choosing an appearance uses the profile transaction rather than
+    -- the ordinary layout Apply path. Both must keep the same screen point.
+    start(150, -80)
+    stop()
+    assert(ui.layoutDraft:Set("scale", 2))
+    ui.switchToTab(3)
+    assert(a.appearancePresets.StartPreview("compact"))
+    t.profileOps.setFailureStage("apply")
+    clickLayout(e, "apply")
+    t.profileOps.setFailureStage(nil)
+    expect("failed theme transaction", 150, -80)
+
+    -- Also reject a frame *after* the candidate profile was activated
+    -- and its controls rendered. Rollback must preserve the undo stack.
+    local render, rejected = a.RunUpdateStatsSafe, false
+    a.RunUpdateStatsSafe = function(self, ...)
+        local ok = render(self, ...)
+        if a.profileRuntime.transitioning and not rejected then
+            rejected = true
+            return false
+        end
+        return ok
+    end
+    clickLayout(e, "apply")
+    a.RunUpdateStatsSafe = render
+    expect("failed theme render", 150, -80)
+    equal("rollback keeps pending movement, zoom and history", rejected and ui.layoutDraft:IsDirty()
+        and ui.layoutDraft:Get("scale") == 2 and e.StatsProLayoutEditorundo:IsVisible(), true)
+    clickLayout(e, "apply")
+    db = t.profileState().settings
+    equal("theme transaction saves the drop and zoom together", db.scale == 2 and db.xOfs == 75
+        and db.yOfs == -40 and a.appearancePresets.CurrentID() == "compact" and not ui.layoutDraft:IsDirty(), true)
+    a.profileRuntime.restoreActivePositions()
+    equal("theme and zoom preserve the physical drop on reload", main:GetScale() == 2
+        and select(4, main:GetPoint()) == 75 and select(5, main:GetPoint()) == -40, true)
+    ui.switchToTab(2)
+    start(155, -80)
+    e.__fireEvent("PLAYER_LOGOUT")
+    equal("logout during drag retains the last applied position", db.xOfs == 75 and db.yOfs == -40
+        and select(4, main:GetPoint()) == 75 and select(5, main:GetPoint()) == -40 and not main.moving, true)
+end
+
+-- Draft zoom changes the size about the on-screen anchor. Apply must
+-- convert pending drops from the old coordinates exactly once.
 do
     local e, a, t = fixtures.loadStatsPro("enUS", {
         forever = forever, unitGUID = function() return "Player-Zoom" end, specIndex = 1, specID = 64,
@@ -1427,20 +1556,32 @@ do
     main:ClearAllPoints()
     main:SetPoint("TOPLEFT", root, "TOPLEFT", 100, -50)
     t.firePanelEditHandleForSmoke("main", "OnDragStop")
-    equal("preview keeps the live drag coordinates until Apply", db.xOfs == 100 and at(main, 150, -75), true)
+    equal("preview keeps the live drag coordinates until Apply", db.xOfs == 80 and db.yOfs == -40
+        and at(main, 150, -75), true)
+    local failed
+    local function failNextPosition(frame, message)
+        failed = false
+        local native = frame.SetPoint
+        frame.SetPoint = function(f, ...)
+            frame.SetPoint = native
+            failed = true
+            native(f, ...)
+            error(message)
+        end
+    end
+    failNextPosition(side, "reject zoom with a pending main-panel drop")
     apply()
-    equal("Apply keeps the dropped panel in place", db.scale == 1 and at(main, 150, -75), true)
+    equal("failed Apply keeps both the pending drop and the original profile", failed and route:IsDirty()
+        and db.scale == 1.5 and db.xOfs == 80 and db.yOfs == -40 and at(main, 150, -75) and at(side, -240, 75), true)
+    apply()
+    equal("Apply keeps the dropped panel in place", db.scale == 1 and db.xOfs == 150
+        and db.yOfs == -75 and at(main, 150, -75), true)
     equal("Apply also keeps the untouched split panel in place", at(side, -240, 75), true)
     a.profileRuntime.restoreActivePositions()
     equal("saved anchors reload at their visual positions", at(main, 150, -75) and at(side, -240, 75), true)
     assert(route:Set("scale", 2))
-    local native, failed = side.SetPoint, false
-    side.SetPoint = function(f, ...)
-        native(f, ...)
-        if not failed then failed = true; error("reject second anchor after first was updated") end
-    end
+    failNextPosition(side, "reject second anchor after first was updated")
     apply()
-    side.SetPoint = native
     equal("failed zoom rolls back both frame positions", failed and at(main, 150, -75) and at(side, -240, 75), true)
     equal("failed zoom restores DB and keeps draft", db.scale == 1 and db.xOfs == 150
         and db.defensive_xOfs == -240 and route:IsDirty(), true)
@@ -1471,6 +1612,15 @@ do
     equal("zoom never saves a temporary viewport fallback", t.getDB("xOfs"), 4500)
     equal("zoom never writes an out-of-range projection", t.getDB("defensive_xOfs"), -2800)
     equal("valid axes retain their physical positions", t.getDB("yOfs") == -140 and t.getDB("defensive_yOfs") == 224, true)
+    -- A theme must not turn a temporary viewport fallback into a saved
+    -- on-screen offset even if the scaled number is now within bounds.
+    assert(route:Set("scale", 2))
+    ui.switchToTab(3)
+    assert(a.appearancePresets.StartPreview("compact"))
+    clickLayout(e, "apply")
+    equal("theme zoom preserves unavailable axes", t.getDB("xOfs"), 4500)
+    equal("theme zoom rescales available axes", t.getDB("yOfs") == -35 and t.getDB("defensive_xOfs") == -700
+        and t.getDB("defensive_yOfs") == 56, true)
 end
 
 -- A native drag may leave the panel anchored at any corner or edge. Check

@@ -86,17 +86,33 @@ for _, forever in ipairs({ false, true }) do
     local route = ui.layoutDraft
     click(env.StatsProLayoutAdd)
     assert(env.StatsProLayoutCatalog:IsVisible())
+    local filter, clear = env.StatsProLayoutFilter, env.StatsProLayoutFilterClear
+    assert(filter:HasFocus() and not clear:IsVisible(), "opening the catalogue should be ready for typing")
+    local nextPage = env.StatsProLayoutNext
+    assert(nextPage:IsVisible())
+    click(nextPage)
+    assert(env.StatsProLayoutPrevious:IsEnabled() and not filter:HasFocus())
     query(env.StatsProLayoutFilter, "vita!")
     local tile = env.StatsProLayoutStat1
     assert(tile.id == "showStamina" and not env.StatsProLayoutStat2:IsShown())
+    assert(clear:IsVisible() and not nextPage:IsVisible())
+    click(clear)
+    assert(filter:GetText() == "" and filter:HasFocus() and nextPage:IsVisible())
+    assert(not env.StatsProLayoutPrevious:IsEnabled() and not clear:IsVisible())
+    query(filter, "vita!")
     click(tile)
-    assert(not route:Get("showStamina") and db.showStamina)
+    assert(not route:Get("showStamina") and db.showStamina and not filter:HasFocus())
     click(tile)
     assert(route:Get("showStamina") and not route:IsDirty())
     click(env.StatsProLayoutIncludeHidden)
     assert(route:IncludeHidden() and not route:IsDirty())
     click(env.StatsProLayoutIncludeHidden)
     click(env.StatsProLayoutAdd)
+    assert(not filter:HasFocus() and not env.StatsProLayoutCatalog:IsVisible())
+    click(env.StatsProLayoutAdd)
+    assert(filter:HasFocus() and filter:GetText() == "")
+    fire(filter, "OnEscapePressed")
+    assert(not filter:HasFocus() and not env.StatsProLayoutCatalog:IsVisible())
     if not forever then
         assert(route:SetMany({showRating = false, showPercentage = false}))
         assert(env.StatsProLayoutRestoreValues:IsVisible())
@@ -186,8 +202,10 @@ for _, forever in ipairs({ false, true }) do
     click(cancel)
     assert(route:Set("showStamina", false))
     ui.switchToTab(3)
-    assert(not addon.appearancePresets.StartPreview("compact"))
-    assert(ui.frame.activeTabIndex == 2 and route:IsDirty() and not route:Get("showStamina"))
+    assert(addon.appearancePresets.StartPreview("compact"))
+    assert(ui.frame.activeTabIndex == 3 and route:IsDirty() and not route:Get("showStamina"))
+    click(env.StatsProLayoutEditorundo)
+    assert(not addon.appearancePresets.session and route:IsDirty(), "undo theme without resetting the rows")
     click(apply)
     ui.switchToTab(1)
     assert(not db.showStamina and not stamina:GetChecked(), "Stats follows Apply from Layout")
@@ -285,8 +303,8 @@ for _, forever in ipairs({ false, true }) do
     assert(not main.labelText:GetText():find("Stamina") and db.showStamina
         and live.mainFontRegions[1]:GetText() == initialLabel, "editing only changes the preview")
     ui.switchToTab(3)
-    assert(dock:IsVisible() and main.labelText:GetText() == initialLabel,
-        "Appearance uses the applied rows immediately")
+    assert(dock:IsVisible() and not main.labelText:GetText():find("Stamina") and db.showStamina,
+        "Appearance previews the same pending rows without changing the saved HUD")
     ui.switchToTab(2)
     assert(not main.labelText:GetText():find("Stamina"), "Layout restores its unapplied rows")
     click(cancel)
@@ -941,7 +959,37 @@ for _, forever in ipairs({ false, true }) do
         error("Missing " .. id)
     end
     local stamina = rowFor("showStamina")
+    local add = env.StatsProLayoutAdd
+    local addWidth, addLabel = add:GetWidth(), add:GetText()
     click(stamina)
+    assert(add:GetWidth() == addWidth and add:GetText() == addLabel and addLabel:find("Add stats", 1, true))
+    local function chooseRule(value)
+        local visibility = env.StatsProLayoutVisibility
+        assert(visibility:IsVisible())
+        click(visibility.statsProTrigger)
+        local menu = addon.settingsUI.dropdownMenu
+        assert(menu.openDropdown == visibility)
+        for _, item in ipairs(menu.buttons) do
+            if item:IsVisible() and item.info.value == value then
+                click(item)
+                assert(not menu.openDropdown)
+                return
+            end
+        end
+        error("Missing visibility option " .. value)
+    end
+    chooseRule("combat")
+    assert(route:Rule("showStamina") == "combat")
+    chooseRule("always")
+    assert(not route:Rule("showStamina"))
+    assert(not env.StatsProLayoutHideStat:IsVisible())
+    chooseRule("hide")
+    assert(not route:Get("showStamina") and db.showStamina)
+    click(env.StatsProLayoutEditorundo)
+    assert(route:Get("showStamina") and not route:IsDirty())
+    click(stamina)
+    assert(env.StatsProLayoutRename:GetText() == "Stamina")
+    assert(env.StatsProLayoutAdd:GetWidth() == addWidth and env.StatsProLayoutAdd:GetText() == addLabel)
     local swatch = env.StatsProLayoutColor
     local undo, apply, cancel = env.StatsProLayoutEditorundo, env.StatsProLayoutEditorapply, env.StatsProLayoutEditorcancel
     assert(swatch:IsVisible() and swatch.statColor == "stamina")
@@ -1006,6 +1054,7 @@ for _, forever in ipairs({ false, true }) do
         local haste = rowFor("showHaste")
         click(haste)
         local format = env.StatsProLayoutFormat
+        assert(add:GetWidth() == addWidth and add:GetText() == addLabel)
         assert(format:IsVisible())
         click(format)
         assert(route:Format("showHaste") == "v" and haste.rating:GetText() == "" and haste.value:GetText():find("%%"))

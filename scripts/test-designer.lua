@@ -59,7 +59,7 @@ for _, forever in ipairs({ false, true }) do
     assert(addon:RunUpdateStatsSafe())
     addon:OpenConfigMenu()
     local ui = addon.settingsUI.context
-    ui.switchToTab(2)
+    assert(ui.frame.activeTabIndex == 2, "settings open directly on the HUD editor")
     local route = ui.layoutDraft
     local function rowFor(id)
         for _, row in ipairs(env.StatsProSplitBoardMain.pool) do
@@ -149,10 +149,29 @@ for _, forever in ipairs({ false, true }) do
     origin(env.StatsProHUDSideDraft, 900, 600)
     origin(env.StatsProFrame, 400, 700)
     origin(env.StatsProDefensiveFrame, 900, 600)
-    local previous, fixed = db.defensive_xOfs, db.xOfs
+    local previous, oldY, fixed = db.defensive_xOfs, db.defensive_yOfs, db.xOfs
+    local function checkMirror(x, y, pending)
+        local _, _, _, px, py = env.StatsProDefensiveFrame:GetPoint()
+        assert(px == x and py == y and route:IsDirty() == pending, "mirror tracks the draft")
+        assert(db.defensive_xOfs == previous and db.defensive_yOfs == oldY, "mirror is pending until Apply")
+        assert(db.xOfs == fixed and select(4, env.StatsProFrame:GetPoint()) == fixed, "mirror leaves main in place")
+    end
     click(mirror)
-    assert(db.defensive_xOfs ~= previous and db.xOfs == fixed, "mirror updates only the other panel")
+    local _, _, _, movedX, movedY = env.StatsProDefensiveFrame:GetPoint()
+    assert(movedX ~= previous, "mirror moves the other panel")
+    checkMirror(movedX, movedY, true)
+    click(undo)
+    checkMirror(previous, oldY, false)
+    click(redo)
+    checkMirror(movedX, movedY, true)
+    click(env.StatsProLayoutEditorcancel)
+    checkMirror(previous, oldY, false)
+    click(mirror)
     click(env.StatsProCanvasBack)
+    checkMirror(movedX, movedY, true)
+    click(apply)
+    assert(not route:IsDirty() and db.defensive_xOfs == movedX and db.defensive_yOfs == movedY
+        and db.xOfs == fixed, "Apply saves only the mirrored panel")
     -- Verify all three rendering paths: the compact layout projection, the
     -- on-screen draft and the saved HUD after applying the very same changes.
     local observed, render = {}, model.RenderFlow

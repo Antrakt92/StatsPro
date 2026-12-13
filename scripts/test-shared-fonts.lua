@@ -303,21 +303,40 @@ for _,forever in ipairs({false,true}) do
     })
     pendingEnv.__fireEvent('PLAYER_ENTERING_WORLD')
     pending:OpenConfigMenu()
+    pending.settingsUI.frame.SwitchToTab(3)
     pending.sharedFonts.marker.scripts.OnClick()
     check(pending.sharedFonts.notice:IsVisible(),'pending campaign may be opened manually over own Settings')
     check(pendingEnv.StatsProDB.account.sharedFontsNotice==nil,'manual opening does not acknowledge pending campaign')
-    local language = pendingEnv.StatsProLanguageDropdown
-    language.dropdownInit()
-    for _, row in ipairs(language.dropdownEntries) do
-        if row.value == 'ruRU' then row.func(); break end
+    local function chooseRussian()
+        local language = pendingEnv.StatsProLanguageDropdown
+        language.dropdownInit()
+        for _, row in ipairs(language.dropdownEntries) do
+            if row.value == 'ruRU' then row.func(); return end
+        end
+        error('Russian is missing from the language picker')
     end
+    local account = pendingEnv.StatsProDB.account
+    local saved = account.forceLocale
+    chooseRussian()
     local notice = pending.sharedFonts.notice
+    check(account.forceLocale==saved, 'choosing a language only previews it until Apply')
     check(notice:IsVisible(), 'language changes keep the manual notice open')
     check(notice.title:GetText()==pending.sharedFonts.Message('ruRU','title'), 'open font notice title follows the selected language')
     check(notice.body:GetText()==pending.sharedFonts.Message('ruRU','missing'), 'open font notice body follows the selected language')
     check(notice.close:GetText()==pending.sharedFonts.Message('ruRU','gotIt'), 'open font notice close action follows the selected language')
     check(notice.copy:GetText()==pending.sharedFonts.Message('ruRU','copyLink'), 'open font notice link action follows the selected language')
     check(pendingEnv.StatsProDB.account.sharedFontsNotice==nil,'language change does not acknowledge the campaign')
+    local discard,apply = pendingEnv.StatsProLayoutEditorcancel,pendingEnv.StatsProLayoutEditorapply
+    check(discard:IsVisible() and discard:IsEnabled(), 'Appearance offers Discard during language preview')
+    discard.scripts.OnClick(discard)
+    check(account.forceLocale==saved and notice:IsVisible() and notice.title:GetText()==pending.sharedFonts.Message('enUS','title')
+        and notice.body:GetText()==pending.sharedFonts.Message('enUS','missing'), 'Discard restores the open notice in the saved language')
+    chooseRussian()
+    check(apply:IsVisible() and apply:IsEnabled(), 'Appearance offers Apply during language preview')
+    apply.scripts.OnClick(apply)
+    check(account.forceLocale=='ruRU' and notice:IsVisible() and notice.title:GetText()==pending.sharedFonts.Message('ruRU','title')
+        and notice.body:GetText()==pending.sharedFonts.Message('ruRU','missing'), 'Apply saves the language without reverting the notice')
+    check(account.sharedFontsNotice==nil, 'neither Discard nor Apply acknowledges the campaign')
     pending.sharedFonts.notice.close.scripts.OnClick()
     check(pendingEnv.StatsProDB.account.sharedFontsNotice=='acknowledged','manual confirmation persists pending campaign')
 end

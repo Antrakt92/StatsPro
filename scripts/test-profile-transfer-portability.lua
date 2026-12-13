@@ -349,32 +349,73 @@ for _, settings in ipairs({
     end
     local before = addon.dbRuntime.CloneSerializable(env.StatsProDB)
     click(env.StatsProManageProfilesButton)
+    local setups = env.StatsProProfileSetupsButton
     local account = env.StatsProProfileAccountWideButton
     local transfer = env.StatsProProfileTransferButton
     local sharing = env.StatsProProfileSharingButton
     local copy = env.StatsProProfileCopyFromButton
     local advanced = env.StatsProProfileAdvancedButton
-    assert(account.points[1][3] > transfer.points[1][3]
-        and transfer.points[1][3] > sharing.points[1][3],
-        "scope and transfer come before optional sharing commands")
-    assert(not copy:IsShown(), "copy and share actions start folded")
+    local reset = env.StatsProProfileResetButton
+    local status = addon.profileUI.operationStatus
+    local setupHint = status:GetText()
+    local function ordered(...)
+        local previous
+        for _, button in ipairs({ ... }) do
+            assert(button:IsVisible(), "the active profile commands are visible")
+            if previous then
+                assert(previous.points[1][3] - previous:GetHeight() >= button.points[1][3],
+                    "profile commands appear in order without overlap")
+            end
+            previous = button
+        end
+    end
+    ordered(setups, transfer, account, sharing, advanced)
+    assert(not copy:IsShown() and not reset:IsShown(), "both optional groups start folded")
+    assert(setupHint ~= "" and (settings.locale ~= "enUS" or setupHint:find("My setups", 1, true)),
+        "Profiles initially explains saving and loading setups")
+
+    local function checkDialog(button, kind)
+        click(button)
+        assert(env.StatsProProfileOperationDialog:IsVisible() and addon.profileUI.pendingAction.kind == kind,
+            "the primary action opens " .. kind)
+        click(env.StatsProProfileOperationCancelButton)
+        assert(not env.StatsProProfileOperationDialog:IsShown(), "Cancel returns to the profile commands")
+    end
+    checkDialog(setups, "setups")
+    checkDialog(transfer, "transfer-direction")
     click(sharing)
-    assert(copy:IsShown() and copy.points[1][3] < sharing.points[1][3], "copy opens inside its group")
+    ordered(setups, transfer, account, sharing, copy, advanced)
+    local shareHint = status:GetText()
+    assert(not reset:IsShown() and shareHint ~= "" and shareHint ~= setupHint,
+        "expanded sharing explains the difference between copying and sharing")
     click(advanced)
-    assert(env.StatsProProfileResetButton:IsShown(), "advanced tools still open independently")
+    ordered(setups, transfer, account, sharing, advanced, reset)
+    assert(not copy:IsShown() and status:GetText() == setupHint,
+        "Advanced folds sharing and clears its hint")
     click(sharing)
-    assert(not copy:IsShown(), "copy and share fold again")
+    assert(copy:IsVisible() and not reset:IsShown() and status:GetText() == shareHint,
+        "opening sharing folds Advanced and restores the sharing hint")
+    click(sharing)
+    assert(not copy:IsShown() and not reset:IsShown() and status:GetText() == setupHint,
+        "folding sharing restores the initial pane")
+    click(advanced)
+    addon.profileUI.HideManager()
+    click(env.StatsProManageProfilesButton)
+    assert(not copy:IsShown() and not reset:IsShown() and status:GetText() == setupHint,
+        "reopening the manager starts both groups folded")
     click(sharing)
     addon.profileUI.HideManager()
     click(env.StatsProManageProfilesButton)
-    assert(not copy:IsShown() and not env.StatsProProfileResetButton:IsShown(),
-        "reopening the manager starts both groups folded")
+    assert(not copy:IsShown() and not reset:IsShown() and status:GetText() == setupHint,
+        "reopening the manager also clears the sharing hint")
     assert(sameTree(before, env.StatsProDB), "profile navigation does not change saved settings")
 
     local model = addon.profileUI.BuildViewModel(false)
     assert(addon.profileOps.EnableAccountWide(model.activeProfileID))
     addon.profileUI.RefreshSafe()
-    assert(scope:GetText() == settings.account and not sharing:IsShown(),
+    ordered(setups, transfer, account, advanced)
+    assert(scope:GetText() == settings.account and not sharing:IsShown()
+        and status:GetText() ~= setupHint and status:GetText() ~= shareHint,
         "account scope takes precedence and removes per-profile sharing actions")
     assert(addon.profileOps.DisableAccountWide())
     addon.profileUI.RefreshSafe()

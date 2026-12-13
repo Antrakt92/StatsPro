@@ -1826,6 +1826,9 @@ do
     assert(once.test.configFontState().currentFont == "Fonts\\ARIALN.TTF", "Settings recovers without manual apply")
     assert(once.test.profileState().root == root and once.test.profileState().settings == settings
         and root.profiles[before.profileID] == profile, "font recovery preserves profile graph identities")
+    assert(root.account.forceLocale ~= "ruRU" and once.test.getDB("forceLocale") == "ruRU",
+        "recovery preserves the preview without saving")
+    once.env.StatsProLayoutEditorapply:GetScript("OnClick")(once.env.StatsProLayoutEditorapply)
     assert(root.account.forceLocale == "ruRU", "recovery preserves committed locale")
     assert(settings.font == "Fonts\\FRIZQT__.TTF" and settings.fontBeforeAutoSwitch == nil, "recovery preserves the preference without creating a synthetic restore field")
 
@@ -1873,6 +1876,7 @@ do
     local handoff = fixture()
     handoff.failures = 100
     handoff.select("ruRU")
+    handoff.env.StatsProLayoutEditorapply:GetScript("OnClick")(handoff.env.StatsProLayoutEditorapply)
     local old = handoff.test.profileState()
     local oldSettings, oldFont, oldSaved = old.settings, old.settings.font, old.settings.fontBeforeAutoSwitch
     if forever then
@@ -2457,6 +2461,7 @@ for _, mode in ipairs({ "preview", "locale", "combat" }) do
         assert(test.previewFontForSmoke("Fonts\\ARIALN.TTF"))
     elseif mode == "locale" then
         selectLocale("ruRU")
+        env.StatsProLayoutEditorapply:GetScript("OnClick")(env.StatsProLayoutEditorapply)
         assert(test.profileState().root.account.forceLocale == "ruRU")
     else
         combat = true

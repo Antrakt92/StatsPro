@@ -2984,6 +2984,7 @@ do
     eq("tooltip.on_leave_hides", archonTooltip(tooltipEnv):IsShown(), false)
     tooltipTest.fireMainPanelTooltipOverlayForSmoke(1, "OnMouseUp", "RightButton")
     exists("tooltip.right_click_forwards_settings", tooltipEnv.StatsProConfigFrame)
+    tooltipEnv.StatsProConfigFrame.SwitchToTab(3)
     tooltipTest.fireMainPanelTooltipOverlayForSmoke(1, "OnDragStart")
     eq("tooltip.drag_forwards_parent_flag", tooltipEnv.StatsProFrame.wasDragging, true)
     eq("tooltip.drag_starts_from_mouse",
@@ -5440,6 +5441,7 @@ do
         fireEvent(fixtureLabel .. ".pew", env, "PLAYER_ENTERING_WORLD")
         flushTimers(fixtureLabel .. ".bootstrap", env, 0)
         addon:OpenConfigMenu()
+        env.StatsProConfigFrame.SwitchToTab(3)
         local frame = route == "side-frame" and env.StatsProDefensiveFrame or env.StatsProFrame
         eq(fixtureLabel .. ".content_shown", frame:IsShown(), true)
         local settings = test.profileState().settings
@@ -5498,6 +5500,8 @@ do
             elseif boundary == "slash-hide" then
                 slash(label, fixture.env, "hide")
             elseif boundary == "manual" then
+                fixture.fire("OnDragStop")
+                fixture.env.StatsProConfigFrame.SwitchToTab(2)
                 clickCheckbox(label, fixture.env.StatsProVisibleCheck, false)
             elseif boundary == "logout" then
                 fireEvent(label, fixture.env, "PLAYER_LOGOUT")
@@ -5506,8 +5510,13 @@ do
             end
             eq(label .. ".stopped", fixture.frame.moving, false)
             eq(label .. ".stop_once", fixture.frame.stopMovingCalls, 1)
-            near(label .. ".final_x_saved", fixture.settings[fixture.xKey], 42)
-            near(label .. ".final_y_saved", fixture.settings[fixture.yKey], -55)
+            near(label .. ".no_x_leak", fixture.settings[fixture.xKey], 0)
+            near(label .. ".no_y_leak", fixture.settings[fixture.yKey], route == "side-frame" and -100 or 0)
+            if boundary == "drop" then
+                callScript(label .. ".apply", fixture.env.StatsProLayoutEditorapply, "OnClick")
+                near(label .. ".final_x_saved", fixture.settings[fixture.xKey], 42)
+                near(label .. ".final_y_saved", fixture.settings[fixture.yKey], -55)
+            end
             fixture.fire("OnDragStop")
             fixture.fire("OnDragStop")
             eq(label .. ".late_stop_noop", fixture.frame.stopMovingCalls, 1)
@@ -5517,7 +5526,7 @@ do
     local refresh = NewDrag("frame")
     refresh.env.StatsProConfigFrame:Hide()
     refresh.addon.panelEditRuntime.Refresh()
-    eq("panel.drag.closed_settings_refresh_keeps_direct_drag", refresh.frame.moving, true)
+    eq("panel.drag.closed_settings_cancels_direct_drag", refresh.frame.moving, false)
     refresh.fire("OnDragStop")
 
     local hidden = NewDrag("handle")
@@ -5539,7 +5548,7 @@ do
     local assigned = context.test.profileOps.assign("Player-1-IMPORT", 73, targetID)
     eq("panel.drag.context.assign", assigned, true)
     eq("panel.drag.context.stopped_before_target", context.frame.moving, false)
-    near("panel.drag.context.outgoing_final_anchor", context.settings.xOfs, 42)
+    near("panel.drag.context.outgoing_final_anchor", context.settings.xOfs, 0)
     near("panel.drag.context.target_saved_anchor", target.xOfs, 515)
     near("panel.drag.context.target_frame_anchor", select(4, context.frame:GetPoint()), 515)
     context.fire("OnDragStop")
@@ -5632,6 +5641,7 @@ do
 
     local beforeLock = deepCopy(editEnv.StatsProDB)
     clickCheckbox("panel.edit.lock_on", editEnv.StatsProLockCheck, true)
+    callScript("panel.edit.lock_on.apply", editEnv.StatsProLayoutEditorapply, "OnClick")
     state = editTest.panelEditAffordanceState()
     eq("panel.edit.lock_on.cached", state.locked, true)
     eq("panel.edit.lock_on.main_hidden", state.main.visible, false)
@@ -5641,6 +5651,7 @@ do
     assertDeepEqual("panel.edit.lock_on_only_intentional_write", editEnv.StatsProDB, expectedLocked)
 
     clickCheckbox("panel.edit.lock_off", editEnv.StatsProLockCheck, false)
+    callScript("panel.edit.lock_off.apply", editEnv.StatsProLayoutEditorapply, "OnClick")
     state = editTest.panelEditAffordanceState()
     eq("panel.edit.lock_off.cached", state.locked, false)
     eq("panel.edit.lock_off.main_visible", state.main.visible, true)
@@ -10760,6 +10771,8 @@ do
         "mythicPlusCurrent")
     selectDropdownValue("config.dropdown_target_snapshot_available.select_heroic",
         availableEnv.StatsProTargetSnapshotDropdown, "raidHeroic")
+    eq("config.dropdown_target_snapshot_available.select_heroic.db.deferred", activeSettings(availableEnv).targetSnapshot, "mythicPlusCurrent")
+    callScript("config.dropdown_target_snapshot_available.select_heroic.db.apply", availableEnv.StatsProLayoutEditorapply, "OnClick")
     eq("config.dropdown_target_snapshot_available.select_heroic.db",
         activeSettings(availableEnv).targetSnapshot, "raidHeroic")
     eq("config.dropdown_target_snapshot_available.select_heroic.cache",
@@ -10769,6 +10782,8 @@ do
         "Raid Heroic")
     selectDropdownValue("config.dropdown_target_snapshot_available.select_normal",
         availableEnv.StatsProTargetSnapshotDropdown, "raidNormal")
+    eq("config.dropdown_target_snapshot_available.select_normal.db.deferred", activeSettings(availableEnv).targetSnapshot, "raidHeroic")
+    callScript("config.dropdown_target_snapshot_available.select_normal.db.apply", availableEnv.StatsProLayoutEditorapply, "OnClick")
     eq("config.dropdown_target_snapshot_available.select_normal.db",
         activeSettings(availableEnv).targetSnapshot, "raidNormal")
     eq("config.dropdown_target_snapshot_available.select_normal.cache",
@@ -12557,6 +12572,8 @@ do
     eq("fonts.lsm_picker_button_carries_path", lsmFontButton.fontPath, cjkFontPath)
     eq("fonts.lsm_picker_ignores_global_fetch_override", lsmFontButton.fontPath, cjkFontPath)
     callScript("fonts.lsm_picker_click_commits_path", lsmFontButton, "OnClick")
+    eq("fonts.lsm_picker_click_writes_db_font.deferred", activeSettings(lsmEnv).font == cjkFontPath, false)
+    callScript("fonts.lsm_picker_click_writes_db_font.apply", lsmEnv.StatsProLayoutEditorapply, "OnClick")
     eq("fonts.lsm_picker_click_writes_db_font", activeSettings(lsmEnv).font, cjkFontPath)
 
     local autoEnv = loadStatsPro("enUS", {
@@ -12617,6 +12634,8 @@ do
                 eq(name .. ".cancel_settings", test.configFontState().currentFont, baselineConfig)
                 assertDeepEqual(name .. ".cancel_no_saved_writes", env.StatsProDB, baseline)
                 selectDropdownValue(name .. ".select", env.StatsProLanguageDropdown, locale)
+                assertDeepEqual(name .. ".draft_no_saved_writes", env.StatsProDB, baseline)
+                callScript(name .. ".apply", env.StatsProLayoutEditorapply, "OnClick")
                 eq(name .. ".committed_language", accountSettings(env).forceLocale, locale)
                 eq(name .. ".committed_hud", test.panelFontState().mainAppliedFont, font.path)
                 eq(name .. ".committed_settings", test.configFontState().currentFont, font.path)
@@ -12624,6 +12643,8 @@ do
                 eq(name .. ".no_warning_surface",
                     env.StatsProConfigFrame.languageWarning.statsProWarningSurface:IsShown(), true)
                 selectDropdownValue(name .. ".return_auto", env.StatsProLanguageDropdown, "auto")
+                callScript(name .. ".apply_auto", env.StatsProLayoutEditorapply, "OnClick")
+                assertDeepEqual(name .. ".restored_account", env.StatsProDB, baseline)
                 eq(name .. ".restored_preference", activeSettings(env).font, "Fonts\\FRIZQT__.TTF")
                 eq(name .. ".restored_hud", test.panelFontState().mainAppliedFont, baselineHUD)
                 eq(name .. ".restored_settings", test.configFontState().currentFont, baselineConfig)
@@ -12924,6 +12945,8 @@ do
     callScript("fonts.picker_failed_commit.retry", pickerButton, "OnClick")
     eq("fonts.picker_failed_commit.retry_closes",
         configEnv.StatsProFontPicker:IsShown(), false)
+    eq("fonts.picker_failed_commit.retry_commits.deferred", activeSettings(configEnv).font == pickerTarget, false)
+    callScript("fonts.picker_failed_commit.retry_commits.apply", configEnv.StatsProLayoutEditorapply, "OnClick")
     eq("fonts.picker_failed_commit.retry_commits",
         activeSettings(configEnv).font, pickerTarget)
 
@@ -13615,6 +13638,7 @@ do
             eq(name .. ".main_has_no_repair", otherRepair:IsShown(), false)
         elseif mode == "hidden" then
             clickCheckbox(name .. ".hide", repairEnv.StatsProVisibleCheck, false)
+            callScript(name .. ".apply", repairEnv.StatsProLayoutEditorapply, "OnClick")
             eq(name .. ".hud_hidden", repairEnv.StatsProFrame:IsShown(), false)
         end
         local inventoryBefore, tooltipBefore = inventoryCalls, tooltipCalls
@@ -15282,7 +15306,7 @@ do
         eq(prefix .. ".swatch_count", counts.swatch, 19)
         eq(prefix .. ".slider_count", counts.slider, 7)
         eq(prefix .. ".dropdown_count", counts.dropdown, 7)
-        eq(prefix .. ".button_count", counts.button, 74)
+        eq(prefix .. ".button_count", counts.button, 73)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
         for _, name in ipairs({ "undo", "reset", "apply", "cancel" }) do
             local control = localeEnv["StatsProLayoutEditor" .. name]
@@ -15752,7 +15776,7 @@ do
     check("config.frame_registered.special", contains(env.UISpecialFrames, "StatsProConfigFrame"),
         "StatsProConfigFrame missing from UISpecialFrames")
 
-    local hiddenTab = env.StatsProConfigFrame.tabButtons[2]
+    local hiddenTab = env.StatsProConfigFrame.tabButtons[1]
     userInteract("config.tab_hide_reset.enter", hiddenTab, "OnEnter")
     userInteract("config.tab_hide_reset.down", hiddenTab, "OnMouseDown")
     eq("config.tab_hide_reset.precondition", hiddenTab.statsProTabState, "pressed")
@@ -15965,6 +15989,8 @@ do
     end
 
     selectDropdownValue("config.dropdown_language_ruRU_commits_locale", env.StatsProLanguageDropdown, "ruRU")
+    eq("config.dropdown_language_ruRU_commits_locale.value.deferred", accountSettings(env).forceLocale == "ruRU", false)
+    callScript("config.dropdown_language_ruRU_commits_locale.value.apply", env.StatsProLayoutEditorapply, "OnClick")
     eq("config.dropdown_language_ruRU_commits_locale.value", accountSettings(env).forceLocale, "ruRU")
     eq("config.dropdown_language_ruRU_commits_locale.not_profile", rawget(activeSettings(env), "forceLocale"), nil)
     eq("config.dropdown_language_ruRU_commits_locale.no_flat_write",
@@ -16074,17 +16100,21 @@ do
         clickCheckbox(prefix .. ".restore", group.master, originalMaster)
     end
     clickCheckbox("config.checkbox_repair_cost_updates_db", env.StatsProRepairCostCheck, true)
+    callScript("config.checkbox_repair_cost_updates_db.apply", env.StatsProLayoutEditorapply, "OnClick")
     eq("config.checkbox_repair_cost_updates_db.value", activeSettings(env).showRepairCost, true)
 
     local updateBefore = test.cachedUpdateInterval()
     changeSlider("config.slider_refresh_deferred.first", env.StatsProRefreshSlider, 0.2)
     changeSlider("config.slider_refresh_deferred.second", env.StatsProRefreshSlider, 0.8)
-    near("config.slider_refresh_deferred.account_write", accountSettings(env).updateInterval, 0.8)
+    near("config.slider_refresh_deferred.before_apply", accountSettings(env).updateInterval, updateBefore)
     eq("config.slider_refresh_deferred.not_profile", rawget(activeSettings(env), "updateInterval"), nil)
     eq("config.slider_refresh_deferred.no_flat_write",
         rawget(env.StatsProDB, "updateInterval"), flatIntervalBefore)
     near("config.slider_refresh_deferred.cache_before_timer", test.cachedUpdateInterval(), updateBefore)
-    flushTimers("config.slider_refresh_deferred.flush", env, 0.05, 2)
+    flushTimers("config.slider_refresh_deferred.flush", env, 0.05, 0)
+    near("config.slider_refresh_deferred.unchanged", test.cachedUpdateInterval(), updateBefore)
+    callScript("config.slider_refresh_deferred.apply", env.StatsProLayoutEditorapply, "OnClick")
+    near("config.slider_refresh_deferred.account_write", accountSettings(env).updateInterval, 0.8)
     near("config.slider_refresh_deferred.cache_after_timer", test.cachedUpdateInterval(), 0.8)
 
     changeSlider("config.slider_text_alpha_immediate", env.StatsProTextAlphaSlider, 55)
@@ -16268,7 +16298,7 @@ do
     eq("config.shell.viewport.top", shell.viewport.points[1][3], -detached.geometry.viewportTop)
     eq("config.shell.viewport.bottom", shell.viewport.points[2][3], detached.geometry.viewportBottom)
     eq("config.shell.scroll.top", shell.scroll.points[1][3], -detached.geometry.scrollTop)
-    eq("config.shell.scroll.bottom", shell.scroll.points[2][3], detached.geometry.scrollBottom)
+    eq("config.shell.scroll.bottom", shell.scroll.points[2][3], detached.geometry.scrollBottom + detached.geometry.layoutActionHeight)
     eq("config.shell.viewport.reclaims_footer", detached.geometry.viewportBottom,
         detached.geometry.viewportInset)
     eq("config.shell.scroll.reclaims_footer", detached.geometry.scrollBottom,
@@ -16395,10 +16425,12 @@ do
         eq("config.shell.tabs.height." .. index, tab:GetHeight(), detached.geometry.tabHeight)
         if tab.statsProSelected then selectedTabs = selectedTabs + 1 end
     end
-    eq("config.shell.tabs.gap.second", state.tabs[2].points[1][4], detached.geometry.tabGap)
+    eq("config.shell.tabs.gap.last", state.tabs[1].points[1][4], detached.geometry.tabGap)
     eq("config.shell.tabs.gap.third", state.tabs[3].points[1][4], detached.geometry.tabGap)
     eq("config.shell.tabs.one_selected.initial", selectedTabs, 1)
-    eq("config.shell.tabs.initial_index", config.activeTabIndex, 1)
+    eq("config.shell.tabs.initial_index", config.activeTabIndex, 2)
+    eq("config.shell.tabs.hud_first", state.tabs[2].points[1][4], 0)
+    config.SwitchToTab(1)
     eq("config.shell.tabs.second.normal", state.tabs[2].statsProTabState, "normal")
     assertRGBA("config.shell.tabs.second.normal_fill", state.tabs[2].statsProFill.colorTexture,
         detached.colors.transparent)
@@ -19286,7 +19318,11 @@ do
     eq("profiles.bootstrap.combat.edit_affordance_recovered",
         combatTest.panelEditAffordanceState().main.shown, true)
     local accountDefaultBeforeEdit = deepCopy(combatRoot.profiles.p1)
+    clickCheckbox("profiles.bootstrap.combat.wait_out_lockdown", combatEnv.StatsProVisibleCheck, false)
+    eq("profiles.bootstrap.combat.lagging_query_blocks_edit", combatRoot.profiles.p2.settings.isVisible, true)
+    combat = false
     clickCheckbox("profiles.bootstrap.combat.target_control", combatEnv.StatsProVisibleCheck, false)
+    callScript("profiles.bootstrap.combat.target_control.apply", combatEnv.StatsProLayoutEditorapply, "OnClick")
     eq("profiles.bootstrap.combat.target_profile_written",
         combatRoot.profiles.p2.settings.isVisible, false)
     assertDeepEqual("profiles.bootstrap.combat.account_default_not_written",
@@ -20793,7 +20829,7 @@ do
     callScript("profiles.ui.manager.select_other", bravoSpecRow, "OnClick")
     state = profileTest.profileUIState()
     eq("profiles.ui.manager.previous_success_cleared", state.operationStatus,
-        "Copy makes a separate snapshot. Sharing keeps future changes linked.")
+        "Save this HUD or load one from My setups.")
     eq("profiles.ui.manager.selection_guid", state.selectedGUID, "Player-1-BRAVO")
     eq("profiles.ui.manager.selection_spec", state.selectedSpecID, 73)
     eq("profiles.ui.manager.selection_detail", state.detailCharacter, "Protection")
@@ -23461,6 +23497,7 @@ for _, scenario in ipairs({
     assertDeepEqual(prefix .. ".source_unchanged", sourceRef, sourceBefore)
     addonContext:OpenConfigMenu()
     selectDropdownValue(prefix .. ".language_change", env.StatsProLanguageDropdown, "enUS")
+    callScript(prefix .. ".apply_language", env.StatsProLayoutEditorapply, "OnClick")
     eq(prefix .. ".language_committed", root.account.forceLocale, "enUS")
     eq(prefix .. ".preference_after_language_change", imported.font, "Fonts\\ARIALN.TTF")
     eq(prefix .. ".runtime_after_language_change", test.panelFontState().mainAppliedFont,
@@ -24149,7 +24186,7 @@ do
     local config = exists("profiles.ui.launcher.config_created", env.StatsProConfigFrame)
     eq("profiles.ui.launcher.blizzard_closed", env.SettingsPanel:IsShown(), false)
     eq("profiles.ui.launcher.config_shown", config:IsShown(), true)
-    eq("profiles.ui.launcher.first_tab", config.activeTabIndex, 1)
+    eq("profiles.ui.launcher.first_tab", config.activeTabIndex, 2)
     eq("profiles.ui.launcher.config_special_once",
         countValue(env.UISpecialFrames, "StatsProConfigFrame"), 1)
 
@@ -25899,7 +25936,7 @@ do
     eq("profiles.ui.account_wide.initial_label",
         state.actions.accountWide.text, "Use these settings everywhere...")
     eq("profiles.ui.account_wide.initial_helper", state.operationStatus,
-        "Copy makes a separate snapshot. Sharing keeps future changes linked.")
+        "Save this HUD or load one from My setups.")
     eq("profiles.ui.account_wide.initial_effective",
         state.selectedEffectiveProfileID, "p2")
 
@@ -26348,8 +26385,8 @@ do
     offensiveCheckbox:SetChecked(false)
     callScript("config.control_design.checkbox_immediate_uncheck",
         offensiveCheckbox, "OnClick")
-    eq("config.control_design.checkbox_immediate_uncheck_db",
-        test.profileState().settings.showOffensive, false)
+    eq("config.control_design.checkbox_uncheck_waits_for_apply",
+        test.profileState().settings.showOffensive, true)
     near("config.control_design.checkbox_immediate_uncheck_fill",
         offensiveCheckbox.statsProStateTexture.colorTexture.a, 0)
     offensiveCheckbox:SetChecked(true)
@@ -27212,15 +27249,16 @@ do
     userInteract("appearance.presets.live_checkbox.change",
         presetEnv.StatsProMatchColorCheck, "OnClick")
     checkboxStateTexture.SetColorTexture = originalSetCheckboxStateColor
-    eq("appearance.presets.live_checkbox.preview_cancelled", service.state().active, false)
+    eq("appearance.presets.live_checkbox.theme_kept", service.state().active, true)
+    callScript("appearance.presets.live_checkbox.apply", presetEnv.StatsProLayoutEditorapply, "OnClick")
+    eq("appearance.presets.live_checkbox.preview_committed", service.state().active, false)
     eq("appearance.presets.live_checkbox.request_preserved",
         presetTest.profileState().settings.matchValueColorToStat, false)
     eq("appearance.presets.live_checkbox.control_preserved",
         presetEnv.StatsProMatchColorCheck:GetChecked(), false)
     eq("appearance.presets.live_checkbox_marks_custom",
         presetTest.profileState().settings.appearancePresetID, "custom")
-    -- One baseline refresh from preview cancellation plus the click handler's
-    -- final state refresh. StyleCheckbox must not install a third OnClick hook.
+    -- One draft refresh plus the click handler's final refresh.
     eq("appearance.presets.live_checkbox.refresh_count", checkboxRefreshCount, 2)
 
     presetEnv.StatsProMatchColorCheck:SetChecked(false)
@@ -27274,7 +27312,10 @@ do
     eq("appearance.presets.manager.preview", ok, true)
     userInteract("appearance.presets.manager.open",
         presetEnv.StatsProManageProfilesButton, "OnClick")
-    eq("appearance.presets.manager.cancels_preview", service.state().active, false)
+    eq("appearance.presets.manager.protects_preview", service.state().active, true)
+    callScript("appearance.presets.manager.discard", presetEnv.StatsProLayoutEditorcancel, "OnClick")
+    userInteract("appearance.presets.manager.open_clean", presetEnv.StatsProManageProfilesButton, "OnClick")
+    eq("appearance.presets.manager.no_preview", service.state().active, false)
 
     local presetRefreshCount = 0
     local originalPresetRefresh = presetAddon.appearancePresets.RefreshUI
@@ -27658,11 +27699,13 @@ do
             or settings.splitRepairCost, false)
     eq("hud.presets.tank.side_hidden", presetTest.panelVisualState().sideShown, false)
 
+    config.SwitchToTab(1)
     ok = service.startPreview("compact")
     eq("hud.presets.manual.preview", ok, true)
     env.StatsProRepairCostCheck:SetChecked(false)
     userInteract("hud.presets.manual.checkbox", env.StatsProRepairCostCheck, "OnClick")
     eq("hud.presets.manual.preview_cancelled", service.state().active, false)
+    callScript("hud.presets.manual.apply", env.StatsProLayoutEditorapply, "OnClick")
     eq("hud.presets.manual.request_preserved",
         presetTest.profileState().settings.showRepairCost, false)
     eq("hud.presets.manual.custom", service.currentID(), "custom")
@@ -27845,7 +27888,7 @@ do
     local frame = welcomeEnv.StatsProQuickSetupWelcome
     exists("hud.welcome.fresh.frame", frame)
     eq("hud.welcome.fresh.width", frame:GetWidth(), 644)
-    eq("hud.welcome.fresh.height", frame:GetHeight(), 684)
+    eq("hud.welcome.fresh.height", frame:GetHeight(), 432)
     eq("hud.welcome.fresh.strata", frame.frameStrata, "DIALOG")
     eq("hud.welcome.fresh.no_overlay", frame:GetParent(), welcomeEnv.UIParent)
     eq("hud.welcome.fresh.special_frame",
@@ -28007,7 +28050,7 @@ do
             local name = prefix .. ".tab" .. index
             config.SwitchToTab(index)
             eq(name .. ".header_height", ui.disclosure:GetHeight(), 44)
-            eq(name .. ".header_width", ui.disclosure:GetWidth(), 426)
+            eq(name .. ".header_width", ui.disclosure:GetWidth(), index == 1 and 274 or 426)
             eq(name .. ".collapsed", ui.choiceBody:IsShown(), false)
             eq(name .. ".manual_controls_top", ui.bodyTop, -60)
             check(name .. ".current_summary", #ui.status:GetText() > 0)
@@ -28019,18 +28062,24 @@ do
             eq(name .. ".collapsed_again", ui.bodyTop, -60)
             eq(name .. ".preview", service.startPreview(preset), true)
             eq(name .. ".preview_forces_open", ui.choiceBody:IsShown(), true)
-            eq(name .. ".preview_disables_header", ui.disclosure:IsEnabled(), false)
+            eq(name .. ".preview_header_availability", ui.disclosure:IsEnabled(), index == 3)
             eq(name .. ".preview_keeps_preference", ui.expanded, false)
             eq(name .. ".apply_fixed", ui.apply:GetParent(), ui.actions)
             eq(name .. ".cancel_fixed", ui.cancel:GetParent(), ui.actions)
             eq(name .. ".footer_outside_scroll", ui.actions:GetParent(), config)
             eq(name .. ".choices_stable", ui.choiceBody.points[1][5], -60)
-            userInteract(name .. ".disabled_tooltip", ui.disclosure, "OnEnter")
-            eq(name .. ".disabled_tooltip_text", env.GameTooltip.lines[1].left,
-                locale == "ruRU" and "Сначала примените или отмените предпросмотр."
-                    or "Apply or cancel the preview first.")
-            eq(name .. ".disabled_click", userInteract(name .. ".try_collapse",
-                ui.disclosure, "OnClick"), false)
+            if index == 1 then
+                userInteract(name .. ".disabled_tooltip", ui.disclosure, "OnEnter")
+                eq(name .. ".disabled_tooltip_text", env.GameTooltip.lines[1].left,
+                    locale == "ruRU" and "Сначала примените или отмените предпросмотр."
+                        or "Apply or cancel the preview first.")
+                eq(name .. ".disabled_click", userInteract(name .. ".try_collapse",
+                    ui.disclosure, "OnClick"), false)
+            else
+                userInteract(name .. ".more_styles", ui.disclosure, "OnClick")
+                eq(name .. ".all_available", ui.expanded, true)
+                userInteract(name .. ".less_styles", ui.disclosure, "OnClick")
+            end
             eq(name .. ".session_preserved", service.state().active, true)
             eq(name .. ".cancel", service.cancelPreview(), true)
             eq(name .. ".cancel_collapses", ui.choiceBody:IsShown(), false)

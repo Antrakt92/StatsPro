@@ -13,6 +13,7 @@ for _, forever in ipairs({ false, true }) do
     })
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     addon:OpenConfigMenu()
+    addon.settingsUI.frame.SwitchToTab(3)
     local picker = addon.settingsUI.fontPicker
     picker.Show(addon)
     local function fits(width, height)
@@ -41,6 +42,7 @@ for _, forever in ipairs({ false, true }) do
         })
         env.__fireEvent("PLAYER_ENTERING_WORLD")
         addon:OpenConfigMenu()
+        addon.settingsUI.frame.SwitchToTab(3)
         local picker = addon.settingsUI.fontPicker
         picker.Show(addon)
         local before = addon.fontRuntime.preferredPath()
@@ -105,6 +107,9 @@ for _, forever in ipairs({ false, true }) do
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     check(addon:RunUpdateStatsSafe(), "initial HUD renders")
     addon:OpenConfigMenu()
+    addon.settingsUI.frame.SwitchToTab(3)
+    -- Settle the hidden editor's drag hint before taking the all-region baseline.
+    addon.profileRuntime.RefreshConfigControls()
     local picker = addon.settingsUI.fontPicker
     picker.Show(addon)
     local state = test.panelFontState()
@@ -232,14 +237,31 @@ for _, forever in ipairs({ false, true }) do
     staleLeave = leave(first)
     reset()
     second.scripts.OnClick(second)
-    check(settings.font == second.fontPath and applied(second.fontPath), "click commits selected row")
+    local draft, apply = addon.settingsUI.context.layoutDraft, env.StatsProLayoutEditorapply
+    check(draft:IsDirty() and settings.font == saved and addon.fontRuntime.preferredPath() == second.fontPath,
+        "click selects the font without changing the saved preference")
+    check(applied(second.fontPath) and test.panelFontState().sideAppliedFont == second.fontPath,
+        "click previews the selected font on both panels")
     menuRestored()
     check(counts.hudOwned == 2, "click applies each panel font once while ending the separate Settings demonstration")
     check(counts.width > 0 and counts.width <= firstWidths,
         "click performs one HUD measurement pass without repeating on close")
     reset()
     staleLeave()
-    idle("stale leave cannot undo committed row")
+    idle("stale leave cannot undo a pending selection")
+    picker.Show(addon)
+    enter(first)
+    check(applied(first.fontPath), "another hover can temporarily override a pending selection")
+    picker.Hide(addon)
+    check(applied(second.fontPath) and settings.font == saved,
+        "closing the picker restores the pending selection without saving it")
+    check(apply:IsVisible() and apply:IsEnabled(), "Appearance offers Apply for a pending font")
+    reset()
+    apply.scripts.OnClick(apply)
+    check(not draft:IsDirty() and settings.font == second.fontPath and test.profileState().settings == settings
+        and applied(second.fontPath) and test.panelFontState().sideAppliedFont == second.fontPath,
+        "Apply commits the selected row while preserving both panel fonts")
+    check(counts.hudOwned == 0, "Apply does not rewrite the already previewed HUD fonts")
 
     picker.Show(addon)
     reset()
@@ -358,6 +380,7 @@ for _, forever in ipairs({ false, true }) do
     })
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     addon:OpenConfigMenu()
+    addon.settingsUI.frame.SwitchToTab(3)
     local picker = addon.settingsUI.fontPicker
     picker.Show(addon)
     env.__flushTimers(0)

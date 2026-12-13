@@ -610,10 +610,20 @@ do
     settings.displayMode, settings.showTertiary, settings.hideZeroTertiary = "flat", true, false
     healthTest.cacheSettings()
     healthAddon:OpenConfigMenu()
+    local frame = healthEnv.StatsProConfigFrame
+    check(frame.activeTabIndex == 2, "Forever opens My HUD first")
+    frame.SwitchToTab(1)
     for _, control in ipairs({ healthEnv.StatsProForeverHealthRegen, healthEnv.StatsProForeverHealthRegenHP5 }) do
+        check(control:IsVisible() and control:IsEnabled(), "health controls are available on All stats")
         control:SetChecked(true)
         control.scripts.OnClick(control)
     end
+    local draft, apply = healthAddon.settingsUI.context.layoutDraft, healthEnv.StatsProLayoutEditorapply
+    check(draft:Get("showHealthRegen") and draft:Get("showHealthRegenHP5")
+        and not settings.showHealthRegen and not settings.showHealthRegenHP5,
+        "both health rates preview together without writing settings")
+    check(apply:IsVisible() and apply:IsEnabled(), "health rates can be applied directly from All stats")
+    apply.scripts.OnClick(apply)
     check(settings.showHealthRegen and settings.showHealthRegenHP5, "the Utility checkboxes enable both rates")
     local function displays(perSecond, perFive)
         local before = reads
@@ -1272,7 +1282,10 @@ test.cacheSettings()
 blocks = test.buildRenderBlocks()
 check(#blocks[2].ratings > 0 and table.concat(blocks[2].ratings, "") ~= "", "single values survive hidden Retail column toggles")
 env.SlashCmdList.STATSPRO("")
-check(env.StatsProConfigFrame:IsShown(), "shared Settings opens")
+check(env.StatsProConfigFrame:IsShown() and env.StatsProConfigFrame.activeTabIndex == 2,
+    "shared Settings opens on My HUD")
+env.StatsProConfigFrame.SwitchToTab(1)
+check(env.StatsProForeverSpirit:IsVisible(), "All stats opens the Forever catalog")
 local foundSpirit, foundArchon, foundUtility = false, false, false
 for _, frame in ipairs(env.__frames) do
     if frame.name == "StatsProForeverSpirit" then foundSpirit = true end
@@ -1308,9 +1321,25 @@ for _, group in ipairs({ "offensive", "defensive", "utility" }) do
     local child = env["StatsProForever" .. row.key]
     local hideZero = env["StatsProForever" .. group .. "HideZero"]
     local selection = test.profileState().settings[row.showKey]
-    for _, enabled in ipairs({ false, true }) do
+    local masterKey = ({ offensive = "showOffensive", defensive = "showDefensive", utility = "showTertiary" })[group]
+    local draft, apply = addon.settingsUI.context.layoutDraft, env.StatsProLayoutEditorapply
+    local function commitMaster(enabled)
+        local before = test.profileState().settings[masterKey]
         master:SetChecked(enabled)
         master.scripts.OnClick(master)
+        check(draft:Get(masterKey) == enabled and test.profileState().settings[masterKey] == before,
+            group .. " live master toggle only updates the draft")
+        check(child:IsEnabled() == enabled and hideZero:IsEnabled() == enabled,
+            group .. " dependents follow the draft before Apply")
+        if enabled ~= before then
+            check(apply:IsVisible() and apply:IsEnabled(), group .. " master toggle can be applied")
+            apply.scripts.OnClick(apply)
+        end
+        check(not draft:IsDirty() and test.profileState().settings[masterKey] == enabled,
+            group .. " saved master matches Apply")
+    end
+    for _, enabled in ipairs({ false, true }) do
+        commitMaster(enabled)
         check(child:IsEnabled() == enabled, group .. " child follows live master toggle")
         check(hideZero:IsEnabled() == enabled, group .. " hide zero follows live master toggle")
         check(test.profileState().settings[row.showKey] == selection,
@@ -1319,15 +1348,13 @@ for _, group in ipairs({ "offensive", "defensive", "utility" }) do
     local _, detail = child.statsProTooltipProvider(child)
     check(detail == addon.forever.settingsStatDescriptionKeys[row.key],
         group .. " tooltip describes the stat")
-    local masterKey = ({ offensive = "showOffensive", defensive = "showDefensive", utility = "showTertiary" })[group]
     test.profileState().settings[masterKey] = false
     test.cacheSettings()
     addon.profileRuntime.RefreshConfigControls()
     check(not child:IsEnabled() and not hideZero:IsEnabled(), group .. " refresh restores dependency state")
     local blocked = child.statsProTooltipProvider(child)
     check(blocked:find("Requires ", 1, true), group .. " disabled row explains its master dependency")
-    master:SetChecked(true)
-    master.scripts.OnClick(master)
+    commitMaster(true)
 end
 local piercing = env.StatsProForeverSpellPenetration
 local _, piercingDetail = piercing.statsProTooltipProvider(piercing)
@@ -1402,9 +1429,87 @@ do
         classic = { "classic", "flat" }, tactical = { "tactical", "sectioned" },
         dashboard = { "tiles", "grid" }, obsidian = { "obsidian", "split" },
     }
+    local function openDetails(forever, locale, classToken)
+        local player, instance, state, page = openWelcome(forever, locale, classToken)
+        click(page.customize)
+        check(page.details:IsVisible() and page.collections.minimal:IsVisible()
+            and page.theme.default:IsVisible() and page.mode.flat:IsVisible(),
+            "customization opens the collections, layout and style in the same window")
+        return player, instance, state, page
+    end
     for _, forever in ipairs({ false, true }) do
-        for id, recipe in pairs(collections) do
+        do
             local player, instance, state, page = openWelcome(forever)
+            local frame = player.StatsProQuickSetupWelcome
+            local original = instance.presetRuntime.Clone(state.profileState().root)
+            local compactHeight = frame:GetHeight()
+            check(compactHeight == 432 and page.sample.stage:GetHeight() >= 200
+                and page.sample.main.frame:IsVisible() and page.buttons.tank:IsVisible()
+                and page.customize:IsVisible() and page.apply:IsVisible()
+                and not page.collections.minimal:IsVisible() and not page.mode.grid:IsVisible()
+                and not page.theme.aurora:IsVisible(), "first run starts with roles and the live HUD")
+            check(page.buttons[forever and "compact" or "tank"].statsProSuggestion:IsVisible()
+                and page.buttons.compact.statsProSelected,
+                "a suggestion never replaces the initial selection")
+            click(page.buttons.tank)
+            check(page.revert:IsVisible() and state.hudPresets.state().active,
+                "the player can undo a role choice without expanding customization")
+            click(page.revert)
+            check(not state.hudPresets.state().active and page.buttons.compact.statsProSelected,
+                "undo role restores Compact in the small window")
+            click(page.customize)
+            local expandedHeight = frame:GetHeight()
+            local _, _, shortTop, _, detailsTop = page.details:GetPoint()
+            detailsTop = detailsTop or shortTop
+            local _, _, _, _, applyTop = page.apply:GetPoint()
+            check(expandedHeight > compactHeight and page.details:IsVisible()
+                and detailsTop - page.details:GetHeight() >= applyTop
+                and -applyTop + page.apply:GetHeight() + 16 <= expandedHeight,
+                "expanded customization and actions fit without overlap")
+            pointer(page.collections.gladiator, "OnEnter")
+            player.__flushTimers(.2)
+            check(state.getDB("displayMode") == "split", "a collection hover is active")
+            click(page.customize)
+            check(state.getDB("displayMode") == "flat" and not state.hudPresets.state().active
+                and frame:GetHeight() == compactHeight, "collapse ends an unpinned hover")
+            click(page.customize)
+            click(page.keepStats)
+            click(page.customize)
+            click(page.customize)
+            check(page.keepStats.statsProSelected, "folding preserves the player's Keep choice")
+            click(page.collections.gladiator)
+            click(page.customize)
+            check(page.revert:IsVisible() and state.getDB("displayMode") == "split"
+                and state.hudPresets.state().presetID == "custom"
+                and instance.presetRuntime.ValuesEqual(original, state.profileState().root),
+                "folding a pinned collection keeps the preview without saving")
+            click(page.customize)
+            check(page.keepStats.statsProSelected and page.collections.gladiator.statsProSelected,
+                "the same pending choices are selected after reopening")
+            click(page.revert)
+            click(page.keepStats)
+            frame:Hide()
+            check(instance.hudPresets.OpenSetup() and not page.details:IsVisible()
+                and frame:GetHeight() == compactHeight and not page.keepStats.statsProSelected,
+                "reopening the window starts clean after a real dismissal")
+            for _, button in pairs(page.buttons) do
+                check(not button.statsProSuggestion:IsVisible(), "manual setup has no first-run recommendation")
+            end
+            click(page.apply)
+            check(not frame:IsShown() and state.hudPresets.currentID() == "compact",
+                "the primary action accepts the original starter in one step")
+            local saved = state.profileState().settings
+            saved.displayMode = "grid"
+            saved.showRepairCost = not saved.showRepairCost
+            local prior = instance.presetRuntime.Clone(state.profileState().root)
+            check(instance.hudPresets.OpenSetup() and page.mode.grid.statsProSelected
+                and not state.hudPresets.state().active, "manual setup opens on the actual custom layout")
+            click(page.apply)
+            check(instance.presetRuntime.ValuesEqual(prior, state.profileState().root),
+                "accepting the current setup cannot replace an existing profile")
+        end
+        for id, recipe in pairs(collections) do
+            local player, instance, state, page = openDetails(forever)
             local original = instance.presetRuntime.Clone(state.profileState().root)
             local card = page.collections[id]
             click(card)
@@ -1417,7 +1522,7 @@ do
                 and state.appearancePresets.currentID() == recipe[1], id .. " commits both layout and theme")
         end
         for _, roleFirst in ipairs({ true, false }) do
-            local player, _, state, page = openWelcome(forever)
+            local player, _, state, page = openDetails(forever)
             local role = forever and "healer" or "tank"
             click(page.keepStats)
             click(page.mode.grid)
@@ -1459,7 +1564,7 @@ do
                 "returning to the saved collection while browsing does not reset Keep")
         end
         do
-            local player, instance, state, page = openWelcome(forever)
+            local player, instance, state, page = openDetails(forever)
             local original = instance.presetRuntime.Clone(state.profileState().root)
             local function unchanged()
                 return instance.presetRuntime.ValuesEqual(original, state.profileState().root)
@@ -1510,7 +1615,7 @@ do
                 "scrolling cancels collection hover")
         end
         do
-            local _, _, state, page = openWelcome(forever)
+            local _, _, state, page = openDetails(forever)
             local baseline = state.profileState().settings
             baseline.showItemLevel, baseline.showDurability, baseline.splitItemLevel = false, false, false
             if not page.keepStats.statsProSelected then click(page.keepStats) end
@@ -1527,7 +1632,7 @@ do
                 and state.appearancePresets.currentID() == "neon", "keeping rows after pin also survives Apply")
         end
         do
-            local player, _, state, page = openWelcome(forever)
+            local player, _, state, page = openDetails(forever)
             pointer(page.collections.dashboard, "OnEnter")
             player.__fireEvent("PLAYER_REGEN_DISABLED")
             player.__flushTimers(.2)
@@ -1541,7 +1646,7 @@ do
                 and state.profileState().settings.displayMode == "flat", "a stale collection cannot overwrite edits")
         end
         do
-            local hidden, instance, _, page = openWelcome(forever)
+            local hidden, instance, _, page = openDetails(forever)
             hidden.SlashCmdList.STATSPRO("hide")
             check(instance:RunUpdateStatsSafe() and not page.sample.main.frame:IsVisible()
                 and page.sample.message:IsVisible(), "hiding the HUD removes the old welcome sample")
@@ -1566,7 +1671,7 @@ do
                 "visible HUD with no rows points to Settings instead of Show")
         end
         do
-            local player, instance, state, page = openWelcome(forever)
+            local player, instance, state, page = openDetails(forever)
             click(page.mode.split)
             click(page.theme.aurora)
             state.profileOps.setFailureStage("apply")
@@ -1582,7 +1687,7 @@ do
             click(player.StatsProCanvasDone)
             check(not instance.hudLayout.canvasActive, "done closes the editor after setup")
         end
-        local client, subject, view, ui = openWelcome(forever)
+        local client, subject, view, ui = openDetails(forever)
         local frame = client.StatsProQuickSetupWelcome
         local logo = frame.statsProLogo
         local icon = forever and "forever-logo.png" or "logo.png"
@@ -1680,7 +1785,7 @@ do
             and subject.presetRuntime.ValuesEqual(original.roleTemplates, view.profileState().root.roleTemplates),
             "first run preserves player assignments")
 
-        client, subject, view, ui = openWelcome(forever)
+        client, subject, view, ui = openDetails(forever)
         click(ui.theme.midnight)
         view.profileState().settings.appearancePresetID = "custom"
         click(ui.mode.sectioned)
@@ -1697,8 +1802,8 @@ do
         check(not view.hudPresets.state().active and view.getDB("displayMode") == "flat"
             and view.getDB("panelBackgroundAlpha") == 0, "Settings cancel restores all first-run choices")
 
-        client, subject, view, ui = openWelcome(forever)
-        local late, lateSubject, lateView, lateUI = openWelcome(forever, "enUS", "")
+        client, subject, view, ui = openDetails(forever)
+        local late, lateSubject, lateView, lateUI = openDetails(forever, "enUS", "")
         local classReady = false
         late.UnitClass = function()
             if classReady then return "Hunter", "HUNTER", 3 end
@@ -1718,7 +1823,7 @@ do
         check(view.hudPresets.currentID() == "compact" and view.profileState().settings.showMainStat == flag,
             "a theme-only welcome keeps the same role when opening Settings")
 
-        client, subject, view, ui = openWelcome(forever)
+        client, subject, view, ui = openDetails(forever)
         local custom = view.profileState().settings
         custom.displayMode = "grid"
         custom.showItemLevel = nil
@@ -1731,17 +1836,31 @@ do
 
         -- Reusing the first-run window after Settings rebuilds localization
         -- must update the original controls, not just the dynamic status.
-        client, subject, view, ui = openWelcome(forever)
+        client, subject, view, ui = openDetails(forever)
         local setup = client.StatsProQuickSetupWelcome
         local function command() client.SlashCmdList.STATSPRO("  SeTuP  ") end
         click(ui.cancel)
         local settings = client.StatsProConfigFrame
+        check(settings:IsVisible() and settings.activeTabIndex == 2,
+            "opening Settings from Welcome without a preview starts on My HUD")
+        settings.SwitchToTab(1)
+        local launcher = client.StatsProSetupLauncher
+        local saved = subject.presetRuntime.Clone(view.profileState().root)
+        click(launcher)
+        check(setup:IsVisible() and not ui.details:IsVisible() and not settings:IsVisible()
+            and not subject.hudPresets.session and subject.presetRuntime.ValuesEqual(saved, view.profileState().root),
+            "Quick Setup opens from All stats without replacing the existing profile or pinning a suggestion")
+        click(ui.cancel)
         settings.SwitchToTab(2)
         local draft = subject.settingsUI.context.layoutDraft
         draft:Set("labelStyle", "short")
         command()
         check(draft:IsDirty() and settings:IsVisible() and not setup:IsShown(),
             "reopening setup does not discard an active layout draft")
+        settings.SwitchToTab(1)
+        launcher.scripts.OnClick(launcher)
+        check(draft:IsDirty() and draft:Get("labelStyle") == "short" and settings:IsVisible()
+            and not setup:IsShown(), "a stale launcher click cannot discard an active layout draft")
         settings:Hide()
         subject:OpenConfigMenu()
         settings.SwitchToTab(3)
@@ -1750,6 +1869,7 @@ do
         for _, entry in ipairs(language.dropdownEntries) do
             if entry.value == "ruRU" then entry.func() end
         end
+        client.StatsProLayoutEditorapply:GetScript("OnClick")(client.StatsProLayoutEditorapply)
         client.SlashCmdList.STATSPRO("help")
         check(table.concat(client.__prints, "\n"):find("/ss setup", 1, true), "help lists Quick Setup")
         settings:Hide()
@@ -1773,6 +1893,9 @@ do
             if entry.region == ui.buttons.compact.statsProText then countLabel = countLabel + 1 end
         end
         check(countLabel == 1, "manual setup restores the localized font binding once")
+        check(not ui.details:IsVisible() and ui.customize.statsProText:GetText() == "Оформление и раскладка",
+            "reopening restores the localized collapsed choice")
+        click(ui.customize)
         click(ui.theme.studio)
         local pending = subject.hudPresets.session
         command()
@@ -1783,10 +1906,12 @@ do
         local quick = settings.tabContents[1].quickSetupView
         check(settings:IsVisible() and settings.activeTabIndex == 1 and quick.apply:IsVisible(),
             "handoff shows the active preset actions even when Settings last used Appearance")
+        check(not launcher:IsEnabled(), "the launcher cannot replace a pending first-run preview")
         command()
         check(subject.hudPresets.session == pending and not setup:IsShown(),
             "setup never discards a pending Settings preview")
         click(quick.cancel)
+        check(launcher:IsEnabled(), "cancelling the handoff enables Quick Setup again")
         settings:Hide()
         command()
         check(#view.configFontState().entries == #entries and not subject.hudPresets.session
@@ -1797,7 +1922,7 @@ do
     for _, locale in ipairs({ "enUS", "ruRU", "deDE", "frFR", "itIT", "ptBR", "esES", "esMX",
         "zhCN", "zhTW", "koKR" }) do
         for _, forever in ipairs({ false, true }) do
-            local _, _, _, ui = openWelcome(forever, locale)
+            local _, _, _, ui = openDetails(forever, locale)
             for _, row in ipairs({ ui.mode, ui.theme, ui.buttons, ui.collections }) do
                 for _, button in pairs(row) do
                     local text = button.statsProText
@@ -1806,6 +1931,19 @@ do
                     check(button:GetHeight() >= 24 and button:GetWidth() >= 24, "welcome hit target")
                 end
             end
+            local suggested = 0
+            for _, button in pairs(ui.buttons) do
+                local hint = button.statsProSuggestion
+                if hint:IsVisible() then
+                    check(hint:GetStringWidth() <= hint:GetWidth(), locale .. " suggestion fits")
+                    suggested = suggested + 1
+                end
+            end
+            local title = ui.customize.statsProText
+            check(suggested == 1 and title:GetStringWidth() <= title:GetWidth() - 6,
+                locale .. " one suggestion and a legible expansion control")
+            check(ui.collections.aurora.statsProText:GetText() ~= ui.theme.aurora.statsProText:GetText(),
+                locale .. " a collection name is distinct from the matching theme")
             check(ui.theme.aurora and ui.theme.class and ui.theme.studio, "welcome offers contrasting style samples")
             for _, card in pairs(ui.theme) do
                 local rows = card.statsProPresetPreview
@@ -1823,6 +1961,8 @@ do
             for _, mode in ipairs({ "split", "sectioned", "flat", "horizontal", "grid" }) do
                 click(ui.mode[mode])
                 local sample = ui.sample
+                check(ui.look:GetStringWidth() + title:GetWidth() + 44 <= ui.customize:GetWidth(),
+                    locale .. " current setup fits beside Cancel preview in " .. mode)
                 check(not sample.message:IsShown(), locale .. " first-run sample visible in " .. mode)
                 for _, panel in ipairs({ sample.main.frame, sample.side.frame }) do
                     if panel:IsVisible() then
@@ -1843,7 +1983,7 @@ local welcomeUI = welcome.statsProView
 check(welcomeUI ~= nil, "welcome has testable layout")
 for _, warning in ipairs({ false, true }) do
     welcomeUI.refreshLayout(true, warning)
-    check(welcome:GetWidth() == 644 and welcome:GetHeight() == 684 and welcomeUI.note:IsShown() ~= warning,
+    check(welcome:GetWidth() == 644 and welcome:GetHeight() == 432 and welcomeUI.note:IsShown() ~= warning,
         "warning replaces the summary without shifting the controls")
     for _, button in ipairs({ welcomeUI.cancel, welcomeUI.edit, welcomeUI.apply }) do
         local _, _, _, _, top = button:GetPoint()
@@ -1990,6 +2130,7 @@ for _, available in ipairs({ false, true }) do
     })
     gearEnv.__fireEvent("PLAYER_ENTERING_WORLD")
     gearAddon:OpenConfigMenu()
+    gearEnv.StatsProConfigFrame.SwitchToTab(1)
     local dur = gearEnv.StatsProDurabilityCheck
     local durX, durY = controlPosition(dur)
     local repairX, repairY = controlPosition(gearEnv.StatsProRepairCostCheck)
@@ -2700,6 +2841,10 @@ for _, forever in ipairs({ false, true }) do
         return welcome:GetWidth() * scale <= width and welcome:GetHeight() * scale <= height
     end
     check(fits(390, 300), flavor .. " first-run Quick Setup fits a narrow viewport")
+    local customize = welcome.statsProView.customize
+    customize.scripts.OnClick(customize)
+    check(welcome.statsProView.details:IsVisible() and fits(390, 300),
+        flavor .. " expanded Quick Setup fits a narrow viewport")
 
     client.UIParent:SetSize(500, 220)
     client.__fireEvent("DISPLAY_SIZE_CHANGED")

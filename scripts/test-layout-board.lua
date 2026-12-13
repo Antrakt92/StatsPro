@@ -140,6 +140,10 @@ for _, forever in ipairs({ false, true }) do
     assert(route:Set("displayMode", "split"))
     verifySpacing()
     assert(not spacing.inRail and select(2, spacing:GetPoint()) == board)
+    assert(route:SetMany({splitItemLevel = false, splitDurability = false}))
+    assert(side.empty:GetText() == "Drop rows here", "an empty panel explains how to fill it")
+    assert(route:Set("splitItemLevel", true))
+    assert(side.empty:GetText() == "", "the prompt clears as soon as the first row arrives")
     button("cancel")
     verifySpacing()
     do
@@ -221,8 +225,10 @@ for _, forever in ipairs({ false, true }) do
         assert(toggle:IsVisible() and not toggle:GetChecked())
         toggle:SetChecked(true)
         fire(toggle, "OnClick")
+        assert(not test.getBoolDB("reduceMotion") and route:IsDirty() and route:Get("reduceMotion"))
+        button("apply")
         assert(test.getBoolDB("reduceMotion") and env.StatsProDB.account.reduceMotion == true)
-        assert(not route:IsDirty() and db.reduceMotion == nil, "reduced motion is an immediate account preference")
+        assert(not route:IsDirty() and db.reduceMotion == nil, "reduced motion saves to the account only")
         local tabs = env.StatsProConfigFrame.tabButtons
         fire(tabs[1], "OnClick")
         assert(tabs[1].statsProSelected and not tabs[1]:GetScript("OnUpdate"))
@@ -245,6 +251,7 @@ for _, forever in ipairs({ false, true }) do
         assert(toggle:GetChecked() and test.getBoolDB("reduceMotion"))
         toggle:SetChecked(false)
         fire(toggle, "OnClick")
+        button("apply")
         assert(not test.getBoolDB("reduceMotion"))
         fire(first.handles.l, "OnEnter")
         combat = true
@@ -455,7 +462,9 @@ for _, forever in ipairs({ false, true }) do
     assert(first:GetAlpha() == 0 and third:GetAlpha() == 0 and second.previewShift == -main.pitch)
     fire(first, "OnDragStop")
     order(main, stamina, gear, primary, level)
-    assert(route:HideSelection())
+    assert(env.StatsProLayoutHideStat:IsVisible() and not env.StatsProLayoutVisibility:IsVisible())
+    assert(env.StatsProLayoutStyle:IsVisible() and not env.StatsProLayoutRename:IsVisible())
+    assert(fire(env.StatsProLayoutHideStat, "OnClick"))
     order(main, stamina, gear)
     assert(not route:Selected() and #route:SelectedIDs() == 0)
     button("undo")
@@ -699,12 +708,14 @@ for _, forever in ipairs({ false, true }) do
                 local toggle = env.StatsProReduceMotionCheck
                 toggle:SetChecked(true)
                 fire(toggle, "OnClick")
+                fire(env.StatsProLayoutEditorapply, "OnClick")
                 assert(trackToEnd() == caret and caret.ends[1]:GetWidth() == 5, "reduced motion keeps the full static cue")
                 env.__fireEvent("PLAYER_REGEN_DISABLED")
                 assert(not caret:IsVisible() and not a:GetScript("OnUpdate"))
                 env.__fireEvent("PLAYER_REGEN_ENABLED")
                 toggle:SetChecked(false)
                 fire(toggle, "OnClick")
+                fire(env.StatsProLayoutEditorapply, "OnClick")
             end
         end
     end

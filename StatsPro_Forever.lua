@@ -420,7 +420,10 @@ function F.NoteRegenCombatTransition(inCombat)
     end)
 end
 
-local function ReadRegenCombatState()
+local function ReadRegenCombatState(sample)
+    -- One decision per render pass, including the clean out-of-combat false.
+    -- A fixed mana row never chooses the mode of an adaptive health row.
+    if sample and sample.regenCombat ~= nil then return sample.regenCombat end
     local inCombat = addon.profileRuntime.ReadCombatState()
     if regenCombatHint then
         if regenCombatHint.inCombat == inCombat then
@@ -431,15 +434,18 @@ local function ReadRegenCombatState()
     end
     -- Keep selecting the last known rate while the combat API is unreadable.
     -- A new event or a clean API sample supersedes that selection.
-    if inCombat == nil then return lastRegenCombatState end
-    lastRegenCombatState = inCombat
+    if inCombat == nil then inCombat = lastRegenCombatState end
+    if inCombat ~= nil then
+        lastRegenCombatState = inCombat
+        if sample then sample.regenCombat = inCombat end
+    end
     return inCombat
 end
 
 local function ReadHealthRegen(seconds, sample)
     local rate = sample and sample.healthRegen
     if not rate then
-        local inCombat = ReadRegenCombatState()
+        local inCombat = ReadRegenCombatState(sample)
         local value, state, suffix, pair
         if inCombat == nil then
             state = "unknown"
@@ -459,7 +465,7 @@ end
 local function ReadAdaptiveManaRegenMP5(showBaseAlongsideCasting, sample)
     -- Profiles that select both rows keep distinct fixed rates.
     local inCombat = false
-    if not showBaseAlongsideCasting then inCombat = ReadRegenCombatState() end
+    if not showBaseAlongsideCasting then inCombat = ReadRegenCombatState(sample) end
     if inCombat == nil then return nil, "unknown" end
     local value, state, _, pair = ReadManaRegenMP5(inCombat and 2 or 1, sample)
     -- Hide Zero must remember a separate clean result for each rate.
@@ -534,7 +540,8 @@ Row("offensive", "RangedHaste", "Ranged Haste", RangedHaste, "percent", "haste")
 Row("offensive", "SpellHaste", "Spell Haste", Scalar("UnitSpellHaste", 1, "player"), "percent", "haste")
 Row("offensive", "AttackPower", "Attack Power", AttackPower(attackPowerSources[1])).showDashWhenUnavailable = true
 Row("offensive", "RangedAttackPower", "Ranged Attack Power", AttackPower(attackPowerSources[2])).showDashWhenUnavailable = true
-for school, name in ipairs({ "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }) do
+local spellSchools = { "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }
+for school, name in ipairs(spellSchools) do
     Row("offensive", "SpellPower" .. name, name .. " Spell Power", Scalar("GetSpellBonusDamage", 1, school + 1))
 end
 Row("offensive", "HealingPower", "Healing Power", Scalar("GetSpellBonusHealing", 1))
@@ -549,7 +556,7 @@ Row("defensive", "Dodge", "Dodge", Scalar("GetDodgeChance", 1), "percent", "dodg
 Row("defensive", "Parry", "Parry", Scalar("GetParryChance", 1), "percent", "parry")
 Row("defensive", "Block", "Block", Scalar("GetBlockChance", 1), "percent", "block")
 Row("defensive", "BlockValue", "Block Value", Scalar("GetShieldBlock", 1), "number", "block")
-for _, name in ipairs({ "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }) do
+for _, name in ipairs(spellSchools) do
     Row("defensive", name .. "Resistance", name .. " Resistance", function() return ReadResistance(name) end)
 end
 local function RegenRow(key, label, read, seconds, fallbackLabel)
@@ -739,7 +746,7 @@ F.colorDefaults = {
     foreverNature = { r = 0.4, g = 0.95, b = 0.35 }, foreverFrost = { r = 0.45, g = 0.85, b = 1 },
     foreverShadow = { r = 0.75, g = 0.45, b = 0.95 }, foreverArcane = { r = 0.95, g = 0.55, b = 1 },
 }
-for _, school in ipairs({ "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }) do
+for _, school in ipairs(spellSchools) do
     local rgb = F.colorDefaults["forever" .. school]
     F.colorDefaults["foreverResistance" .. school] = { r = rgb.r, g = rgb.g, b = rgb.b }
 end
@@ -2058,7 +2065,6 @@ do
         [2] = { api = "GetCritChanceFromStat", label = "Physical Crit from Agility" },
         [4] = { api = "GetSpellCritChanceFromStat", label = "Spell Crit from Intellect" },
     }
-    local schools = { "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }
 
     local function readClean(name, index, ...)
         local value, state = Read(name, index, ...)
@@ -2084,9 +2090,8 @@ do
     end
 
     local function canUseMana()
-        local ok, _, class = pcall(UnitClass, "player")
-        if not ok or issecretvalue(class) or type(class) ~= "string" then return false end
-        return class ~= "WARRIOR" and class ~= "ROGUE"
+        local class = CurrentClass()
+        return class and class ~= "WARRIOR" and class ~= "ROGUE"
     end
 
     local function readPaperDoll(fn, ...)
@@ -2101,11 +2106,6 @@ do
         if not contribution or readClean("UnitStat", 2, "player", index) ~= attribute then return end
         local percent, state = Classify(contribution * 100)
         if state == "clean" then return string.format("%.2f%%", percent) end
-    end
-
-    local function addCritFromAttribute(add, index, attribute)
-        local text = critFromAttribute(index, attribute)
-        if text then add(critAttributes[index].label, text) end
     end
 
     local function addArmorFromAgility(add, agility)
@@ -2124,15 +2124,42 @@ do
     end
 
     local function addArmor(add, armor)
+        if readClean("UnitArmor", 2, "player") ~= armor then return end
+        local agility = readClean("UnitStat", 2, "player", 2)
         local paperDoll = _G.C_PaperDollInfo
-        if type(paperDoll) ~= "table" then return end
-        local level = readClean("UnitEffectiveLevel", 1, "player")
-        if level and level > 0 then
-            addScaled(add, "Damage Reduction at Your Level",
-                readPaperDoll(paperDoll.GetArmorEffectiveness, armor, level), 100, "%.2f%%")
+        local reduction, againstTarget
+        if type(paperDoll) == "table" then
+            local level = readClean("UnitEffectiveLevel", 1, "player")
+            if level and level > 0 then
+                reduction = readPaperDoll(paperDoll.GetArmorEffectiveness, armor, level)
+            end
+            againstTarget = readPaperDoll(paperDoll.GetArmorEffectivenessAgainstTarget, armor)
         end
-        addScaled(add, "Damage Reduction Against Target",
-            readPaperDoll(paperDoll.GetArmorEffectivenessAgainstTarget, armor), 100, "%.2f%%")
+        if agility and readClean("UnitStat", 2, "player", 2) ~= agility then agility = nil end
+        if readClean("UnitArmor", 2, "player") ~= armor then return end
+        if agility ~= nil then addArmorFromAgility(add, agility) end
+        addScaled(add, "Damage Reduction at Your Level", reduction, 100, "%.2f%%")
+        addScaled(add, "Damage Reduction Against Target", againstTarget, 100, "%.2f%%")
+    end
+
+    local function addSpirit(add, spirit)
+        if readClean("UnitStat", 2, "player", 5) ~= spirit then return end
+        local standing = readClean("GetHealthRegenFromSpirit", 1)
+        local sample = {}
+        local health, healthState = ReadHealthRegen(5, sample)
+        local mana, manaState, rate, fromSpirit
+        if canUseMana() then
+            mana, manaState, rate = ReadAdaptiveManaRegenMP5(false, sample)
+            if rate == ":resting" then fromSpirit = readClean("GetManaRegenFromSpirit", 1) end
+        end
+        if readClean("UnitStat", 2, "player", 5) ~= spirit then return end
+        addScaled(add, "Health Regen from Spirit / 5 sec (standing)", standing, 3.75, "%.2f")
+        if healthState == "clean" then addNumber(add, "Health Regen / 5 sec", health, "%.2f") end
+        addScaled(add, "Mana Regen from Spirit / 5 sec", fromSpirit, 5, "%.2f")
+        if manaState == "clean" then
+            local label = rate == ":casting" and "Casting Mana Regen / 5 sec" or "Mana Regen / 5 sec"
+            addNumber(add, label, mana, "%.2f")
+        end
     end
 
     local function readExpertise(key, value, add)
@@ -2163,11 +2190,11 @@ do
         if idState == "clean" and id > 0 and id == math.floor(id) then
             rating = readClean("GetCombatRating", 1, id)
             bonus = readClean("GetCombatRatingBonus", 1, id)
-            if rating ~= readClean("GetCombatRating", 1, id) then bonus = nil end
         end
         -- The stat API returns a fraction. The rating API already returns
         -- percentage points. Neither reading explains all other modifiers.
         local text = critFromAttribute(index, attribute)
+        if bonus and rating ~= readClean("GetCombatRating", 1, id) then bonus = nil end
         if readClean(source.total, 1) ~= value then return end
         if text then
             addNumber(add, index == 4 and "Intellect" or "Agility", attribute)
@@ -2184,15 +2211,18 @@ do
     end
 
     local function addSpellPower(key, value, add)
-        for index, school in ipairs(schools) do
-            if key == "SpellPower" .. school and readClean("GetSpellBonusDamage", 1, index + 1) ~= value then
-                return
-            end
+        local selected
+        for index, school in ipairs(spellSchools) do
+            if key == "SpellPower" .. school then selected = index; break end
         end
-        for index, school in ipairs(schools) do
-            if key ~= "SpellPower" .. school then
-                addNumber(add, school .. " Spell Power", readClean("GetSpellBonusDamage", 1, index + 1))
-            end
+        if not selected or readClean("GetSpellBonusDamage", 1, selected + 1) ~= value then return end
+        local powers = {}
+        for index = 1, #spellSchools do
+            if index ~= selected then powers[index] = readClean("GetSpellBonusDamage", 1, index + 1) end
+        end
+        if readClean("GetSpellBonusDamage", 1, selected + 1) ~= value then return end
+        for index, school in ipairs(spellSchools) do
+            if powers[index] then addNumber(add, school .. " Spell Power", powers[index]) end
         end
     end
 
@@ -2231,7 +2261,7 @@ do
         elseif key == "Stamina" then
             if readClean("UnitStat", 2, "player", 3) ~= value then return end
             local perStamina = readClean("UnitHPPerStamina", 1, "player")
-            if perStamina ~= nil then
+            if perStamina ~= nil and readClean("UnitStat", 2, "player", 3) == value then
                 addNumber(add, "Health from Stamina", math.min(20, value) + math.max(0, value - 20) * perStamina)
             end
         elseif key == "Intellect" then
@@ -2239,52 +2269,39 @@ do
             if canUseMana() then
                 addNumber(add, "Mana from Intellect", math.min(20, value) + math.max(0, value - 20) * 15)
             end
-            addCritFromAttribute(add, 4, value)
+            local text = critFromAttribute(4, value)
+            if text then add(critAttributes[4].label, text) end
         elseif key == "Spirit" then
-            if readClean("UnitStat", 2, "player", 5) ~= value then return end
-            addScaled(add, "Health Regen from Spirit / 5 sec (standing)", readClean("GetHealthRegenFromSpirit", 1), 3.75, "%.2f")
-            local health, healthState = ReadHealthRegen(5)
-            if healthState == "clean" then addNumber(add, "Health Regen / 5 sec", health, "%.2f") end
-            if canUseMana() then
-                local mana, manaState, rate = ReadAdaptiveManaRegenMP5(false)
-                if rate == ":resting" then
-                    addScaled(add, "Mana Regen from Spirit / 5 sec", readClean("GetManaRegenFromSpirit", 1), 5, "%.2f")
-                end
-                if manaState == "clean" then
-                    local label = rate == ":casting" and "Casting Mana Regen / 5 sec" or "Mana Regen / 5 sec"
-                    addNumber(add, label, mana, "%.2f")
-                end
-            end
+            addSpirit(add, value)
         elseif key == "Strength" then
             if readShieldStrength() == value then
                 addBlockFromStrength(add, value)
             end
         elseif key == "Agility" then
             addArmorFromAgility(add, value)
-            if readClean("UnitStat", 2, "player", 2) == value then
-                addCritFromAttribute(add, 2, value)
-                addFraction(add, "Dodge from Agility", readClean("GetDodgeChanceFromAttribute", 1))
-            end
+            if readClean("UnitStat", 2, "player", 2) ~= value then return end
+            local text = critFromAttribute(2, value)
+            local dodge = readClean("GetDodgeChanceFromAttribute", 1)
+            if readClean("UnitStat", 2, "player", 2) ~= value then return end
+            if text then add(critAttributes[2].label, text) end
+            addFraction(add, "Dodge from Agility", dodge)
         elseif key == "Dodge" then
             if readClean("GetDodgeChance", 1) ~= value then return end
             local contribution = readClean("GetDodgeChanceFromAttribute", 1)
             if readClean("GetDodgeChance", 1) == value then addFraction(add, "Dodge from Agility", contribution) end
         elseif key == "Block" then
-            if readClean("GetBlockChance", 1) == value then
-                addNumber(add, "Block Value", readClean("GetShieldBlock", 1))
-            end
+            if readClean("GetBlockChance", 1) ~= value then return end
+            local block = readClean("GetShieldBlock", 1)
+            if readClean("GetBlockChance", 1) == value then addNumber(add, "Block Value", block) end
         elseif key == "BlockValue" then
             if readClean("GetShieldBlock", 1) ~= value then return end
             local strength = readShieldStrength()
             local chance = readClean("GetBlockChance", 1)
+            if strength and readShieldStrength() ~= strength then strength = nil end
             if readClean("GetShieldBlock", 1) ~= value then return end
-            if strength ~= nil and readShieldStrength() == strength then addBlockFromStrength(add, strength) end
+            if strength ~= nil then addBlockFromStrength(add, strength) end
             addPercent(add, "Block", chance)
         elseif key == "Armor" then
-            if readClean("UnitArmor", 2, "player") ~= value then return end
-            local agility = readClean("UnitStat", 2, "player", 2)
-            if readClean("UnitArmor", 2, "player") ~= value then return end
-            if agility ~= nil then addArmorFromAgility(add, agility) end
             addArmor(add, value)
         elseif key == "Defense" then
             local fn = _G.UnitDefenseSkill
@@ -2298,10 +2315,12 @@ do
                 if cleanModifier ~= 0 then addNumber(add, "Defense Modifier", cleanModifier, "%+d") end
             end
         elseif key:match("Resistance$") then
-            local resistance, resistanceState = ReadResistance(key:match("^(.+)Resistance$"))
+            local school = key:match("^(.+)Resistance$")
+            local resistance, resistanceState = ReadResistance(school)
             if resistanceState ~= "clean" or resistance ~= value then return end
             local level = readClean("UnitLevel", 1, "player")
-            if level and level > 0 then
+            resistance, resistanceState = ReadResistance(school)
+            if level and level > 0 and resistanceState == "clean" and resistance == value then
                 addNumber(add, "Expected Resistance at Your Level", math.floor(15 * value / level), "%d%%")
             end
         elseif key:match("Expertise$") then

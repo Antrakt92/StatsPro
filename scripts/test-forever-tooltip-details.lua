@@ -93,6 +93,58 @@ for _, group in pairs(F.rows) do
     for _, row in ipairs(group) do rows[row.key] = row end
 end
 
+-- HP/s and HP5 follow the same combat decision as adaptive MP5 in a single
+-- HUD pass. The next pass must see a new decision, in either reading order.
+do
+    local original = addon.profileRuntime.ReadCombatState
+    local reads = 0
+    addon.profileRuntime.ReadCombatState = function() reads = reads + 1; return combat end
+    local cold = {}
+    combat = nil
+    local _, unknown = rows.ManaRegenMP5.Read(false, cold)
+    combat = true
+    assert(unknown == "unknown" and rows.HealthRegenHP5.Read(cold) == 20,
+        "an unavailable combat decision cannot suppress the first confirmed mode")
+    for _, key in ipairs({ "HealthRegen", "HealthRegenHP5" }) do
+        local shared = {}
+        combat, reads = false, 0
+        local mana, _, manaMode = rows.ManaRegenMP5.Read(false, shared)
+        combat = true
+        local hp, _, hpMode = rows[key].Read(shared)
+        assert(reads == 1 and mana == 30 and manaMode == ":resting"
+            and hp == 14 * rows[key].rateSeconds and hpMode == ":resting", "MP5 first, combat starts")
+        shared = {}
+        hp, _, hpMode = rows[key].Read(shared)
+        combat = false
+        mana, _, manaMode = rows.ManaRegenMP5.Read(false, shared)
+        assert(reads == 2 and hp == 4 * rows[key].rateSeconds and hpMode == ":combat"
+            and mana == 10 and manaMode == ":casting", "health first, combat ends")
+        shared = {}
+        mana, _, manaMode = rows.ManaRegenMP5.Read(false, shared)
+        assert(reads == 3 and mana == 30 and manaMode == ":resting", "new pass returns to resting rates")
+        combat, shared = true, {}
+        mana, _, manaMode = rows.ManaRegenMP5.Read(true, shared)
+        hp, _, hpMode = rows[key].Read(shared)
+        assert(reads == 4 and mana == 30 and manaMode == ":resting"
+            and hp == 4 * rows[key].rateSeconds and hpMode == ":combat", "fixed MP5 must not force resting health")
+    end
+    local originalMana = env.GetManaRegen
+    for _, unavailable in ipairs({
+        function() return 6, secret end,
+        function() return 6, nil end,
+        function() error("mana unavailable") end,
+    }) do
+        local shared = {}
+        env.GetManaRegen = unavailable
+        local _, state = rows.ManaRegenMP5.Read(false, shared)
+        env.GetManaRegen = originalMana
+        assert(state ~= "clean" and rows.HealthRegenHP5.Read(shared) == 20
+            and rows.ManaRegenMP5.Read(false, shared) == 10, "failed mana readings never replace a clean sample")
+    end
+    combat = false
+    addon.profileRuntime.ReadCombatState = original
+end
+
 local function build(key, state, value, detail)
     local entries = {}
     F.BuildStatTooltip({ key = key, state = state, value = value, detail = detail }, function(label, text)
@@ -194,8 +246,21 @@ assert(next(build("RangedCrit", "clean", 5.45)) == nil, "a changed total cannot 
 rangedCrit = 5.45
 onAgilityCrit = function() primary[2] = 26 end
 assert(next(build("RangedCrit", "clean", 5.45)) == nil, "a changed attribute invalidates the contribution")
+primary[2] = 25
+local mixedAgility = build("Agility", "clean", 25)
+assert(mixedAgility["Base Armor from Agility"] == "50" and not mixedAgility["Dodge from Agility"]
+    and not mixedAgility["Physical Crit from Agility"], "do not combine old Agility with new avoidance")
 onAgilityCrit = nil
 primary[2] = 25
+local points = 20
+env.CR_CRIT_RANGED = 10
+env.GetCombatRating = function() return points end
+onAgilityCrit = function() points = 25 end
+local mixedRating = build("RangedCrit", "clean", 5.45)
+assert(mixedRating.Agility == "25" and not mixedRating["Crit from Rating"] and not mixedRating["Crit Rating"],
+    "a rating change while reading Agility invalidates only the rating contribution")
+onAgilityCrit = nil
+env.CR_CRIT_RANGED, env.GetCombatRating = nil, nil
 agilityCrit = secret
 assert(not build("Agility", "clean", 25)["Physical Crit from Agility"])
 assert(next(build("RangedCrit", "clean", 5.45)) == nil)
@@ -225,6 +290,104 @@ assert(defense["Base Defense"] == "300" and defense["Defense Modifier"] == "+7")
 assert(build("FrostResistance", "clean", 60)["Expected Resistance at Your Level"] == "15%")
 assert(next(build("FrostResistance", "clean", 45)) == nil)
 
+-- A form, equipment or buff change can make the hovered row stale part way
+-- through reading its related values. No half-built breakdown should escape.
+local function duringRead(key, value, source, change)
+    local original = env[source]
+    env[source] = function(...)
+        change()
+        return original(...)
+    end
+    local info = build(key, "clean", value)
+    env[source] = original
+    return info
+end
+agilityCrit = 0.0125
+local changedAgility = duringRead("Agility", 25, "GetDodgeChanceFromAttribute", function() primary[2] = 26 end)
+assert(not changedAgility["Physical Crit from Agility"] and not changedAgility["Dodge from Agility"],
+    "Agility changes before both live contributions have been read")
+primary[2] = 25
+assert(next(duringRead("Stamina", 12, "UnitHPPerStamina", function() primary[3] = secret end)) == nil,
+    "Stamina becomes protected while reading health per point")
+primary[3] = 12
+assert(next(duringRead("Spirit", 40, "GetManaRegen", function() primary[5] = 41 end)) == nil,
+    "Spirit changes while reading its regeneration")
+primary[5] = 40
+local changingCombat = duringRead("Spirit", 40, "GetHealthRegen", function() combat = true end)
+assert(changingCombat["Health Regen / 5 sec"] == "70.00" and changingCombat["Mana Regen / 5 sec"] == "30.00"
+    and not changingCombat["Casting Mana Regen / 5 sec"], "Spirit uses one combat mode for both rates")
+assert(build("Spirit", "clean", 40)["Casting Mana Regen / 5 sec"] == "10.00", "the next sample sees combat")
+combat = false
+local chance = env.GetBlockChance
+assert(next(duringRead("Block", 6.5, "GetShieldBlock", function()
+    env.GetBlockChance = function() return 7 end
+end)) == nil, "block chance changes while reading block value")
+env.GetBlockChance = chance
+local shieldBlock, strengthReads = env.GetShieldBlock, 0
+assert(next(duringRead("BlockValue", 27, "UnitStat", function()
+    strengthReads = strengthReads + 1
+    if strengthReads == 2 then env.GetShieldBlock = function() return 0 end end
+end)) == nil, "the shield changes while verifying Strength")
+env.GetShieldBlock = shieldBlock
+local armorSource = env.UnitArmor
+assert(next(duringRead("Armor", 1305, "UnitEffectiveLevel", function()
+    env.UnitArmor = function() return 1300, secret end
+end)) == nil, "armor becomes protected while reading damage reduction")
+env.UnitArmor = armorSource
+local changedArmor = duringRead("Armor", 1305, "UnitEffectiveLevel", function() primary[2] = 26 end)
+assert(not changedArmor["Base Armor from Agility"] and changedArmor["Damage Reduction at Your Level"] == "10.00%",
+    "changing Agility drops its contribution without losing verified damage reduction")
+primary[2] = 25
+local resist = env.UnitResistance
+assert(next(duringRead("FrostResistance", 60, "UnitLevel", function()
+    env.UnitResistance = function() return 0, 0, 0 end
+end)) == nil, "resistance buff expires while reading character level")
+env.UnitResistance = resist
+local fire, changeSchool = 120, false
+env.GetSpellBonusDamage = function(school)
+    if school == 3 then return fire end
+    if changeSchool and school == 7 then fire = 150 end
+    return 100
+end
+assert(build("SpellPowerFire", "clean", 120)["Frost Spell Power"] == "100")
+changeSchool = true
+assert(next(build("SpellPowerFire", "clean", 120)) == nil, "school bonus changes while reading sibling schools")
+
 local itemLevel = build("ItemLevel", "stale", nil, { equipped = 80.8, overall = 100.1 })
 assert(itemLevel["Equipped Item Level"] == "80" and itemLevel["Overall Item Level"] == "100")
+
+-- Check the HUD's decision to create a shared sample when only one mana and
+-- one health row are enabled. A standalone reader test cannot cover this.
+do
+    local fixtures = assert(loadfile("scripts/smoke.lua"))("fixtures")
+    local fighting, enter = false, false
+    local game, subject, test = fixtures.loadStatsPro("enUS", {
+        forever = true, unitClassToken = "DRUID", classID = 11,
+        unitGUID = function() return "Player-ForeverMixedRates" end,
+        inCombatLockdown = function() return fighting end,
+        foreverAPIs = {
+            GetManaRegen = function()
+                if enter then fighting = true end
+                return 6, 1
+            end,
+            GetHealthRegen = function() return 7, 3 end,
+        },
+    })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings = test.profileState().settings
+    for _, row in ipairs(subject.forever.rows.utility) do settings[row.showKey] = false end
+    settings.showTertiary, settings.showManaRegenMP5 = true, true
+    for _, key in ipairs({ "showHealthRegen", "showHealthRegenHP5" }) do
+        settings[key], fighting, enter = true, false, false
+        test.cacheSettings()
+        enter = true
+        local resting = test.buildRenderBlocks()[3].targetRows
+        assert(resting[1].value == 30 and resting[2].value == (key == "showHealthRegen" and 7 or 35),
+            "MP5 and " .. key .. " must not mix combat modes in one HUD pass")
+        local active = test.buildRenderBlocks()[3].targetRows
+        assert(active[1].value == 5 and active[2].value == (key == "showHealthRegen" and 3 or 15),
+            "MP5 and " .. key .. " both see the transition on the next HUD pass")
+        settings[key] = false
+    end
+end
 print("Forever native tooltip detail sources passed")

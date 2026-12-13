@@ -30,11 +30,12 @@ or **0:43** to compare all 47 faces in the Antrakt Fonts collection.
 The last two examples show Agility in Forever and Haste in Retail.
 
 *Screens and demos use WoW Addon Preview with sample characters. The videos
-replay pointer movements and enlarge text using the selected font files.*
+replay pointer movements and enlarge text using the selected font files.
+The tabs shown as Stats and Layout in earlier previews are now All stats and My HUD.*
 
 ## Make room for the fight
 
-On Retail, type `/statspro` outside combat. In **Layout**, choose **Split**.
+On Retail, type `/statspro` outside combat. In **My HUD**, choose **Split**.
 Drag **Haste** and **Vers** across to the side panel, then click **Apply**.
 Each side keeps its own alignment.
 
@@ -76,7 +77,7 @@ wider column, then click **Apply**.
 
 ### Tank in a dungeon, gear check in town
 
-In **Layout → Auto rows for this profile**, choose **Tank** for dungeons and
+In **My HUD → Auto rows for this profile**, choose **Tank** for dungeons and
 **Gear** for rest areas. Click **Apply** and close Settings. Your HUD switches
 rows as you travel. The editor still shows the rows saved in your profile.
 
@@ -97,8 +98,9 @@ client can confirm.
 
 ## Languages and fonts
 
-Open **Appearance → Language**. Hover to preview your stats, click to use
-the translation across your account or choose **Auto** to follow your game.
+In **Appearance**, hover over a language to preview the translation on your HUD.
+Choose a language or **Auto** to follow your game, then click **Apply**.
+The language setting covers your whole account.
 
 <p align="center">
   <picture>
@@ -168,8 +170,8 @@ Select **Dodge** on the side panel to align its values, hide the row or move it 
 
 ### Find a look you like
 
-Hover over any of the **26 themes** to try it on your HUD. Move away to
-restore your look. Save two favorites in **A** and **B** to switch between them
+Choose **Appearance → All styles** and hover over any of the **26 themes**
+to try it on your HUD. Move away to restore your look. Save two favorites in **A** and **B** to switch between them
 on any character.
 
 <table>
@@ -271,11 +273,11 @@ are unsupported. For a manual install, add the matching [Antrakt Fonts](https://
 1. Choose a role on the first screen or reopen it with `/ss setup` outside combat.
    Retail offers **Compact**, **DPS** and **Tank**. Forever offers **Compact**,
    **Physical**, **Caster**, **Healer** and **Tank**.
-2. Try a layout and a style on your own stats. Choose **Use this setup** to
+2. Expand **Layout and style** to see how each option looks. Choose **Use this setup** to
    start playing or **Apply & edit HUD** to place the panels on your screen.
 3. In the HUD editor, drag a row to reorder it or double-click its name to
    rename it. Click **Apply** to save changes, then **Done** to return to play.
-4. Type `/ss` or `/statspro` to open Settings. In **Layout**, you can lock
+4. Type `/ss` or `/statspro` to open Settings. In **My HUD**, you can lock
    panel positions and edit the rows at any time outside combat.
 
 To use one setup across all your alts, open **Profiles...** and choose
@@ -283,9 +285,14 @@ To use one setup across all your alts, open **Profiles...** and choose
 available if you prefer.
 
 Outside combat, you can also right-click the HUD to open Settings.
-To choose another setup later, expand **Quick Setup**
-at the top of the **Stats** tab. Search by a stat name or an abbreviation like
-`iLvl`, or search for a name you gave a row. **Only enabled** shows your current choices.
+On **My HUD**, click **Add stats** and start typing. For the full list, open
+**All stats** and search by name, a custom label or an abbreviation like `iLvl`.
+**Only enabled** filters the list to your selections. You can also open
+**Role presets** or return to **Quick Setup** from this tab.
+
+Changes travel with you across all three tabs and **Edit HUD**. Try a new
+font, move a panel and turn a row on, then click **Apply** once. **Undo**
+steps back one edit. **Discard** returns to the saved HUD.
 
 <details>
 <summary><strong>Shared fonts and language support</strong></summary>
@@ -357,7 +364,7 @@ Close the window or press Escape to keep your current settings. The welcome
 window opens automatically only once. To try it again, close Settings and
 type `/ss setup` outside combat.
 
-Open **Collections** in **Quick Setup** or `/ss setup` to try eight combinations
+In **Quick Setup**, expand **Layout and style** and try the eight collections
 of rows, layout and appearance. Hover over a collection to try it, then click
 to keep the preview open. Use **Keep my stats** to pair the new layout and
 colors with your own rows, or pick a role. Applying a collection keeps your
@@ -429,9 +436,8 @@ only when the client provides one for that attack type.
 - **Horizontal** places stats side by side and wraps them to fit the screen.
 - **Grid** pairs stats in two columns, falling back to one on narrow screens.
 
-Choose a mode at the top of **Layout**. Open **Add stats** (the **+** button
-when a row is selected) to search and toggle rows. Drag a result into
-position. **+ Hidden** includes enabled stats that currently have no visible
+Choose a mode at the top of **My HUD**. Open **Add stats** to search and
+toggle rows. Drag a result into position. **+ Hidden** includes enabled stats that currently have no visible
 reading, so you can arrange them before they appear.
 
 Drag a row by its name or background. The highlighted gap shows where it will
@@ -482,13 +488,13 @@ and press Enter to confirm it. Escape cancels the rename.
 
 Drag the small handle above an unlocked panel to move it. Guides appear near
 the center of the screen and at matching edges or centers of the other Split
-panel. Release to snap into place or hold Shift to move freely. The handle
-saves the position immediately. Locking the position still lets you edit rows.
+panel. Release to snap into place or hold Shift to move freely. In the editor,
+click **Apply** to save the position. Locking the position still lets you edit rows.
 
-Use **Apply** or **Discard** for row edits, then **Done** to return to play.
+Use **Apply** or **Discard**, then **Done** to return to play.
 Click **Layout** or press Escape to return to Settings with your draft intact.
-You can also edit rows on an unlocked HUD with **Layout** open, or in the
-side preview when there's room. A dot on the Layout tab marks unsaved edits.
+You can also edit rows on an unlocked HUD with **My HUD** open, or in the
+side preview when there's room.
 During combat, the regular HUD returns and editing pauses.
 On narrow screens, Horizontal and Grid show a compact preview above the list.
 
@@ -496,13 +502,13 @@ On narrow screens, Horizontal and Grid show a compact preview above the list.
 **Reset Layout** clears custom placement, column widths, names, formats,
 row styles, goals and visibility rules. **Apply** saves the draft, including scale,
 colors and value settings. **Discard** reverts the draft, as does closing Settings.
-Under **Layout → Account**, enable **Show stat changes** to briefly see gains
+Under **My HUD → Account**, enable **Show stat changes** to briefly see gains
 and losses next to supported rows. A change from 16% to 19% displays as
 **+3.0%**. When space is tight, the row itself lights up. The comparison
 restarts after a restricted reading. **Reduce motion** removes the fade.
 Both options and the refresh interval take effect across your account.
 
-Open **Layout → Auto rows for this profile** to choose separate rows for the
+Open **My HUD → Auto rows for this profile** to choose separate rows for the
 open world, dungeons, raids, battlegrounds and arenas, or rest areas.
 For example, select **Gear** for rest areas and **Copy current rows** for raids.
 The copy remembers which stats you enabled at that point. Choose **Profile
@@ -517,8 +523,8 @@ In **Row style**, give a stat a bar, ring, icon or card. Set a target in the
 row’s units or use **Change** to follow a single stat. Ctrl-click to select
 individual rows or Shift-click for a range. Use **Copy style** and **Paste
 style** to reuse the look. **Align to grid** removes cell offsets in Flat,
-Sectioned and Split. **Mirror** immediately saves the opposite panel’s
-position in an unlocked Split layout.
+Sectioned and Split. In an unlocked Split layout, **Mirror** places the other panel
+across the screen. Click **Apply** to keep both positions.
 
 Panels grow downward as rows appear, with rating and percentage columns aligned.
 Fresh and reset panels have a transparent background; add a darker backing in
@@ -527,13 +533,13 @@ handles help you position them.
 
 ### Focus and comparison
 
-In **Layout**, choose Alt, Ctrl or Shift as your **Focus key** to see stat
+In **My HUD**, choose Alt, Ctrl or Shift as your **Focus key** to see stat
 details outside combat. **Hover only** is the default. Retail highlights
 available Archon comparisons. Forever highlights confirmed links between
 stats, even across Split panels.
 
 With the HUD visible outside combat, type `/ss compare` or open **Compare stats**
-in **Layout**. Check **Before**, **Now** and **Change** against the opening
+in **My HUD**. Check **Before**, **Now** and **Change** against the opening
 values or the last gear swap when available. Save up to four named snapshots
 per character (per specialization in Retail). Buffs count too. Enable
 **Show stat changes** for a short summary after swapping gear.
@@ -606,7 +612,7 @@ profiles. Role-template assignment is hidden in Forever.
 
 ### Appearance themes
 
-Use **Appearance Presets → Share design** to send colors, text size, outline
+Use **Appearance → All styles → Share design** to send colors, text size, outline
 and opacity between Retail and Forever. Preview the design before applying it.
 Your font face, rows and panel layout stay in place. Full profile codes still
 require the same game client.
@@ -616,15 +622,15 @@ you adjust them on **Appearance**. A font coverage warning offers a shortcut
 to compatible fonts for the selected language. Language applies to the whole
 account.
 
-Adjust fonts, colors and scale yourself, or expand **Appearance Presets** to
-compare 26 sample HUDs. **Tactical** shows a bar behind supported percentages
+Start with four recommended styles or open **All styles** to compare all
+26 sample HUDs. **Tactical** shows a bar behind supported percentages
 from 0 to 100. **Dashboard** gives each row a separate background. **Runic**
 uses gold trim, while **Class crest** picks up your class color.
 
 Hover over a card to try it on your HUD. Move away
 to restore your current look, or click to keep the preview until you apply or cancel it.
 Changing its styling manually switches to Custom and removes the theme's
-decorative trim. **Apply** and **Cancel preview** stay
+decorative trim. **Apply** and **Discard** stay
 at the bottom of the window as you scroll.
 
 Use **Save style** to store your current look or a selected preview in **A**
@@ -685,8 +691,8 @@ Choose **Profile rows** for the current activity to use the rows from your edito
 
 **How do I move just one panel?**<br>
 Type `/statspro edit` outside combat and drag the handle above the unlocked
-panel. Hold Shift to move freely. The panel position saves on drop.
-For changes to individual rows, choose **Apply**, then **Done**.
+panel. Hold Shift to move freely. Click **Apply** to keep the new position,
+then **Done** to return to play.
 
 **Can I share a layout without changing my friend’s colors?**<br>
 Open **Profiles... → Export / import profile...** and send your profile string.
@@ -708,7 +714,7 @@ StatsPro uses game fonts and remembers your choices and favorites.
 | Command | Action |
 |---|---|
 | `/ss` or `/statspro` | Open Settings |
-| `/ss edit` | Edit rows on the HUD or return to Layout outside combat |
+| `/ss edit` | Edit rows on the HUD or return to My HUD outside combat |
 | `/ss setup` | Reopen the start screen outside combat with Settings closed |
 | `/ss compare` | Compare visible stats and save snapshots outside combat |
 | `/ss show` | Show the HUD |

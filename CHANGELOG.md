@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.2.0 - 13-Dec-2026 — One draft for your whole HUD
+
+### Start with the HUD you play with
+
+- The first time you open Settings with `/ss`, you land on **My HUD**. StatsPro remembers your last tab for the rest of the session. **Add stats** puts the cursor in the search box. Use **All stats** for the full list, filters and color swatches. **Only enabled** follows your changes as you make or undo them.
+- Quick Setup starts with a role and a live preview. On first use, StatsPro suggests Tank or DPS for a matching role and Compact otherwise. Expand **Layout and style** to try a collection or put together your own look. Choose **Keep my stats** to keep your rows.
+- Reopen Quick Setup from **All stats** or type `/ss setup` with Settings closed. You can try another look without losing your current choices.
+
+### Edit once, save once
+
+- Move between **My HUD**, **Appearance**, **All stats** and **Edit HUD** with the same draft. Change rows, colors, layout, panel positions, scale, font and language together. Use **Undo** and **Redo** to compare changes, then **Apply** or **Discard**. Language still applies across your account.
+- In **Split**, drag a number to the other panel to move the whole row. **Mirror** now waits for **Apply**. Changing scale after a drag keeps the panel where you dropped it. An interrupted drag leaves the saved position intact.
+- Alignment controls follow the columns you can edit. Repair coins stay aligned on the right. Renaming a primary stat starts with its actual name even when labels are hidden.
+- **Appearance** opens with four recommended styles. Choose **All styles** for the full gallery, A/B comparisons and **Share design**. Saved and shared styles pick up pending color changes while leaving rows and panel positions alone.
+
+### Keep the saved HUD intact
+
+- Combat pauses the preview and shows your saved HUD. Apply or discard your edits before importing a profile, resetting settings or switching setups. If a save fails, you can retry it without rebuilding your draft.
+- Font and language previews clear when you switch profiles. Fonts that load late get another chance after login. Hovering over an unavailable font clears the previous sample.
+- Trying the lowest durability reading or previewing repair costs no longer changes the average on your saved HUD.
+
 ## 2.1.1 - 13-Dec-2026 — Archon target refresh
 
 - Updated Archon stat targets for all 40 Retail specializations across Mythic+ and Normal, Heroic, and Mythic raids. The addon shows 13 December as the latest source check.

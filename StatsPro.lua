@@ -18295,7 +18295,7 @@ function addon.settingsDesign.OnButtonEnter(button)
     addon.settingsDesign.RefreshShellButton(button)
 end
 
-function addon.settingsDesign.OnButtonLeave(button)
+function addon.settingsDesign.ResetButtonInteraction(button)
     button.statsProHovered = false
     button.statsProPressed = false
     addon.settingsDesign.RefreshShellButton(button)
@@ -18307,12 +18307,6 @@ function addon.settingsDesign.OnButtonDown(button)
 end
 
 function addon.settingsDesign.OnButtonUp(button)
-    button.statsProPressed = false
-    addon.settingsDesign.RefreshShellButton(button)
-end
-
-function addon.settingsDesign.OnButtonDisabled(button)
-    button.statsProHovered = false
     button.statsProPressed = false
     addon.settingsDesign.RefreshShellButton(button)
 end
@@ -18349,12 +18343,12 @@ function addon.settingsDesign.CreateShellButton(parent, name, roleName, textRole
     button.statsProText = text
     button.statsProButtonRole = roleName or "field"
     button:SetScript("OnEnter", addon.settingsDesign.OnButtonEnter)
-    button:SetScript("OnLeave", addon.settingsDesign.OnButtonLeave)
+    button:SetScript("OnLeave", addon.settingsDesign.ResetButtonInteraction)
     button:SetScript("OnMouseDown", addon.settingsDesign.OnButtonDown)
     button:SetScript("OnMouseUp", addon.settingsDesign.OnButtonUp)
     button:HookScript("OnHide", addon.settingsDesign.OnButtonHide)
     button:HookScript("OnEnable", addon.settingsDesign.RefreshShellButton)
-    button:HookScript("OnDisable", addon.settingsDesign.OnButtonDisabled)
+    button:HookScript("OnDisable", addon.settingsDesign.ResetButtonInteraction)
     addon.settingsDesign.RegisterControl(button, "button")
     addon.settingsDesign.AttachTooltip(button, addon.settingsDesign.ControlTextTooltip)
     addon.settingsDesign.RefreshShellButton(button)
@@ -18525,7 +18519,7 @@ function addon.settingsDesign.CreateTab(parent, label)
     PushLocalizedLabel(function() text:SetText(L(label)) end)
     button.statsProText = text
     button:SetScript("OnEnter", addon.settingsDesign.OnButtonEnter)
-    button:SetScript("OnLeave", addon.settingsDesign.OnButtonLeave)
+    button:SetScript("OnLeave", addon.settingsDesign.ResetButtonInteraction)
     button:SetScript("OnMouseDown", addon.settingsDesign.OnButtonDown)
     button:SetScript("OnMouseUp", addon.settingsDesign.OnButtonUp)
     button:HookScript("OnEnter", addon.settingsDesign.RefreshTab)
@@ -21034,7 +21028,6 @@ for _, runtime in ipairs({ addon.legacyImport, addon.resetRuntime, addon.wipeRun
         runtime.pending = nil
         return true
     end
-    runtime.CancelPending = consume
     _G.StaticPopupDialogs[runtime.popupKey] = {
         text = "", button1 = "", button2 = "",
         OnAccept = function(popup, data)

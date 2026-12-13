@@ -2105,7 +2105,7 @@ local wipePopup = env.__lastStaticPopup
 check(wipePopup.renderedText:find("character assignment", 1, true)
     and not wipePopup.renderedText:find("specialization", 1, true),
     "Forever wipe confirmation uses character assignments")
-addon.wipeRuntime.CancelPending(wipePopup, wipePopup.data)
+env.__cancelStaticPopup()
 check(env.StatsProDB == beforeWipeRoot and addon.wipeRuntime.pending == nil,
     "cancelled Forever confirmation preserves profiles")
 local ruEnv, ruAddon = fixtures.loadStatsPro("ruRU", {
@@ -2117,7 +2117,9 @@ local ruWipe = ruEnv.__lastStaticPopup
 check(ruWipe.renderedText:find("персонаж", 1, true)
     and not ruWipe.renderedText:find("специализа", 1, true),
     "Russian Forever confirmation names characters correctly")
-ruAddon.wipeRuntime.CancelPending(ruWipe, ruWipe.data)
+ruEnv.__cancelStaticPopup()
+check(ruAddon.wipeRuntime.pending == nil and not ruEnv.__lastStaticPopup,
+    "cancelling the localized confirmation releases its pending request")
 -- Some beta clients expose item level; both capability states must fit Gear.
 local function controlPosition(control)
     local _, shortX, shortY, x, y = control:GetPoint()

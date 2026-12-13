@@ -142,6 +142,42 @@ for _, forever in ipairs({ false, true }) do
     assert(not spacing.inRail and select(2, spacing:GetPoint()) == board)
     assert(route:SetMany({splitItemLevel = false, splitDurability = false}))
     assert(side.empty:GetText() == "Drop rows here", "an empty panel explains how to fill it")
+    do
+        -- Start by adjusting a number. Crossing into the other panel must
+        -- transfer its row, without committing the temporary cell offset.
+        local function number(row)
+            return row.handles.v:IsShown() and row.handles.v or row.handles.r
+        end
+        local value = number(first)
+        local px = value.cellX + 1
+        start(value, px, 30)
+        move(px - 10, 30)
+        assert(board.snapCell:IsShown())
+        move(side.x - 3, 30)
+        assert(not side.dropRail:IsShown(), "the gutter is not a transfer target for a numeric drag")
+        move(side.x + 12, 30)
+        assert(side.dropRail:IsVisible() and not board.snapCell:IsShown(),
+            "a horizontal drag over the other panel previews the whole row")
+        fire(value, "OnDragStop")
+        idle()
+        order(side, primary)
+        order(main, stamina, level, gear)
+        local back = number(side.pool[1])
+        assert(not back.box.dx, "dragging across panels does not store a numeric nudge")
+        -- The reverse gesture can finish between two frames.
+        x, y = side.x + back.cellX + 1, 400 - 30
+        fire(back, "OnMouseDown", "LeftButton")
+        x = main.x + 14
+        fire(back, "OnMouseUp", "LeftButton")
+        idle()
+        order(main, primary, stamina, level, gear)
+        order(side)
+        button("undo")
+        order(side, primary)
+        button("undo")
+        order(side)
+        order(main, primary, stamina, level, gear)
+    end
     assert(route:Set("splitItemLevel", true))
     assert(side.empty:GetText() == "", "the prompt clears as soon as the first row arrives")
     button("cancel")

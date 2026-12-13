@@ -1278,6 +1278,15 @@ function addon.InstallLayoutEditor(runtime)
                     if moved.reorder == nil and exceedsDragThreshold(horizontal, vertical) then
                         moved.reorder = board.flow or key == "l" or math.abs(vertical) > math.abs(horizontal)
                     end
+                    -- Keep horizontal nudges local. Entering the other panel
+                    -- with a number transfers the whole row, just like its label.
+                    local other = board.split and panels[3 - side]
+                    if not moved.reorder and other and x >= other.x and x <= other.x + other.width
+                        and y >= 0 and y <= board:GetHeight() then
+                        moved.reorder = true
+                        hideSnap()
+                        placeText(handle, 0, 0)
+                    end
                     if moved.reorder then
                         beginRow(row, side, moved.x, moved.y)
                     end

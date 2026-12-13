@@ -193,6 +193,7 @@ function Get-CommitRecordsSinceTag {
         'ab10cf4b808977c05cb5a5f5af67be5f3a4fd498' = 'fix'      # Draft and profile guards
         '39754b7b95fa8747a7f90f0d53264d5037771165' = 'fix'      # Forever regeneration
         '22b58a1fa3b7eb80d49355e264c7deefd61e0918' = 'refactor' # Button state cleanup
+        'e177ee5df59360e6d76453bb7d3e63ab6cf5dcea' = 'feat'     # Horizontal sizing and panel dragging
     }
     $separator = [string][char]0x1e
     $result = Invoke-Git -Arguments @(

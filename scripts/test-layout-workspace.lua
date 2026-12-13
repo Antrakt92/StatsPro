@@ -210,6 +210,36 @@ for _, forever in ipairs({ false, true }) do
     ui.switchToTab(1)
     assert(not db.showStamina and not stamina:GetChecked(), "Stats follows Apply from Layout")
     assert(addon.hudPresets.StartPreview("tank"))
+    do
+        local setup, original = addon.hudPresets.session, env.CopyTable(env.StatsProDB)
+        assert(setup and not setup.hover and ui.statsTab.statsProPresetActions:IsVisible())
+        local function blocked(command)
+            env.SlashCmdList.STATSPRO(command)
+            assert(not (addon.legacyImport.pending or addon.resetRuntime.pending or addon.wipeRuntime.pending),
+                command .. " must wait for Quick Setup to finish")
+            assert(addon.hudPresets.session == setup and ui.statsTab.statsProPresetActions:IsVisible(),
+                command .. " must preserve the selected Quick Setup")
+            assert(addon.presetRuntime.ValuesEqual(env.StatsProDB, original))
+        end
+        blocked("import") -- No SwiftStats settings to import.
+        env.SwiftStatsDB = { fontSize = 17 }
+        blocked("import")
+        env.SwiftStatsDB = nil
+        blocked("reset")
+        blocked("wipe")
+        local profiles, discard = env.StatsProManageProfilesButton, ui.statsTab.quickSetupView.cancel
+        assert(profiles:IsVisible() and profiles:IsEnabled())
+        click(profiles)
+        assert(not (env.StatsProProfileManager and env.StatsProProfileManager:IsVisible())
+            and addon.hudPresets.session == setup and discard:IsVisible(),
+            "opening Profiles must not discard the selected Quick Setup")
+        click(discard)
+        assert(not addon.hudPresets.session and addon.presetRuntime.ValuesEqual(env.StatsProDB, original))
+        click(profiles)
+        assert(env.StatsProProfileManager:IsVisible(), "Profiles opens after cancelling Quick Setup")
+        addon.profileUI.HideManager()
+        assert(addon.hudPresets.StartPreview("tank"))
+    end
     ui.switchToTab(3)
     assert(not addon.hudPresets.session, "a hidden setup cannot override the next tab")
     ui.switchToTab(2)
@@ -450,6 +480,55 @@ for _, forever in ipairs({ false, true }) do
         release(hit)
     end
     local a, b = env.StatsProHUDMainDraftEditRow1, env.StatsProHUDMainDraftEditRow2
+    do
+        -- Repair coins are a separate right-anchored run, not a second column.
+        local oldDur, oldQuote = env.GetInventoryItemDurability, env.C_TooltipInfo.GetInventoryItem
+        env.GetInventoryItemDurability = function(slot) if slot == 1 then return 80, 100 end end
+        env.C_TooltipInfo.GetInventoryItem = function() return { repairCost = 1234 } end
+        addon.durabilityRuntime.MarkDirty()
+        assert(route:Set("showRepairCost", true))
+        local repair = env.StatsProHUDMainDraftEditRow3
+        assert(repair and repair.id == "showRepairCost")
+        tap(repair)
+        local column = env.StatsProHUDColumn
+        assert(column:IsVisible() and column:GetText() == "Stats" and not column:IsMouseEnabled(),
+            "a repair label cannot cycle to the coins")
+        assert(env.StatsProHUDLeft:IsVisible())
+        click(cancel)
+        assert(route:SetMany({ showRepairCost = true, displayMode = "split", splitRepairCost = true,
+            labelStyle = "hidden" }))
+        local function noCoinAlignment()
+            for _, suffix in ipairs({ "Column", "Left", "Center", "Right" }) do
+                assert(not env["StatsProLayoutEditoralignValueSide" .. suffix]:IsVisible(),
+                    "the side panel needs an adjustable value before it offers " .. suffix)
+            end
+        end
+        noCoinAlignment()
+        assert(route:Set("showRepairCost", false))
+        noCoinAlignment()
+        click(cancel)
+        env.GetInventoryItemDurability, env.C_TooltipInfo.GetInventoryItem = oldDur, oldQuote
+        addon.durabilityRuntime.MarkDirty()
+        assert(addon:RunUpdateStatsSafe())
+        for _, style in ipairs({ "hidden", "number", "icon" }) do
+            if style == "hidden" then
+                assert(route:Set("labelStyle", "hidden"))
+            else
+                now = now + 1
+                tap(a)
+                assert(route:SetVisual(primary, style))
+            end
+            now = now + 1
+            tap(a)
+            tap(a)
+            local input = env.StatsProHUDName
+            assert(input:IsVisible() and input:GetText() == (forever and "Strength" or "Intellect"),
+                "renaming a primary stat starts with its actual name in " .. style)
+            fire(input, "OnEscapePressed")
+            click(cancel)
+        end
+        now = now + 1
+    end
     local previousLayout = db.hudLayout
     local enter = assert(env.StatsProEditHUD, "missing entry for direct HUD editing")
     click(enter)
@@ -1185,5 +1264,39 @@ for _, forever in ipairs({ false, true }) do
     left, top = 60, 700
     local lastX, lastY = fit()
     assert(lastX == x and lastY == y, "in-bounds frames keep their anchors")
+end
+
+for _, forever in ipairs({ false, true }) do
+    for _, firstRun in ipairs({ false, true }) do
+        local env, addon = fixtures.loadStatsPro("enUS", {
+            forever = forever, statsProDB = {}, testWelcomeEnabled = firstRun, specIndex = 1, specID = 73,
+            unitGUID = function() return "Player-Welcome-Presets" end,
+        })
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        local command = env.SlashCmdList.STATSPRO
+        if firstRun then env.__flushTimers(1) else command("setup") end
+        local frame = assert(env.StatsProQuickSetupWelcome)
+        assert(frame:IsVisible() and not addon.hudPresets.session)
+        assert(not (env.StatsProConfigFrame and env.StatsProConfigFrame:IsVisible()))
+        -- The welcome itself is not a draft. Recovery must remain available.
+        for _, name in ipairs({ "reset", "wipe" }) do
+            command(name)
+            local runtime = name == "reset" and addon.resetRuntime or addon.wipeRuntime
+            assert(runtime.pending and env.__lastStaticPopup.key == runtime.popupKey)
+            env.__cancelStaticPopup()
+            assert(not runtime.pending and frame:IsVisible())
+        end
+        local tank = frame.statsProView.buttons.tank
+        assert(tank:IsVisible() and tank:IsEnabled())
+        click(tank)
+        local pending, saved = assert(addon.hudPresets.session), env.CopyTable(env.StatsProDB)
+        assert(pending.presetID == "tank" and not pending.hover and not env.SwiftStatsDB)
+        for _, name in ipairs({ "import", "reset", "wipe" }) do
+            command(name)
+            assert(frame:IsVisible() and addon.hudPresets.session == pending and not env.__lastStaticPopup,
+                name .. " must preserve an explicit choice in standalone Quick Setup")
+            assert(addon.presetRuntime.ValuesEqual(saved, env.StatsProDB))
+        end
+    end
 end
 print("Retail and Forever catalogue, visibility, wrapped rows, grid and HUD preview checks passed")

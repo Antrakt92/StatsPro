@@ -1147,8 +1147,8 @@ for _, forever in ipairs({ false, true }) do
 end
 -- Shared drafts across combat, recovery and local appearance controls.
 for _, forever in ipairs({ false, true }) do
-    local function open()
-        local game, product, api = fixtures.loadStatsPro("enUS", { forever = forever })
+    local function open(options)
+        local game, product, api = fixtures.loadStatsPro("enUS", options or { forever = forever })
         game.__fireEvent("PLAYER_ENTERING_WORLD")
         product:OpenConfigMenu()
         game.StatsProConfigFrame.SwitchToTab(3)
@@ -1157,6 +1157,78 @@ for _, forever in ipairs({ false, true }) do
     local function click(button)
         assert(button:IsVisible() and button:IsEnabled(), button:GetName())
         button:GetScript("OnClick")(button, "LeftButton")
+    end
+    local function openProfile()
+        return open({ forever = forever, unitGUID = function() return "Player-1-Draft" end, specID = 73, specIndex = 1 })
+    end
+    do
+        -- Profiles is movable. A player can edit the underlying tab before
+        -- choosing an operation in an already-open manager.
+        local game, product, _, ui = openProfile()
+        local original = game.CopyTable(game.StatsProDB)
+        click(game.StatsProManageProfilesButton)
+        assert(game.StatsProProfileManager:IsVisible() and not game.StatsProProfileOperationBlocker:IsVisible())
+        click(ui.buttons.arcane)
+        local pending = assert(product.appearancePresets.session)
+        local account = game.StatsProProfileAccountWideButton
+        if account:IsVisible() and account:IsEnabled() then click(account) end
+        assert(not product.profileUI.pendingAction and not game.StatsProProfileOperationDialog:IsVisible(),
+            "a manager opened before editing cannot replace a pending theme")
+        assert(product.appearancePresets.session == pending and ui.apply:IsEnabled()
+            and product.presetRuntime.ValuesEqual(original, game.StatsProDB), "the theme draft remains intact")
+        product.profileUI.HideManager()
+        click(ui.cancel)
+        click(game.StatsProManageProfilesButton)
+        click(account)
+        assert(product.profileUI.pendingAction.kind == "enable-account-wide",
+            "the same account-wide action works after Discard")
+        click(game.StatsProProfileOperationCancelButton)
+    end
+    do
+        local game, product, api, ui = openProfile()
+        local draft = product.settingsUI.context.layoutDraft
+        local original = game.CopyTable(game.StatsProDB)
+        game.SlashCmdList.STATSPRO("reset")
+        assert(product.resetRuntime.pending and game.__lastStaticPopup.key == "STATSPRO_RESET_ACTIVE_PROFILE")
+        local stamina = not draft:Get("showStamina")
+        assert(draft:Set("showStamina", stamina))
+        game.__acceptStaticPopup()
+        assert(not product.resetRuntime.pending and draft:IsDirty() and draft:Get("showStamina") == stamina
+            and product.presetRuntime.ValuesEqual(original, game.StatsProDB),
+            "an older reset prompt cannot replace edits made after it opened")
+        click(ui.apply)
+        assert(api.profileState().settings.showStamina == stamina and not draft:HasPending())
+    end
+    -- Replacing settings must not dismiss an unrelated, unsaved appearance.
+    -- An import without a source cannot even start a confirmation dialog.
+    for _, kind in ipairs({ "theme", "rows", "both" }) do
+        local game, product, api, ui = openProfile()
+        local draft = product.settingsUI.context.layoutDraft
+        local original = game.CopyTable(game.StatsProDB)
+        local theme, rows = kind ~= "rows", kind ~= "theme"
+        if theme then click(ui.buttons.arcane) end
+        if rows then assert(draft:Set("showStamina", not draft:Get("showStamina"))) end
+        local pending = product.appearancePresets.session
+        local stamina = draft:Get("showStamina")
+        local function blocked(command)
+            game.SlashCmdList.STATSPRO(command)
+            assert(not (product.legacyImport.pending or product.resetRuntime.pending or product.wipeRuntime.pending),
+                command .. " must wait for Apply or Discard when editing " .. kind)
+            assert(product.appearancePresets.session == pending and draft:HasPending()
+                and draft:Get("showStamina") == stamina and ui.apply:IsEnabled(),
+                command .. " must preserve the complete " .. kind .. " draft")
+            assert(product.presetRuntime.ValuesEqual(original, game.StatsProDB),
+                command .. " cannot write saved data over the pending draft")
+        end
+        blocked("import")
+        game.SwiftStatsDB = { fontSize = 17 }
+        blocked("import")
+        blocked("reset")
+        blocked("wipe")
+        click(ui.apply)
+        assert(not draft:HasPending() and (not rows or api.profileState().settings.showStamina == stamina)
+            and (not theme or product.appearancePresets.CurrentID() == "arcane"),
+            "The original draft is still applicable after a blocked command")
     end
     do
         local game, product, api, ui = open()

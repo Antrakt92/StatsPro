@@ -582,6 +582,14 @@ function addon.InstallLayoutEditor(runtime)
     local BuildRenderBlocks, NewRenderBucket, RenderBucket = runtime.BuildRenderBlocks, runtime.NewRenderBucket, runtime.RenderBucket
     local ApplyDraftSettings, WithDraft = runtime.ApplyDraftSettings, runtime.WithDraft
 
+    local function editableName(id, label)
+        -- Icon and number styles reserve the HUD label's height with a non-breaking space.
+        if issecretvalue(label) or not label or label == "" or label == "\194\160" then
+            return addon.hudLayout.StatName(nil, id)
+        end
+        return (label:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub(":$", ""))
+    end
+
     local function prepareName(input, initial, size)
         local function updateFont(self)
             local locale = addon.hudLayout.LabelLocale(self:GetText())
@@ -1526,6 +1534,7 @@ function addon.InstallLayoutEditor(runtime)
                 local canMove = split and #rowSets[3 - side] > 0
                 panel.empty:SetText(#rows == 0 and L(canMove and "Drop rows here" or "No visible stats") or "")
                 local labelWidth = 0
+                local hideLabels = NormalizeLabelStyle(cached.labelStyle) == "hidden"
                 panel.readableFit = 1
                 for index, item in ipairs(rows) do
                     local row = panel.pool[index] or newRow(panel, side, index)
@@ -1562,24 +1571,26 @@ function addon.InstallLayoutEditor(runtime)
                     local cells = positions and positions[item.id]
                     for key, handle in pairs(row.handles) do
                         local cell = cells and cells[key]
-                        if cell and cell.hitWidth > 0 then
+                        if hideLabels and key == "l" then
+                            -- Editor-only names have no HUD cell to measure against.
+                            labelWidth = math.max(labelWidth, MeasuredOrCached(row.label, nil, "GetUnboundedStringWidth", 0))
+                        elseif cell and cell.hitWidth > 0 then
                             local natural = MeasuredOrCached(handle.text, nil, "GetUnboundedStringWidth", 0)
                             if key == "l" then labelWidth = math.max(labelWidth, natural) end
                             panel.readableFit = math.max(panel.readableFit, natural / cell.hitWidth)
                         end
                     end
-                    row.editName = item.customName or (not issecretvalue(label) and label
-                        :gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub(":$", "") or L(model.ids[item.id]))
+                    row.editName = item.customName or editableName(item.id, label)
                     selectRow(row, panel.selected and panel.selected[item.id])
                     row:Show()
                 end
-                local hideLabels = NormalizeLabelStyle(cached.labelStyle) == "hidden"
                 local panelWidth = split and half or math.min(width, 328,
-                    math.max(156, math.ceil(labelWidth) + (addon.forever.enabled and 78 or 110)))
+                    math.max(156, math.ceil(labelWidth) + (addon.forever.enabled and not hideLabels and 78 or 110)))
                 panel.width = panelWidth
                 if panel:GetWidth() ~= panelWidth then panel:SetWidth(panelWidth) end
                 panel.empty:SetWidth(panelWidth - 10)
-                local left = hideLabels and math.floor(panelWidth * 0.37) or 11
+                local left = hideLabels and math.min(math.floor(panelWidth / 2),
+                    math.max(math.floor(panelWidth * 0.37), math.ceil(labelWidth) + 12)) or 11
                 panel.left = left
                 local offset
                 panel.fit, offset = projection(panel, geometry)
@@ -1592,17 +1603,19 @@ function addon.InstallLayoutEditor(runtime)
                         panel.columnCenters[spec.key or model.cellKeys[index]] = offset + (spec.x + spec.width / 2) * panel.fit
                     end
                 end
-                local visibleNumber
+                local hasRating, hasValue
                 for index, row in ipairs(panel.pool) do
                     local item = rows[index]
                     local boxes = item and positions and positions[item.id]
-                    if boxes and (boxes.r or boxes.v) then
+                    local adjustable = boxes and item.id ~= "showRepairCost"
+                    if adjustable and (boxes.r or boxes.v) then
+                        hasRating = hasRating or boxes.r
+                        hasValue = hasValue or boxes.v
                         local key = boxes.v and "v" or "r"
                         if selectedCell and selectedCell.panel == side and selectedCell.id == item.id then
                             if selectedCell.key ~= "l" and not boxes[selectedCell.key] then selectedCell.key = key end
                             panel.numericColumn = key
                         end
-                        if not visibleNumber or key == "v" then visibleNumber = key end
                     end
                     if not item then
                         row.rowID = nil
@@ -1627,7 +1640,7 @@ function addon.InstallLayoutEditor(runtime)
                             handle.text:SetJustifyH(box and box.spec.align or "LEFT")
                             handle.text:SetJustifyV("MIDDLE")
                             placeCell(handle, x, y + (row.renderShift or 0))
-                            if key ~= "l" and selectedCell and selectedCell.panel == side
+                            if adjustable and key ~= "l" and selectedCell and selectedCell.panel == side
                                 and selectedCell.id == item.id and selectedCell.key == key then
                                 panel.numericColumn = key
                                 row.numericFocus:ClearAllPoints()
@@ -1640,7 +1653,8 @@ function addon.InstallLayoutEditor(runtime)
                         end
                     end
                 end
-                if visibleNumber == "r" then panel.numericColumn = "r" end
+                if hasRating and not hasValue then panel.numericColumn = "r" end
+                if hasValue and not hasRating then panel.numericColumn = "v" end
             end
             if changed then clearDrag() end
             if editing then
@@ -1858,7 +1872,7 @@ function addon.InstallLayoutEditor(runtime)
         end
         column:SetScript("OnClick", function()
             local hit = current()
-            if not hit then return end
+            if not hit or hit.id == "showRepairCost" then return end
             local boxes = boxesFor(hit)
             if not boxes then return end
             local cycle = { l = "r", r = "v", v = "l" }
@@ -1964,7 +1978,7 @@ function addon.InstallLayoutEditor(runtime)
             if self.guide then self.guide:Hide() end
             if boxes and box and canAlign then
                 column:Show()
-                local multiple = boxes.l and (boxes.r or boxes.v) or boxes.r and boxes.v
+                local multiple = hit.id ~= "showRepairCost" and (boxes.l and (boxes.r or boxes.v) or boxes.r and boxes.v)
                 column:SetText(columnTitle() .. (multiple and "  >" or ""))
                 column:EnableMouse(multiple and true or false)
                 local direction = actions.alignment(hit.zone.side, self.key)
@@ -2398,8 +2412,7 @@ function addon.InstallLayoutEditor(runtime)
                         local rating = bucket.ratings[i]
                         local value = bucket.values[i]
                         if i == repair then value = bucket.repairStr end
-                        hit.name = not issecretvalue(label) and label and label ~= "" and
-                            label:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub(":$", "") or L(model.ids[id])
+                        hit.name = editableName(id, label)
                         hit.caption = route:CustomName(id) or hit.name
                         if not issecretvalue(rating) and rating and rating ~= "" then hit.caption = hit.caption .. "  " .. rating end
                         if not issecretvalue(value) and value and value ~= "" then hit.caption = hit.caption .. "  " .. value end
@@ -3099,7 +3112,9 @@ function addon.InstallLayoutEditor(runtime)
         -- An explicit font is profile-local. Language is account-wide. Keep
         -- both out of saved data and exports while the chooser previews them.
         function route:TextValue(key)
-            if owner and rawequal(owner, addon.dbRuntime.activeSettings) and not self.publishing then
+            local profile = addon.profileRuntime
+            if owner and rawequal(owner, addon.dbRuntime.activeSettings) and not self.publishing
+                and activation == profile.activationCount and not profile.applyingResolvedContext then
                 return textEdits[key]
             end
         end
@@ -3902,11 +3917,15 @@ function addon.InstallLayoutEditor(runtime)
             end
         end
 
-        -- Keep the targets over their columns. Only the focused column expands
-        -- into three controls, so Split never presents four identical toolbars.
+        -- Expand the focused column, or expose values directly on each panel
+        -- if HUD labels are hidden and only the editor needs names.
         local function updateAlignment(side, visible)
             local controls = alignmentButtons[side]
-            if not visible then
+            local rows = visibleRows[side]
+            local numbersOnly = NormalizeLabelStyle(routing.labelStyle) == "hidden"
+            -- Repair coins are anchored independently of the numeric columns.
+            local coinsOnly = #rows == 1 and rows[1].id == "showRepairCost"
+            if not visible or #rows == 0 or (numbersOnly and coinsOnly) then
                 for _, tab in ipairs(controls.headers) do tab:Hide() end
                 for _, entry in ipairs(controls) do
                     if entry.button:IsShown() then entry.button:Hide() end
@@ -3914,11 +3933,13 @@ function addon.InstallLayoutEditor(runtime)
                 return
             end
             local panelX, panelWidth, centers = board.AlignmentGeometry(side)
+            local expanded = coinsOnly and 1 or numbersOnly and 2 or (side == activePanel and activeGroup)
             local labelCenter = centers.l or panelWidth * 0.30
             local valueCenter = centers[board.NumericColumn(side)] or panelWidth * 0.80
             local groupWidth = 76
             local labelX = math.max(0, math.min(panelWidth - 2 * groupWidth - 4, labelCenter - groupWidth / 2))
-            local valueX = math.max(labelX + groupWidth + 4, math.min(panelWidth - groupWidth, valueCenter - groupWidth / 2))
+            local valueX = math.max(numbersOnly and 0 or labelX + groupWidth + 4,
+                math.min(panelWidth - groupWidth, valueCenter - groupWidth / 2))
             local y = board.split and -24 or 0
             local function place(button, group, offset, show)
                 local x = panelX + (group == 1 and labelX or valueX) + offset
@@ -3931,11 +3952,11 @@ function addon.InstallLayoutEditor(runtime)
             end
             for group, tab in ipairs(controls.headers) do
                 tab:SetText(L(group == 1 and "Stats" or board.NumericColumn(side) == "r" and "Rating" or "Values"))
-                place(tab, group, 0, side ~= activePanel or group ~= activeGroup)
+                place(tab, group, 0, not numbersOnly and not coinsOnly and group ~= expanded)
             end
             for _, entry in ipairs(controls) do
                 local button = entry.button
-                place(button, entry.group, (entry.index - 1) * 26, side == activePanel and activeGroup == entry.group)
+                place(button, entry.group, (entry.index - 1) * 26, expanded == entry.group)
                 local alignment = model.ColumnAlignment(layouts[side], entry.column())
                 local on = alignment == entry.direction
                 if markChoice(button, on) then
@@ -4144,7 +4165,8 @@ function addon.InstallLayoutEditor(runtime)
                 for _, id in ipairs(members[block.splitKey] or {}) do
                     if not present[id] and model.IsStatEnabled(route, id)
                         and (includeHidden or not model.IsStatEnabled(original, id) or (dual and route:Format(id))) then
-                        local label, blank = "|cff94a8bc" .. L(model.ids[id]) .. ":|r", "|cff94a8bc—|r"
+                        local label = routing.labelStyle == "hidden" and "" or "|cff94a8bc" .. model.StatName(nil, id) .. ":|r"
+                        local blank = "|cff94a8bc—|r"
                         local placeholder = { splitKey = block.splitKey, sectionKey = block.sectionKey, placeholder = true }
                         if id == "showRepairCost" then
                             placeholder.repairLabelStr, placeholder.repairStr = label, blank
@@ -4270,7 +4292,9 @@ function addon.InstallLayoutEditor(runtime)
                 or not addon.presetRuntime.ValuesEqual(cached.hudLayout and cached.hudLayout.styles, layouts[1].styles)
             if not resample then
                 for _, key in ipairs(model.routingKeys) do
-                    if routing[key] ~= committed[key] and (key:match("^show") or key:match("^hideZero") or key == "useAutoColorDurability" or key == "matchValueColorToStat" or key == "labelStyle") then
+                    if routing[key] ~= committed[key] and (key:match("^show") or key:match("^hideZero")
+                        or key == "useAutoColorDurability" or key == "useWorstDurability"
+                        or key == "matchValueColorToStat" or key == "labelStyle") then
                         resample = true
                         break
                     end
@@ -4749,7 +4773,7 @@ function addon.InstallCatalogue(runtime)
     end
     local function statName(route, id)
         local main = id == "showMainStat" and ui.StatSearchMain()
-        return route:CustomName(id) or L(main and main.label or model.ids[id])
+        return route and route:CustomName(id) or L(main and main.label or model.ids[id])
     end
     model.StatName = statName
     local modeHeight, actionHeight = 42, 25

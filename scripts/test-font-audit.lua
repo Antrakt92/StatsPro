@@ -199,6 +199,139 @@ for _, forever in ipairs({ false, true }) do
         'Retry commits all three choices')
 end
 
+-- If both immediate login attempts fail, the saved size still belongs to
+-- the active profile. Recovery must not depend on opening Settings.
+for _, forever in ipairs({ false, true }) do
+    local options = { forever = forever, unitGUID = function() return 'Player-1-Retry' end, specIndex = 1, specID = 73 }
+    local first, _, initial = fixtures.loadStatsPro('enUS', options)
+    first.__fireEvent('PLAYER_ENTERING_WORLD')
+    initial.profileState().settings.fontSize = 19
+    for _, permanent in ipairs({ false, true }) do
+        options.statsProDB = first.CopyTable(first.StatsProDB)
+        local owner, rejected = nil, 0
+        options.fontObjectSetFontResult = function(frame, _, size)
+            if frame == owner and size == 19 and (permanent or rejected < 2) then
+                rejected = rejected + 1
+                return false
+            end
+            return true
+        end
+        local env, addon, test = fixtures.loadStatsPro('enUS', options)
+        owner = assert(test.panelFontState().mainOwnedFontObject)
+        env.__fireEvent('PLAYER_ENTERING_WORLD')
+        local saved = env.CopyTable(env.StatsProDB)
+        local settings = test.profileState().settings
+        check(rejected >= 2 and settings.fontSize == 19, 'Both login attempts fail without replacing the saved size')
+        local function advance()
+            -- Drain one callback per tick so an endless retry fails instead of hanging the test.
+            for _ = 1, 20 do
+                env.__flushNextTimer(5)
+                for _, frame in pairs(env.__frames) do
+                    if frame.scripts and frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame, 1) end
+                end
+            end
+        end
+        advance()
+        if permanent then
+            local attempts = rejected
+            advance()
+            check(attempts > 2 and attempts == rejected, 'A permanent font failure exhausts the login retry budget')
+        else
+            local state = test.panelFontState()
+            check(state.mainAppliedSize == 19 and state.sideAppliedSize == 19,
+                'Both panels recover the requested size after two failed login attempts')
+        end
+        check(settings == test.profileState().settings and addon.presetRuntime.ValuesEqual(env.StatsProDB, saved),
+            'Login font recovery preserves the active profile and all saved data')
+    end
+end
+
+-- A favorite star previews the same face as its row. If a previously
+-- available file stops loading, neither target may keep the previous hover.
+for _, forever in ipairs({ false, true }) do
+    local broken, failures
+    local env, addon, test = fixtures.loadStatsPro('enUS', {
+        forever = forever, bundledFonts = true, isKnownFontFile = function() return true end,
+        setFontResult = function(_, path, size)
+            if broken and path == broken and size >= 14 then failures = failures + 1; return false end
+            return true
+        end,
+    })
+    env.__fireEvent('PLAYER_ENTERING_WORLD')
+    addon:OpenConfigMenu()
+    addon.settingsUI.frame.SwitchToTab(3)
+    local picker = addon.settingsUI.fontPicker
+    picker.Show(addon)
+    local applied, saved = test.panelFontState().mainAppliedFont, test.profileState().settings.font
+    local first, second = picker.buttons[1], picker.buttons[2]
+    check(first.fontPath ~= applied and first.fontPath ~= second.fontPath, 'Choose a distinct preview and a failing face')
+    for _, target in ipairs({ second, second.favorite }) do
+        broken, failures = nil, 0
+        first:GetScript('OnEnter')(first)
+        check(test.panelFontState().mainAppliedFont == first.fontPath, 'First hover reaches the HUD')
+        first:GetScript('OnLeave')(first)
+        broken = second.fontPath
+        target:GetScript('OnEnter')(target)
+        env.__flushTimers(0.25)
+        local state = test.panelFontState()
+        check(failures > 0 and not picker.previewedPath and state.mainAppliedFont == applied
+            and state.sideAppliedFont == applied and test.profileState().settings.font == saved,
+            'Rejected hover clears the outgoing face on both panels via ' .. (target == second and 'row' or 'star'))
+        target:GetScript('OnLeave')(target)
+        env.__flushTimers(0.25)
+    end
+end
+
+-- Account-wide profiles keep the same settings table across character or
+-- specialization changes. A dismissed draft must not leave the outgoing
+-- locale or typeface on the HUD simply because that table is still active.
+for _, forever in ipairs({ false, true }) do
+    local guid, spec = 'Player-1-Draft', 73
+    local env, addon, test = fixtures.loadStatsPro('enUS', {
+        forever = forever, bundledFonts = true, isKnownFontFile = function() return true end,
+        unitGUID = function() return guid end, specIndex = 1,
+        getSpecializationInfo = function()
+            return spec, spec == 73 and 'Protection' or 'Fury', nil, nil, spec == 73 and 'TANK' or 'DAMAGER', 1
+        end,
+    })
+    env.__fireEvent('PLAYER_ENTERING_WORLD')
+    addon:OpenConfigMenu()
+    local frame = addon.settingsUI.frame
+    frame.SwitchToTab(3)
+    check(addon.profileOps.EnableAccountWide(addon.profileUI.BuildViewModel(false).activeProfileID),
+        'Enable account-wide settings before changing context')
+    local owner = test.profileState().settings
+    local initialFont, initialLocale = test.panelFontState().mainAppliedFont, test.getDB('forceLocale')
+    local draft = addon.settingsUI.context.layoutDraft
+    selectLanguage(env, 'zhCN')
+    local chinese = catalog(addon)['Ma Shan Zheng']
+    check(addon.settingsUI.fontPicker.Pick(addon, chinese) and test.panelFontState().mainAppliedFont == chinese.path,
+        'A Chinese face is previewed before the context switch')
+    check(draft:Set('showStamina', not draft:Get('showStamina')) and draft:IsDirty(),
+        'Text and a row change are pending together')
+    if forever then
+        guid = 'Player-2-Draft'
+        env.__fireEvent('PLAYER_ENTERING_WORLD')
+    else
+        spec = 72
+        env.__fireEvent('PLAYER_SPECIALIZATION_CHANGED', 'player')
+    end
+    env.__flushTimers(1)
+    check((forever and addon.profileRuntime.activeGUID == guid or not forever and addon.profileRuntime.activeSpecID == spec)
+        and test.profileState().settings == owner, 'The incoming context shares the previous profile')
+    frame.SwitchToTab(2)
+    frame.SwitchToTab(3)
+    check(not draft:IsDirty() and test.getDB('forceLocale') == initialLocale and env.StatsProDB.account.forceLocale == initialLocale,
+        'Switching context releases the pending language without saving it')
+    check(test.panelFontState().mainAppliedFont == initialFont,
+        'The HUD must stop using the discarded font after an account-wide context switch')
+    frame:Hide()
+    env.__flushTimers(1)
+    addon:OpenConfigMenu()
+    check(test.panelFontState().mainAppliedFont == initialFont and test.getDB('forceLocale') == initialLocale,
+        'Reopening Settings cannot revive a discarded font or locale')
+end
+
 for _, forever in ipairs({ false, true }) do
     local function own(path) return type(path) == 'string' and path:find('Interface\\AddOns\\AntraktFonts\\fonts\\', 1, true) == 1 end
     local env, addon, test = fixtures.loadStatsPro('enUS', {

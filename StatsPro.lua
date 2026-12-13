@@ -151,9 +151,7 @@ local issecretvalue = _G.issecretvalue or function() return false end
 
 -- Native language names use script-specific fonts. English names are reserved
 -- for clients where a compatible font cannot be loaded.
--- WARNING: LANGUAGE_OPTIONS[1] MUST be the auto entry; CurrentLabel() falls back to
--- it on unknown forceLocale values.
---
+-- Keep the automatic locale first in the language picker.
 -- WHY four locale-keyed tables, two axes — read this BEFORE adding new ones:
 --   * REQUIRED-BY-OUTPUT-LOCALE (what label-set we want to render):
 --     LANGUAGE_OPTIONS (UI dropdown), LOCALE_GLYPH_REQ (glyph need),
@@ -1848,7 +1846,6 @@ cached = {
     itemLevelOverall = nil,
     itemLevelEquipped = nil,
     itemLevelComplete = false,
-    durabilityValue = nil,  -- selected projection of the last complete aggregate
     durabilityLastCompleteAverage = nil,
     durabilityLastCompleteWorst = nil,
     durabilityComplete = false, -- completeness of the latest scan, not cache freshness
@@ -2123,20 +2120,18 @@ local LABELS_BY_LOCALE = {
         ["Side Panel Contains"] = "Side Panel Contains",
         ["Value Display"] = "Value Display",
         ["Frame & Position"] = "Frame & Position",
-        ["Typography"] = "Typography",
         ["Appearance Presets"] = "Appearance Presets", ["Preset:"] = "Preset:",
         ["Default"] = "Default", ["Classic"] = "Classic", ["Clean Dark"] = "Clean Dark", ["Midnight"] = "Midnight",
         ["Monochrome"] = "Monochrome", ["High Contrast"] = "High Contrast", ["Custom"] = "Custom",
         ["Previewing: %s"] = "Previewing: %s", ["Apply"] = "Apply", ["Cancel preview"] = "Cancel preview",
         ["Presets change font size, opacity, outline, panel background, HUD colors, and color behavior. They keep font face, layout, visible stats, scale, language, and refresh rate."] = "Presets change font size, opacity, outline, panel background, HUD colors, and color behavior. They keep font face, layout, visible stats, scale, language, and refresh rate.",
-        ["This profile is shared by %d specs and %d other references. Applying changes all of them."] = "This profile is shared by %d specs and %d other references. Applying changes all of them.",
         ["Readability"] = "Readability",
         ["Localization"] = "Localization",
         ["Offensive Stats"] = "Offensive Stats",
         ["Tertiary Stats"] = "Tertiary Stats",
         ["Defensive Stats"] = "Defensive Stats",
         -- Checkboxes:
-        ["Show Stats Panel"] = "Show Stats Panel", ["Lock Frames"] = "Lock Frames",
+        ["Show Stats Panel"] = "Show Stats Panel",
         ["Show Main Stat"] = "Show Main Stat",
         ["Show Item Level"] = "Show Item Level",
         ["Show Rating"] = "Show Rating", ["Show Percentage"] = "Show Percentage",
@@ -2150,13 +2145,12 @@ local LABELS_BY_LOCALE = {
         ["Auto Color by Threshold"] = "Auto Color by Threshold",
         ["Use Worst Slot (instead of average)"] = "Use Worst Slot (instead of average)",
         -- Sliders:
-        ["Scale:"] = "Scale:", ["Refresh Rate (sec):"] = "Refresh Rate (sec):", ["Font Size:"] = "Font Size:", ["Text Opacity:"] = "Text Opacity:", ["Panel Background:"] = "Panel Background:",
+        ["Scale:"] = "Scale:", ["Refresh Rate (sec):"] = "Refresh Rate (sec):", ["Text Opacity:"] = "Text Opacity:", ["Panel Background:"] = "Panel Background:",
         ["Reduce motion"] = "Reduce motion",
         -- Dropdown captions:
         ["Display Mode:"] = "Display Mode:", ["Tooltip Targets:"] = "Tooltip Targets:", ["Label Style:"] = "Label Style:", ["Text Outline:"] = "Text Outline:", ["Add favorite"] = "Add favorite", ["Remove favorite"] = "Remove favorite", ["Font:"] = "Font:", ["Language:"] = "Language:",
         -- Dropdown options (Display Mode):
         ["Flat"] = "Flat", ["Sectioned"] = "Sectioned", ["Split"] = "Split",
-        ["Group Split panels by category"] = "Group Split panels by category",
         ["Mythic+"] = "Mythic+", ["Raid"] = "Raid",
         ["Raid Normal"] = "Raid Normal", ["Raid Heroic"] = "Raid Heroic", ["Raid Mythic"] = "Raid Mythic",
         ["Unavailable"] = "Unavailable",
@@ -2166,8 +2160,8 @@ local LABELS_BY_LOCALE = {
         ["M+ High Keys"] = "M+ High Keys", ["Raid Mythic All Bosses"] = "Raid Mythic All Bosses",
         ["M+ Current"] = "M+ Current", ["Raid Normal All Bosses"] = "Raid Normal All Bosses", ["Raid Heroic All Bosses"] = "Raid Heroic All Bosses",
         ["Reference:"] = "Reference:", ["Current:"] = "Current:", ["Difference:"] = "Difference:",
-        ["Shift · All ratings"] = "Shift · All ratings", ["Snapshot:"] = "Snapshot:",
-        ["Last known comparison"] = "Last known comparison", ["Live values; comparison unavailable"] = "Live values; comparison unavailable", ["Source:"] = "Source:",
+        ["Shift · All ratings"] = "Shift · All ratings",
+        ["Last known comparison"] = "Last known comparison", ["Live values; comparison unavailable"] = "Live values; comparison unavailable",
         ["Stats panel shown"] = "Stats panel shown", ["Stats panel hidden"] = "Stats panel hidden",
         ["Settings reset to defaults"] = "Settings reset to defaults",
         ["Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help"] = "Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help",
@@ -2255,20 +2249,18 @@ local LABELS_BY_LOCALE = {
         ["Side Panel Contains"] = "В боковой панели",
         ["Value Display"] = "Отображение значений",
         ["Frame & Position"] = "Окно и позиция",
-        ["Typography"] = "Типографика",
         ["Appearance Presets"] = "Пресеты оформления", ["Preset:"] = "Пресет:",
         ["Default"] = "По умолчанию", ["Classic"] = "Классика", ["Clean Dark"] = "Чистый тёмный", ["Midnight"] = "Полночь",
         ["Monochrome"] = "Монохром", ["High Contrast"] = "Высокий контраст", ["Custom"] = "Свой",
         ["Previewing: %s"] = "Предпросмотр: %s", ["Apply"] = "Применить", ["Cancel preview"] = "Отменить просмотр",
         ["Presets change font size, opacity, outline, panel background, HUD colors, and color behavior. They keep font face, layout, visible stats, scale, language, and refresh rate."] = "Пресеты меняют размер, прозрачность, обводку, фон, цвета HUD и поведение цветов. Гарнитура, макет, видимые статы, масштаб, язык и частота сохраняются.",
-        ["This profile is shared by %d specs and %d other references. Applying changes all of them."] = "Профиль используют %d специализаций и ещё %d привязок. Изменения затронут их все.",
         ["Readability"] = "Читаемость",
         ["Localization"] = "Локализация",
         ["Offensive Stats"] = "Атакующие характеристики",
         ["Tertiary Stats"] = "Третичные характеристики",
         ["Defensive Stats"] = "Защитные характеристики",
         -- Checkboxes:
-        ["Show Stats Panel"] = "Показать панель статов", ["Lock Frames"] = "Закрепить окна",
+        ["Show Stats Panel"] = "Показать панель статов",
         ["Show Main Stat"] = "Показывать мейн-стат",
         ["Show Item Level"] = "Показывать уровень предметов",
         ["Show Rating"] = "Показывать рейтинг", ["Show Percentage"] = "Показывать процент",
@@ -2282,13 +2274,12 @@ local LABELS_BY_LOCALE = {
         ["Auto Color by Threshold"] = "Авто-цвет по порогу",
         ["Use Worst Slot (instead of average)"] = "По худшему слоту (вместо среднего)",
         -- Sliders:
-        ["Scale:"] = "Масштаб:", ["Refresh Rate (sec):"] = "Частота обновления (сек):", ["Font Size:"] = "Размер шрифта:", ["Text Opacity:"] = "Прозрачность текста:", ["Panel Background:"] = "Фон панели:",
+        ["Scale:"] = "Масштаб:", ["Refresh Rate (sec):"] = "Частота обновления (сек):", ["Text Opacity:"] = "Прозрачность текста:", ["Panel Background:"] = "Фон панели:",
         ["Reduce motion"] = "Отключить анимацию",
         -- Dropdown captions:
         ["Display Mode:"] = "Режим отображения:", ["Tooltip Targets:"] = "Цели в подсказке:", ["Label Style:"] = "Стиль меток:", ["Text Outline:"] = "Контур текста:", ["Add favorite"] = "В избранное", ["Remove favorite"] = "Убрать из избранного", ["Font:"] = "Шрифт:", ["Language:"] = "Язык:",
         -- Dropdown options (Display Mode):
         ["Flat"] = "Плоский", ["Sectioned"] = "По секциям", ["Split"] = "Разделённый",
-        ["Group Split panels by category"] = "Группировать панели по категориям",
         ["Mythic+"] = "Мифик+", ["Raid"] = "Рейд",
         ["Raid Normal"] = "Рейд: обычный", ["Raid Heroic"] = "Рейд: героический", ["Raid Mythic"] = "Рейд: эпохальный",
         ["Unavailable"] = "Недоступно",
@@ -2298,8 +2289,8 @@ local LABELS_BY_LOCALE = {
         ["M+ High Keys"] = "M+ высокие ключи", ["Raid Mythic All Bosses"] = "Эпох. рейд, все боссы",
         ["M+ Current"] = "M+ текущие ключи", ["Raid Normal All Bosses"] = "Обычный рейд, все боссы", ["Raid Heroic All Bosses"] = "Героический рейд, все боссы",
         ["Reference:"] = "Ориентир:", ["Current:"] = "Сейчас:", ["Difference:"] = "Разница:",
-        ["Shift · All ratings"] = "Shift · Все рейтинги", ["Snapshot:"] = "Снимок:",
-        ["Last known comparison"] = "Последнее известное сравнение", ["Live values; comparison unavailable"] = "Актуальные значения; сравнение недоступно", ["Source:"] = "Источник:",
+        ["Shift · All ratings"] = "Shift · Все рейтинги",
+        ["Last known comparison"] = "Последнее известное сравнение", ["Live values; comparison unavailable"] = "Актуальные значения; сравнение недоступно",
         ["Stats panel shown"] = "Панель статов показана", ["Stats panel hidden"] = "Панель статов скрыта",
         ["Settings reset to defaults"] = "Настройки сброшены по умолчанию",
         ["Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help"] = "Команды: /ss или /statspro (настройки), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help",
@@ -2386,19 +2377,17 @@ local LABELS_BY_LOCALE = {
         ["Side Panel Contains"] = "Seitenpanel enthält",
         ["Value Display"] = "Werteanzeige",
         ["Frame & Position"] = "Fenster & Position",
-        ["Typography"] = "Typografie",
         ["Appearance Presets"] = "Darstellungsvorlagen", ["Preset:"] = "Vorlage:",
         ["Default"] = "Standard", ["Classic"] = "Klassisch", ["Clean Dark"] = "Klar Dunkel", ["Midnight"] = "Mitternacht",
         ["Monochrome"] = "Monochrom", ["High Contrast"] = "Hoher Kontrast", ["Custom"] = "Benutzerdefiniert",
         ["Previewing: %s"] = "Vorschau: %s", ["Apply"] = "Anwenden", ["Cancel preview"] = "Vorschau abbrechen",
         ["Presets change font size, opacity, outline, panel background, HUD colors, and color behavior. They keep font face, layout, visible stats, scale, language, and refresh rate."] = "Vorlagen ändern Schriftgröße, Deckkraft, Kontur, Panelhintergrund, HUD-Farben und Farbverhalten. Schriftart, Layout, sichtbare Werte, Skalierung, Sprache und Aktualisierungsrate bleiben erhalten.",
-        ["This profile is shared by %d specs and %d other references. Applying changes all of them."] = "Dieses Profil wird von %d Spezialisierungen und %d weiteren Verweisen geteilt. Anwenden ändert alle.",
         ["Readability"] = "Lesbarkeit",
         ["Localization"] = "Lokalisierung",
         ["Offensive Stats"] = "Offensivwerte",
         ["Tertiary Stats"] = "Tertiärwerte",
         ["Defensive Stats"] = "Defensivwerte",
-        ["Show Stats Panel"] = "Wertepanel anzeigen", ["Lock Frames"] = "Fenster sperren",
+        ["Show Stats Panel"] = "Wertepanel anzeigen",
         ["Show Main Stat"] = "Hauptattribut anzeigen",
         ["Show Item Level"] = "Gegenstandsstufe anzeigen",
         ["Show Rating"] = "Wertung anzeigen", ["Show Percentage"] = "Prozent anzeigen",
@@ -2411,11 +2400,10 @@ local LABELS_BY_LOCALE = {
         ["Estimated repair cost for equipped gear."] = "Geschätzte Reparaturkosten für angelegte Ausrüstung.",
         ["Auto Color by Threshold"] = "Auto-Farbe nach Schwellwert",
         ["Use Worst Slot (instead of average)"] = "Schlechtester Slot (statt Durchschnitt)",
-        ["Scale:"] = "Skalierung:", ["Refresh Rate (sec):"] = "Aktualisierungsrate (Sek.):", ["Font Size:"] = "Schriftgröße:", ["Text Opacity:"] = "Textdeckkraft:", ["Panel Background:"] = "Panelhintergrund:",
+        ["Scale:"] = "Skalierung:", ["Refresh Rate (sec):"] = "Aktualisierungsrate (Sek.):", ["Text Opacity:"] = "Textdeckkraft:", ["Panel Background:"] = "Panelhintergrund:",
         ["Reduce motion"] = "Bewegung reduzieren",
         ["Display Mode:"] = "Anzeigemodus:", ["Tooltip Targets:"] = "Tooltip-Ziele:", ["Label Style:"] = "Labelstil:", ["Text Outline:"] = "Textkontur:", ["Add favorite"] = "Favorit hinzufügen", ["Remove favorite"] = "Favorit entfernen", ["Font:"] = "Schrift:", ["Language:"] = "Sprache:",
         ["Flat"] = "Flach", ["Sectioned"] = "Gruppiert", ["Split"] = "Geteilt",
-        ["Group Split panels by category"] = "Geteilte Bereiche nach Kategorie gruppieren",
         ["Mythic+"] = "Mythic+", ["Raid"] = "Raid",
         ["Raid Normal"] = "Raid Normal", ["Raid Heroic"] = "Raid Heroisch", ["Raid Mythic"] = "Raid Mythisch",
         ["Unavailable"] = "Nicht verfügbar",
@@ -2425,8 +2413,8 @@ local LABELS_BY_LOCALE = {
         ["M+ High Keys"] = "M+ hohe Schlüssel", ["Raid Mythic All Bosses"] = "Raid Mythisch alle Bosse",
         ["M+ Current"] = "M+ aktuell", ["Raid Normal All Bosses"] = "Raid Normal alle Bosse", ["Raid Heroic All Bosses"] = "Raid Heroisch alle Bosse",
         ["Reference:"] = "Referenz:", ["Current:"] = "Aktuell:", ["Difference:"] = "Differenz:",
-        ["Shift · All ratings"] = "Shift · Alle Wertungen", ["Snapshot:"] = "Datenstand:",
-        ["Last known comparison"] = "Letzter bekannter Vergleich", ["Live values; comparison unavailable"] = "Live-Werte; Vergleich nicht verfügbar", ["Source:"] = "Quelle:",
+        ["Shift · All ratings"] = "Shift · Alle Wertungen",
+        ["Last known comparison"] = "Letzter bekannter Vergleich", ["Live values; comparison unavailable"] = "Live-Werte; Vergleich nicht verfügbar",
         ["Stats panel shown"] = "Statpanel angezeigt", ["Stats panel hidden"] = "Statpanel ausgeblendet",
         ["Settings reset to defaults"] = "Einstellungen auf Standard zurückgesetzt",
         ["Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help"] = "Befehle: /ss oder /statspro (Einstellungen), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help",
@@ -2509,19 +2497,17 @@ local LABELS_BY_LOCALE = {
         ["Side Panel Contains"] = "Panneau latéral contient",
         ["Value Display"] = "Affichage des valeurs",
         ["Frame & Position"] = "Cadre & Position",
-        ["Typography"] = "Typographie",
         ["Appearance Presets"] = "Préréglages d'apparence", ["Preset:"] = "Préréglage :",
         ["Default"] = "Par défaut", ["Classic"] = "Classique", ["Clean Dark"] = "Sombre épuré", ["Midnight"] = "Minuit",
         ["Monochrome"] = "Monochrome", ["High Contrast"] = "Contraste élevé", ["Custom"] = "Personnalisé",
         ["Previewing: %s"] = "Aperçu : %s", ["Apply"] = "Appliquer", ["Cancel preview"] = "Annuler l'aperçu",
         ["Presets change font size, opacity, outline, panel background, HUD colors, and color behavior. They keep font face, layout, visible stats, scale, language, and refresh rate."] = "Les préréglages changent taille, opacité, contour, fond, couleurs du HUD et comportement des couleurs. Police, disposition, statistiques visibles, échelle, langue et fréquence restent inchangées.",
-        ["This profile is shared by %d specs and %d other references. Applying changes all of them."] = "Ce profil est partagé par %d spécialisations et %d autres références. L'application les modifie toutes.",
         ["Readability"] = "Lisibilité",
         ["Localization"] = "Localisation",
         ["Offensive Stats"] = "Stats Offensives",
         ["Tertiary Stats"] = "Stats Tertiaires",
         ["Defensive Stats"] = "Stats Défensives",
-        ["Show Stats Panel"] = "Afficher le panneau", ["Lock Frames"] = "Verrouiller les cadres",
+        ["Show Stats Panel"] = "Afficher le panneau",
         ["Show Main Stat"] = "Afficher stat principale",
         ["Show Item Level"] = "Afficher niveau d'objet",
         ["Show Rating"] = "Afficher cote", ["Show Percentage"] = "Afficher %",
@@ -2534,11 +2520,10 @@ local LABELS_BY_LOCALE = {
         ["Estimated repair cost for equipped gear."] = "Coût de réparation estimé de l’équipement porté.",
         ["Auto Color by Threshold"] = "Couleur auto par seuil",
         ["Use Worst Slot (instead of average)"] = "Pire emplacement (vs moyenne)",
-        ["Scale:"] = "Échelle :", ["Refresh Rate (sec):"] = "Fréquence (sec) :", ["Font Size:"] = "Taille de police :", ["Text Opacity:"] = "Opacité du texte :", ["Panel Background:"] = "Arrière-plan du panneau :",
+        ["Scale:"] = "Échelle :", ["Refresh Rate (sec):"] = "Fréquence (sec) :", ["Text Opacity:"] = "Opacité du texte :", ["Panel Background:"] = "Arrière-plan du panneau :",
         ["Reduce motion"] = "Réduire les animations",
         ["Display Mode:"] = "Mode d'affichage :", ["Tooltip Targets:"] = "Cibles infobulle :", ["Label Style:"] = "Style d'étiquette :", ["Text Outline:"] = "Contour du texte :", ["Add favorite"] = "Ajouter aux favoris", ["Remove favorite"] = "Retirer des favoris", ["Font:"] = "Police :", ["Language:"] = "Langue :",
         ["Flat"] = "Plat", ["Sectioned"] = "Par sections", ["Split"] = "Séparé",
-        ["Group Split panels by category"] = "Grouper les panneaux par catégorie",
         ["Mythic+"] = "Mythique+", ["Raid"] = "Raid",
         ["Raid Normal"] = "Raid normal", ["Raid Heroic"] = "Raid héroïque", ["Raid Mythic"] = "Raid mythique",
         ["Unavailable"] = "Indisponible",
@@ -2548,8 +2533,8 @@ local LABELS_BY_LOCALE = {
         ["M+ High Keys"] = "M+ hautes clés", ["Raid Mythic All Bosses"] = "Raid mythique tous les boss",
         ["M+ Current"] = "M+ actuel", ["Raid Normal All Bosses"] = "Raid normal tous les boss", ["Raid Heroic All Bosses"] = "Raid héroïque tous les boss",
         ["Reference:"] = "Référence :", ["Current:"] = "Actuel :", ["Difference:"] = "Écart :",
-        ["Shift · All ratings"] = "Maj · Tous les scores", ["Snapshot:"] = "Instantané :",
-        ["Last known comparison"] = "Dernière comparaison connue", ["Live values; comparison unavailable"] = "Valeurs en direct ; comparaison indisponible", ["Source:"] = "Source :",
+        ["Shift · All ratings"] = "Maj · Tous les scores",
+        ["Last known comparison"] = "Dernière comparaison connue", ["Live values; comparison unavailable"] = "Valeurs en direct ; comparaison indisponible",
         ["Stats panel shown"] = "Panneau de stats affiché", ["Stats panel hidden"] = "Panneau de stats masqué",
         ["Settings reset to defaults"] = "Paramètres réinitialisés",
         ["Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help"] = "Commandes : /ss ou /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help",
@@ -2632,19 +2617,17 @@ local LABELS_BY_LOCALE = {
         ["Side Panel Contains"] = "Panel lateral contiene",
         ["Value Display"] = "Valores",
         ["Frame & Position"] = "Marco y Posición",
-        ["Typography"] = "Tipografía",
         ["Appearance Presets"] = "Preajustes de apariencia", ["Preset:"] = "Preajuste:",
         ["Default"] = "Predeterminado", ["Classic"] = "Clásico", ["Clean Dark"] = "Oscuro limpio", ["Midnight"] = "Medianoche",
         ["Monochrome"] = "Monocromo", ["High Contrast"] = "Alto contraste", ["Custom"] = "Personalizado",
         ["Previewing: %s"] = "Vista previa: %s", ["Apply"] = "Aplicar", ["Cancel preview"] = "Cancelar vista previa",
         ["Presets change font size, opacity, outline, panel background, HUD colors, and color behavior. They keep font face, layout, visible stats, scale, language, and refresh rate."] = "Los preajustes cambian tamaño, opacidad, contorno, fondo, colores del HUD y comportamiento del color. Conservan tipografía, diseño, estadísticas visibles, escala, idioma y frecuencia.",
-        ["This profile is shared by %d specs and %d other references. Applying changes all of them."] = "Este perfil se comparte entre %d especializaciones y %d referencias más. Aplicar las cambia todas.",
         ["Readability"] = "Legibilidad",
         ["Localization"] = "Localización",
         ["Offensive Stats"] = "Stats Ofensivas",
         ["Tertiary Stats"] = "Stats Terciarias",
         ["Defensive Stats"] = "Stats Defensivas",
-        ["Show Stats Panel"] = "Mostrar panel", ["Lock Frames"] = "Bloquear ventanas",
+        ["Show Stats Panel"] = "Mostrar panel",
         ["Show Main Stat"] = "Mostrar stat principal",
         ["Show Item Level"] = "Mostrar nivel de objeto",
         ["Show Rating"] = "Mostrar valor", ["Show Percentage"] = "Mostrar %",
@@ -2657,11 +2640,10 @@ local LABELS_BY_LOCALE = {
         ["Estimated repair cost for equipped gear."] = "Coste estimado de reparar el equipo puesto.",
         ["Auto Color by Threshold"] = "Color auto por umbral",
         ["Use Worst Slot (instead of average)"] = "Peor ranura (en vez de media)",
-        ["Scale:"] = "Escala:", ["Refresh Rate (sec):"] = "Frecuencia (s):", ["Font Size:"] = "Tamaño de fuente:", ["Text Opacity:"] = "Opacidad del texto:", ["Panel Background:"] = "Fondo del panel:",
+        ["Scale:"] = "Escala:", ["Refresh Rate (sec):"] = "Frecuencia (s):", ["Text Opacity:"] = "Opacidad del texto:", ["Panel Background:"] = "Fondo del panel:",
         ["Reduce motion"] = "Reducir el movimiento",
         ["Display Mode:"] = "Modo:", ["Tooltip Targets:"] = "Objetivos tooltip:", ["Label Style:"] = "Estilo de etiqueta:", ["Text Outline:"] = "Contorno del texto:", ["Add favorite"] = "Añadir a favoritos", ["Remove favorite"] = "Quitar de favoritos", ["Font:"] = "Fuente:", ["Language:"] = "Idioma:",
         ["Flat"] = "Plano", ["Sectioned"] = "Por secciones", ["Split"] = "Dividido",
-        ["Group Split panels by category"] = "Agrupar paneles por categoría",
         ["Mythic+"] = "Mítico+", ["Raid"] = "Banda",
         ["Raid Normal"] = "Banda normal", ["Raid Heroic"] = "Banda heroica", ["Raid Mythic"] = "Banda mítica",
         ["Unavailable"] = "No disponible",
@@ -2671,8 +2653,8 @@ local LABELS_BY_LOCALE = {
         ["M+ High Keys"] = "M+ llaves altas", ["Raid Mythic All Bosses"] = "Banda mítica todos los jefes",
         ["M+ Current"] = "M+ actual", ["Raid Normal All Bosses"] = "Banda normal todos los jefes", ["Raid Heroic All Bosses"] = "Banda heroica todos los jefes",
         ["Reference:"] = "Referencia:", ["Current:"] = "Actual:", ["Difference:"] = "Diferencia:",
-        ["Shift · All ratings"] = "Mayús · Todos los índices", ["Snapshot:"] = "Captura:",
-        ["Last known comparison"] = "Última comparación conocida", ["Live values; comparison unavailable"] = "Valores en vivo; comparación no disponible", ["Source:"] = "Fuente:",
+        ["Shift · All ratings"] = "Mayús · Todos los índices",
+        ["Last known comparison"] = "Última comparación conocida", ["Live values; comparison unavailable"] = "Valores en vivo; comparación no disponible",
         ["Stats panel shown"] = "Panel de estadísticas mostrado", ["Stats panel hidden"] = "Panel de estadísticas oculto",
         ["Settings reset to defaults"] = "Ajustes restablecidos",
         ["Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help"] = "Comandos: /ss o /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help",
@@ -2781,19 +2763,17 @@ local LABELS_BY_LOCALE = {
         ["Side Panel Contains"] = "Pannello laterale contiene",
         ["Value Display"] = "Valori",
         ["Frame & Position"] = "Cornice e Posizione",
-        ["Typography"] = "Tipografia",
         ["Readability"] = "Leggibilità",
         ["Appearance Presets"] = "Preimpostazioni aspetto", ["Preset:"] = "Preimpostazione:",
         ["Default"] = "Predefinito", ["Classic"] = "Classico", ["Clean Dark"] = "Scuro pulito", ["Midnight"] = "Mezzanotte",
         ["Monochrome"] = "Monocromatico", ["High Contrast"] = "Alto contrasto", ["Custom"] = "Personalizzato",
         ["Previewing: %s"] = "Anteprima: %s", ["Apply"] = "Applica", ["Cancel preview"] = "Annulla anteprima",
         ["Presets change font size, opacity, outline, panel background, HUD colors, and color behavior. They keep font face, layout, visible stats, scale, language, and refresh rate."] = "Le preimpostazioni cambiano dimensione, opacità, contorno, sfondo, colori HUD e comportamento colore. Mantengono carattere, layout, statistiche visibili, scala, lingua e frequenza.",
-        ["This profile is shared by %d specs and %d other references. Applying changes all of them."] = "Questo profilo è condiviso da %d specializzazioni e %d altri riferimenti. L'applicazione li modifica tutti.",
         ["Localization"] = "Localizzazione",
         ["Offensive Stats"] = "Stat Offensive",
         ["Tertiary Stats"] = "Stat Terziarie",
         ["Defensive Stats"] = "Stat Difensive",
-        ["Show Stats Panel"] = "Mostra pannello", ["Lock Frames"] = "Blocca finestre",
+        ["Show Stats Panel"] = "Mostra pannello",
         ["Show Main Stat"] = "Mostra stat principale",
         ["Show Item Level"] = "Mostra livello oggetto",
         ["Show Rating"] = "Mostra valore", ["Show Percentage"] = "Mostra %",
@@ -2806,11 +2786,10 @@ local LABELS_BY_LOCALE = {
         ["Estimated repair cost for equipped gear."] = "Costo stimato per riparare l’equipaggiamento indossato.",
         ["Auto Color by Threshold"] = "Colore auto per soglia",
         ["Use Worst Slot (instead of average)"] = "Slot peggiore (anziché media)",
-        ["Scale:"] = "Scala:", ["Refresh Rate (sec):"] = "Frequenza (sec):", ["Font Size:"] = "Dimensione font:", ["Text Opacity:"] = "Opacità del testo:", ["Panel Background:"] = "Sfondo pannello:",
+        ["Scale:"] = "Scala:", ["Refresh Rate (sec):"] = "Frequenza (sec):", ["Text Opacity:"] = "Opacità del testo:", ["Panel Background:"] = "Sfondo pannello:",
         ["Reduce motion"] = "Riduci movimento",
         ["Display Mode:"] = "Modalità:", ["Tooltip Targets:"] = "Target tooltip:", ["Label Style:"] = "Stile etichetta:", ["Text Outline:"] = "Contorno testo:", ["Add favorite"] = "Aggiungi ai preferiti", ["Remove favorite"] = "Rimuovi dai preferiti", ["Font:"] = "Font:", ["Language:"] = "Lingua:",
         ["Flat"] = "Piatto", ["Sectioned"] = "A sezioni", ["Split"] = "Diviso",
-        ["Group Split panels by category"] = "Raggruppa i pannelli per categoria",
         ["Mythic+"] = "Mitica+", ["Raid"] = "Incursione",
         ["Raid Normal"] = "Incursione Normale", ["Raid Heroic"] = "Incursione Eroica", ["Raid Mythic"] = "Incursione Mitica",
         ["Unavailable"] = "Non disponibile",
@@ -2820,8 +2799,8 @@ local LABELS_BY_LOCALE = {
         ["M+ High Keys"] = "M+ chiavi alte", ["Raid Mythic All Bosses"] = "Incursione Mitica tutti i boss",
         ["M+ Current"] = "M+ attuale", ["Raid Normal All Bosses"] = "Incursione Normale tutti i boss", ["Raid Heroic All Bosses"] = "Incursione Eroica tutti i boss",
         ["Reference:"] = "Riferimento:", ["Current:"] = "Attuale:", ["Difference:"] = "Differenza:",
-        ["Shift · All ratings"] = "Maiusc · Tutti gli indici", ["Snapshot:"] = "Istantanea:",
-        ["Last known comparison"] = "Ultimo confronto noto", ["Live values; comparison unavailable"] = "Valori in tempo reale; confronto non disponibile", ["Source:"] = "Fonte:",
+        ["Shift · All ratings"] = "Maiusc · Tutti gli indici",
+        ["Last known comparison"] = "Ultimo confronto noto", ["Live values; comparison unavailable"] = "Valori in tempo reale; confronto non disponibile",
         ["Stats panel shown"] = "Pannello statistiche mostrato", ["Stats panel hidden"] = "Pannello statistiche nascosto",
         ["Settings reset to defaults"] = "Impostazioni ripristinate",
         ["Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help"] = "Comandi: /ss o /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help",
@@ -2904,19 +2883,17 @@ local LABELS_BY_LOCALE = {
         ["Side Panel Contains"] = "Painel lateral contém",
         ["Value Display"] = "Valores",
         ["Frame & Position"] = "Janela e Posição",
-        ["Typography"] = "Tipografia",
         ["Readability"] = "Legibilidade",
         ["Appearance Presets"] = "Predefinições de aparência", ["Preset:"] = "Predefinição:",
         ["Default"] = "Padrão", ["Classic"] = "Clássico", ["Clean Dark"] = "Escuro limpo", ["Midnight"] = "Meia-noite",
         ["Monochrome"] = "Monocromático", ["High Contrast"] = "Alto contraste", ["Custom"] = "Personalizado",
         ["Previewing: %s"] = "Prévia: %s", ["Apply"] = "Aplicar", ["Cancel preview"] = "Cancelar prévia",
         ["Presets change font size, opacity, outline, panel background, HUD colors, and color behavior. They keep font face, layout, visible stats, scale, language, and refresh rate."] = "As predefinições alteram tamanho, opacidade, contorno, fundo, cores do HUD e comportamento das cores. Mantêm fonte, layout, atributos visíveis, escala, idioma e atualização.",
-        ["This profile is shared by %d specs and %d other references. Applying changes all of them."] = "Este perfil é compartilhado por %d especializações e %d outras referências. Aplicar altera todas.",
         ["Localization"] = "Localização",
         ["Offensive Stats"] = "Atributos Ofensivos",
         ["Tertiary Stats"] = "Atributos Terciários",
         ["Defensive Stats"] = "Atributos Defensivos",
-        ["Show Stats Panel"] = "Mostrar painel", ["Lock Frames"] = "Travar janelas",
+        ["Show Stats Panel"] = "Mostrar painel",
         ["Show Main Stat"] = "Mostrar stat principal",
         ["Show Item Level"] = "Mostrar nível de item",
         ["Show Rating"] = "Mostrar valor", ["Show Percentage"] = "Mostrar %",
@@ -2929,11 +2906,10 @@ local LABELS_BY_LOCALE = {
         ["Estimated repair cost for equipped gear."] = "Custo estimado de reparo do equipamento em uso.",
         ["Auto Color by Threshold"] = "Cor auto por limite",
         ["Use Worst Slot (instead of average)"] = "Pior slot (em vez de média)",
-        ["Scale:"] = "Escala:", ["Refresh Rate (sec):"] = "Atualização (s):", ["Font Size:"] = "Tamanho da fonte:", ["Text Opacity:"] = "Opacidade do texto:", ["Panel Background:"] = "Fundo do painel:",
+        ["Scale:"] = "Escala:", ["Refresh Rate (sec):"] = "Atualização (s):", ["Text Opacity:"] = "Opacidade do texto:", ["Panel Background:"] = "Fundo do painel:",
         ["Reduce motion"] = "Reduzir movimento",
         ["Display Mode:"] = "Modo:", ["Tooltip Targets:"] = "Alvos do tooltip:", ["Label Style:"] = "Estilo do rótulo:", ["Text Outline:"] = "Contorno do texto:", ["Add favorite"] = "Adicionar aos favoritos", ["Remove favorite"] = "Remover dos favoritos", ["Font:"] = "Fonte:", ["Language:"] = "Idioma:",
         ["Flat"] = "Plano", ["Sectioned"] = "Por seções", ["Split"] = "Dividido",
-        ["Group Split panels by category"] = "Agrupar painéis por categoria",
         ["Mythic+"] = "Mítico+", ["Raid"] = "Raide",
         ["Raid Normal"] = "Raide Normal", ["Raid Heroic"] = "Raide Heroico", ["Raid Mythic"] = "Raide Mítico",
         ["Unavailable"] = "Indisponível",
@@ -2943,8 +2919,8 @@ local LABELS_BY_LOCALE = {
         ["M+ High Keys"] = "M+ chaves altas", ["Raid Mythic All Bosses"] = "Raide Mítico todos os chefes",
         ["M+ Current"] = "M+ atual", ["Raid Normal All Bosses"] = "Raide Normal todos os chefes", ["Raid Heroic All Bosses"] = "Raide Heroico todos os chefes",
         ["Reference:"] = "Referência:", ["Current:"] = "Atual:", ["Difference:"] = "Diferença:",
-        ["Shift · All ratings"] = "Shift · Todos os índices", ["Snapshot:"] = "Registro:",
-        ["Last known comparison"] = "Última comparação conhecida", ["Live values; comparison unavailable"] = "Valores em tempo real; comparação indisponível", ["Source:"] = "Fonte:",
+        ["Shift · All ratings"] = "Shift · Todos os índices",
+        ["Last known comparison"] = "Última comparação conhecida", ["Live values; comparison unavailable"] = "Valores em tempo real; comparação indisponível",
         ["Stats panel shown"] = "Painel de atributos mostrado", ["Stats panel hidden"] = "Painel de atributos oculto",
         ["Settings reset to defaults"] = "Configurações restauradas",
         ["Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help"] = "Comandos: /ss ou /statspro (configurações), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help",
@@ -3028,19 +3004,17 @@ local LABELS_BY_LOCALE = {
         ["Side Panel Contains"] = "보조 패널 포함",
         ["Value Display"] = "값 표시",
         ["Frame & Position"] = "창 및 위치",
-        ["Typography"] = "글꼴",
         ["Readability"] = "가독성",
         ["Appearance Presets"] = "외형 프리셋", ["Preset:"] = "프리셋:",
         ["Default"] = "기본", ["Classic"] = "클래식", ["Clean Dark"] = "깔끔한 어둠", ["Midnight"] = "한밤",
         ["Monochrome"] = "단색", ["High Contrast"] = "고대비", ["Custom"] = "사용자 지정",
         ["Previewing: %s"] = "미리 보기: %s", ["Apply"] = "적용", ["Cancel preview"] = "미리 보기 취소",
         ["Presets change font size, opacity, outline, panel background, HUD colors, and color behavior. They keep font face, layout, visible stats, scale, language, and refresh rate."] = "프리셋은 글꼴 크기, 투명도, 외곽선, 배경, HUD 색상과 색상 동작을 변경합니다. 글꼴 종류, 배치, 표시 능력치, 크기, 언어와 갱신 주기는 유지합니다.",
-        ["This profile is shared by %d specs and %d other references. Applying changes all of them."] = "이 프로필은 %d개 전문화와 기타 %d개 참조가 공유합니다. 적용하면 모두 변경됩니다.",
         ["Localization"] = "현지화",
         ["Offensive Stats"] = "공격 능력치",
         ["Tertiary Stats"] = "3차 능력치",
         ["Defensive Stats"] = "방어 능력치",
-        ["Show Stats Panel"] = "능력치 패널 표시", ["Lock Frames"] = "창 고정",
+        ["Show Stats Panel"] = "능력치 패널 표시",
         ["Show Main Stat"] = "주요 능력치 표시",
         ["Show Item Level"] = "아이템 레벨 표시",
         ["Show Rating"] = "수치 표시", ["Show Percentage"] = "% 표시",
@@ -3053,11 +3027,10 @@ local LABELS_BY_LOCALE = {
         ["Estimated repair cost for equipped gear."] = "착용 중인 장비의 예상 수리 비용입니다.",
         ["Auto Color by Threshold"] = "임계값 자동 색상",
         ["Use Worst Slot (instead of average)"] = "최악 슬롯 사용 (평균 대신)",
-        ["Scale:"] = "크기:", ["Refresh Rate (sec):"] = "갱신 주기 (초):", ["Font Size:"] = "글꼴 크기:", ["Text Opacity:"] = "텍스트 투명도:", ["Panel Background:"] = "패널 배경:",
+        ["Scale:"] = "크기:", ["Refresh Rate (sec):"] = "갱신 주기 (초):", ["Text Opacity:"] = "텍스트 투명도:", ["Panel Background:"] = "패널 배경:",
         ["Reduce motion"] = "동작 줄이기",
         ["Display Mode:"] = "표시 모드:", ["Tooltip Targets:"] = "툴팁 목표:", ["Label Style:"] = "라벨 스타일:", ["Text Outline:"] = "글자 외곽선:", ["Add favorite"] = "즐겨찾기 추가", ["Remove favorite"] = "즐겨찾기 제거", ["Font:"] = "글꼴:", ["Language:"] = "언어:",
         ["Flat"] = "단일", ["Sectioned"] = "구역별", ["Split"] = "분리",
-        ["Group Split panels by category"] = "분리 패널을 분류별로 그룹화",
         ["Mythic+"] = "쐐기+", ["Raid"] = "공격대",
         ["Raid Normal"] = "일반 공격대", ["Raid Heroic"] = "영웅 공격대", ["Raid Mythic"] = "신화 공격대",
         ["Unavailable"] = "사용 불가",
@@ -3067,8 +3040,8 @@ local LABELS_BY_LOCALE = {
         ["M+ High Keys"] = "쐐기+ 고단", ["Raid Mythic All Bosses"] = "신화 공격대 모든 우두머리",
         ["M+ Current"] = "현재 쐐기+", ["Raid Normal All Bosses"] = "일반 공격대 모든 우두머리", ["Raid Heroic All Bosses"] = "영웅 공격대 모든 우두머리",
         ["Reference:"] = "참고 수치:", ["Current:"] = "현재:", ["Difference:"] = "차이:",
-        ["Shift · All ratings"] = "Shift · 모든 평점", ["Snapshot:"] = "스냅샷:",
-        ["Last known comparison"] = "마지막으로 확인된 비교", ["Live values; comparison unavailable"] = "실시간 값; 비교할 수 없음", ["Source:"] = "출처:",
+        ["Shift · All ratings"] = "Shift · 모든 평점",
+        ["Last known comparison"] = "마지막으로 확인된 비교", ["Live values; comparison unavailable"] = "실시간 값; 비교할 수 없음",
         ["Stats panel shown"] = "능력치 패널 표시됨", ["Stats panel hidden"] = "능력치 패널 숨김",
         ["Settings reset to defaults"] = "설정이 기본값으로 초기화되었습니다",
         ["Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help"] = "명령어: /ss 또는 /statspro (설정), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help",
@@ -3151,19 +3124,17 @@ local LABELS_BY_LOCALE = {
         ["Side Panel Contains"] = "侧面板包含",
         ["Value Display"] = "数值显示",
         ["Frame & Position"] = "窗口与位置",
-        ["Typography"] = "字体",
         ["Readability"] = "可读性",
         ["Appearance Presets"] = "外观预设", ["Preset:"] = "预设：",
         ["Default"] = "默认", ["Classic"] = "经典", ["Clean Dark"] = "简洁深色", ["Midnight"] = "午夜",
         ["Monochrome"] = "单色", ["High Contrast"] = "高对比度", ["Custom"] = "自定义",
         ["Previewing: %s"] = "正在预览：%s", ["Apply"] = "应用", ["Cancel preview"] = "取消预览",
         ["Presets change font size, opacity, outline, panel background, HUD colors, and color behavior. They keep font face, layout, visible stats, scale, language, and refresh rate."] = "预设会更改字号、透明度、描边、面板背景、HUD颜色和颜色行为。字体、布局、可见属性、缩放、语言和刷新频率保持不变。",
-        ["This profile is shared by %d specs and %d other references. Applying changes all of them."] = "此配置由%d个专精和%d个其他引用共享。应用会更改全部引用。",
         ["Localization"] = "本地化",
         ["Offensive Stats"] = "进攻属性",
         ["Tertiary Stats"] = "三级属性",
         ["Defensive Stats"] = "防御属性",
-        ["Show Stats Panel"] = "显示属性面板", ["Lock Frames"] = "锁定窗口",
+        ["Show Stats Panel"] = "显示属性面板",
         ["Show Main Stat"] = "显示主属性",
         ["Show Item Level"] = "显示装等",
         ["Show Rating"] = "显示等级", ["Show Percentage"] = "显示百分比",
@@ -3176,11 +3147,10 @@ local LABELS_BY_LOCALE = {
         ["Estimated repair cost for equipped gear."] = "当前装备的预计修理费用。",
         ["Auto Color by Threshold"] = "按阈值自动着色",
         ["Use Worst Slot (instead of average)"] = "最差栏位（替代平均值）",
-        ["Scale:"] = "缩放:", ["Refresh Rate (sec):"] = "刷新率 (秒):", ["Font Size:"] = "字体大小:", ["Text Opacity:"] = "文字不透明度:", ["Panel Background:"] = "面板背景:",
+        ["Scale:"] = "缩放:", ["Refresh Rate (sec):"] = "刷新率 (秒):", ["Text Opacity:"] = "文字不透明度:", ["Panel Background:"] = "面板背景:",
         ["Reduce motion"] = "减弱动态效果",
         ["Display Mode:"] = "显示模式:", ["Tooltip Targets:"] = "提示目标:", ["Label Style:"] = "标签样式:", ["Text Outline:"] = "文字描边:", ["Add favorite"] = "添加收藏", ["Remove favorite"] = "取消收藏", ["Font:"] = "字体:", ["Language:"] = "语言:",
         ["Flat"] = "扁平", ["Sectioned"] = "分组", ["Split"] = "分离",
-        ["Group Split panels by category"] = "按类别分组分离面板",
         ["Mythic+"] = "史诗+", ["Raid"] = "团队",
         ["Raid Normal"] = "普通团队", ["Raid Heroic"] = "英雄团队", ["Raid Mythic"] = "史诗团队",
         ["Unavailable"] = "不可用",
@@ -3190,8 +3160,8 @@ local LABELS_BY_LOCALE = {
         ["M+ High Keys"] = "史诗+高层", ["Raid Mythic All Bosses"] = "史诗团队全部首领",
         ["M+ Current"] = "当前史诗+", ["Raid Normal All Bosses"] = "普通团队全部首领", ["Raid Heroic All Bosses"] = "英雄团队全部首领",
         ["Reference:"] = "参考值:", ["Current:"] = "当前:", ["Difference:"] = "差值:",
-        ["Shift · All ratings"] = "Shift · 全部等级", ["Snapshot:"] = "快照:",
-        ["Last known comparison"] = "上次已知对比", ["Live values; comparison unavailable"] = "实时数值；无法比较", ["Source:"] = "来源:",
+        ["Shift · All ratings"] = "Shift · 全部等级",
+        ["Last known comparison"] = "上次已知对比", ["Live values; comparison unavailable"] = "实时数值；无法比较",
         ["Stats panel shown"] = "属性面板已显示", ["Stats panel hidden"] = "属性面板已隐藏",
         ["Settings reset to defaults"] = "设置已恢复默认",
         ["Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help"] = "命令: /ss 或 /statspro (设置), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help",
@@ -3274,19 +3244,17 @@ local LABELS_BY_LOCALE = {
         ["Side Panel Contains"] = "側面板包含",
         ["Value Display"] = "數值顯示",
         ["Frame & Position"] = "視窗與位置",
-        ["Typography"] = "字型",
         ["Readability"] = "可讀性",
         ["Appearance Presets"] = "外觀預設", ["Preset:"] = "預設：",
         ["Default"] = "預設", ["Classic"] = "經典", ["Clean Dark"] = "簡潔深色", ["Midnight"] = "午夜",
         ["Monochrome"] = "單色", ["High Contrast"] = "高對比", ["Custom"] = "自訂",
         ["Previewing: %s"] = "預覽中：%s", ["Apply"] = "套用", ["Cancel preview"] = "取消預覽",
         ["Presets change font size, opacity, outline, panel background, HUD colors, and color behavior. They keep font face, layout, visible stats, scale, language, and refresh rate."] = "預設會變更字號、透明度、外框、面板背景、HUD顏色與顏色行為。字型、版面、顯示屬性、縮放、語言與更新頻率維持不變。",
-        ["This profile is shared by %d specs and %d other references. Applying changes all of them."] = "此設定檔由%d個專精與%d個其他參照共用。套用會變更全部參照。",
         ["Localization"] = "在地化",
         ["Offensive Stats"] = "進攻屬性",
         ["Tertiary Stats"] = "三級屬性",
         ["Defensive Stats"] = "防禦屬性",
-        ["Show Stats Panel"] = "顯示屬性面板", ["Lock Frames"] = "鎖定視窗",
+        ["Show Stats Panel"] = "顯示屬性面板",
         ["Show Main Stat"] = "顯示主屬性",
         ["Show Item Level"] = "顯示裝等",
         ["Show Rating"] = "顯示等級", ["Show Percentage"] = "顯示百分比",
@@ -3299,11 +3267,10 @@ local LABELS_BY_LOCALE = {
         ["Estimated repair cost for equipped gear."] = "目前裝備的預估修理費用。",
         ["Auto Color by Threshold"] = "依閾值自動上色",
         ["Use Worst Slot (instead of average)"] = "最差欄位（替代平均值）",
-        ["Scale:"] = "縮放:", ["Refresh Rate (sec):"] = "更新率 (秒):", ["Font Size:"] = "字型大小:", ["Text Opacity:"] = "文字不透明度:", ["Panel Background:"] = "面板背景:",
+        ["Scale:"] = "縮放:", ["Refresh Rate (sec):"] = "更新率 (秒):", ["Text Opacity:"] = "文字不透明度:", ["Panel Background:"] = "面板背景:",
         ["Reduce motion"] = "減少動態效果",
         ["Display Mode:"] = "顯示模式:", ["Tooltip Targets:"] = "提示目標:", ["Label Style:"] = "標籤樣式:", ["Text Outline:"] = "文字描邊:", ["Add favorite"] = "加入最愛", ["Remove favorite"] = "移除最愛", ["Font:"] = "字型:", ["Language:"] = "語言:",
         ["Flat"] = "扁平", ["Sectioned"] = "分組", ["Split"] = "分離",
-        ["Group Split panels by category"] = "依類別分組分離面板",
         ["Mythic+"] = "傳奇+", ["Raid"] = "團隊",
         ["Raid Normal"] = "普通團隊", ["Raid Heroic"] = "英雄團隊", ["Raid Mythic"] = "傳奇團隊",
         ["Unavailable"] = "無法使用",
@@ -3313,8 +3280,8 @@ local LABELS_BY_LOCALE = {
         ["M+ High Keys"] = "傳奇+高層", ["Raid Mythic All Bosses"] = "傳奇團隊全部首領",
         ["M+ Current"] = "目前傳奇+", ["Raid Normal All Bosses"] = "普通團隊全部首領", ["Raid Heroic All Bosses"] = "英雄團隊全部首領",
         ["Reference:"] = "參考值:", ["Current:"] = "目前:", ["Difference:"] = "差異:",
-        ["Shift · All ratings"] = "Shift · 所有等級", ["Snapshot:"] = "快照:",
-        ["Last known comparison"] = "上次已知比較", ["Live values; comparison unavailable"] = "即時數值；無法比較", ["Source:"] = "來源:",
+        ["Shift · All ratings"] = "Shift · 所有等級",
+        ["Last known comparison"] = "上次已知比較", ["Live values; comparison unavailable"] = "即時數值；無法比較",
         ["Stats panel shown"] = "屬性面板已顯示", ["Stats panel hidden"] = "屬性面板已隱藏",
         ["Settings reset to defaults"] = "設定已恢復預設",
         ["Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help"] = "指令: /ss 或 /statspro (設定), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help",
@@ -7873,7 +7840,11 @@ function addon.profileRuntime.ActivateResolvedContext(
     runtime.capacityFallback = capacityFallback == true
     local applied = true
     if not initializing and type(runtime.applyActiveSettings) == "function" then
+        -- The new character or spec can reuse the outgoing account-wide
+        -- settings table. Its first render must not read the previous draft.
+        runtime.applyingResolvedContext = true
         applied = pcall(runtime.applyActiveSettings)
+        runtime.applyingResolvedContext = nil
     end
     if not applied then
         runtime.capacityFallback = previousCapacityFallback
@@ -9677,9 +9648,10 @@ do
     end
 
     function hud.SharingRegen()
-        local mana = (cached.showManaRegen and 1 or 0) + (cached.showCastingManaRegen and 1 or 0)
+        local count = (cached.showManaRegen and 1 or 0) + (cached.showCastingManaRegen and 1 or 0)
             + (cached.showManaRegenMP5 and 1 or 0) + (cached.showCastingManaRegenMP5 and 1 or 0)
-        return mana > 1 or (cached.showHealthRegen and cached.showHealthRegenHP5)
+            + (cached.showHealthRegen and 1 or 0) + (cached.showHealthRegenHP5 and 1 or 0)
+        return count > 1
     end
 
     function hud.UpdateRows(editing)
@@ -9699,7 +9671,6 @@ do
         if level then addon.itemLevelRuntime.MarkDirty() end
         if addon.forever.enabled then
             addon.forever.ResetMovementMode()
-            cached.shareRegenSample = hud.SharingRegen()
         end
     end
 end
@@ -9717,7 +9688,6 @@ local function CacheSettings()
         if not wasMovementVisible or not (cached.isVisible and cached.showTertiary and cached.showMovementSpeed) then
             addon.forever.ResetMovementMode()
         end
-        cached.shareRegenSample = addon.contextHUD.SharingRegen()
     end
     cached.updateInterval = GetNumberDB("updateInterval")
     cached.reduceMotion = GetBoolDB("reduceMotion")
@@ -10460,6 +10430,13 @@ end
 -- generation gets a short bounded backoff. Generation + attempt tokens make older
 -- timers harmless after a newer inventory/config event or retry step.
 
+-- A preview may populate the same equipment sample as the live HUD.
+-- Select the aggregate for the current view, never for the last reader.
+function addon.durabilityRuntime.DisplayValue()
+    if cached.useWorstDurability then return cached.durabilityLastCompleteWorst end
+    return cached.durabilityLastCompleteAverage
+end
+
 local function RefreshDurabilityCache()
     local runtime = addon.durabilityRuntime
     local inCombat = addon.profileRuntime.ReadCombatState()
@@ -10473,9 +10450,6 @@ local function RefreshDurabilityCache()
     end
     cached.durabilityComplete = durabilityComplete
     runtime.sampledRepair = cached.showRepairCost
-    cached.durabilityValue = cached.useWorstDurability
-        and cached.durabilityLastCompleteWorst
-        or cached.durabilityLastCompleteAverage
     -- An empty durability read can mean equipment is still loading. Both gear
     -- rows share that hydration budget before an empty inventory proves zero cost.
     cached.repairCostComplete = not repairCostPending
@@ -10516,7 +10490,6 @@ local function RefreshDurabilityCache()
         cached.durabilityLastCompleteAverage = nil
         cached.durabilityLastCompleteWorst = nil
         cached.durabilityLastCompleteSlot = nil
-        cached.durabilityValue = nil
         cached.durabilityHasItems = false
         cached.durabilityComplete = true
         cached.repairCostComplete = true
@@ -13732,6 +13705,25 @@ local function ReflowAllPanels()
     defensivePanel:Reflow()
 end
 
+-- Login failures and read-only profiles need a bounded display retry.
+-- Never reopen a profile transaction just to recover the initial font.
+function addon.fontRuntime.ScheduleStyleRestore(attempt)
+    if attempt > 3 then return end
+    local runtime, profile = addon.fontRuntime, addon.profileRuntime
+    local token, activation = {}, profile.activationCount
+    runtime.previewRestoreToken = token
+    runtime.previewRestoreTickRetry = addon.ArmTickerFallback(0.25 * attempt, function()
+        if runtime.previewRestoreToken ~= token then return end
+        runtime.previewRestoreToken = nil
+        if profile.activationCount ~= activation or profile.suppressIntermediateRefresh
+            or profile.transitioning or profile.forceReapply
+            or addon.settingsUI.fontPicker.previewedPath
+            or addon.settingsUI.localization.previewActive
+            or addon.appearancePresets.session or addon.hudPresets.session then return end
+        if runtime.RestoreCommittedPreviewFont(attempt) then ReflowAllPanels() end
+    end)
+end
+
 function addon.fontRuntime.RestoreCommittedPreviewFont(retryAttempt)
     local runtime = addon.fontRuntime
     local restored = runtime.applyCommittedTextStyle(
@@ -13741,7 +13733,7 @@ function addon.fontRuntime.RestoreCommittedPreviewFont(retryAttempt)
     if restored then return true end
 
     local profile = addon.profileRuntime
-    if addon.dbRuntime.registryReady and not addon.dbRuntime.readOnly
+    if not retryAttempt and addon.dbRuntime.registryReady and not addon.dbRuntime.readOnly
         and type(UnitGUID) == "function" then
         -- Use the current profile at the safe retry boundary. Never retain the
         -- cancelled preview's font or settings graph, or restart an existing budget.
@@ -13752,22 +13744,7 @@ function addon.fontRuntime.RestoreCommittedPreviewFont(retryAttempt)
             profile.RequestResolution(false)
         end
     else
-        -- Compatibility mode has no writable profile for the coordinator to apply.
-        -- Retry only the display style, with the latest fallback preference each time.
-        local attempt = (retryAttempt or 0) + 1
-        if attempt <= 3 then
-            local token = {}
-            runtime.previewRestoreToken = token
-            runtime.previewRestoreTickRetry = addon.ArmTickerFallback(0.25 * attempt, function()
-                if runtime.previewRestoreToken ~= token then return end
-                runtime.previewRestoreToken = nil
-                if profile.suppressIntermediateRefresh or profile.transitioning
-                    or addon.settingsUI.fontPicker.previewedPath
-                    or addon.settingsUI.localization.previewActive
-                    or addon.appearancePresets.session or addon.hudPresets.session then return end
-                if runtime.RestoreCommittedPreviewFont(attempt) then ReflowAllPanels() end
-            end)
-        end
+        runtime.ScheduleStyleRestore((retryAttempt or 0) + 1)
     end
     return false
 end
@@ -13831,43 +13808,18 @@ end
 local ResolveConfigFont
 local ApplyConfigFont
 
--- Auto-switch panel font when active locale needs glyphs the current font lacks.
--- Saves the previous font in db.fontBeforeAutoSwitch so we can revert when the user
--- moves back to a compatible locale.
---
--- WHY `fontBeforeAutoSwitch or cur` (not just cur): chained switches (Russian →
--- Chinese → Korean) must preserve the ORIGINAL user-picked font, not an intermediate
--- one. Saving "or cur" only fires the first time; subsequent switches keep original.
---
--- WHY idempotent: when current font already supports active locale, function checks
--- restore-path opportunistically and otherwise returns. Safe to call from PEW + every
--- dropdown change without producing extra SetFont noise.
---
--- Read-only resolver: returns a loadable font path that supports `req` glyph for
--- `currentFont`. It may use the hidden probe FontString, but never writes DB or HUD
--- state. Callsites:
---   1. MaybeAutoSwitchFont (commit path) — wraps with DB mutations + ApplyTextStyle.
---   2. Settings localization hover preview — visual-only preview, no DB writes.
--- Returns currentFont if already compatible (caller can use this to detect "no swap needed").
--- Returns nil if no compatible font found anywhere in the 3-tier fallback chain
--- (caller should leave font alone — the Settings locale warning surfaces the issue).
--- Three-tier fallback:
---   1. LocaleAwareDefaultFont (Blizzard-shipped STANDARD_TEXT_FONT, hijack-guarded).
---   2. ARIALN (Blizzard ships Latin+Cyrillic universally — saves cross-locale
---      Russian users from needing an LSM addon for clean rendering).
---   3. Client-shipped/LSM scan (catches CJK / installed Cyrillic fonts).
-
--- Caller must set the account-wide forceLocale + run CacheSettings BEFORE calling.
-local function MaybeAutoSwitchFont()
-    local active = ResolveActiveLocale()
-    local req = LOCALE_GLYPH_REQ[active] or GLYPH_LATIN
-    local preferred = addon.fontRuntime.preferredPath()
-    local resolved = FindCompatibleFont(preferred, req, active)
-        or addon.fontRuntime.safeDefaultPath()
-    local applied, effective = addon.fontRuntime.applyCommittedTextStyle(
-        resolved, GetNumberDB("fontSize"), false, true)
-    addon.fontRuntime.ApplyCommittedConfigFont(active)
-    return applied and effective or resolved
+-- Resolve against the active locale without overwriting the user's font.
+-- At login and profile activation, retry a failed load once after the UI
+-- font has been applied. Ordinary hover and language changes need one pass.
+local function MaybeAutoSwitchFont(retryOnFailure)
+    local font = addon.fontRuntime.preferredPath()
+    local size = GetNumberDB("fontSize")
+    local applied = addon.fontRuntime.applyCommittedTextStyle(font, size, false, true)
+    addon.fontRuntime.ApplyCommittedConfigFont(ResolveActiveLocale())
+    if not applied and retryOnFailure then
+        applied = addon.fontRuntime.applyCommittedTextStyle(font, size, false, true)
+    end
+    return applied
 end
 
 local function LoadAllPositions()
@@ -14151,7 +14103,8 @@ function addon.forever.FormatHUDValue(definition, group, color, value, suffix)
 end
 
 function addon.forever.BuildLines(group, labels, ratings, values, hideZero, tooltipRows)
-    local shareSample = group == "offensive" or (group == "utility" and cached.shareRegenSample)
+    -- One sample per pair, including pairs enabled only in the editor.
+    local shareSample = group == "offensive" or (group == "utility" and addon.contextHUD.SharingRegen())
     local sample = shareSample and {} or nil
     for _, definition in ipairs(addon.forever.rows[group]) do
         if cached[definition.showKey] then
@@ -14689,7 +14642,7 @@ local function BuildDurabilityLines(labels, ratings, values, tooltipRows)
         return labels, ratings, values
     end
     local cs = cached.colorStrings
-    local pct = cached.durabilityValue
+    local pct = addon.durabilityRuntime.DisplayValue()
     local durStr = cs.durability
     local statKey = addon.forever.enabled and "forever:Durability" or "gear:Durability"
     if not SAFE_NUM.IsCleanFiniteNumber(pct) then
@@ -15349,7 +15302,7 @@ function addon.hudLayout.RowLabel(row, fallback)
         return prefix and (prefix .. name .. "|r") or name
     end
     if fallback and (type(label) ~= "string" or label == "") then
-        return row.customName or L(addon.hudLayout.ids[row.id])
+        return row.customName or addon.hudLayout.StatName(nil, row.id)
     end
     return label
 end
@@ -15714,11 +15667,9 @@ addon.profileRuntime.CompleteBootstrap = function()
     if RefreshPersistentLocalization then RefreshPersistentLocalization() end
     -- WHY here: forceLocale is migrated + cached.activeLabels resolved; if active
     -- locale needs glyphs db.font lacks, auto-switch before the first panel style pass.
-    local runtimeFont = MaybeAutoSwitchFont()
+    if not MaybeAutoSwitchFont(true) then addon.fontRuntime.ScheduleStyleRestore(1) end
     LoadAllPositions()
     SetAllPanelsScale(GetNumberDB("scale"))
-    addon.fontRuntime.applyCommittedTextStyle(
-        runtimeFont or GetFontDB(), GetNumberDB("fontSize"), false, true)
     ApplyTextAlphaToAllPanels(cached.textAlpha)
     addon.readabilityConfig.applyPanelBackgroundAlphaToAllPanels(cached.panelBackgroundAlpha)
     isLoaded = true
@@ -20826,10 +20777,7 @@ addon.profileRuntime.applyActiveSettings = function()
         local localized = pcall(RefreshPersistentLocalization)
         if not localized then PrintMsg("Launcher localization refresh failed.") end
     end
-    local runtimeFont = MaybeAutoSwitchFont()
-    local applied = addon.fontRuntime.applyCommittedTextStyle(
-        runtimeFont or GetFontDB(), GetNumberDB("fontSize"), false, true)
-    if not applied then error("profile font apply failed") end
+    if not MaybeAutoSwitchFont(true) then error("profile font apply failed") end
     ApplyTextAlphaToAllPanels(cached.textAlpha)
     addon.readabilityConfig.applyPanelBackgroundAlphaToAllPanels(cached.panelBackgroundAlpha)
     LoadAllPositions()
@@ -20849,10 +20797,18 @@ addon.profileRuntime.applyActiveSettings = function()
     addon.profileRuntime.applyCount = addon.profileRuntime.applyCount + 1
 end
 
-function addon.legacyImport.AcceptPending(_, popupData)
-    local pending = addon.legacyImport.pending
-    if not pending or not rawequal(pending, popupData) then return end
-    addon.legacyImport.pending = nil
+-- Ask before closing any preview. A failed import or a dismissed reset
+-- must not silently drop changes from the open HUD editor.
+function addon.profileRuntime.CanReplaceDraft()
+    if addon.dbRuntime.mode == "corrupt" then return true end
+    local setup = addon.hudPresets.session
+    if (not setup or setup.hover) and (not addon.hudLayout.CurrentDraft(true)
+        or addon.hudLayout.CanReplaceSettings()) then return true end
+    PrintMsg(L("Apply or cancel the preview first."))
+    return false
+end
+
+function addon.legacyImport.CommitConfirmed(pending)
     local ok, result = addon.profileOps.ImportAndAssign(
         pending.settings, pending.expected)
     if ok and type(result) == "table"
@@ -20869,12 +20825,6 @@ function addon.legacyImport.AcceptPending(_, popupData)
     else
         PrintMsg(L("SwiftStats import failed; profiles and assignments were preserved."))
     end
-end
-
-function addon.legacyImport.CancelPending(_, popupData)
-    if not rawequal(addon.legacyImport.pending, popupData) then return false end
-    addon.legacyImport.pending = nil
-    return true
 end
 
 _G.StaticPopupDialogs[addon.developerLinks.popupKey] = {
@@ -20952,20 +20902,8 @@ function addon.developerLinks.Show(linkKey)
     return ok and popup ~= nil, popup
 end
 
-_G.StaticPopupDialogs[addon.legacyImport.popupKey] = {
-    text = "",
-    button1 = "",
-    button2 = "",
-    OnAccept = addon.legacyImport.AcceptPending,
-    OnCancel = addon.legacyImport.CancelPending,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    exclusive = true,
-    preferredIndex = 3,
-}
-
 function addon.legacyImport.Request()
+    if not addon.profileRuntime.CanReplaceDraft() then return false end
     if not addon.profileRuntime.CloseOwnedSettingsModals() then
         PrintMsg(L("SwiftStats import failed; profiles and assignments were preserved."))
         return
@@ -21022,10 +20960,7 @@ function addon.legacyImport.Request()
     end
 end
 
-function addon.resetRuntime.AcceptPending(_, popupData)
-    local pending = addon.resetRuntime.pending
-    if not pending or not rawequal(pending, popupData) then return end
-    addon.resetRuntime.pending = nil
+function addon.resetRuntime.CommitConfirmed(pending)
     local ok, result = addon.profileOps.ResetProfile(
         pending.profileID, pending.expected)
     if ok then
@@ -21035,26 +20970,8 @@ function addon.resetRuntime.AcceptPending(_, popupData)
     end
 end
 
-function addon.resetRuntime.CancelPending(_, popupData)
-    if not rawequal(addon.resetRuntime.pending, popupData) then return false end
-    addon.resetRuntime.pending = nil
-    return true
-end
-
-_G.StaticPopupDialogs[addon.resetRuntime.popupKey] = {
-    text = "",
-    button1 = "",
-    button2 = "",
-    OnAccept = addon.resetRuntime.AcceptPending,
-    OnCancel = addon.resetRuntime.CancelPending,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    exclusive = true,
-    preferredIndex = 3,
-}
-
 function addon.resetRuntime.Request()
+    if not addon.profileRuntime.CanReplaceDraft() then return false end
     if not addon.profileRuntime.CloseOwnedSettingsModals() then return false end
     local root, gateReason = addon.profileOps.Gate(nil, false)
     if not root then
@@ -21096,10 +21013,7 @@ function addon.resetRuntime.Request()
     return true
 end
 
-function addon.wipeRuntime.AcceptPending(_, popupData)
-    local pending = addon.wipeRuntime.pending
-    if not pending or not rawequal(pending, popupData) then return end
-    addon.wipeRuntime.pending = nil
+function addon.wipeRuntime.CommitConfirmed(pending)
     local ok, result
     if pending.corruptRecovery then
         ok, result = addon.profileOps.RecoverCorruptRoot(pending.expected)
@@ -21113,26 +21027,26 @@ function addon.wipeRuntime.AcceptPending(_, popupData)
     end
 end
 
-function addon.wipeRuntime.CancelPending(_, popupData)
-    if not rawequal(addon.wipeRuntime.pending, popupData) then return false end
-    addon.wipeRuntime.pending = nil
-    return true
+-- A popup owns one request. A late click cannot consume a newer request.
+for _, runtime in ipairs({ addon.legacyImport, addon.resetRuntime, addon.wipeRuntime }) do
+    local function consume(_, popupData)
+        if not runtime.pending or not rawequal(runtime.pending, popupData) then return false end
+        runtime.pending = nil
+        return true
+    end
+    runtime.CancelPending = consume
+    _G.StaticPopupDialogs[runtime.popupKey] = {
+        text = "", button1 = "", button2 = "",
+        OnAccept = function(popup, data)
+            if consume(popup, data) and addon.profileRuntime.CanReplaceDraft() then runtime.CommitConfirmed(data) end
+        end,
+        OnCancel = consume,
+        timeout = 0, whileDead = true, hideOnEscape = true, exclusive = true, preferredIndex = 3,
+    }
 end
 
-_G.StaticPopupDialogs[addon.wipeRuntime.popupKey] = {
-    text = "",
-    button1 = "",
-    button2 = "",
-    OnAccept = addon.wipeRuntime.AcceptPending,
-    OnCancel = addon.wipeRuntime.CancelPending,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    exclusive = true,
-    preferredIndex = 3,
-}
-
 function addon.wipeRuntime.Request()
+    if not addon.profileRuntime.CanReplaceDraft() then return false end
     if not addon.profileRuntime.CloseOwnedSettingsModals() then return false end
     local root = addon.dbRuntime.Refresh()
     local prompt
@@ -22474,6 +22388,10 @@ function addon.profileUI.BuildOperationUI(manager)
             return
         end
         if pending.mode ~= "confirm" then return end
+        if not addon.profileRuntime.CanReplaceDraft() then
+            ui.CloseOperationDialog()
+            return
+        end
         local payload = pending.payload or {}
         local ok, result
         if pending.kind == "save-setup" or pending.kind == "apply-setup"
@@ -22648,6 +22566,7 @@ function addon.profileUI.BuildOperationUI(manager)
     end
 
     local function RefreshActionSelection(requireMutable)
+        if requireMutable and not addon.profileRuntime.CanReplaceDraft() then return end
         -- Action payloads must come from the same freshly validated model as their
         -- expected-state snapshot. Otherwise an in-place assignment change between
         -- manager refresh and click could be silently blessed by CaptureExpected.
@@ -23464,7 +23383,7 @@ function addon.profileUI.BuildSettingsUI(owner)
     ui.refreshAll = ui.RefreshAll
 
     function ui.OpenManager(selectActive)
-        if not addon.hudLayout.CanReplaceSettings() then return end
+        if not addon.profileRuntime.CanReplaceDraft() then return end
         if not addon.presetRuntime.CancelAllPreviews(true) then return end
         if type(ui.ResetOperationPane) == "function" then ui.ResetOperationPane() end
         if selectActive then
@@ -26185,6 +26104,12 @@ function addon.settingsUI.fontPicker.Populate(self, centerSelection)
     local currentRow
     local hoveredVisibleButton
 
+    local function previewRow(row)
+        if picker.Preview(self, row.fontPath) == false and picker.previewedPath then
+            picker.CancelPreview(self)
+        end
+    end
+
     picker.content:SetHeight(math.max(rows * picker.rowHeight, 1))
     for index, font in ipairs(fonts) do
         local button = picker.buttons[index]
@@ -26241,13 +26166,15 @@ function addon.settingsUI.fontPicker.Populate(self, centerSelection)
             bindChoice(star, function(row)
                 picker.ToggleFavorite(self, row.fontPath)
             end)
-            star:SetScript("OnEnter", function()
+            local function enterRow()
                 picker.hoverGeneration = picker.hoverGeneration + 1
-                picker.Preview(self, button.fontPath)
-            end)
-            star:SetScript("OnLeave", function()
+                previewRow(button)
+            end
+            local function leaveRow()
                 picker.ScheduleHoverExit(self)
-            end)
+            end
+            star:SetScript("OnEnter", enterRow)
+            star:SetScript("OnLeave", leaveRow)
             self.settingsDesign.RegisterMutationControl(star)
             self.settingsDesign.HookControl(star)
             for _, event in ipairs({ "OnEnter", "OnLeave", "OnHide", "OnDisable" }) do
@@ -26260,15 +26187,8 @@ function addon.settingsUI.fontPicker.Populate(self, centerSelection)
             end)
             button.favorite = star
 
-            button:SetScript("OnEnter", function(target)
-                picker.hoverGeneration = picker.hoverGeneration + 1
-                if picker.Preview(self, target.fontPath) == false and picker.previewedPath then
-                    picker.CancelPreview(self)
-                end
-            end)
-            button:SetScript("OnLeave", function()
-                picker.ScheduleHoverExit(self)
-            end)
+            button:SetScript("OnEnter", enterRow)
+            button:SetScript("OnLeave", leaveRow)
             bindChoice(button, function(target)
                 if picker.Pick(self, { name = target.fontName, path = target.fontPath }) then
                     picker.Hide(self)
@@ -26312,10 +26232,7 @@ function addon.settingsUI.fontPicker.Populate(self, centerSelection)
     if hoveredVisibleButton then
         self.settingsDesign.RefreshOwnedControlTooltip(hoveredVisibleButton)
         if not SameFontPath(hoveredVisibleButton.fontPath, picker.previewedPath) then
-            if picker.Preview(self, hoveredVisibleButton.fontPath) == false
-                and picker.previewedPath then
-                picker.CancelPreview(self)
-            end
+            previewRow(hoveredVisibleButton)
         end
     elseif picker.previewedPath then
         picker.CancelPreview(self)
@@ -27281,33 +27198,15 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         langLabel:SetPoint("TOPLEFT", cd.padX, rowY)
         PushLocalizedLabel(function() langLabel:SetText(L("Language:")) end)
 
-        -- Linear scan LANGUAGE_OPTIONS for opt.value == value match. Four callsites.
-        local function FindLangOption(value)
-            for _, o in ipairs(LANGUAGE_OPTIONS) do
-                if o.value == value then return o end
-            end
-            return nil
-        end
-
-        local function DisplayLabel(opt)
-            if opt.value ~= "auto" then return opt.label end
-            local cur = addon.NormalizeOutputLocale(GetLocale())
-            return string.format(L("Auto (current: %s)"),
-                self.settingsUI.localization.LanguageName(self, cur))
-        end
-
-        -- Keep regional qualifiers in the closed field as well as the menu.
-        -- During another script's hover preview, use a readable fallback caption.
-        local function CompactLabel(opt)
-            local locale = opt.value == "auto" and addon.NormalizeOutputLocale(GetLocale()) or opt.value
+        -- Preserve regional names and use a readable fallback during hover.
+        local function CompactLabel(value)
+            local locale = value == "auto" and addon.NormalizeOutputLocale(GetLocale()) or value
             return self.settingsUI.localization.LanguageName(self, locale,
                 FontSupports(currentConfigFont, LOCALE_GLYPH_REQ[locale] or GLYPH_LATIN))
         end
 
         local function CurrentLabel()
-            local opt = FindLangOption(GetDB("forceLocale"))
-            if opt then return CompactLabel(opt) end
-            return CompactLabel(LANGUAGE_OPTIONS[1])  -- fallback for unknown values
+            return CompactLabel(addon.NormalizeForceLocale(GetDB("forceLocale")))
         end
 
         local langDropdown = CreateFrame("Frame", "StatsProLanguageDropdown", appearanceBody, "UIDropDownMenuTemplate")
@@ -27318,10 +27217,9 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         addon.settingsDesign.StyleDropdown(langDropdown, langLabel)
         langDropdown.statsProLanguageMenu = true
         self.settingsUI.dropdownMenu.Initialize(langDropdown, function(add)
-            local current = (FindLangOption(GetDB("forceLocale")) or LANGUAGE_OPTIONS[1]).value
+            local current = addon.NormalizeForceLocale(GetDB("forceLocale"))
             for _, opt in ipairs(LANGUAGE_OPTIONS) do
                 local info = UIDropDownMenu_CreateInfo()
-                info.text = DisplayLabel(opt)
                 info.value = opt.value
                 info.checked = (current == opt.value)
                 self.settingsUI.localization.MenuInfo(self, info, opt.value)
@@ -27345,21 +27243,10 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
                     end
                     CacheSettings()
                     MaybeAutoSwitchFont()
-                    -- WHY conditional restore AFTER MAS: hover preview may have swapped
-                    -- panels to a fallback (e.g. ARIALN for ruRU on enUS). MAS only calls
-                    -- ApplyTextStyleToAllPanels when its own swap decision fires — committing
-                    -- to a same-script-as-baseline locale (hover ruRU then commit deDE on
-                    -- enUS) leaves MAS short-circuiting via FontSupports(FRIZQT, LATIN)=true,
-                    -- so panels remain stuck on ARIALN. Force re-apply db.font (post-MAS,
-                    -- authoritative) to undo the preview leak even if appliedFont cache
-                    -- drifted. The stable cancel method does the same conditional restore for
-                    -- the close-without-pick path.
-                    -- ApplyConfigFont is unconditionally called inside MAS so the settings
-                    -- UI doesn't share this asymmetry — panels are the only side affected.
+                    -- A preceding hover can have swapped to another script.
                     self.settingsUI.localization.CommitPreview(self)
-                    -- WHY: auto-switch may have changed db.font; PushRefresher only fires on Reset.
                     self.settingsUI.fontPicker.RefreshCaption(self)
-                    UIDropDownMenu_SetText(langDropdown, CompactLabel(opt))
+                    UIDropDownMenu_SetText(langDropdown, CompactLabel(opt.value))
                     CloseDropDownMenus()
                     context.refreshLanguageWarning()
                     RefreshConfigLocalization()
@@ -28696,7 +28583,7 @@ local function PrintDebugPerf()
         tostring(itemLevelDirty),
         SAFE_NUM.DumpNumber(cached.repairCost, "%d", "?"),
         tostring(cached.repairCostComplete),
-        SAFE_NUM.DumpNumber(cached.durabilityValue, "%.1f", "?"),
+        SAFE_NUM.DumpNumber(addon.durabilityRuntime.DisplayValue(), "%.1f", "?"),
         tostring(cached.durabilityComplete)))
     PrintMsg(string.format("debug perf: retry durability=%d/%d scheduled=%s repair=%d/%d scheduled=%s",
         durabilityRetry.attempt,
@@ -28845,7 +28732,7 @@ local function PrintDebugBucketDump()
     local mode = cached.displayMode or "flat"
     PrintMsg(string.format("bucket: mode=%s labelStyle=%s dur=%s armorDR=%s vers=%s cost=%s",
         tostring(mode), tostring(cached.labelStyle),
-        SAFE_NUM.DumpNumber(cached.durabilityValue, "%.1f", "?"),
+        SAFE_NUM.DumpNumber(addon.durabilityRuntime.DisplayValue(), "%.1f", "?"),
         SAFE_NUM.DumpNumber(cached.armorDR, "%.1f", "?"),
         SAFE_NUM.DumpNumber(cached.versTotal, "%.1f", "?"),
         SAFE_NUM.DumpNumber(cached.repairCost, "%d", "?")))
@@ -29485,7 +29372,7 @@ if addon and addon.__statsproSmoke == true then
             local durabilityRetry = addon.durabilityRuntime.retryStates.durability
             local repairRetry = addon.durabilityRuntime.retryStates.repair
             return {
-                durabilityValue = cached.durabilityValue,
+                durabilityValue = addon.durabilityRuntime.DisplayValue(),
                 durabilityLastCompleteAverage = cached.durabilityLastCompleteAverage,
                 durabilityLastCompleteWorst = cached.durabilityLastCompleteWorst,
                 durabilityComplete = cached.durabilityComplete,

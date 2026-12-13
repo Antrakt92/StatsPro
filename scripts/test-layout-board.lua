@@ -8,7 +8,10 @@ for _, forever in ipairs({ false, true }) do
         getCursorPosition = function() return x, y end,
         inCombatLockdown = function() return combat end,
         getAverageItemLevel = function() return 30, 28 end,
-        getInventoryItemDurability = function(slot) if slot == 1 then return 75, 100 end end,
+        getInventoryItemDurability = function(slot)
+            if slot == 1 then return 20, 100 end
+            if slot == 3 then return 80, 100 end
+        end,
     })
     env.IsControlKeyDown = function() return ctrl end
     env.IsShiftKeyDown = function() return shift end
@@ -20,6 +23,11 @@ for _, forever in ipairs({ false, true }) do
     db.showRepairCost, db.showDurability, db[primary] = false, true, true
     db.showAgility, db.showIntellect, db.showSpirit = false, false, false
     db.splitCharacter, db.splitItemLevel, db.splitDurability = false, true, true
+    if forever then
+        db.showHealthRegen, db.showHealthRegenHP5 = false, false
+        db.showManaRegen, db.showManaRegenMP5 = false, false
+        db.showCastingManaRegen, db.showCastingManaRegenMP5 = false, false
+    end
     db.scale = 1
     test.cacheSettings()
     addon.itemLevelRuntime.MarkDirty()
@@ -64,6 +72,51 @@ for _, forever in ipairs({ false, true }) do
     end
     local stamina, level, gear = "showStamina", "showItemLevel", "showDurability"
     order(main, primary, stamina, level, gear)
+    do
+        -- Requesting a repair quote resamples equipment under the draft.
+        -- Both the live HUD and the editor must keep their own projection.
+        local function live()
+            return test.panelFontState().mainFontRegions[3]:GetText()
+        end
+        local function enable(control)
+            context.switchToTab(1)
+            assert(control:IsVisible() and control:IsEnabled())
+            control:SetChecked(true)
+            fire(control, "OnClick", "LeftButton")
+            assert(addon:RunUpdateStatsSafe())
+        end
+        assert(live():find("50.0%", 1, true))
+        enable(env.StatsProWorstDurCheck)
+        context.switchToTab(2)
+        assert(main.pool[4].value:GetText():find("20.0%", 1, true), "the editor previews the worst slot before Apply")
+        assert(live():find("50.0%", 1, true) and not db.useWorstDurability)
+        enable(env.StatsProRepairCostCheck)
+        assert(route:Get("showRepairCost") and not db.showRepairCost)
+        button("cancel")
+        assert(addon:RunUpdateStatsSafe())
+        assert(not route:IsDirty() and not db.useWorstDurability and not db.showRepairCost)
+        assert(live():find("50.0%", 1, true), "discarding the repair preview must preserve average durability")
+        context.switchToTab(2)
+        assert(main.pool[4].value:GetText():find("50.0%", 1, true))
+    end
+    if forever then
+        -- Enable each rate pair from scratch. A second API read in one
+        -- projection would mix two different samples in adjacent rows.
+        local function checkPair(api, perSecond, perFive)
+            local original, reads = env[api], 0
+            env[api] = function() reads = reads + 1; return reads, 0 end
+            assert(route:SetMany({showTertiary = true, [perSecond] = true, [perFive] = true}))
+            local shown = {}
+            for index, row in ipairs(main.rows) do shown[row.id] = main.pool[index].value:GetText() end
+            assert(reads == 1, api .. " must be sampled once for a draft pair")
+            assert(shown[perSecond]:find("1.00", 1, true) and shown[perFive]:find("5.00", 1, true))
+            assert(not db[perSecond] and not db[perFive])
+            button("cancel")
+            env[api] = original
+        end
+        checkPair("GetHealthRegen", "showHealthRegen", "showHealthRegenHP5")
+        checkPair("GetManaRegen", "showManaRegen", "showManaRegenMP5")
+    end
     -- Saved setups use the profile transfer codec. Main-only row metadata
     -- must not create an independent side layout when a setup is applied.
     local model = addon.hudLayout
@@ -467,6 +520,35 @@ for _, forever in ipairs({ false, true }) do
     end
     button("undo")
 
+    do
+        assert(route:Set("labelStyle", "hidden"))
+        local function check(panel, suffix)
+            local function control(name) return env["StatsProLayoutEditoralign" .. name] end
+            assert(not control(suffix .. "Left"):IsVisible() and not control(suffix .. "Column"):IsVisible(),
+                "hidden HUD labels must not offer an ineffective alignment control")
+            local row = panel.pool[1]
+            assert(row.handles.l:IsVisible() and not row.handles.l.box, "editor names remain available")
+            assert(row.handles.l.cellX + row.handles.l:GetWidth() <= row.handles.v.cellX)
+            for _, direction in ipairs({ "Left", "Center", "Right" }) do
+                local b = control("Value" .. suffix .. direction)
+                local x = select(4, b:GetPoint())
+                assert(b:IsVisible() and x >= panel.x and x + b:GetWidth() <= panel.x + panel.width,
+                    "numeric alignment should be directly available over its own panel")
+            end
+        end
+        check(main, "")
+        assert(first.editName == (forever and "Strength" or "Intellect"))
+        assert(first.handles.l:GetWidth() >= first.label:GetUnboundedStringWidth())
+        assert(route:Set("displayMode", "split"))
+        check(main, "")
+        check(side, "Side")
+        button("alignValueCenter")
+        button("alignValueSideRight")
+        assert(first.value.justifyH == "CENTER" and side.pool[1].value.justifyH == "RIGHT")
+        check(main, "")
+        check(side, "Side")
+        button("cancel")
+    end
     assert(route:Set("labelStyle", "hidden"))
     start(first.handles.l, 8, 8)
     move(9, 86)
@@ -476,6 +558,27 @@ for _, forever in ipairs({ false, true }) do
     order(main, primary, stamina, level, gear)
 
     if not forever then
+        local quote = env.C_TooltipInfo.GetInventoryItem
+        env.C_TooltipInfo.GetInventoryItem = function() return { repairCost = 1234 } end
+        addon.durabilityRuntime.MarkDirty()
+        assert(route:SetMany({ showRating = true, showPercentage = false, labelStyle = "hidden",
+            showItemLevel = false, showDurability = false, showRepairCost = true }))
+        assert(addon:RunUpdateStatsSafe())
+        order(main, primary, stamina, "showRepairCost")
+        local repair = main.pool[3]
+        assert(repair.value:GetText():find("coin:", 1, true) and board.NumericColumn(1) == "r")
+        click(repair.handles.l)
+        assert(board.NumericColumn(1) == "r", "selecting Repair must not redirect alignment away from ratings")
+        click(repair.handles.v)
+        assert(board.NumericColumn(1) == "r", "selecting coins must not create another numeric column")
+        button("alignValueCenter")
+        assert(first.rating.justifyH == "CENTER" and repair.value.justifyH == "RIGHT")
+        button("cancel")
+        env.C_TooltipInfo.GetInventoryItem = quote
+        addon.durabilityRuntime.MarkDirty()
+        assert(addon:RunUpdateStatsSafe())
+        click(first.handles.l)
+
         assert(route:SetMany({ showRating = true, showPercentage = false }))
         button("alignValueColumn")
         button("alignValueCenter")

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.3.0 - 13-Dec-2026 — Steady previews and a flexible horizontal HUD
+
+### A steadier HUD
+
+- Fixed a flicker in Quick Setup where the preview could keep resizing and shifting even when the stats stayed the same. Tall panels also keep a steady scale near the edge of the screen.
+- On narrow screens, a changing digit no longer makes Horizontal or Grid jump between the side preview and the editor. Switching back to a layout that fits brings the preview back.
+- Hover over a font in **Appearance** to see it immediately in HUD Preview. Move away to restore the previous font and spacing.
+
+### Move and fit your panels
+
+- Drag an unlocked panel by any row, including its values or empty space. To change the order, drag rows in **My HUD**. Double-click a name there to rename it.
+- In **Horizontal**, set **Max width** to choose where rows wrap. Set **Max height** to fit more stats per line and scale the text down if needed. Slide either control all the way left for **Auto**. Both limits travel with your profile.
+- Horizontal panels can sit closer to the bottom of the screen. If a drag is interrupted, the panel returns to its last position.
+
 ## 2.2.0 - 13-Dec-2026 — One draft for your whole HUD
 
 ### Start with the HUD you play with

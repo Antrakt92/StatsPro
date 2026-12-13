@@ -36,6 +36,8 @@ end
 for _, forever in ipairs({ false, true }) do
     local env, addon, test, tick, state = start(forever)
     local compare = addon.smartCompare
+    env.SlashCmdList.STATSPRO("help")
+    assert(table.concat(env.__prints, "\n"):find("/ss compare", 1, true), "comparison shortcut in help")
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED")
     tick(.3, 54)
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED")

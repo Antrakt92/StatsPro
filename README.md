@@ -357,9 +357,12 @@ Close the window or press Escape to keep your current settings. The welcome
 window opens automatically only once. To try it again, close Settings and
 type `/ss setup` outside combat.
 
-Later, **Quick Setup** on the Stats tab changes rows and layout while keeping
-your font, colors, scale and panel positions. Changes apply to the active
-profile, including an account-wide setup.
+Open **Collections** in **Quick Setup** or `/ss setup` to try eight combinations
+of rows, layout and appearance. Hover over a collection to try it, then click
+to keep the preview open. Use **Keep my stats** to pair the new layout and
+colors with your own rows, or pick a role. Applying a collection keeps your
+scale and panel positions and updates the active profile, including an
+account-wide setup.
 
 If an existing Forever profile shows only Stamina and you want the starter rows
 for your class, open **Quick Setup**, preview **Compact**, and choose
@@ -490,8 +493,8 @@ During combat, the regular HUD returns and editing pauses.
 On narrow screens, Horizontal and Grid show a compact preview above the list.
 
 **Undo** reverses the last edit. Use **Redo** to restore it.
-**Reset Layout** clears custom placement, column widths, names, formats and
-visibility rules. **Apply** saves the draft, including scale,
+**Reset Layout** clears custom placement, column widths, names, formats,
+row styles, goals and visibility rules. **Apply** saves the draft, including scale,
 colors and value settings. **Discard** reverts the draft, as does closing Settings.
 Under **Layout → Account**, enable **Show stat changes** to briefly see gains
 and losses next to supported rows. A change from 16% to 19% displays as
@@ -507,10 +510,33 @@ rows** to follow the profile again. You can also lower the HUD opacity outside
 combat. Apply and close Settings to see the automatic selection. The editor
 always shows your underlying profile. These choices stay local to the profile.
 
-Panels resize to fit their rows, with rating and percentage columns aligned.
+Preview automatic rows for each location with combat on or off. The preview
+explains which rules apply and uses your current gear and form.
+
+In **Row style**, give a stat a bar, ring, icon or card. Set a target in the
+row’s units or use **Change** to follow a single stat. Ctrl-click to select
+individual rows or Shift-click for a range. Use **Copy style** and **Paste
+style** to reuse the look. **Align to grid** removes cell offsets in Flat,
+Sectioned and Split. **Mirror** immediately saves the opposite panel’s
+position in an unlocked Split layout.
+
+Panels grow downward as rows appear, with rating and percentage columns aligned.
 Fresh and reset panels have a transparent background; add a darker backing in
 **Appearance** for more contrast. When unlocked, temporary outlines and drag
 handles help you position them.
+
+### Focus and comparison
+
+In **Layout**, choose Alt, Ctrl or Shift as your **Focus key** to see stat
+details outside combat. **Hover only** is the default. Retail highlights
+available Archon comparisons. Forever highlights confirmed links between
+stats, even across Split panels.
+
+With the HUD visible outside combat, type `/ss compare` or open **Compare stats**
+in **Layout**. Check **Before**, **Now** and **Change** against the opening
+values or the last gear swap when available. Save up to four named snapshots
+per character (per specialization in Retail). Buffs count too. Enable
+**Show stat changes** for a short summary after swapping gear.
 
 ## Profiles and appearance
 
@@ -579,6 +605,11 @@ profiles. Role-template assignment is hidden in Forever.
 </details>
 
 ### Appearance themes
+
+Use **Appearance Presets → Share design** to send colors, text size, outline
+and opacity between Retail and Forever. Preview the design before applying it.
+Your font face, rows and panel layout stay in place. Full profile codes still
+require the same game client.
 
 Changes to font, text size, outline and background are visible on the HUD as
 you adjust them on **Appearance**. A font coverage warning offers a shortcut
@@ -679,6 +710,7 @@ StatsPro uses game fonts and remembers your choices and favorites.
 | `/ss` or `/statspro` | Open Settings |
 | `/ss edit` | Edit rows on the HUD or return to Layout outside combat |
 | `/ss setup` | Reopen the start screen outside combat with Settings closed |
+| `/ss compare` | Compare visible stats and save snapshots outside combat |
 | `/ss show` | Show the HUD |
 | `/ss hide` | Hide the HUD |
 | `/ss toggle` | Toggle HUD visibility |

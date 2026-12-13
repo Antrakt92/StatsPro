@@ -432,7 +432,7 @@ end
 -- when metadata is invalid); a package uses its exact project version, including the
 -- branch build suffix in CI dry runs.
 -- WARNING: bump CURRENT_RELEASE on every `git tag v*` so dev builds reflect the working base.
-local CURRENT_RELEASE = "2.0.0"
+local CURRENT_RELEASE = "2.1.0"
 
 function addon.ResolveAddonVersion(packagerProjectVersion, metadataVersion, sourceVersion)
     if type(packagerProjectVersion) == "string" then
@@ -25216,6 +25216,10 @@ do
             dialog:Start()
         end
 
+        function compare.PrintHelp()
+            PrintMsg(text(1) .. " — /ss compare")
+        end
+
         function compare.AddButton(parent, cursor)
             local control = button(parent, "Open", parent:GetWidth()-cursor.padX-142,
                 -cursor.y, 142, "field", compare.Open)
@@ -30447,6 +30451,7 @@ SlashCmdList["STATSPRO"] = function(msg)
     elseif arg == "help" or arg == "?" or arg == "reset" or arg == "wipe" or arg == "setup" or arg == "edit" then
         PrintMsg(L("Edit HUD") .. " — /ss edit")
         PrintMsg(L("Quick Setup") .. " — /ss setup")
+        addon.smartCompare.PrintHelp()
         local helpText = L("Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help")
         if addon.forever.enabled then
             helpText = helpText:gsub("/statspro import", "/statspro import (SwiftStats)")

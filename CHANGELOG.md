@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.1.0 - 13-Dec-2026 — HUD collections, row styles and stat comparisons
+
+### Keep your HUD in place
+
+- Panels now grow down from the top edge you placed. When a temporary stat appears or disappears, the top stays put. Split panels resize independently. The editor follows the same rule.
+- In Split, use **Mirror** to place the other unlocked panel across the screen. This saves its position immediately. **Align to grid** clears custom cell offsets in Flat, Sectioned and Split.
+
+### Try a complete look
+
+- Open **Quick Setup** or `/ss setup` to try Minimal, Gladiator, Mythic, Aurora, Classic, Tactical, Dashboard or Obsidian. Hover to preview, click to keep the preview open, then apply. Pick a role or choose **Keep my stats** to use your own rows. Scale and panel positions stay put.
+- In **Appearance Presets**, use **Share design** to exchange colors, text size, outline and opacity between Retail and Forever. Preview the design before applying it. Your font choice, rows and layout stay yours. Class colors now follow the receiving character even if the game reports the class late.
+
+### Style individual rows
+
+- In **Layout** or `/ss edit`, choose Auto style, Number only, Bar, Target, Change, Card, Icon or Ring. Set a goal in the row’s units, including rating, percentage or equipped item level. Change can show differences on one row even when **Show stat changes** is off.
+- Choose 80%, 100% or 125% size, adjust fill and border, or copy a style to other rows. Compatible formats and colors carry over. Ctrl-click to select individual rows or Shift-click for a range. **Reset Layout** also clears row styles and goals.
+- Preview automatic rows for the open world, dungeons, raids, PvP or rest areas. Switch the combat preview on or off and see why a row is missing. The preview uses your current gear and form.
+
+### See what changed
+
+- Set a **Focus key** in Layout or keep the default hover controls. Hold Alt, Ctrl or Shift outside combat to open details for a supported row. Focus highlights the available Archon comparisons for Crit, Haste, Mastery and Versatility.
+- Open **Compare stats** or type `/ss compare` outside combat with the HUD visible. Compare current readings with the moment you opened the window, the last gear swap when available, or up to four named snapshots per character and specialization. Deleting a snapshot asks for confirmation.
+- Enable **Show stat changes** for a brief summary after a gear swap. Comparisons include buffs and skip readings that cannot be compared in the same units. The new shortcut is also listed in `/ss help`.
+
+The expanded English guide on GitHub includes 32 interface captures, short animations, a trailer and a video walkthrough.
+
 ## 2.0.0 - 12-Dec-2026 — Build your HUD where you play
 
 StatsPro 2.0 brings the new HUD editor to Retail and Forever under one version number. If you already installed Retail 1.32.0, you have the new controls. Your saved profiles and layouts carry over.

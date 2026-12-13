@@ -7,7 +7,7 @@
 
 <p align="center">
   <strong>Keep your stats beside your action bars.</strong><br>
-  Drag rows into place, see what each stat does and switch what you track when you enter a dungeon.
+  Pick your stats, drag them into place and see what each one gives your character.
 </p>
 
 <p align="center">
@@ -18,20 +18,23 @@
 </p>
 
 <p align="center">
-  <a href="#getting-started">Quick start</a> · <a href="#gallery">Gallery</a> · <a href="#languages-and-fonts">Languages &amp; fonts</a> · <a href="#faq">FAQ</a> · <a href="#commands">Commands</a> · <a href="#detailed-features">Full guide</a>
+  <a href="#getting-started">Quick start</a> · <a href="#video-tour">Video</a> · <a href="#gallery">Gallery</a> · <a href="#languages-and-fonts">Languages &amp; fonts</a> · <a href="#faq">FAQ</a> · <a href="#commands">Commands</a> · <a href="#detailed-features">Full guide</a>
 </p>
 
-## Video tour
+## Start with your own HUD
 
-[**45-second trailer**](https://github.com/Antrakt92/StatsPro/raw/refs/heads/main/docs/showcase/spotlight.mp4) · [**90-second walkthrough**](https://github.com/Antrakt92/StatsPro/raw/refs/heads/main/docs/showcase/tour.mp4) · MP4 downloads with music
+Open `/ss` outside combat. In **My HUD**, click **Add stats** and search for a row.
+Drag it into place. In **Appearance**, hover to preview a style on your HUD
+and click the one you want. **All stats** has the full list and color controls.
+Click **Apply** to save all your edits together or **Discard** to start over.
 
-In the walkthrough, jump to **0:15** to move rows, **0:25** to switch languages
-or **0:43** to compare all 47 faces in the Antrakt Fonts collection.
-The last two examples show Agility in Forever and Haste in Retail.
+<table>
+  <tr><th width="50%">Retail · Try Arcane</th><th width="50%">Forever · Try Runic</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/retail-presets.png" alt="Hovering over Arcane changes the four stats in HUD Preview" width="430"></td><td align="center"><img src="screenshots/preview/forever-presets.png" alt="Eight styles in the gallery with Runic previewed on a Forever character" width="430"></td></tr>
+</table>
 
-*Screens and demos use WoW Addon Preview with sample characters. The videos
-replay pointer movements and enlarge text using the selected font files.
-The tabs shown as Stats and Layout in earlier previews are now All stats and My HUD.*
+*English screenshots from StatsPro 2.2.0 in WoW Addon Preview with sample characters.
+The Split animation replays the pointer movement recorded in the editor.*
 
 ## Make room for the fight
 
@@ -42,7 +45,7 @@ Each side keeps its own alignment.
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/preview/retail-split-editor.png">
-    <img src="docs/showcase/split.gif" width="840" alt="Moving Haste and Vers to the side panel leaves Crit and Mastery on the main panel.">
+    <img src="docs/showcase/split.gif" width="520" alt="Moving Haste and Vers to the side panel leaves Crit and Mastery on the main panel.">
   </picture>
 </p>
 
@@ -51,9 +54,9 @@ Prefer one line? Choose **Horizontal** to fit the same four stats under your bar
 <p align="center"><img src="screenshots/preview/retail-horizontal.png" alt="Four secondary stats in a horizontal Aurora HUD" width="840"></p>
 
 <details>
-<summary><strong>See the full Split editor</strong></summary>
+<summary><strong>See the Split editor and both panels in HUD Preview</strong></summary>
 
-<p align="center"><img src="screenshots/preview/retail-split-editor.png" alt="Aligning Vers in the side panel of the Retail Split editor" width="690"></p>
+<p align="center"><img src="screenshots/preview/retail-split-editor.png" alt="Vers selected on the side panel of the Retail Split editor next to HUD Preview" width="690"></p>
 
 </details>
 
@@ -62,15 +65,15 @@ Prefer one line? Choose **Horizontal** to fit the same four stats under your bar
 
 Type `/ss edit` outside combat to work directly on your HUD.
 
-<p align="center"><img src="screenshots/preview/retail-edit-bar.png" alt="On-screen editing with Layout, Undo, Discard and Apply" width="479"></p>
+<p align="center"><img src="screenshots/preview/retail-edit-bar.png" alt="Edit HUD toolbar with Layout, Reset Layout, Undo, Discard and Apply" width="479"></p>
 
-Double-click **Crit**, type **Critical Strike** and press Enter. Click the
-left alignment icon for names. Drag the numbered handle if you want a
-wider column, then click **Apply**.
+Right-click **Crit** and choose left alignment for names. Double-click the name,
+type **Critical Strike** and press Enter. Drag the numbered handle to widen
+the column, then click **Apply**.
 
 <table>
-  <tr><th width="50%">The selected row</th><th width="50%">Controls for its name column</th></tr>
-  <tr><td align="center"><img src="screenshots/preview/retail-custom-label.png" alt="Critical Strike spelled out in a wider, left-aligned name column" width="332"></td><td align="center"><img src="screenshots/preview/retail-row-tools.png" alt="Change the selected label, color, alignment and number format" width="293"></td></tr>
+  <tr><th width="50%">After renaming</th><th width="50%">Right-click menu for Crit</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/retail-custom-label.png" alt="Critical Strike spelled out in a wider, left-aligned name column" width="332"></td><td align="center"><img src="screenshots/preview/retail-row-tools.png" alt="Right-click controls for the Crit label, color, number format and alignment" width="293"></td></tr>
 </table>
 
 </details>
@@ -85,16 +88,27 @@ rows as you travel. The editor still shows the rows saved in your profile.
 
 <table>
   <tr><th width="50%">Retail · Archon comparison</th><th width="50%">Forever · Stat breakdown</th></tr>
-  <tr><td align="center"><img src="screenshots/preview/retail-archon.png" alt="Haste rating for an Arms Warrior compared with the current Mythic+ sample" width="302"></td><td align="center"><img src="screenshots/preview/forever-agility.png" alt="Attack power, armor, crit and dodge from Agility in Forever" width="377"></td></tr>
+  <tr><td align="center"><img src="screenshots/preview/retail-archon.png" alt="Haste on an Arms Warrior, 930 rating against a Mythic+ reference of 1008" width="302"></td><td align="center"><img src="screenshots/preview/forever-agility.png" alt="Attack power, armor, crit and dodge from Agility in Forever" width="377"></td></tr>
 </table>
 
 **Retail** compares your rating with an Archon snapshot for your specialization.
-In this example, the Warrior has 930 Haste, 76 below the Mythic+ sample.
+In this example, the Warrior has 930 Haste, 78 below the Mythic+ reference of 1008.
 Hold Shift for all four ratings when a complete reading is available.
 
 **Forever** shows what your current stats contribute. Here, 20 Agility gives
 40 ranged attack power. Hover the resulting stat to see the sources the
 client can confirm.
+
+## Video tour
+
+[**Watch the 90-second tour**](https://www.youtube.com/watch?v=mFfk5EBAfqQ) ·
+[Split panels](https://www.youtube.com/watch?v=mFfk5EBAfqQ&t=15s) ·
+[Fonts](https://www.youtube.com/watch?v=mFfk5EBAfqQ&t=44s) ·
+[Forever stats](https://www.youtube.com/watch?v=mFfk5EBAfqQ&t=55s) ·
+[Retail gear comparison](https://www.youtube.com/watch?v=mFfk5EBAfqQ&t=73s)
+
+The video uses WoW Addon Preview with StatsPro 2.1. In 2.2, look for **My HUD**
+where the video shows **Layout**, and **All stats** where it shows **Stats**.
 
 ## Languages and fonts
 
@@ -137,11 +151,12 @@ by category, split it around your action bars or use the space beneath them.
   <tr><td align="center"><img src="screenshots/preview/forever-main.png" alt="Strength, Stamina and Movement Speed in the main panel" width="253"></td><td align="center"><img src="screenshots/preview/forever-side.png" alt="Defensive stats and gear costs in a separate panel" width="201"></td></tr>
 </table>
 
-Select **Dodge** on the side panel to align its values, hide the row or move it back to the main panel.
+In `/ss edit`, right-click the **Dodge** value on the side panel. You can align the
+values, hide the row or move it back to the main panel.
 
 <table>
   <tr><th width="50%">Selecting a value</th><th width="50%">Moving the row</th></tr>
-  <tr><td align="center"><img src="screenshots/preview/forever-selected.png" alt="Dodge selected on the Forever side panel" width="203"></td><td align="center"><img src="screenshots/preview/forever-row-tools.png" alt="Dodge value alignment and the option to move it to the main panel" width="286"></td></tr>
+  <tr><td align="center"><img src="screenshots/preview/forever-selected.png" alt="Dodge selected on the Forever side panel with the values handle visible" width="203"></td><td align="center"><img src="screenshots/preview/forever-row-tools.png" alt="Dodge value alignment and the option to move it to the main panel" width="286"></td></tr>
 </table>
 
 **Grid** pairs the rows in two columns and falls back to one if space runs out.
@@ -171,13 +186,8 @@ Select **Dodge** on the side panel to align its values, hide the row or move it 
 ### Find a look you like
 
 Choose **Appearance → All styles** and hover over any of the **26 themes**
-to try it on your HUD. Move away to restore your look. Save two favorites in **A** and **B** to switch between them
-on any character.
-
-<table>
-  <tr><th width="50%">Retail · Arcane and saved styles</th><th width="50%">Forever · Runic and other themes</th></tr>
-  <tr><td align="center"><img src="screenshots/preview/retail-presets.png" alt="Arcane selected with two saved color palettes" width="410"></td><td align="center"><img src="screenshots/preview/forever-presets.png" alt="Runic, Tactical, Dashboard and other theme previews" width="410"></td></tr>
-</table>
+to try it on your HUD. Click to keep a style in your draft. Save two favorites
+in **A** and **B** to switch between them on any character.
 
 <details>
 <summary><strong>See Tactical, Dashboard and Runic on the HUD</strong></summary>
@@ -203,7 +213,7 @@ on any character.
 
 <table>
   <tr><th width="50%">Retail · Compact, DPS and Tank</th><th width="50%">Forever · five role presets</th></tr>
-  <tr><td align="center"><img src="screenshots/preview/retail-quick-setup.png" alt="Retail Quick Setup showing the Compact preset in Aurora" width="410"></td><td align="center"><img src="screenshots/preview/forever-quick-setup.png" alt="Forever Quick Setup with five roles and a live gear preview" width="410"></td></tr>
+  <tr><td align="center"><img src="screenshots/preview/retail-quick-setup.png" alt="Compact, DPS and Tank in Quick Setup with a preview of the four Compact stats" width="410"></td><td align="center"><img src="screenshots/preview/forever-quick-setup.png" alt="Tank in Quick Setup with Layout and style expanded and Studio selected" width="410"></td></tr>
 </table>
 
 </details>
@@ -211,17 +221,17 @@ on any character.
 <details>
 <summary><strong>Choose stats, drag rows and adjust the grid</strong></summary>
 
-The full Settings windows show the source build suffix used by the preview.
+Use **All stats** to find a row or change its color. Switch to **My HUD** to place it.
 
 <table>
-  <tr><th width="50%">Forever · Stats</th><th width="50%">Retail · Layout</th></tr>
-  <tr><td align="center"><img src="screenshots/preview/forever-stats.png" alt="The Stats tab with stat search, checkboxes and color swatches" width="410"></td><td align="center"><img src="screenshots/preview/retail-layout.png" alt="Layout controls, independent panels, category assignments and draft actions" width="410"></td></tr>
+  <tr><th width="50%">Forever · All stats</th><th width="50%">Retail · My HUD</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/forever-stats.png" alt="All stats with search, Only enabled, role presets and color swatches" width="410"></td><td align="center"><img src="screenshots/preview/retail-layout.png" alt="My HUD with Flat selected, alignment controls and row and column spacing" width="410"></td></tr>
 </table>
 
-In **Grid**, search for a stat, drag it into position and adjust the gaps
-while you watch the preview.
+Choose **Grid** and click **Add stats**. Change the spacing between rows
+and columns while you watch the preview.
 
-<p align="center"><img src="screenshots/preview/retail-add-stats.png" alt="Searchable Add stats list and Grid preview" width="535"></p>
+<p align="center"><img src="screenshots/preview/retail-add-stats.png" alt="Grid with Add stats open, a Hidden rows filter and a live two-column preview" width="730"></p>
 
 </details>
 
@@ -230,13 +240,13 @@ while you watch the preview.
 
 <table>
   <tr><th width="50%">Forever · Auto rows</th><th width="50%">Retail · Profiles and sharing</th></tr>
-  <tr><td align="center"><img src="screenshots/preview/forever-auto-rows.png" alt="Automatic row choices by location and out-of-combat opacity" width="410"></td><td align="center"><img src="screenshots/preview/retail-profiles.png" alt="Profiles and sharing for an Arms Warrior" width="410"></td></tr>
+  <tr><td align="center"><img src="screenshots/preview/forever-auto-rows.png" alt="Tank rows for dungeons and Gear for rest areas with the Dungeon preview selected" width="410"></td><td align="center"><img src="screenshots/preview/retail-profiles.png" alt="Profiles and sharing for an Arms Warrior" width="410"></td></tr>
 </table>
 
 Save up to 12 named combinations of rows, layout and appearance in **My setups**.
 These six names are examples you can use for your own character.
 
-<p align="center"><img src="screenshots/preview/retail-my-setups.png" alt="Six example setups saved by activity, with Mythic+ selected" width="511"></p>
+<p align="center"><img src="screenshots/preview/retail-my-setups.png" alt="Six saved setups named for different activities" width="511"></p>
 
 </details>
 
@@ -270,7 +280,7 @@ are unsupported. For a manual install, add the matching [Antrakt Fonts](https://
 
 ## Getting started
 
-1. Choose a role on the first screen or reopen it with `/ss setup` outside combat.
+1. Choose a role in Quick Setup. To reopen it, close Settings and type `/ss setup` outside combat.
    Retail offers **Compact**, **DPS** and **Tank**. Forever offers **Compact**,
    **Physical**, **Caster**, **Healer** and **Tank**.
 2. Expand **Layout and style** to see how each option looks. Choose **Use this setup** to
@@ -430,15 +440,15 @@ only when the client provides one for that attack type.
 
 ## Layouts
 
-- **Flat:** a simple list of your chosen rows.
-- **Sectioned:** rows grouped under category headings.
+- **Flat** shows your chosen rows in one list.
+- **Sectioned** groups rows under category headings.
 - **Split** gives you two panels with independent positions and alignment.
 - **Horizontal** places stats side by side and wraps them to fit the screen.
 - **Grid** pairs stats in two columns, falling back to one on narrow screens.
 
 Choose a mode at the top of **My HUD**. Open **Add stats** to search and
-toggle rows. Drag a result into position. **+ Hidden** includes enabled stats that currently have no visible
-reading, so you can arrange them before they appear.
+toggle rows. Drag a result into position. Select **Hidden rows** to arrange enabled stats
+that have no visible reading yet.
 
 Drag a row by its name or background. The highlighted gap shows where it will
 land. Hold **Ctrl** to select several rows or

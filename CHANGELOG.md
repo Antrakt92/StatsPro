@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.1 - 13-Dec-2026 — Archon target refresh
+
+- Updated Archon stat targets for all 40 Retail specializations across Mythic+ and Normal, Heroic, and Mythic raids. The addon shows 13 December as the latest source check.
+
 ## 2.1.0 - 13-Dec-2026 — HUD collections, row styles and stat comparisons
 
 ### Keep your HUD in place

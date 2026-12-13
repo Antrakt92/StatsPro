@@ -183,6 +183,17 @@ function Get-LatestReachableReleaseTag {
 function Get-CommitRecordsSinceTag {
     param([string]$PreviousTag)
 
+    # Already published to main without a conventional prefix. These classifications
+    # cover only the exact reviewed commits. Unknown subjects still fail closed.
+    $reviewedTypes = @{
+        'cd6c45196b2a33da766f026c65bf0d7c29ae9844' = 'fix'      # Font notice
+        '5f7c271c0b0911c66774f7a5936a2669611d39b5' = 'docs'     # README link
+        '08791604bade8c2d1ca1e7ab602a05d76c45213d' = 'feat'     # Shared HUD draft
+        'd6b63169362c835faeb0f2ff218f1cc5b2ac7b65' = 'fix'      # Split row drag
+        'ab10cf4b808977c05cb5a5f5af67be5f3a4fd498' = 'fix'      # Draft and profile guards
+        '39754b7b95fa8747a7f90f0d53264d5037771165' = 'fix'      # Forever regeneration
+        '22b58a1fa3b7eb80d49355e264c7deefd61e0918' = 'refactor' # Button state cleanup
+    }
     $separator = [string][char]0x1e
     $result = Invoke-Git -Arguments @(
         "log",
@@ -197,13 +208,8 @@ function Get-CommitRecordsSinceTag {
             Where-Object { $_ } |
             ForEach-Object {
                 $commit, $message = $_ -split "`n", 2
-                # Classify the reviewed, already-pushed font notice fix without rewriting it.
-                if ($commit -ceq "cd6c45196b2a33da766f026c65bf0d7c29ae9844") {
-                    $message = "fix: $message"
-                }
-                # Classify the reviewed README link removal by its immutable commit ID.
-                elseif ($commit -ceq "5f7c271c0b0911c66774f7a5936a2669611d39b5") {
-                    $message = "docs: $message"
+                if ($reviewedTypes.ContainsKey($commit)) {
+                    $message = "$($reviewedTypes[$commit]): $message"
                 }
                 $message
             }

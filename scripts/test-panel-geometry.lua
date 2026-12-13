@@ -1435,6 +1435,80 @@ do
         and math.abs(db.defensive_yOfs + 150 + h * .5) < .00001, true)
 end
 
+-- Moving a short draft to the bottom must not reserve the hidden list's
+-- height. Exercise both a real drop and an overshoot at a changed UI scale.
+for _, overshoot in ipairs({ 0, 40 }) do
+    local e, a, t = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitGUID = function() return "Player-Strip" end, specIndex = 1, specID = 64,
+        statsProDB = { isVisible = true, isLocked = false, scale = 1.25, displayMode = "flat",
+            point = "BOTTOM", relativePoint = "BOTTOM", xOfs = 0, yOfs = 60 },
+    })
+    local root, main = e.UIParent, e.StatsProFrame
+    root:SetSize(1500, 1000)
+    root.GetEffectiveScale = function() return .75 end
+    main.GetEffectiveScale = function(f) return f:GetScale() * root:GetEffectiveScale() end
+    e.IsShiftKeyDown = function() return true end
+    e.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = t.profileState().settings
+    for key in pairs(a.hudLayout.ids) do db[key] = false end
+    db.showStamina, db.showItemLevel, db.showDurability = true, true, true
+    t.cacheSettings()
+    assert(a:RunUpdateStatsSafe())
+    a:OpenConfigMenu()
+    local ui = a.settingsUI.context
+    ui.switchToTab(2)
+    assert(ui.layoutDraft:Set("displayMode", "horizontal"))
+    assert(a:RunUpdateStatsSafe())
+    local draft = e.StatsProHUDMainDraft
+    e.StatsProLayoutEditorhorizontalWidth:SetValue(1100)
+    local oldH, newH = main:GetHeight(), draft:GetHeight()
+    assert(oldH > newH and draft:IsClampedToScreen())
+    local row = e.StatsProHUDMainDraftEditRow1
+    local function drop(interrupt)
+        row.scripts.OnDragStart(row)
+        assert(main.moving and not main:IsClampedToScreen())
+        t.firePanelEditHandleForSmoke("main", "OnDragStop")
+        assert(main.moving, "a late release from the old handle cannot finish the current row drag")
+        main:ClearAllPoints()
+        main:SetPoint("BOTTOM", root, "BOTTOM", 0, newH - oldH - overshoot)
+        if interrupt then
+            interrupt()
+            assert(not main.moving, "a hidden drag target must not wait for a late mouse release")
+        end
+        row.scripts.OnDragStop(row)
+        assert(not main.moving and db.yOfs == 60)
+        if interrupt then assert(select(5, main:GetPoint()) == 60, "interrupted drop escaped the screen") end
+    end
+    drop(function()
+        e.__fireEvent("PLAYER_REGEN_DISABLED")
+        e.__fireEvent("PLAYER_REGEN_ENABLED")
+        assert(a:RunUpdateStatsSafe())
+    end)
+    drop(function()
+        ui.switchToTab(3)
+        ui.switchToTab(2)
+    end)
+    drop(function()
+        row:Hide()
+        assert(a:RunUpdateStatsSafe())
+    end)
+    drop()
+    clickLayout(e, "undo")
+    assert(select(5, main:GetPoint()) == 60 and ui.layoutDraft:Get("displayMode") == "horizontal")
+    drop()
+    clickLayout(e, "apply")
+    ui.frame:Hide()
+    assert(main:IsClampedToScreen() and db.displayMode == "horizontal")
+    assert(db.point == "TOP" and math.abs(db.yOfs - newH) < .001,
+        "the saved profile itself must preserve the top without a temporary anchor")
+    a.profileRuntime.restoreActivePositions()
+    assert(a:RunUpdateStatsSafe())
+    local anchor, _, relative, _, y = main:GetPoint()
+    local _, vertical = a.positionRuntime.AnchorFractions(anchor)
+    assert(relative == "BOTTOM" and math.abs(y - (1 - vertical) * main:GetHeight()) < .001,
+        "the visible bottom survives Apply and reloading the saved position")
+end
+
 -- A drag can end without OnDragStop. Neither a pending position nor an
 -- unfinished gesture may be committed by a close, profile save or logout.
 do

@@ -817,7 +817,9 @@ for _, forever in ipairs({ false, true }) do
             anchorFrame(env.StatsProHUDMainDraft, 25, 830)
             anchorFrame(env.StatsProPreviewMain, 1140, 940)
             for _, key in ipairs({ "StatsProHUDMainDraft", "StatsProPreviewMain" }) do
-                local a, b = env[key .. "EditRow1"], env[key .. "EditRow2"]
+                -- Sort from the editor preview. Either representation can
+                -- still show where an incoming row would be inserted.
+                local a, b = env.StatsProPreviewMainEditRow1, env[key .. "EditRow2"]
                 local function trackToEnd()
                     assert(a:IsVisible() and b:IsVisible())
                     point(a, 0.5)

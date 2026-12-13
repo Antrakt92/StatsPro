@@ -10518,7 +10518,21 @@ Panel.SECRET_REPAIR_WIDTH_UNITS = 8
 function Panel:SetDraftSuppressed(suppressed)
     self.draftSuppressed = suppressed
     self.frame:EnableMouse(not suppressed)
+    -- While editing, only the visible draft should hit the screen edges.
+    -- The committed panel may still be a much taller list behind a strip.
+    self.frame:SetClampedToScreen(not suppressed)
     for _, overlay in pairs(self.tooltipOverlays) do overlay:EnableMouse(not suppressed) end
+end
+
+function Panel:StartEditDrag(surface)
+    if not self.editAffordanceShown or cached.isLocked then return end
+    if addon.profileRuntime.ReadCombatState() ~= false then return end
+    if not addon.dbRuntime.GetWritableSettings(false) then return end
+    if self:StartMouseDrag() then
+        self.editDragging = true
+        self.editSurface = surface
+        self:StartAlignment()
+    end
 end
 
 function Panel:AnchorEditOutline(target)
@@ -10554,12 +10568,11 @@ function Panel:New(globalName, dbKeyPrefix)
     -- Runtime-only edit chrome is a UIParent sibling, not a child of the content
     -- frame. Split/Flat routing can legitimately hide either panel; a child outline
     -- would disappear with that hidden frame and leave an empty panel impossible to
-    -- locate. The outline itself is click-through so row tooltips keep ownership;
-    -- only the small top handle accepts drag input while Settings is open.
+    -- locate. The handle and the whole visible draft share the same drag.
     local editOutline = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
     panel.editOutline = editOutline
     panel:AnchorEditOutline(frame)
-    editOutline:SetFrameStrata("LOW")
+    editOutline:SetFrameStrata("HIGH")
     editOutline:SetFrameLevel(frame:GetFrameLevel() + 1)
     editOutline:EnableMouse(false)
     local accent = addon.appearancePresets.PlayerAccent() or { 0.39, 0.76, 0.90 }
@@ -10582,7 +10595,7 @@ function Panel:New(globalName, dbKeyPrefix)
 
     local editHandle = CreateFrame("Frame", nil, editOutline, "BackdropTemplate")
     editHandle:SetSize(42, 12)
-    editHandle:SetPoint("TOP", editOutline, "TOP", 0, 5)
+    editHandle:SetPoint("TOP", editOutline, "TOP", 0, 10)
     editHandle:SetFrameLevel(editOutline:GetFrameLevel() + 1)
     editHandle:EnableMouse(true)
     editHandle:RegisterForDrag("LeftButton")
@@ -10709,17 +10722,9 @@ function Panel:New(globalName, dbKeyPrefix)
     panel.editAffordanceShown = false
     panel.editDragging = false
 
-    editHandle:SetScript("OnDragStart", function()
-        if not panel.editAffordanceShown or cached.isLocked then return end
-        if addon.profileRuntime.ReadCombatState() ~= false then return end
-        if not addon.dbRuntime.GetWritableSettings(false) then return end
-        if panel:StartMouseDrag() then
-            panel.editDragging = true
-            panel:StartAlignment()
-        end
-    end)
+    editHandle:SetScript("OnDragStart", function() panel:StartEditDrag(editHandle) end)
     editHandle:SetScript("OnDragStop", function()
-        panel:FinishMouseDrag(true, true)
+        if panel.editSurface == editHandle then panel:FinishMouseDrag(true, true) end
     end)
     local initialRegions = { labelText, ratingText, valueText, repairText, repairLabelText }
     local fontObject = addon.fontRuntime.getOwnedFontObject("panel:" .. globalName)
@@ -10831,15 +10836,20 @@ function Panel:DBKey(suffix)
     return self.dbKeyPrefix .. suffix
 end
 
+function Panel:FittedScale(width, height)
+    local scale = self.requestedScale or 1
+    local viewport = addon.panelEditRuntime
+    local effective = scale * (self.flowScaleLimit or 1)
+    if viewport.viewportWidth and viewport.viewportHeight and width and height and width > 0 and height > 0 then
+        effective = math.min(effective, viewport.viewportWidth / width, viewport.viewportHeight / height)
+    end
+    return effective
+end
+
 function Panel:ApplyViewportFit()
     if self.dragActive then return true end
     local scale = self.requestedScale or 1
-    local viewport = addon.panelEditRuntime
-    local width, height = self.lastFrameWidth, self.lastFrameHeight
-    local effective = scale
-    if viewport.viewportWidth and viewport.viewportHeight and width and height and width > 0 and height > 0 then
-        effective = math.min(scale, viewport.viewportWidth / width, viewport.viewportHeight / height)
-    end
+    local effective = self:FittedScale(self.lastFrameWidth, self.lastFrameHeight)
     local previous = self.effectiveScale or 1
     local oldFactor = self.viewportOffsetFactor or 1
     local factor = scale / effective
@@ -10943,6 +10953,11 @@ end
 function Panel:FinishMouseDrag(savePosition, releasedHandle)
     if not self.dragActive then return end
     local settings, draft = self.dragSettings, self.dragDraft
+    -- An interrupted draft can leave its invisible source beyond the screen.
+    -- Only a completed gesture can replace the last valid draft position.
+    if draft and self.editDragging and self.editDragMode and (not releasedHandle or not self.alignDrop
+        or self.editDragMode ~= addon.panelEditRuntime.draftMode) then savePosition = false end
+    self.editDragMode, self.editSurface = nil, nil
     self.dragDraft = nil
     local align = self.alignDrop
     if align then self:StopAlignment() end
@@ -11061,8 +11076,9 @@ end
 -- measured layout exactly where the player put it, then grow down from its
 -- top. Resolve this before resizing so screen clamping cannot change the
 -- reference. Preview and measurement frames never load a saved position.
-function Panel:PrepareHeight(height)
-    if not self.positionLoaded or self.anchorHeight == height then return end
+function Panel:PrepareHeight(height, fittedScale)
+    if not self.positionLoaded or (self.anchorHeight == height
+        and (not fittedScale or fittedScale == (self.effectiveScale or 1))) then return end
     local old = self.anchorHeight
     if not old or self.dragActive then
         self.anchorHeight = height
@@ -13192,7 +13208,7 @@ do
         draw(panel, upright, keys[3], at, first, last)
     end
 
-    local function move(panel, mode, dx, dy)
+    local function move(panel, mode, dx, dy, dropped)
         if not canAlign(panel, mode) then return end
         local frame = panel.frame
         local p, relative, rp, x, y = frame:GetPoint()
@@ -13207,22 +13223,45 @@ do
         dx, dy = dx or 0, dy or 0
         local projected = draft and draft.pinTop and addon.positionRuntime.TopAnchor(p) or p
         local reanchor = draft and draft.anchored and draft.trackSourceAnchor and draft.projectAnchor ~= projected
-        if reanchor then
+        local anchor = p
+        if draft and draft.anchored and (reanchor or dropped) then
             local mirror = draft.frame
             local w, h, mw, mh, ms = frame:GetWidth(), frame:GetHeight(), mirror:GetWidth(), mirror:GetHeight(), mirror:GetScale()
             if not clean(w) or not clean(h) or not clean(mw) or not clean(mh) or not clean(ms) or ms <= 0 then return end
+            local unit = s / rootScale
+            w, h, mw, mh = w * unit, h * unit, mw * ms, mh * ms
             local a, b = addon.positionRuntime.AnchorFractions(draft.projectAnchor)
-            local c, d = addon.positionRuntime.AnchorFractions(projected)
-            dx = dx + (a - c) * (w * s / rootScale - mw * ms)
-            dy = dy + (d - b) * (h * s / rootScale - mh * ms)
+            local c, d = addon.positionRuntime.AnchorFractions(p)
+            if dropped then
+                -- The source may travel past the edge. Save the clamped
+                -- draft instead, even with Shift held or after a resize.
+                local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
+                if not clean(sw) or not clean(sh) or sw <= 0 or sh <= 0 then return end
+                local rx, ry = addon.positionRuntime.AnchorFractions(rp)
+                local left = rx * sw + x * unit + (a - c) * w - a * mw + dx
+                local bottom = (1 - ry) * sh + y * unit + (d - b) * h - (1 - b) * mh + dy
+                dx = dx + math.max(0, math.min(sw - mw, left)) - left
+                dy = dy + math.max(0, math.min(sh - mh, bottom)) - bottom
+                if draft.pinTop or (not draft.trackSourceAnchor and math.abs(h - mh) > .001) then
+                    -- Persist the top now. A temporary top pin is lost when
+                    -- switching profiles before the next logout.
+                    anchor = addon.positionRuntime.TopAnchor(p)
+                    dy = dy + d * h
+                end
+            end
+            if reanchor then
+                local ax, ay = addon.positionRuntime.AnchorFractions(projected)
+                dx = dx + (a - ax) * (w - mw)
+                dy = dy + (ay - b) * (h - mh)
+            end
         end
-        if math.abs(dx) <= .001 and math.abs(dy) <= .001 then return end
+        if anchor == p and math.abs(dx) <= .001 and math.abs(dy) <= .001 then return end
         local nx, ny = x + dx * rootScale / s, y + dy * rootScale / s
         local factor = panel.viewportOffsetFactor or 1
         if not addon.positionRuntime.IsValidOffset(nx / factor, "x")
             or not addon.positionRuntime.IsValidOffset(ny / factor, "y") then return end
         frame:ClearAllPoints()
-        if not pcall(frame.SetPoint, frame, p, relative, rp, nx, ny)
+        if not pcall(frame.SetPoint, frame, anchor, relative, rp, nx, ny)
             or not pcall(frame.SetUserPlaced, frame, true) then
             frame:ClearAllPoints()
             frame:SetPoint(p, relative, rp, x, y)
@@ -13265,6 +13304,7 @@ do
     function Panel:StartAlignment()
         local mode = addon.panelEditRuntime.draftMode
         if not mode or mode == "hidden" then return end
+        self.editDragMode = mode
         self.editHandle:SetScript("OnUpdate", function()
             local ok, _, _, gx, gy, w, h, x, y, width, height, left, bottom, pw, ph = pcall(measure, self, mode)
             local crossX = ok and gx and left and gx >= left - 6 and gx <= left + pw + 6
@@ -13276,7 +13316,7 @@ do
         -- Interruptions (including combat, tab close and profile changes) never snap.
         self.alignDrop = function()
             local ok, dx, dy = pcall(measure, self, mode)
-            if ok then pcall(move, self, mode, dx, dy) end
+            if ok then pcall(move, self, mode, dx, dy, true) end
         end
     end
 end
@@ -24164,7 +24204,7 @@ function addon.settingsUI.BuildShell(self)
     self.settingsDesign.AttachTooltip(direct, function()
         local disabled = self.settingsDesign.DisabledControlTooltip(direct)
         if disabled then return disabled end
-        return L("Edit HUD"), L("Select a stat to edit it. Drag a row to move it.") .. "  /ss edit"
+        return L("Edit HUD"), L("Click a stat to edit. Drag to move the panel.") .. "  /ss edit"
     end)
 
     local titleDrag = CreateFrame("Frame", "StatsProConfigTitleDrag", configFrame)
@@ -24453,9 +24493,7 @@ function addon.hudLayout.DrawPreviewPanel(panel, source, bucket, layout, routing
     panel.requestedScale = routing.scale or 1
     model.StyleMeasurement(panel, source, routing.previewCustomStyle)
     if model.IsFlow(routing.displayMode) then
-        -- Fit the same wrapped lines as the HUD whenever possible.
-        -- Only exceptionally long rows need an earlier line break.
-        panel.previewWidth = width / 0.45
+        panel.previewWidth = panel.welcomeSample and width / 0.45 or nil
         model.RenderFlow(panel, bucket)
     else
         RenderBucket(panel, bucket)
@@ -24563,7 +24601,10 @@ do
         local scale = math.min(routing.scale or 1, inner / w, (hostHeight - 70 - gutter) / h)
         -- A long horizontal strip or many rows can be unreadable at this
         -- scale. Fall back to the inline flow preview on narrow screens.
-        if scale < 0.45 then return hide() end
+        -- A single extra digit should not repeatedly switch previews and
+        -- displace the editor. Leave a small margin before docking again.
+        local threshold = routing.displayMode == "horizontal" and not model.useDock and 0.48 or 0.45
+        if scale < threshold then return hide() end
         local size = math.max(206, math.ceil(w * scale + 32))
         local height = math.ceil(66 + h * scale + gutter)
         local hud = layouts and addon.panelEditRuntime.draftMode and model.screenPanels or livePanels
@@ -24678,16 +24719,16 @@ end
 
 do
     local canvas = {
-        enUS = { "Drag the panel. Choose Apply to save its position.", "Edit HUD", "Select a stat to edit it. Drag a row to move it.", "Done", "Hold Shift to move freely without snapping.", "Apply & edit HUD", "Enter to confirm. Esc to cancel." },
-        deDE = { "Verschiebe das Fenster und bestätige mit Anwenden.", "HUD ändern", "Wert zum Bearbeiten auswählen. Zeile zum Verschieben ziehen.", "Fertig", "Umschalttaste halten, um das Einrasten zu deaktivieren.", "Anwenden & HUD ändern", "Enter bestätigt. Esc bricht ab." },
-        esES = { "Arrastra el panel y pulsa Aplicar para guardar.", "Editar HUD", "Elige un atributo para editarlo. Arrastra una fila para moverla.", "Listo", "Mantén Mayús para mover el panel sin ajuste automático.", "Aplicar y editar HUD", "Intro para aceptar. Esc para cancelar." },
-        frFR = { "Déplacez le panneau, puis cliquez sur Appliquer.", "Modifier le HUD", "Choisissez une statistique à modifier. Glissez une ligne pour la déplacer.", "Terminé", "Maintenez Maj pour déplacer le panneau sans alignement automatique.", "Appliquer et modifier", "Entrée pour valider. Échap pour annuler." },
-        itIT = { "Trascina il pannello e premi Applica.", "Modifica HUD", "Seleziona una statistica da modificare. Trascina una riga per spostarla.", "Fine", "Tieni premuto Maiusc per spostare il pannello liberamente.", "Applica e modifica HUD", "Invio per confermare. Esc per annullare." },
-        koKR = { "패널을 드래그한 후 적용을 눌러 저장하세요.", "HUD 편집", "능력치를 선택해 편집하고 행을 끌어 이동하세요.", "완료", "Shift 키를 누른 채로 자유롭게 이동할 수 있습니다.", "적용 후 HUD 편집", "Enter로 확인, Esc로 취소" },
-        ptBR = { "Arraste o painel e clique em Aplicar.", "Editar HUD", "Selecione um atributo para editar. Arraste a linha para movê-la.", "Pronto", "Segure Shift para mover o painel sem encaixe.", "Aplicar e editar HUD", "Enter confirma. Esc cancela." },
-        ruRU = { "Перетащи панель и нажми «Применить».", "Править HUD", "Нажми на стат для правки. Перетащи строку, чтобы переместить её.", "Готово", "Зажми Shift, чтобы двигать без привязки.", "Применить и править HUD", "Enter — сохранить имя. Esc — отменить." },
-        zhCN = { "拖动面板，点击应用保存位置。", "编辑 HUD", "选择属性进行编辑，拖动整行可更改位置。", "完成", "按住 Shift 可自由移动，不自动吸附。", "应用并编辑 HUD", "按回车键确认，按 Esc 键取消。" },
-        zhTW = { "拖曳面板，按套用儲存位置。", "編輯 HUD", "選擇屬性進行編輯，拖曳整列即可移動。", "完成", "按住 Shift 可自由移動，不自動吸附。", "套用並編輯 HUD", "按 Enter 確認，按 Esc 取消。" },
+        enUS = { "Drag the panel. Choose Apply to save its position.", "Edit HUD", "Click a stat to edit. Drag to move the panel.", "Done", "Hold Shift to move freely without snapping.", "Apply & edit HUD", "Enter to confirm. Esc to cancel." },
+        deDE = { "Verschiebe das Fenster und bestätige mit Anwenden.", "HUD ändern", "Wert zum Bearbeiten anklicken. Zum Verschieben das Panel ziehen.", "Fertig", "Umschalttaste halten, um das Einrasten zu deaktivieren.", "Anwenden & HUD ändern", "Enter bestätigt. Esc bricht ab." },
+        esES = { "Arrastra el panel y pulsa Aplicar para guardar.", "Editar HUD", "Haz clic para editar. Arrastra para mover el panel.", "Listo", "Mantén Mayús para mover el panel sin ajuste automático.", "Aplicar y editar HUD", "Intro para aceptar. Esc para cancelar." },
+        frFR = { "Déplacez le panneau, puis cliquez sur Appliquer.", "Modifier le HUD", "Cliquez pour modifier. Glissez pour déplacer le panneau.", "Terminé", "Maintenez Maj pour déplacer le panneau sans alignement automatique.", "Appliquer et modifier", "Entrée pour valider. Échap pour annuler." },
+        itIT = { "Trascina il pannello e premi Applica.", "Modifica HUD", "Fai clic per modificare. Trascina per spostare il pannello.", "Fine", "Tieni premuto Maiusc per spostare il pannello liberamente.", "Applica e modifica HUD", "Invio per confermare. Esc per annullare." },
+        koKR = { "패널을 드래그한 후 적용을 눌러 저장하세요.", "HUD 편집", "능력치를 클릭해 편집하고 드래그해 패널을 이동하세요.", "완료", "Shift 키를 누른 채로 자유롭게 이동할 수 있습니다.", "적용 후 HUD 편집", "Enter로 확인, Esc로 취소" },
+        ptBR = { "Arraste o painel e clique em Aplicar.", "Editar HUD", "Clique no atributo para editar. Arraste para mover o painel.", "Pronto", "Segure Shift para mover o painel sem encaixe.", "Aplicar e editar HUD", "Enter confirma. Esc cancela." },
+        ruRU = { "Перетащи панель и нажми «Применить».", "Править HUD", "Нажми на стат для правки. Тяни за любое место панели.", "Готово", "Зажми Shift, чтобы двигать без привязки.", "Применить и править HUD", "Enter — сохранить имя. Esc — отменить." },
+        zhCN = { "拖动面板，点击应用保存位置。", "编辑 HUD", "点击属性进行编辑，拖动可移动整个面板。", "完成", "按住 Shift 可自由移动，不自动吸附。", "应用并编辑 HUD", "按回车键确认，按 Esc 键取消。" },
+        zhTW = { "拖曳面板，按套用儲存位置。", "編輯 HUD", "點選屬性進行編輯，拖曳可移動整個面板。", "完成", "按住 Shift 可自由移動，不自動吸附。", "套用並編輯 HUD", "按 Enter 確認，按 Esc 取消。" },
     }
     for locale, entries in pairs(canvas) do
         for index, key in ipairs(canvas.enUS) do LABELS_BY_LOCALE[locale][key] = entries[index] end

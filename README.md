@@ -49,7 +49,7 @@ Each side keeps its own alignment.
   </picture>
 </p>
 
-Prefer one line? Choose **Horizontal** to fit the same four stats under your bars.
+Prefer one line? Choose **Horizontal** and raise **Max width** until all four stats fit under your bars.
 
 <p align="center"><img src="screenshots/preview/retail-horizontal.png" alt="Four secondary stats in a horizontal Aurora HUD" width="840"></p>
 
@@ -67,7 +67,7 @@ Type `/ss edit` outside combat to work directly on your HUD.
 
 <p align="center"><img src="screenshots/preview/retail-edit-bar.png" alt="Edit HUD toolbar with Layout, Reset Layout, Undo, Discard and Apply" width="479"></p>
 
-Right-click **Crit** and choose left alignment for names. Double-click the name,
+Right-click **Crit** and choose left alignment for names. Click **Rename**,
 type **Critical Strike** and press Enter. Drag the numbered handle to widen
 the column, then click **Apply**.
 
@@ -163,7 +163,7 @@ values, hide the row or move it back to the main panel.
 
 <p align="center"><img src="screenshots/preview/forever-grid.png" alt="Two-column Tank layout in Studio" width="537"></p>
 
-**Horizontal** wraps onto another line when it reaches the edge.
+**Horizontal** balances rows automatically. Set **Max width** to choose where they wrap.
 
 <p align="center"><img src="screenshots/preview/forever-horizontal.png" alt="All ten Tank stats in a horizontal strip" width="892"></p>
 
@@ -285,8 +285,8 @@ are unsupported. For a manual install, add the matching [Antrakt Fonts](https://
    **Physical**, **Caster**, **Healer** and **Tank**.
 2. Expand **Layout and style** to see how each option looks. Choose **Use this setup** to
    start playing or **Apply & edit HUD** to place the panels on your screen.
-3. In the HUD editor, drag a row to reorder it or double-click its name to
-   rename it. Click **Apply** to save changes, then **Done** to return to play.
+3. In the HUD editor, grab any part of an unlocked panel to move it.
+   Click **Apply** to save its position, then **Done** to return to play.
 4. Type `/ss` or `/statspro` to open Settings. In **My HUD**, you can lock
    panel positions and edit the rows at any time outside combat.
 
@@ -443,7 +443,10 @@ only when the client provides one for that attack type.
 - **Flat** shows your chosen rows in one list.
 - **Sectioned** groups rows under category headings.
 - **Split** gives you two panels with independent positions and alignment.
-- **Horizontal** places stats side by side and wraps them to fit the screen.
+- **Horizontal** places stats side by side. **Max width** controls wrapping.
+  **Max height** fits the whole block into a shorter space by packing more
+  stats per line and scaling the text if needed. If the text feels small,
+  move one or both sliders all the way left to **Auto**.
 - **Grid** pairs stats in two columns, falling back to one on narrow screens.
 
 Choose a mode at the top of **My HUD**. Open **Add stats** to search and
@@ -493,10 +496,11 @@ can still widen a column. Repair cost always sizes itself. Horizontal and Grid u
 Right-click a HUD row in the editor to hide it or move it to the other
 panel in Split mode.
 
-Drag a row to the insertion line. Double-click a name, type the new label
-and press Enter to confirm it. Escape cancels the rename.
+To reorder individual rows, go to **My HUD** and drag a row to the insertion
+line in the list. Double-click a name there to rename it. Press Enter to
+confirm or Escape to cancel.
 
-Drag the small handle above an unlocked panel to move it. Guides appear near
+Drag anywhere on an unlocked panel to move it. Guides appear near
 the center of the screen and at matching edges or centers of the other Split
 panel. Release to snap into place or hold Shift to move freely. In the editor,
 click **Apply** to save the position. Locking the position still lets you edit rows.
@@ -700,8 +704,8 @@ Type `/statspro show` if the whole HUD is hidden. For a single stat, check
 Choose **Profile rows** for the current activity to use the rows from your editor.
 
 **How do I move just one panel?**<br>
-Type `/statspro edit` outside combat and drag the handle above the unlocked
-panel. Hold Shift to move freely. Click **Apply** to keep the new position,
+Type `/statspro edit` outside combat and drag the unlocked panel by a label,
+number or gap. Hold Shift to move freely. Click **Apply** to keep the new position,
 then **Done** to return to play.
 
 **Can I share a layout without changing my friend’s colors?**<br>

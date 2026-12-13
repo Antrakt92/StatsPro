@@ -10,6 +10,10 @@ function addon.InstallLayoutModel(issecretvalue)
         maxRowGap = 16,
         maxColumnGap = 32,
         maxColumnWidth = 512,
+        minHorizontalWidth = 120,
+        maxHorizontalWidth = 1920,
+        minHorizontalHeight = 20,
+        maxHorizontalHeight = 600,
         defaultColumnGap = 6,
         shortSectionGap = 5,
         maxColumnOffset = 160,
@@ -27,6 +31,8 @@ function addon.InstallLayoutModel(issecretvalue)
     ---@field valueAlign string?
     ---@field rowGap number
     ---@field columnGap number
+    ---@field horizontalWidth number
+    ---@field horizontalHeight number
     ---@field widths table<string, number>?
     ---@field labelOffset number?
     ---@field ratingOffset number?
@@ -64,6 +70,7 @@ function addon.InstallLayoutModel(issecretvalue)
     ---@return StatsProHUDLayout
     function addon.hudLayout.Default()
         return { align = "RIGHT", rowGap = 0, columnGap = addon.hudLayout.defaultColumnGap,
+            horizontalWidth = 0, horizontalHeight = 0,
             labelOffset = 0, ratingOffset = 0, valueOffset = 0, order = {}, cells = {} }
     end
 
@@ -136,6 +143,20 @@ function addon.InstallLayoutModel(issecretvalue)
         return value:sub(1, start - 1), options
     end
 
+    -- Strip dimensions are unscaled UI units. Omit the automatic pair so
+    -- existing layouts keep their original profile and transfer strings.
+    local function dimension(value, minimum, maximum)
+        if addon.IsCleanFiniteNumber(value) and value >= minimum and value <= maximum
+            and value == math.floor(value) then return value end
+        return 0
+    end
+    local function stripSize(width, height)
+        width = dimension(width, model.minHorizontalWidth, model.maxHorizontalWidth)
+        height = dimension(height, model.minHorizontalHeight, model.maxHorizontalHeight)
+        if width == 0 and height == 0 then return "" end
+        return string.format("&%d,%d", width, height)
+    end
+
     ---@return StatsProHUDLayout?
     function addon.hudLayout.Decode(value)
         if issecretvalue(value) or type(value) ~= "string" or #value > model.maxPanelBytes then return nil end
@@ -177,6 +198,16 @@ function addon.InstallLayoutModel(issecretvalue)
         if not value then return nil end
         value, formats = decodeOptions(value, "#", model.ValidFormat)
         if not value then return nil end
+        local horizontalWidth, horizontalHeight = 0, 0
+        local sizeSeparator = value:find("&", 1, true)
+        if sizeSeparator then
+            local size = value:sub(sizeSeparator)
+            local w, h = size:match("^&(%d%d?%d?%d?),(%d%d?%d?)$")
+            if not w then return nil end
+            horizontalWidth, horizontalHeight = tonumber(w), tonumber(h)
+            if stripSize(horizontalWidth, horizontalHeight) ~= size then return nil end
+            value = value:sub(1, sizeSeparator - 1)
+        end
         local assigned
         local assignmentSeparator = value:find("~", 1, true)
         if assignmentSeparator then
@@ -255,6 +286,7 @@ function addon.InstallLayoutModel(issecretvalue)
         end
         return { align = model.alignment[align], ratingAlign = model.alignment[ratingAlign], widths = widths,
             valueAlign = model.alignment[valueAlign], rowGap = rowGap, columnGap = columnGap,
+            horizontalWidth = horizontalWidth, horizontalHeight = horizontalHeight,
             labelOffset = labelOffset, ratingOffset = ratingOffset, valueOffset = valueOffset, order = order,
             cells = cells, assigned = assigned, names = names, rules = rules, formats = formats,
             visuals = visuals, goals = goals, styles = styles }
@@ -270,7 +302,7 @@ function addon.InstallLayoutModel(issecretvalue)
         return base .. separator .. table.concat(tokens, ",")
     end
 
-    local function encodeLayout(layout)
+    local function encodeLayout(layout, isSide)
         local labelOffset, ratingOffset, valueOffset = layout.labelOffset or 0, layout.ratingOffset or 0, layout.valueOffset or 0
         local moved = labelOffset ~= 0 or ratingOffset ~= 0 or valueOffset ~= 0
         local ratingAlign, valueAlign = model.ColumnAlignment(layout, "r"), model.ColumnAlignment(layout, "v")
@@ -280,7 +312,8 @@ function addon.InstallLayoutModel(issecretvalue)
         local defaultGeometry = not sized and layout.align == "RIGHT" and not alignedNumbers and layout.rowGap == 0
             and layout.columnGap == addon.hudLayout.defaultColumnGap and #layout.order == 0
             and not moved and not next(layout.cells or {}) and not next(layout.assigned or {})
-        if defaultGeometry and not next(layout.names or {}) and not next(layout.rules or {})
+        local size = isSide and "" or stripSize(layout.horizontalWidth, layout.horizontalHeight)
+        if defaultGeometry and size == "" and not next(layout.names or {}) and not next(layout.rules or {})
             and not next(layout.formats or {}) and not next(layout.visuals or {}) and not next(layout.goals or {})
             and not next(layout.styles or {}) then return "", "" end
         local base = string.format("%s:%d:%d:%s", layout.align:sub(1, 1),
@@ -304,9 +337,10 @@ function addon.InstallLayoutModel(issecretvalue)
             table.sort(ids)
             base = base .. "~" .. table.concat(ids, ",")
         end
-        -- Per-stat options apply to both panels but are stored only on main.
-        -- Keep the canonical geometry before adding them.
+        -- Strip size and per-stat options live on Main. Neither makes
+        -- the two Split panels independent.
         local geometry = defaultGeometry and "" or base
+        base = base .. size
         base = appendOptions(base, "#", layout.formats)
         base = appendOptions(base, "!", layout.rules)
         base = appendOptions(base, "?", layout.visuals)
@@ -337,7 +371,9 @@ function addon.InstallLayoutModel(issecretvalue)
         for id in pairs(main.assigned or {}) do
             if side.assigned and side.assigned[id] then return nil end
         end
-        if separator and (side.names or side.rules or side.formats or side.visuals or side.goals or side.styles) then return nil end
+        if separator and (side.horizontalWidth ~= 0 or side.horizontalHeight ~= 0
+            or side.names or side.rules or side.formats or side.visuals or side.goals or side.styles) then return nil end
+        side.horizontalWidth, side.horizontalHeight = 0, 0
         side.names, side.rules, side.formats = nil, nil, nil
         side.visuals, side.goals, side.styles = nil, nil, nil
         return main, side, separator ~= nil
@@ -345,7 +381,7 @@ function addon.InstallLayoutModel(issecretvalue)
 
     function addon.hudLayout.PanelsDiffer(main, side)
         local mainText, geometry = encodeLayout(main)
-        local sideText = encodeLayout(side)
+        local sideText = encodeLayout(side, true)
         return geometry ~= sideText or next(main.assigned or {}) ~= nil, mainText, sideText
     end
 
@@ -2026,6 +2062,9 @@ function addon.InstallLayoutEditor(runtime)
         local function setMode(mode)
             local state = addon.panelEditRuntime
             if state.draftMode == mode then return end
+            for _, source in ipairs(sources) do
+                if source.editDragging then source:FinishMouseDrag(false) end
+            end
             state.draftMode = mode
             state.Refresh()
         end
@@ -2286,6 +2325,7 @@ function addon.InstallLayoutEditor(runtime)
         end
 
         local function sameCell(hit, key)
+            if hit.zone.panel.moveOwner then return false end
             if not lastClick or lastClick.hit ~= hit or lastClick.id ~= hit.id or lastClick.key ~= key then return false end
             local elapsed = GetTime() - lastClick.time
             return elapsed >= 0 and elapsed <= 0.35
@@ -2312,11 +2352,11 @@ function addon.InstallLayoutEditor(runtime)
             local x, y = cursor(UIParent)
             if not x then return end
             drag = { hit = hit, id = hit.id, x = x, y = y, ids = actions.selection(hit.id, hit.zone.side) }
-            hit:SetScript("OnUpdate", track)
+            if not hit.zone.panel.moveOwner then hit:SetScript("OnUpdate", track) end
         end
         local function release(hit)
             if not drag or hit ~= drag.hit then return end
-            track()
+            if not hit.zone.panel.moveOwner then track() end
             local d = drag
             if not d then return end
             if d.moving then
@@ -2336,12 +2376,34 @@ function addon.InstallLayoutEditor(runtime)
                 end
             end
         end
+        -- On the game screen the gesture belongs to the panel, including
+        -- inter-row space, section headers and an empty Split destination.
+        local function movement(surface, panel)
+            local source = panel.moveOwner
+            surface:EnableMouse(true)
+            surface:RegisterForDrag("LeftButton")
+            surface:SetScript("OnDragStart", function()
+                if not panel.anchored or not actions.allowed() or board.IsDragging() then return end
+                cancel()
+                if tools then tools:Hide() end
+                source:StartEditDrag(surface)
+            end)
+            surface:SetScript("OnDragStop", function()
+                if source.editSurface == surface then source:FinishMouseDrag(true, true) end
+            end)
+            surface:HookScript("OnHide", function()
+                if source.editSurface == surface then source:FinishMouseDrag(false) end
+            end)
+        end
         local function newHit(zone, index)
             local frame = zone.panel.frame
             local hit = CreateFrame("Button", frame:GetName() .. "EditRow" .. index, frame)
             hit.zone = zone
-            hit:EnableMouse(true)
-            hit:RegisterForDrag("LeftButton")
+            if not zone.panel.moveOwner then
+                hit:EnableMouse(true)
+                hit:RegisterForDrag("LeftButton")
+                hit:SetScript("OnDragStop", release)
+            end
             hit:SetFrameLevel(frame:GetFrameLevel() + 2)
             hit.tint = hit:CreateTexture(nil, "OVERLAY")
             style.SetTextureSurfaceColor(hit.tint, "accent", 0.18)
@@ -2355,7 +2417,6 @@ function addon.InstallLayoutEditor(runtime)
             end)
             hit:SetScript("OnMouseDown", press)
             hit:SetScript("OnMouseUp", function(_, key) if key == "LeftButton" then release(hit) end end)
-            hit:SetScript("OnDragStop", release)
             hit:SetScript("OnDoubleClick", function(_, key)
                 if key == "LeftButton" and valid(hit) and not (drag and drag.moving)
                     and sameCell(hit, columnAt(hit, cursor(frame) or 0)) then openName(hit) end
@@ -2367,6 +2428,7 @@ function addon.InstallLayoutEditor(runtime)
                 if lastClick and lastClick.hit == hit then lastClick = nil end
                 hit.tint:Hide()
             end)
+            if zone.panel.moveOwner then movement(hit, zone.panel) end
             zone.hits[index] = hit
             return hit
         end
@@ -2445,7 +2507,9 @@ function addon.InstallLayoutEditor(runtime)
                 panel = model.NewGridMeasurement(UIParent, side == 1 and "StatsProHUDMainDraft" or "StatsProHUDSideDraft")
                 mirrors[side] = panel
                 local frame = panel.frame
-                frame:SetFrameStrata("LOW")
+                panel.moveOwner = source
+                movement(frame, panel)
+                frame:SetFrameStrata("HIGH")
                 frame:SetClampedToScreen(true)
                 panel.prompt = frame:CreateFontString(nil, "OVERLAY")
                 style.ApplyTextRole(panel.prompt, "controlMetadata")
@@ -2480,8 +2544,8 @@ function addon.InstallLayoutEditor(runtime)
                 return restore(side)
             end
             local viewport = addon.panelEditRuntime
-            local scale = math.min(routing.scale or 1, (viewport.viewportWidth or 1920) / w,
-                (viewport.viewportHeight or 1080) / h)
+            local scale = math.min((routing.scale or 1) * (not empty and panel.flowScaleLimit or 1),
+                (viewport.viewportWidth or 1920) / w, (viewport.viewportHeight or 1080) / h)
             -- A cell edit keeps the content origin. A taller or shorter
             -- routed draft follows the same top edge as the live panel.
             local anchor = "TOPLEFT"
@@ -2490,7 +2554,8 @@ function addon.InstallLayoutEditor(runtime)
                 anchor = panel.projectAnchor
             elseif panel.trackSourceAnchor then
                 local point = source.frame:GetPoint()
-                panel.pinTop = not empty and source:IsShown() and source.anchorHeight and source.anchorHeight ~= h
+                panel.pinTop = not empty and source:IsShown() and source.anchorHeight and (source.anchorHeight ~= h
+                    or (panel.flowScaleLimit and source.requestedScale == routing.scale and (source.effectiveScale or 1) ~= scale))
                 if addon.dbRuntime.IsCleanType(point, "string") then
                     anchor = panel.pinTop and addon.positionRuntime.TopAnchor(point) or point
                 end
@@ -2736,7 +2801,7 @@ function addon.InstallLayoutEditor(runtime)
             local visible = model.screenPanels[1] and model.screenPanels[1].frame:IsShown()
                 or model.screenPanels[2] and model.screenPanels[2].frame:IsShown()
             bar.hint:SetText(L(typing and "Enter to confirm. Esc to cancel." or pending and "Stat color"
-                or visible and "Drag to move. Double-click to rename." or "No visible stats"))
+                or visible and "Click a stat to edit. Drag to move the panel." or "No visible stats"))
         end
         function model.EnterCanvas()
             if model.canvasActive or not host:IsVisible()
@@ -3326,7 +3391,7 @@ function addon.InstallLayoutEditor(runtime)
             return self:SetMany(disabled)
         end
         function route:FlowRows()
-            return visibleRows[1] or {}, layouts[1], routing
+            return visibleRows[1] or {}, layouts[1], routing, spacingGesture
         end
         function route:AssignedSide(id)
             for side, layout in ipairs(layouts) do
@@ -3416,9 +3481,11 @@ function addon.InstallLayoutEditor(runtime)
             end
             model.StyleMeasurement(surface, panel == 2 and defensivePanel or mainPanel)
             local layout = previewLayout or layouts[panel]
-            if model.IsFlow(routing.displayMode) and next(layout.cells) then
+            if model.IsFlow(routing.displayMode) and (next(layout.cells) or layout.widths
+                or layout.labelOffset ~= 0 or layout.ratingOffset ~= 0 or layout.valueOffset ~= 0) then
                 layout = addon.profileRuntime.ShallowCopy(layout)
-                layout.cells = {}
+                layout.cells, layout.widths = {}, nil
+                layout.labelOffset, layout.ratingOffset, layout.valueOffset = 0, 0, 0
             end
             surface.previewLayout = layout
             surface.editGeometry, surface.editPositions = nil, nil
@@ -3965,9 +4032,34 @@ function addon.InstallLayoutEditor(runtime)
             end
         end
 
-        ---@param key "rowGap"|"columnGap"
-        local function spacingControl(key, title, x, max)
+        local stripLabels = {
+            enUS = { "Max width: %s", "Max height: %s", "Auto",
+                "Width sets where stats wrap. Tight limits shrink the text. Slide all the way left for Auto." },
+            deDE = { "Max. Breite: %s", "Max. Höhe: %s", "Auto",
+                "Die Breite bestimmt den Umbruch. Enge Grenzen verkleinern die Schrift. Ganz links steht der Regler auf Auto." },
+            esES = { "Ancho máx.: %s", "Alto máx.: %s", "Auto",
+                "El ancho determina los saltos de línea. Los límites pequeños reducen el texto. Desliza hasta la izquierda para usar Auto." },
+            frFR = { "Largeur max. : %s", "Hauteur max. : %s", "Auto",
+                "La largeur détermine les retours à la ligne. Des limites trop basses réduisent le texte. Glissez tout à gauche pour revenir en mode Auto." },
+            itIT = { "Larghezza max: %s", "Altezza max: %s", "Auto",
+                "La larghezza determina quando andare a capo. Limiti troppo bassi rimpiccioliscono il testo. Sposta tutto a sinistra per tornare su Auto." },
+            ruRU = { "Макс. ширина: %s", "Макс. высота: %s", "Авто",
+                "Ширина задаёт перенос строк. Если места мало, текст станет мельче. Сдвинь ползунок до упора влево, чтобы вернуть «Авто»." },
+            ptBR = { "Largura máx.: %s", "Altura máx.: %s", "Auto",
+                "A largura determina a quebra de linha. Limites baixos reduzem o texto. Arraste tudo para a esquerda para voltar ao modo automático." },
+            koKR = { "최대 너비: %s", "최대 높이: %s", "자동",
+                "너비에 따라 줄이 바뀝니다. 공간이 부족하면 글자가 작아집니다. 맨 왼쪽으로 밀면 자동으로 돌아갑니다." },
+            zhCN = { "最大宽度：%s", "最大高度：%s", "自动",
+                "宽度决定换行位置。空间不足时文字会缩小。拖到最左侧可恢复自动设置。" },
+            zhTW = { "最大寬度：%s", "最大高度：%s", "自動",
+                "寬度決定換行位置。空間不足時文字會縮小。拖到最左側可恢復自動設定。" },
+        }
+        stripLabels.esMX = stripLabels.esES
+        local spacingStep = 45 + spacingPad
+        ---@param key "rowGap"|"columnGap"|"horizontalWidth"|"horizontalHeight"
+        local function spacingControl(key, index, max, minimum)
             local span = math.floor((width - 20) / 2)
+            local x = index % 2 * (span + 20)
             local label = caption("body", x, 0, span, spacing)
             local slider = CreateFrame("Slider", "StatsProLayoutEditor" .. key, spacing)
             slider:SetPoint("TOPLEFT", spacing, "TOPLEFT", x, -17)
@@ -3975,7 +4067,9 @@ function addon.InstallLayoutEditor(runtime)
             wheel(slider)
             slider:SetOrientation("HORIZONTAL")
             slider:EnableMouse(true)
-            slider:SetMinMaxValues(0, max)
+            -- Reserve just one stop for Auto, immediately before the smallest usable size.
+            local first = minimum and minimum - 1 or 0
+            slider:SetMinMaxValues(first, max)
             slider:SetValueStep(1)
             slider:SetObeyStepOnDrag(true)
             local track = slider:CreateTexture(nil, "BACKGROUND")
@@ -3992,14 +4086,38 @@ function addon.InstallLayoutEditor(runtime)
             style.RefreshControl(slider)
             local syncing = false
             local function updateCaption()
-                label:SetText(string.format(L(title), layouts[activePanel][key]))
+                local value = layouts[activePanel][key]
+                if minimum then
+                    local text = stripLabels[cached.activeLabelsLocale] or stripLabels.enUS
+                    local title = key == "horizontalWidth" and text[1] or text[2]
+                    label:SetText(string.format(title, value == 0 and text[3] or value))
+                else
+                    local title = key == "rowGap" and L("Row gap: %d") or L("Column gap: %d")
+                    label:SetText(string.format(title, value))
+                end
             end
             PushLocalizedLabel(updateCaption)
-            sliders[key] = function(rail)
+            if minimum then
+                style.AttachTooltip(slider, function()
+                    local text = stripLabels[cached.activeLabelsLocale] or stripLabels.enUS
+                    return label:GetText(), text[4]
+                end)
+                label:Hide()
+                slider:Hide()
+                updateCaption()
+            end
+            sliders[key] = function(rail, horizontal)
+                if minimum then
+                    if not horizontal then
+                        if slider:IsShown() then slider:Hide() label:Hide() end
+                        return
+                    end
+                    if not slider:IsShown() then slider:Show() label:Show() end
+                end
                 if slider.inRail ~= rail then
                     slider.inRail = rail
                     local size = rail and spacing:GetWidth() or span
-                    local left, top = rail and 0 or x, rail and x > 0 and -51 or 0
+                    local left, top = rail and 0 or x, -spacingStep * (rail and index or math.floor(index / 2))
                     label:ClearAllPoints()
                     label:SetPoint("TOPLEFT", left, top)
                     label:SetWidth(size)
@@ -4008,7 +4126,7 @@ function addon.InstallLayoutEditor(runtime)
                     slider:SetWidth(size)
                 end
                 syncing = true
-                local value = layouts[activePanel][key]
+                local value = math.max(first, layouts[activePanel][key])
                 if slider:GetValue() ~= value then slider:SetValue(value) end
                 updateCaption()
                 syncing = false
@@ -4023,7 +4141,7 @@ function addon.InstallLayoutEditor(runtime)
                 refresh()
             end)
             slider:SetScript("OnValueChanged", function(_, value)
-                if syncing then return end
+                if syncing or (minimum and routing.displayMode ~= "horizontal") then return end
                 if not writable() or board.IsDragging() or syncOwner() then
                     refresh()
                     return
@@ -4031,13 +4149,18 @@ function addon.InstallLayoutEditor(runtime)
                 if not SAFE_NUM.IsCleanFiniteNumber(value) then return end
                 local before = not spacingGesture and snapshot()
                 local layout = layouts[activePanel]
-                layout[key] = math.max(0, math.min(max, math.floor(value + 0.5)))
+                local previous = layout[key]
+                local stop = math.min(max, math.floor(value + 0.5))
+                layout[key] = stop <= first and 0 or stop
+                if not model.DecodePanels(encode()) then layout[key] = previous end
                 if before then remember(before) end
                 refresh()
             end)
         end
-        spacingControl("rowGap", "Row gap: %d", 0, model.maxRowGap)
-        spacingControl("columnGap", "Column gap: %d", math.floor((width + 20) / 2), model.maxColumnGap)
+        spacingControl("rowGap", 0, model.maxRowGap)
+        spacingControl("columnGap", 1, model.maxColumnGap)
+        spacingControl("horizontalWidth", 2, model.maxHorizontalWidth, model.minHorizontalWidth)
+        spacingControl("horizontalHeight", 3, model.maxHorizontalHeight, model.minHorizontalHeight)
 
         local function travel(from, to)
             local state = table.remove(from)
@@ -4230,7 +4353,7 @@ function addon.InstallLayoutEditor(runtime)
                     ids, from ~= to and visibleRows[from] or nil)
             end,
         })
-        -- One-column lists leave room beside the rows. Keep both controls in
+        -- One-column lists leave room beside the rows. Keep the controls in
         -- reach, with the same horizontal ranges throughout a slider gesture.
         local divider = spacing:CreateTexture(nil, "ARTWORK")
         divider:SetPoint("TOPLEFT", -12, -1)
@@ -4240,21 +4363,22 @@ function addon.InstallLayoutEditor(runtime)
         local function arrangeSpacing(split)
             local railWidth = math.floor(width * 0.38)
             local rail = not split and #visibleRows[1] >= 3 and board:GetWidth() + railWidth + 24 <= width
+            local horizontal = routing.displayMode == "horizontal"
             if spacingGesture and spacing.inRail ~= nil then rail = spacing.inRail end
-            if spacing.inRail ~= rail then
-                spacing.inRail = rail
+            if spacing.inRail ~= rail or spacing.horizontal ~= horizontal then
+                spacing.inRail, spacing.horizontal = rail, horizontal
                 spacing:ClearAllPoints()
+                local rows = (rail and 2 or 1) * (horizontal and 2 or 1)
+                spacing:SetSize(rail and railWidth or width, rows * spacingStep - spacingPad)
                 if rail then
-                    spacing:SetSize(railWidth, 96)
                     spacing:SetPoint("TOPRIGHT", editor, "TOPRIGHT", 0, -toolbarHeight)
                     divider:Show()
                 else
-                    spacing:SetSize(width, 45)
                     spacing:SetPoint("TOPLEFT", board, "BOTTOMLEFT", 0, -spacingPad)
                     divider:Hide()
                 end
             end
-            for _, sync in pairs(sliders) do sync(rail) end
+            for _, sync in pairs(sliders) do sync(rail, horizontal) end
             return rail and math.max(board:GetHeight(), spacing:GetHeight())
                 or board:GetHeight() + spacingPad + spacing:GetHeight()
         end
@@ -4432,6 +4556,29 @@ function addon.InstallWorkspace(runtime)
         return mode == "grid" or mode == "horizontal"
     end
 
+    -- Never feed the dock's last fitted scale back into its line breaks.
+    -- One unscaled probe gives the live panel, draft and dock the same metrics.
+    local probe
+    local function measureAtBaseScale(fs, content)
+        if not fs.statsProPath or not clean(content, "string") then return fs end
+        if not probe then
+            probe = UIParent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            probe:Hide()
+            probe:SetWordWrap(false)
+        end
+        if probe.statsProPath ~= fs.statsProPath or probe.statsProSize ~= fs.statsProSize
+            or probe.statsProFlags ~= fs.statsProFlags then
+            if not addon.fontRuntime.setRegionFont(probe, fs.statsProPath, fs.statsProSize, fs.statsProFlags) then
+                probe.statsProPath = nil
+                return fs
+            end
+            probe.statsProPath, probe.statsProSize, probe.statsProFlags =
+                fs.statsProPath, fs.statsProSize, fs.statsProFlags
+        end
+        probe:SetText(content)
+        return probe
+    end
+
     -- Three independent regions preserve live secret strings and the inline
     -- rating separator. No part of a value is ever parsed to determine length.
     local function prepare(panel, index, field, content, fallback, id, size, alias)
@@ -4468,7 +4615,8 @@ function addon.InstallWorkspace(runtime)
         if fs.statsProID ~= id then
             fs.statsProID, fs.statsProMeasure = id, nil
         end
-        local w, saved = runtime.measure(fs, fs.statsProMeasure, "GetUnboundedStringWidth", fallback, true)
+        local w, saved = runtime.measure(measureAtBaseScale(fs, content), fs.statsProMeasure,
+            "GetUnboundedStringWidth", fallback, true)
         fs.statsProMeasure = saved
         fs:Show()
         return math.ceil(w)
@@ -4484,11 +4632,54 @@ function addon.InstallWorkspace(runtime)
         if not panel.flowBucket then return end
         hideUnused(panel, 0)
         panel.flowBucket, panel.screenTiles = nil, nil
+        panel.flowScaleLimit = nil
         panel.labelText:Show()
         panel.ratingText:Show()
         panel.valueText:Show()
         panel.lastLineCount, panel.lastHasRepair = -1, nil
         panel.lastFrameWidth, panel.lastFrameHeight, panel.lastColumnAlpha = nil, nil, nil
+    end
+
+    -- Keep every stat intact. With two tight limits, find the largest scale
+    -- that fits both, repacking before shrinking so whole rows can join up.
+    local function fitStrip(cells, available, layout, pitch, gutter)
+        local height, gap = layout.horizontalHeight or 0, layout.rowGap
+        local scale = 1
+        for _, cell in ipairs(cells) do
+            scale = math.min(scale, available / cell.hitWidth)
+        end
+        local function packedHeight(test, limit)
+            local x, h = 0, pitch - gap
+            for _, cell in ipairs(cells) do
+                if x > 0 and (x + cell.hitWidth) * test > limit then
+                    x, h = 0, h + pitch
+                end
+                x = x + cell.hitWidth + gutter
+            end
+            return h * test
+        end
+        if height > 0 and packedHeight(scale, available) > height then
+            local lo, hi = 0, scale
+            for _ = 1, 12 do
+                local mid = (lo + hi) / 2
+                if packedHeight(mid, available) <= height then lo = mid else hi = mid end
+            end
+            scale = math.max(lo, 0.0001)
+        end
+        -- In Auto, balance the lines without adding any. For example, four
+        -- similar stats should wrap into two pairs instead of leaving one alone.
+        if (layout.horizontalWidth or 0) == 0 then
+            local target = packedHeight(scale, available)
+            if target > (pitch - gap) * scale then
+                local lo, hi = 0, available
+                while hi - lo > 1 do
+                    local mid = (lo + hi) / 2
+                    if packedHeight(scale, mid) <= target then hi = mid else lo = mid end
+                end
+                available = hi
+            end
+        end
+        return scale, available
     end
 
     function model.RenderFlow(panel, bucket)
@@ -4499,10 +4690,15 @@ function addon.InstallWorkspace(runtime)
         local pitch = math.ceil(size * (bucket.maxScale or 1) * 1.22) + layout.rowGap
         local gap = layout.columnGap
         local gutter = math.max(10, gap + 6)
-        local available = (addon.panelEditRuntime.viewportWidth or 1100) / (panel.requestedScale or 1) - 24
+        local available = math.max(1, (addon.panelEditRuntime.viewportWidth or 1100) / (panel.requestedScale or 1) - 24)
+        if not grid then
+            local limit = layout.horizontalWidth or 0
+            available = math.min(available, limit > 0 and limit or 540)
+            pitch = pitch + 2
+        end
         -- A starter preview has its own viewport. Fall back to a single
         -- column there when a second one would make the sample unreadable.
-        if panel.previewWidth and (not grid or panel.welcomeSample) then
+        if panel.previewWidth and panel.welcomeSample then
             available = math.min(available, panel.previewWidth)
         end
         local ratingAsValue = model.RatingPayloadColumn() == "v"
@@ -4536,7 +4732,6 @@ function addon.InstallWorkspace(runtime)
             maxLabel, maxRating, maxValue = math.max(maxLabel, l), math.max(maxRating, r), math.max(maxValue, v)
         end
         hideUnused(panel, count)
-        local x, y, width = 0, 0, 0
         for index, cell in ipairs(cells) do
             local lw, rw, vw = cell.l, cell.r, cell.v
             if grid then
@@ -4544,14 +4739,25 @@ function addon.InstallWorkspace(runtime)
             else
                 -- Keep a little room inside each horizontal item for the
                 -- alignment controls while preserving distinct value columns.
-                if lw > 0 then lw = lw + size end
-                if rw > 0 then rw = rw + size * 0.6 end
-                if vw > 0 then vw = vw + size * 0.6 end
+                local pad = math.ceil(cell.font / 4)
+                if lw > 0 then lw = lw + pad end
+                if rw > 0 then rw = rw + pad end
+                if vw > 0 then vw = vw + pad end
             end
             local labelGap, separator = lw > 0 and gap or 0, rw > 0 and vw > 0 and 2 or 0
             local inset = (grid or (bucket.insets and bucket.insets[index])) and bucket.inset or 0
-            local span = inset + lw + labelGap + rw + separator + vw
-            if x > 0 and ((grid and (index - 1) % 2 == 0) or x + span > available) then
+            cell.inset, cell.lw, cell.rw, cell.vw = inset, lw, rw, vw
+            cell.ratingX, cell.valueX = lw + labelGap, lw + labelGap + rw + separator
+            cell.hitWidth = math.max(1, inset + cell.valueX + vw)
+        end
+        panel.flowScaleLimit = nil
+        if not grid then
+            panel.flowScaleLimit, available = fitStrip(cells, available, layout, pitch, gutter)
+        end
+        local x, y, width = 0, 0, 0
+        for index, cell in ipairs(cells) do
+            local inset, span = cell.inset, cell.hitWidth
+            if x > 0 and ((grid and (index - 1) % 2 == 0) or (x + span) * (panel.flowScaleLimit or 1) > available) then
                 x, y = 0, y + pitch
             end
             local function place(key, left, space)
@@ -4562,16 +4768,16 @@ function addon.InstallWorkspace(runtime)
                 local pad = math.floor((pitch - layout.rowGap - math.ceil(cell.font * 1.22)) / 2)
                 fs:SetPoint("TOPLEFT", panel.frame, "TOPLEFT", x + inset + left + offset, -y - pad)
             end
-            place("l", 0, lw)
-            place("r", lw + labelGap, rw)
-            place("v", lw + labelGap + rw + separator, vw)
-            cell.hitX, cell.y, cell.hitWidth = x, y, math.max(1, span)
+            place("l", 0, cell.lw)
+            place("r", cell.ratingX, cell.rw)
+            place("v", cell.valueX, cell.vw)
+            cell.hitX, cell.y = x, y
             cell.hitHeight = pitch - layout.rowGap
             width = math.max(width, x + span)
             x = x + span + gutter
         end
         local w, h = math.max(1, width), math.max(1, y + pitch - layout.rowGap)
-        panel:PrepareHeight(h)
+        panel:PrepareHeight(h, panel:FittedScale(w, h))
         if panel.lastFrameWidth ~= w or panel.lastFrameHeight ~= h then
             panel.lastFrameWidth, panel.lastFrameHeight = nil, nil
             panel.frame:SetSize(w, h)
@@ -4587,12 +4793,15 @@ function addon.InstallWorkspace(runtime)
     -- for modes that wrap, using the HUD renderer and the current font.
     function model.FlowProjection(parent, route, width)
         local preview, source
+        local reserved = 0
         return function(mode, top)
-            local rows, layout, routing = route:FlowRows()
+            local rows, layout, routing, adjusting = route:FlowRows()
+            if not adjusting then reserved = 0 end
             if not model.IsFlow(mode) or #rows == 0 or model.useDock then
                 if preview then preview.frame:Hide() end
-                return 0
+                return reserved
             end
+            if adjusting and reserved == 0 then return 0 end
             if not preview then
                 source = runtime.panel
                 preview = model.NewGridMeasurement(parent, "StatsProLayoutProjection")
@@ -4602,7 +4811,6 @@ function addon.InstallWorkspace(runtime)
             preview.appliedFont, preview.appliedSize, preview.appliedFontFlags =
                 source.appliedFont, source.appliedSize, source.appliedFontFlags
             preview.requestedScale = routing.scale
-            preview.previewWidth = (width - 16) / 0.85
             local bucket = runtime.bucket()
             model.WithDraft(routing, function()
                 model.BuildBucket(rows, nil, bucket)
@@ -4617,12 +4825,13 @@ function addon.InstallWorkspace(runtime)
                 model.RenderFlow(preview, bucket)
             end)
             local frame = preview.frame
-            local scale = math.min(1, (width - 16) / frame:GetWidth(), 130 / frame:GetHeight())
+            if not adjusting then reserved = math.min(130, frame:GetHeight()) + 10 end
+            local scale = math.min(1, (width - 16) / frame:GetWidth(), (reserved - 10) / frame:GetHeight())
             frame:SetScale(scale)
             frame:ClearAllPoints()
             frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 6 / scale, -top / scale)
             -- Width changes during combat must not move the controls under the cursor.
-            return math.min(130, frame:GetHeight()) + 10
+            return reserved
         end
     end
 end
@@ -4635,20 +4844,20 @@ function addon.InstallCatalogue(runtime)
     local strings = {
         enUS = { "Horizontal", "Grid", "Add stats", "Always", "In combat", "Out of combat",
             "Dungeon", "Raid", "Arena / BG", "Gear damaged", "Current form", "Show %", "Hide",
-            "Drag here or on the HUD. Double-click to rename.", "Drag to move. Double-click to rename.", "Click to toggle or drag onto the panel.", "Form", "Select a stat", "Wrap to fit", "Two columns",
+            "Drag rows here. Drag the HUD to place it.", "Drag to move. Double-click to rename.", "Click to toggle or drag onto the panel.", "Form", "Select a stat", "Wrap to fit", "Two columns",
             "Ctrl / Shift to select multiple rows.", "Account" },
         ruRU = { "В строку", "Сетка", "Выбрать статы", "Всегда", "В бою", "Вне боя",
             "Подземелье", "Рейд", "Арена / БГ", "Есть износ", "Текущая форма", "Показать %", "Скрыть",
-            "Тяни здесь или на HUD. Двойной клик меняет имя.", "Тяни строку. Двойной клик меняет название.", "Нажми для переключения или перетащи на панель.", "Форма", "Выбери стат", "С переносом", "Две колонки",
+            "Здесь двигай строки, на экране — панель.", "Тяни строку. Двойной клик меняет название.", "Нажми для переключения или перетащи на панель.", "Форма", "Выбери стат", "С переносом", "Две колонки",
             "Ctrl / Shift для выбора нескольких строк.", "Аккаунт" },
-        deDE = { "Horizontal", "Raster", "Werte wählen", "Immer", "Im Kampf", "Außer Kampf", "Dungeon", "Schlachtzug", "Arena / SF", "Verschleiß", "Aktuelle Form", "% zeigen", "Ausblenden", "Hier oder im HUD ziehen. Doppelklick benennt um.", "Ziehen zum Verschieben. Doppelklick zum Umbenennen.", "Klicken oder auf ein Panel ziehen.", "Form", "Wert wählen", "Mit Umbruch", "Zwei Spalten", "Strg / Umschalt für Mehrfachauswahl.", "Account" },
-        esES = { "Horizontal", "Cuadrícula", "Añadir", "Siempre", "En combate", "Fuera de combate", "Mazmorra", "Banda", "Arena / CdB", "Equipo dañado", "Forma actual", "Mostrar %", "Ocultar", "Arrastra aquí o en el HUD. Doble clic para renombrar.", "Arrastra para mover. Doble clic para renombrar.", "Haz clic o arrastra al panel.", "Forma", "Elige un atributo", "Con ajuste", "Dos columnas", "Ctrl / Mayús para seleccionar varias filas.", "Cuenta" },
-        frFR = { "Horizontal", "Grille", "Ajouter", "Toujours", "En combat", "Hors combat", "Donjon", "Raid", "Arène / JcJ", "Équipement usé", "Forme actuelle", "Afficher %", "Masquer", "Glissez ici ou sur le HUD. Double-clic pour renommer.", "Glissez pour déplacer. Double-clic pour renommer.", "Cliquez ou glissez vers le panneau.", "Forme", "Choisir une stat", "Retour à la ligne", "Deux colonnes", "Ctrl / Maj pour sélectionner plusieurs lignes.", "Compte" },
-        itIT = { "Orizzontale", "Griglia", "Aggiungi", "Sempre", "In combattimento", "Fuori combattimento", "Spedizione", "Incursione", "Arena / CdB", "Equip. usurato", "Forma attuale", "Mostra %", "Nascondi", "Trascina qui o sull'HUD. Doppio clic per rinominare.", "Trascina per spostare. Doppio clic per rinominare.", "Fai clic o trascina sul pannello.", "Forma", "Scegli statistica", "A capo", "Due colonne", "Ctrl / Maiusc per la selezione multipla.", "Account" },
-        ptBR = { "Horizontal", "Grade", "Adicionar", "Sempre", "Em combate", "Fora de combate", "Masmorra", "Raide", "Arena / CB", "Equip. danificado", "Forma atual", "Mostrar %", "Ocultar", "Arraste aqui ou no HUD. Clique duplo para renomear.", "Arraste para mover. Clique duas vezes para renomear.", "Clique ou arraste até o painel.", "Forma", "Escolher atributo", "Ajustar linhas", "Duas colunas", "Ctrl / Shift para selecionar várias linhas.", "Conta" },
-        koKR = { "가로", "격자", "능력치 추가", "항상", "전투 중", "비전투 중", "던전", "공격대", "투기장 / 전장", "장비 손상", "현재 변신", "% 표시", "숨기기", "여기나 HUD에서 드래그하세요. 더블 클릭으로 이름 변경.", "드래그하여 이동하고 더블 클릭하여 이름을 변경합니다.", "클릭하거나 패널로 드래그합니다.", "변신", "능력치 선택", "자동 줄 바꿈", "두 열", "Ctrl / Shift로 여러 행 선택", "계정" },
-        zhCN = { "横向", "网格", "添加属性", "总是", "战斗中", "非战斗", "地下城", "团队副本", "竞技场 / 战场", "装备受损", "当前形态", "显示 %", "隐藏", "在此处或 HUD 上拖动，双击重命名。", "拖动以移动，双击重命名。", "单击切换或拖到面板上。", "形态", "选择属性", "自动换行", "两列", "Ctrl / Shift 多选。", "账号" },
-        zhTW = { "橫向", "格線", "新增屬性", "永遠", "戰鬥中", "非戰鬥", "地城", "團隊副本", "競技場 / 戰場", "裝備受損", "目前形態", "顯示 %", "隱藏", "在這裡或 HUD 上拖曳，按兩下重新命名。", "拖曳移動，按兩下重新命名。", "點擊切換或拖曳至面板。", "形態", "選擇屬性", "自動換行", "兩欄", "Ctrl / Shift 多選。", "帳號" },
+        deDE = { "Horizontal", "Raster", "Werte wählen", "Immer", "Im Kampf", "Außer Kampf", "Dungeon", "Schlachtzug", "Arena / SF", "Verschleiß", "Aktuelle Form", "% zeigen", "Ausblenden", "Hier Zeilen sortieren. HUD direkt ziehen.", "Ziehen zum Verschieben. Doppelklick zum Umbenennen.", "Klicken oder auf ein Panel ziehen.", "Form", "Wert wählen", "Mit Umbruch", "Zwei Spalten", "Strg / Umschalt für Mehrfachauswahl.", "Account" },
+        esES = { "Horizontal", "Cuadrícula", "Añadir", "Siempre", "En combate", "Fuera de combate", "Mazmorra", "Banda", "Arena / CdB", "Equipo dañado", "Forma actual", "Mostrar %", "Ocultar", "Ordena filas aquí. Mueve el HUD en pantalla.", "Arrastra para mover. Doble clic para renombrar.", "Haz clic o arrastra al panel.", "Forma", "Elige un atributo", "Con ajuste", "Dos columnas", "Ctrl / Mayús para seleccionar varias filas.", "Cuenta" },
+        frFR = { "Horizontal", "Grille", "Ajouter", "Toujours", "En combat", "Hors combat", "Donjon", "Raid", "Arène / JcJ", "Équipement usé", "Forme actuelle", "Afficher %", "Masquer", "Triez les lignes ici. Déplacez le HUD à l’écran.", "Glissez pour déplacer. Double-clic pour renommer.", "Cliquez ou glissez vers le panneau.", "Forme", "Choisir une stat", "Retour à la ligne", "Deux colonnes", "Ctrl / Maj pour sélectionner plusieurs lignes.", "Compte" },
+        itIT = { "Orizzontale", "Griglia", "Aggiungi", "Sempre", "In combattimento", "Fuori combattimento", "Spedizione", "Incursione", "Arena / CdB", "Equip. usurato", "Forma attuale", "Mostra %", "Nascondi", "Ordina qui le righe. Sposta l’HUD sullo schermo.", "Trascina per spostare. Doppio clic per rinominare.", "Fai clic o trascina sul pannello.", "Forma", "Scegli statistica", "A capo", "Due colonne", "Ctrl / Maiusc per la selezione multipla.", "Account" },
+        ptBR = { "Horizontal", "Grade", "Adicionar", "Sempre", "Em combate", "Fora de combate", "Masmorra", "Raide", "Arena / CB", "Equip. danificado", "Forma atual", "Mostrar %", "Ocultar", "Ordene aqui. Arraste o HUD para posicionar.", "Arraste para mover. Clique duas vezes para renomear.", "Clique ou arraste até o painel.", "Forma", "Escolher atributo", "Ajustar linhas", "Duas colunas", "Ctrl / Shift para selecionar várias linhas.", "Conta" },
+        koKR = { "가로", "격자", "능력치 추가", "항상", "전투 중", "비전투 중", "던전", "공격대", "투기장 / 전장", "장비 손상", "현재 변신", "% 표시", "숨기기", "여기서 행을 정렬하고 화면에서 HUD를 옮기세요.", "드래그하여 이동하고 더블 클릭하여 이름을 변경합니다.", "클릭하거나 패널로 드래그합니다.", "변신", "능력치 선택", "자동 줄 바꿈", "두 열", "Ctrl / Shift로 여러 행 선택", "계정" },
+        zhCN = { "横向", "网格", "添加属性", "总是", "战斗中", "非战斗", "地下城", "团队副本", "竞技场 / 战场", "装备受损", "当前形态", "显示 %", "隐藏", "在此拖动行来排序，拖动 HUD 调整位置。", "拖动以移动，双击重命名。", "单击切换或拖到面板上。", "形态", "选择属性", "自动换行", "两列", "Ctrl / Shift 多选。", "账号" },
+        zhTW = { "橫向", "格線", "新增屬性", "永遠", "戰鬥中", "非戰鬥", "地城", "團隊副本", "競技場 / 戰場", "裝備受損", "目前形態", "顯示 %", "隱藏", "在此拖曳列來排序，拖曳 HUD 調整位置。", "拖曳移動，按兩下重新命名。", "點擊切換或拖曳至面板。", "形態", "選擇屬性", "自動換行", "兩欄", "Ctrl / Shift 多選。", "帳號" },
     }
     strings.esMX = strings.esES
     for locale, entries in pairs(strings) do
@@ -5188,7 +5397,7 @@ function addon.InstallCatalogue(runtime)
             end
             if not selected and not missing then
                 local direct = addon.panelEditRuntime.draftMode
-                hint:SetText(L(direct and direct ~= "hidden" and "Drag here or on the HUD. Double-click to rename."
+                hint:SetText(L(direct and direct ~= "hidden" and "Drag rows here. Drag the HUD to place it."
                     or "Drag to move. Double-click to rename."))
                 hint:Show()
             else hint:Hide() end

@@ -15304,7 +15304,7 @@ do
         check(prefix .. ".value_color_narrow_tooltip", type(tooltip) == "string" and tooltip ~= "")
         eq(prefix .. ".value_color_narrow_full_text", tooltip, caption:GetText())
         eq(prefix .. ".swatch_count", counts.swatch, 19)
-        eq(prefix .. ".slider_count", counts.slider, 7)
+        eq(prefix .. ".slider_count", counts.slider, 9)
         eq(prefix .. ".dropdown_count", counts.dropdown, 7)
         eq(prefix .. ".button_count", counts.button, 73)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
@@ -15409,6 +15409,12 @@ do
         welcome:Hide()
 
         -- Number Settings controls independently of unrelated HUD frame allocation.
+        local layoutBounds = {
+            [localeEnv.StatsProLayoutEditorrowGap] = { 0, 16 },
+            [localeEnv.StatsProLayoutEditorcolumnGap] = { 0, 32 },
+            [localeEnv.StatsProLayoutEditorhorizontalWidth] = { 119, 1920 },
+            [localeEnv.StatsProLayoutEditorhorizontalHeight] = { 19, 600 },
+        }
         local index = 0
         for _, frame in ipairs(localeEnv.__frames) do
             local kind = frame.statsProControlKind
@@ -15439,13 +15445,13 @@ do
             elseif kind == "slider" then
                 check(prefix .. ".slider_label_nonempty." .. index,
                     frame.statsProLabel:GetText() ~= "")
-                if frame == localeEnv.StatsProLayoutEditorrowGap
-                    or frame == localeEnv.StatsProLayoutEditorcolumnGap then
+                local bounds = layoutBounds[frame]
+                if bounds then
                     check(prefix .. ".layout_slider_label_fit." .. index,
                         frame.statsProLabel:GetStringWidth() <= frame.statsProLabel:GetWidth(),
                         "localized layout slider caption overflows")
-                    eq(prefix .. ".layout_slider_min." .. index, frame.minValue, 0)
-                    check(prefix .. ".layout_slider_max." .. index, frame.maxValue > frame.minValue)
+                    eq(prefix .. ".layout_slider_min." .. index, frame.minValue, bounds[1])
+                    eq(prefix .. ".layout_slider_max." .. index, frame.maxValue, bounds[2])
                 else
                     check(prefix .. ".slider_value_nonempty." .. index,
                         frame.statsProValueText:GetText() ~= "")
@@ -15501,6 +15507,28 @@ do
         check(prefix .. ".warning_reserved_fit",
             localeEnv.StatsProConfigFrame.languageWarning:GetWidth() <= 426,
             "localized warning exceeds minimum viewport width")
+
+        local ui = localeAddon.settingsUI.context
+        ui.switchToTab(2)
+        userInteract(prefix .. ".horizontal", localeEnv.StatsProLayoutMode4, "OnClick")
+        for _, key in ipairs({ "horizontalWidth", "horizontalHeight" }) do
+            local slider = localeEnv["StatsProLayoutEditor" .. key]
+            local label, name = slider.statsProLabel, prefix .. "." .. key
+            local auto = label:GetText()
+            check(name .. ".auto", slider:IsVisible() and label:IsVisible() and label:GetStringWidth() <= 160
+                and not auto:find("%d") and (locale == "enUS" or not auto:find("^Max ")))
+            for _, value in ipairs({ slider.minValue + 1, slider.maxValue }) do
+                slider:SetValue(value)
+                local _, draft = ui.layoutDraft:FlowRows()
+                eq(name .. ".size." .. value, draft[key], value)
+                check(name .. ".caption." .. value,
+                    label:GetStringWidth() <= 160 and label:GetText():find(tostring(value)))
+            end
+            slider:SetValue(slider.minValue)
+            local _, draft = ui.layoutDraft:FlowRows()
+            eq(name .. ".reset", draft[key], 0)
+            eq(name .. ".reset_caption", label:GetText(), auto)
+        end
     end
 end
 
@@ -26328,7 +26356,7 @@ do
     end
     eq("config.control_design.checkbox_count", counts.checkbox, 44)
     eq("config.control_design.swatch_count", counts.swatch, 19)
-    eq("config.control_design.slider_count", counts.slider, 7)
+    eq("config.control_design.slider_count", counts.slider, 9)
     eq("config.control_design.dropdown_trigger_count", counts.dropdown, 7)
     check("config.control_design.button_count", (counts.button or 0) >= 15,
         "shared shell buttons are not registered")

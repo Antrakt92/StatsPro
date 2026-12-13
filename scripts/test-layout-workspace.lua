@@ -31,6 +31,41 @@ for _, forever in ipairs({ false, true }) do
     db[forever and "showStrength" or "showMainStat"] = true
     local custom = model.Default()
     do
+        local legacy = "L:4:12:showStamina+96,0,128|showStamina.v.4.0g"
+        local old = assert(model.Decode(legacy))
+        assert(old.horizontalWidth == 0 and old.horizontalHeight == 0 and model.Encode(old) == legacy,
+            "legacy layouts use automatic strip sizing without rewriting unrelated settings")
+        for _, pair in ipairs({ {120, 0}, {0, 20}, {1920, 600} }) do
+            local strip = model.Default()
+            strip.horizontalWidth, strip.horizontalHeight = pair[1], pair[2]
+            local text = model.Encode(strip)
+            local main, side, split = model.DecodePanels(text)
+            assert(main.horizontalWidth == pair[1] and main.horizontalHeight == pair[2])
+            assert(not split and not model.PanelsDiffer(main, side) and model.Encode(side) == "",
+                "Horizontal dimensions must not create independent Split layouts")
+            assert(not model.DecodePanels(";" .. text), "a side panel cannot own the strip size")
+        end
+        old.horizontalWidth, old.horizontalHeight = 480, 68
+        old.names, old.rules = { showStamina = "Vita &480,68" }, { showStamina = "combat" }
+        local text = model.EncodePanels(old, model.Default(), true)
+        local transfer, sections = addon.profileTransfer, { layout = true }
+        local data = { hudLayout = text, displayMode = "horizontal" }
+        local package = assert(transfer.Parse(assert(transfer.Serialize("Strip", data, sections))))
+        local imported = assert(transfer.BuildImportedSettings({}, package, sections, addon.dbRuntime.NewGraphBudget()))
+        local main, side, split = model.DecodePanels(imported.hudLayout)
+        assert(split and model.Encode(side) == "" and main.horizontalWidth == 480 and main.horizontalHeight == 68)
+        assert(main.names.showStamina == "Vita &480,68" and main.rules.showStamina == "combat")
+        for _, scope in ipairs({ "layout", "stats", "appearance" }) do
+            local copy = assert(addon.profileOps.BuildCopiedSettings({ settings = data }, { settings = { hudLayout = legacy } },
+                scope, addon.dbRuntime.NewGraphBudget()))
+            assert(copy.hudLayout == (scope == "layout" and text or legacy))
+        end
+        for _, suffix in ipairs({ "&0,0", "&119,0", "&1921,0", "&0,19", "&0,601", "&120", "&120,",
+                "&0120,20", "&120,020", "&-120,20", "&120,20.5", "&120,20&120,20", "&120,20," }) do
+            assert(not model.Decode(legacy .. suffix), "invalid Horizontal dimensions " .. suffix)
+        end
+    end
+    do
         assert(model.Encode(custom) == "" and model.Decode("R:0:6:").widths == nil)
         -- Migrated profiles can route percentage-only text through the
         -- rating region. The hidden column must not swallow a requested width.
@@ -174,6 +209,93 @@ for _, forever in ipairs({ false, true }) do
     click(env.StatsProLayoutMode4)
     click(apply)
     assert(db.displayMode == "horizontal" and not route:IsDirty())
+    do
+        local maxWidth = env.StatsProLayoutEditorhorizontalWidth
+        local maxHeight = env.StatsProLayoutEditorhorizontalHeight
+        local limit = 635 -- Both clients are sensitive to pixel rounding at this wrap boundary.
+        local automatic, savedScale = db.hudLayout, db.scale
+        assert(maxWidth:IsVisible() and maxHeight:IsVisible())
+        assert(maxWidth:GetValue() == 119 and maxHeight:GetValue() == 19)
+        fire(maxWidth, "OnMouseDown")
+        maxWidth:SetValue(820)
+        maxWidth:SetValue(limit)
+        fire(maxWidth, "OnMouseUp")
+        click(env.StatsProLayoutEditorundo)
+        assert(maxWidth:GetValue() == 119 and not route:IsDirty(), "one undo restores the entire width gesture")
+        click(env.StatsProLayoutEditorredo)
+        maxHeight:SetValue(24)
+        click(env.StatsProLayoutEditorundo)
+        assert(maxWidth:GetValue() == limit and maxHeight:GetValue() == 19 and route:IsDirty()
+            and db.hudLayout == automatic, "the preview must not save either limit")
+
+        local observed, render = {}, model.RenderFlow
+        model.RenderFlow = function(panel, bucket)
+            observed[panel.frame] = panel
+            return render(panel, bucket)
+        end
+        click(apply)
+        model.RenderFlow = render
+        local main = assert(observed[env.StatsProFrame], "Apply must render the live strip")
+        local f = main.frame
+        assert(f:GetWidth() > 540 and f:GetWidth() <= limit, "the wider strip fits another stat on its first line")
+
+        -- Pixel rounding at the fitted scale can change the next measurement
+        -- and make an unchanged strip alternate between two arrangements.
+        local original = {}
+        f:SetScale(1)
+        for i, metrics in ipairs({ { l = 147, v = 136 }, { l = 88, v = 191 } }) do
+            for _, key in ipairs({ "l", "v" }) do
+                local fs, w = main.flowTiles[i][key], metrics[key]
+                original[fs] = fs.GetUnboundedStringWidth
+                fs.GetUnboundedStringWidth = function()
+                    local scale = f:GetScale()
+                    return math.floor(w * scale + 0.5) / scale
+                end
+            end
+        end
+        maxHeight:SetValue(24)
+        click(apply)
+        local applied = db.hudLayout
+        local strip = model.DecodePanels(applied)
+        assert(strip.horizontalWidth == limit and strip.horizontalHeight == 24 and not route:IsDirty())
+        maxWidth:SetValue(120)
+        maxHeight:SetValue(100)
+        click(env.StatsProLayoutEditorcancel)
+        assert(maxWidth:GetValue() == limit and maxHeight:GetValue() == 24 and db.hudLayout == applied)
+        local cap = model.maxPanelBytes
+        model.maxPanelBytes = #model.Encode(strip)
+        maxWidth:SetValue(1920)
+        maxHeight:SetValue(600)
+        model.maxPanelBytes = cap
+        assert(maxWidth:GetValue() == limit and maxHeight:GetValue() == 24 and not route:IsDirty(),
+            "an oversized layout must leave both slider values and the draft intact")
+        local w, h, scale = f:GetWidth(), f:GetHeight(), f:GetScale()
+        assert(h > 24 and math.abs(h * scale - 24) < 0.02 and w * scale <= limit + 0.001,
+            "fit all wrapped lines into both limits by scaling the panel")
+        for _ = 1, 6 do
+            assert(addon:RunUpdateStatsSafe())
+            assert(f:GetWidth() == w and f:GetHeight() == h and f:GetScale() == scale and db.scale == savedScale,
+                "pixel rounding must not feed the fitted scale back into the line breaks")
+        end
+        for fs, measure in pairs(original) do fs.GetUnboundedStringWidth = measure end
+        for i = 1, 4 do
+            for _, key in ipairs({ "l", "v" }) do
+                local fs = main.flowTiles[i][key]
+                local _, _, _, x, y = fs:GetPoint()
+                assert(fs:IsShown() and x >= 0 and x + fs:GetUnboundedStringWidth() <= w + 0.001
+                    and y <= 0 and fs:GetStringHeight() - y <= h + 0.001, "a wrapped stat was clipped")
+            end
+        end
+        maxWidth:SetValue(119)
+        maxHeight:SetValue(19)
+        click(apply)
+        assert(db.hudLayout == automatic and db.scale == savedScale and f:GetScale() == savedScale)
+        assert(f:GetWidth() <= 540 and f:GetHeight() > 24, "Auto wraps the strip and removes the height cap")
+        -- Use a single line again for the narrow viewport and Flat comparison below.
+        maxWidth:SetValue(1920)
+        click(apply)
+        assert(f:GetWidth() > limit and f:GetHeight() <= 24)
+    end
     local width = env.StatsProFrame:GetWidth()
     local viewport = addon.panelEditRuntime
     local oldWidth, oldHeight = viewport.viewportWidth, viewport.viewportHeight
@@ -372,6 +494,69 @@ for _, forever in ipairs({ false, true }) do
     attached(true)
     click(cancel)
 
+    do
+        -- Wide table columns and nudges belong to the list layouts. Switching
+        -- to a wrapping HUD must keep their saved values out of the editor fit.
+        for mode = 4, 5 do
+            click(env["StatsProLayoutMode" .. mode])
+            local _, layout = route:FlowRows()
+            local handles = env.StatsProSplitBoardMainRow1.handles
+            local value = handles.v:IsShown() and handles.v or handles.r
+            local labelWidth, valueWidth = handles.l:GetWidth(), value:GetWidth()
+            assert(labelWidth > 0 and valueWidth > 0)
+            local function unchanged()
+                local encoded = model.Encode(layout)
+                assert(addon:RunUpdateStatsSafe())
+                assert(handles.l:GetWidth() == labelWidth and value:GetWidth() == valueWidth,
+                    "table column geometry must not squeeze the Horizontal or Grid editor")
+                assert(model.Encode(layout) == encoded, "flow measurement must preserve the saved table geometry")
+            end
+            layout.widths = { l = 512, r = 512, v = 512 }
+            unchanged()
+            layout.widths = nil
+            layout.labelOffset, layout.ratingOffset, layout.valueOffset = -160, 70, 160
+            unchanged()
+            click(cancel)
+        end
+    end
+
+    do
+        -- Size the available space so that adding one digit takes the dock
+        -- just below its readable scale. Allow 24 units for margins and 32 for padding.
+        click(env.StatsProLayoutMode4)
+        local width = env.StatsProLayoutEditorhorizontalWidth
+        local inline = env.StatsProLayoutProjection
+        width:SetValue(700)
+        local function sample(value)
+            stamina = value
+            assert(addon:RunUpdateStatsSafe())
+            return main.frame:GetWidth()
+        end
+        local short, long = sample(999), sample(1000)
+        local room = math.floor((short + long) * 0.45 / 2 + 0.5)
+        assert(room / short > 0.45 and room / long < 0.45)
+        env.UIParent:SetWidth(host:GetRight() + 56 + room)
+        sample(999)
+        attached(true)
+        sample(1000)
+        assert(not dock:IsVisible() and inline:IsVisible(), "make room for the inline strip")
+        local height = ui.layoutTab.contentHeight
+        for _, value in ipairs({ 999, 1000, 999, 1000 }) do
+            sample(value)
+            assert(not dock:IsVisible() and inline:IsVisible() and ui.layoutTab.contentHeight == height,
+                "a single changing digit must not bounce the preview between dock and inline")
+        end
+        fire(width, "OnMouseDown", "LeftButton")
+        width:SetValue(300)
+        assert(ui.layoutTab.contentHeight == height, "keep the slider still while the strip wraps")
+        fire(width, "OnMouseUp", "LeftButton")
+        attached(true)
+        assert(not inline:IsVisible() and ui.layoutTab.contentHeight < height)
+        env.UIParent:SetWidth(1600)
+        sample(123)
+        click(cancel)
+    end
+
     local saved = db.hudLayout
     click(env.StatsProLayoutMode3)
     assert(route:InsertStat("showStamina", { showStamina = true }, 2))
@@ -480,6 +665,35 @@ for _, forever in ipairs({ false, true }) do
         release(hit)
     end
     local a, b = env.StatsProHUDMainDraftEditRow1, env.StatsProHUDMainDraftEditRow2
+    local dock = assert(env.StatsProPreviewMainEditRow1)
+    do
+        local savedX, savedY, layout = db.xOfs, db.yOfs, db.hudLayout
+        for _, surface in ipairs({ a, frame }) do
+            local anchor, parent, relative, startX, startY = live:GetPoint()
+            assert(surface:IsVisible() and surface:IsMouseEnabled())
+            point(a)
+            if surface:GetScript("OnMouseDown") then fire(surface, "OnMouseDown", "LeftButton") end
+            assert(surface:GetScript("OnDragStart"), "the HUD row and the panel background must both drag the panel")
+            fire(surface, "OnDragStart", "LeftButton")
+            assert(live.moving and not frame.moving, "the native drag must move the source behind its draft")
+            -- The fixture models the native frame position at mouse-up.
+            point(b, 0.9)
+            live:ClearAllPoints()
+            live:SetPoint(anchor, parent, relative, startX + 40, startY - 38)
+            fire(surface, "OnDragStop")
+            if surface:GetScript("OnMouseUp") then release(surface) end
+            local _, _, _, px, py = live:GetPoint()
+            assert(not live.moving and px == startX + 40 and py == startY - 38 and route:IsDirty(),
+                "releasing over another stat keeps the panel drop as a pending edit")
+            assert(a.id == primary and b.id == "showStamina" and dock.id == primary
+                and db.hudLayout == layout and db.xOfs == savedX and db.yOfs == savedY,
+                "moving the HUD preserves row order and saved coordinates")
+            click(cancel)
+            local restored, _, restoredRelative, rx, ry = live:GetPoint()
+            assert(not route:IsDirty() and restored == db.point and restoredRelative == db.relativePoint
+                and rx == savedX and ry == savedY, "Discard restores the saved position")
+        end
+    end
     do
         -- Repair coins are a separate right-anchored run, not a second column.
         local oldDur, oldQuote = env.GetInventoryItemDurability, env.C_TooltipInfo.GetInventoryItem
@@ -519,8 +733,8 @@ for _, forever in ipairs({ false, true }) do
                 assert(route:SetVisual(primary, style))
             end
             now = now + 1
-            tap(a)
-            tap(a)
+            tap(dock)
+            tap(dock)
             local input = env.StatsProHUDName
             assert(input:IsVisible() and input:GetText() == (forever and "Strength" or "Intellect"),
                 "renaming a primary stat starts with its actual name in " .. style)
@@ -621,6 +835,9 @@ for _, forever in ipairs({ false, true }) do
     now = now + 1
     clickCell(.01)
     assert(tools.key == "l")
+    clickCell(.01, true)
+    assert(tools:IsVisible() and tools.key == "l" and not directInput:IsVisible() and not route:IsDirty(),
+        "a second click on the same on-screen label must not start a rename")
     do
         local grip = assert(env.StatsProHUDResize)
         assert(grip:IsVisible() and grip:GetWidth() >= 24 and grip:GetHeight() >= 24)
@@ -730,60 +947,59 @@ for _, forever in ipairs({ false, true }) do
         assert(route:SetMany({ displayMode = "sectioned", showItemLevel = true, showDurability = true }))
         local c, d = env.StatsProHUDMainDraftEditRow3, env.StatsProHUDMainDraftEditRow4
         assert(c.id == "showItemLevel" and d.id == "showDurability")
-        start(a)
+        local dockLast = assert(env.StatsProPreviewMainEditRow4)
+        start(dock)
         point(d, 0.1)
-        fire(a, "OnUpdate", 0.016)
+        fire(dock, "OnUpdate", 0.016)
         expectCaret(d, "BOTTOM")
-        release(a)
+        release(dock)
         assert(a.id == "showItemLevel" and b.id == "showDurability" and c.id == primary and d.id == "showStamina",
             "a drop inside the lower half of Gear moves the whole Character section to the end")
-        start(d)
+        start(dockLast)
         point(a, 0.9)
-        fire(d, "OnUpdate", 0.016)
+        fire(dockLast, "OnUpdate", 0.016)
         expectCaret(a, "TOP")
-        release(d)
+        release(dockLast)
         assert(a.id == primary and b.id == "showStamina" and c.id == "showItemLevel" and d.id == "showDurability",
             "a drop inside the upper half of Gear moves Character to the start")
         assert(route:Set("showRepairCost", true) and route:SetIncludeHidden(true))
         local boardRows = env.StatsProSplitBoardMain.rows
         assert(boardRows[5].id == "showRepairCost" and boardRows[5].block.placeholder)
-        local dockFirst = env.StatsProPreviewMainEditRow1
-        local dockLast = env.StatsProPreviewMainEditRow4
-        start(dockFirst)
+        start(dock)
         point(dockLast, 0.9)
-        fire(dockFirst, "OnUpdate", 0.016)
+        fire(dock, "OnUpdate", 0.016)
         expectCaret(dockLast, "BOTTOM")
-        release(dockFirst)
+        release(dock)
         assert(a.id == "showItemLevel" and b.id == "showDurability" and c.id == primary,
             "the preview uses the last visible neighbor when a hidden row ends a section")
         assert(route:SetIncludeHidden(false))
         click(cancel)
         assert(not route:IsDirty() and db.hudLayout == before)
         assert(route:SetMany({ showItemLevel = true, showDurability = true }))
-        start(a)
+        start(dock)
         point(d, 0.1)
-        fire(a, "OnUpdate", 0.016)
+        fire(dock, "OnUpdate", 0.016)
         expectCaret(d, "TOP")
-        release(a)
+        release(dock)
         assert(a.id == "showStamina" and b.id == "showItemLevel" and c.id == primary and d.id == "showDurability",
             "Flat keeps individual insertion slots at the same pointer location")
         click(cancel)
     end
-    start(a)
-    point(b, 0.9)
-    fire(a, "OnMouseUp", "RightButton")
-    assert(not route:IsDirty() and a:GetScript("OnUpdate"))
-    release(a)
+    start(dock)
+    point(env.StatsProPreviewMainEditRow2, 0.9)
+    fire(dock, "OnMouseUp", "RightButton")
+    assert(not route:IsDirty() and dock:GetScript("OnUpdate"))
+    release(dock)
     assert(a.id == "showStamina" and b.id == primary and route:IsDirty() and db.hudLayout == before)
     click(cancel)
     assert(a.id == primary and not route:IsDirty())
-    start(a)
+    start(dock)
     x, y = 1400, 20
-    fire(a, "OnUpdate", 0.016)
-    release(a)
-    assert(not route:IsDirty() and not a:GetScript("OnUpdate"))
-    tap(a)
-    tap(a)
+    fire(dock, "OnUpdate", 0.016)
+    release(dock)
+    assert(not route:IsDirty() and not dock:GetScript("OnUpdate"))
+    tap(dock)
+    tap(dock)
     local input = assert(env.StatsProHUDName)
     assert(input:IsVisible())
     for _, specimen in ipairs({{"密", "Hans"}, {"속도", "Hangul"}, {"Мощь", "Cyrillic"}}) do
@@ -804,7 +1020,6 @@ for _, forever in ipairs({ false, true }) do
         assert(panel.ratingText:GetFont() == panel.appliedFont, "only the alias needs a compatible face")
     end
     local saved = db.hudLayout
-    local dock = assert(env.StatsProPreviewMainEditRow1)
     origin(ui.frame, 390, 930, 1)
     hostRight = 890
     env.UIParent:SetWidth(1280)
@@ -828,16 +1043,33 @@ for _, forever in ipairs({ false, true }) do
     assert(input:IsVisible())
     fire(input, "OnEscapePressed")
     assert(not input:IsVisible() and not route:IsDirty())
-    tap(a)
+    tap(dock)
     assert(route:Set(primary, false))
-    fire(a, "OnDoubleClick", "LeftButton")
-    assert(a.id == "showStamina" and not input:IsVisible(), "reused rows never inherit a double-click")
+    fire(dock, "OnDoubleClick", "LeftButton")
+    assert(a.id == "showStamina" and dock.id == a.id and not input:IsVisible(),
+        "reused rows never inherit a double-click")
     click(cancel)
     click(env.StatsProLayoutMode3)
     local side = assert(env.StatsProHUDSideDraft)
     origin(side, 350, 900, 0.75)
     local target = assert(env.StatsProHUDSideDraftEditRow1)
     assert(side:IsVisible() and not target.id)
+    do
+        local source = env.StatsProDefensiveFrame
+        local anchor, parent, relative, sx, sy = source:GetPoint()
+        start(target)
+        fire(target, "OnDragStart", "LeftButton")
+        assert(source.moving and not live.moving, "the empty side panel has its own drag surface")
+        source:ClearAllPoints()
+        source:SetPoint(anchor, parent, relative, sx + 80, sy + 40)
+        fire(target, "OnDragStop")
+        release(target)
+        assert(not source.moving and select(4, source:GetPoint()) == sx + 80 and select(5, source:GetPoint()) == sy + 40)
+        click(undo)
+        assert(side:IsVisible() and not target.id and route:Get("displayMode") == "split"
+            and select(4, source:GetPoint()) == sx and select(5, source:GetPoint()) == sy,
+            "undoing an empty panel move keeps the earlier Split edit")
+    end
     do
         point(a)
         fire(a, "OnMouseDown", "RightButton")
@@ -861,16 +1093,16 @@ for _, forever in ipairs({ false, true }) do
         local lastGear = assert(env.StatsProHUDSideDraftEditRow2)
         origin(env.StatsProPreviewSide, 1140, 800, 1)
         assert(target.id == "showItemLevel" and lastGear.id == "showDurability")
-        start(a)
+        start(dock)
         point(lastGear, 0.9)
-        release(a)
+        release(dock)
         local third = assert(env.StatsProHUDSideDraftEditRow3)
         assert(third.id == primary and a.id == "showStamina")
-        start(a)
+        start(dock)
         point(target, 0.9)
-        fire(a, "OnUpdate", 0.016)
+        fire(dock, "OnUpdate", 0.016)
         expectCaret(third, "TOP")
-        release(a)
+        release(dock)
         assert(target.id == "showItemLevel" and lastGear.id == "showDurability" and third.id == "showStamina"
             and env.StatsProHUDSideDraftEditRow4.id == primary,
             "a grouped transfer lands next to its existing section in the side panel")
@@ -885,25 +1117,44 @@ for _, forever in ipairs({ false, true }) do
         env.IsControlKeyDown = nil
         assert(#route:SelectedIDs() == 2)
         assert(a.selection:IsShown() and item.selection:IsShown() and not tools:IsVisible())
-        start(a)
+        start(dock)
         point(target, 0.1)
-        fire(a, "OnUpdate", 0.016)
+        fire(dock, "OnUpdate", 0.016)
         expectCaret(target, "TOP")
-        release(a)
+        release(dock)
         assert(a.id == "showStamina" and target.id == primary and lastGear.id == "showItemLevel"
             and third.id == "showDurability", "mixed groups can move together")
         click(cancel)
         click(env.StatsProLayoutMode3)
         assert(side:IsVisible() and not target.id)
     end
-    start(a)
+    start(dock)
     point(target)
-    fire(a, "OnUpdate", 0.016)
-    fire(a, "OnDragStop")
-    release(a)
+    fire(dock, "OnUpdate", 0.016)
+    fire(dock, "OnDragStop")
+    release(dock)
     assert(target.id == primary and a.id == "showStamina" and db.displayMode == "flat")
     click(apply)
     assert(db.displayMode == "split" and db.hudLayout ~= saved)
+    do
+        local sideDock = assert(env.StatsProPreviewSideEditRow1)
+        assert(sideDock.id == primary and dock.id == "showStamina")
+        tap(sideDock)
+        start(sideDock)
+        fire(sideDock, "OnDoubleClick", "LeftButton")
+        release(sideDock)
+        assert(input:IsVisible() and input:GetText() == "Мощь", "the side preview can rename its own row")
+        fire(input, "OnEscapePressed")
+        start(sideDock)
+        point(dock, 0.1)
+        fire(sideDock, "OnUpdate", 0.016)
+        expectCaret(dock, "TOP")
+        release(sideDock)
+        assert(a.id == primary and b.id == "showStamina" and not target.id and route:IsDirty(),
+            "dragging from the side preview can return a row to the main panel")
+        click(cancel)
+        assert(target.id == primary and a.id == "showStamina" and not route:IsDirty())
+    end
     click(env.StatsProLayoutMode1)
     assert(not side:IsVisible() and env.StatsProDefensiveFrame:GetAlpha() == 0)
     assert(addon:RunUpdateStatsSafe() and env.StatsProDefensiveFrame:GetAlpha() == 0)
@@ -915,17 +1166,18 @@ for _, forever in ipairs({ false, true }) do
     click(cancel)
     assert(route:Set("isLocked", true) and not frame:IsVisible() and live:GetAlpha() == 0.83)
     click(cancel)
-    tap(a)
-    tap(a)
+    tap(dock)
+    tap(dock)
+    assert(input:IsVisible(), "combat must interrupt an active dock rename")
     combat = true
     env.__fireEvent("PLAYER_REGEN_DISABLED")
     assert(not frame:IsVisible() and not side:IsVisible() and not input:IsVisible() and live:GetAlpha() == 0.83)
     combat = false
     env.__fireEvent("PLAYER_REGEN_ENABLED")
     assert(addon:RunUpdateStatsSafe() and frame:IsVisible() and not model.previewErrors)
-    start(a)
+    start(dock)
     ui.switchToTab(3)
-    release(a)
+    release(dock)
     assert(not frame:IsVisible() and not dock:IsVisible() and live:GetAlpha() == 0.83 and not route:IsDirty())
     ui.switchToTab(2)
     local draw = model.DrawPreviewPanel

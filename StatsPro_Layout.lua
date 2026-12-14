@@ -2561,7 +2561,7 @@ function addon.InstallLayoutEditor(runtime)
             elseif panel.trackSourceAnchor then
                 local point = source.frame:GetPoint()
                 panel.pinTop = not empty and source:IsShown() and source.anchorHeight and (source.anchorHeight ~= h
-                    or (panel.flowScaleLimit and source.requestedScale == routing.scale and (source.effectiveScale or 1) ~= scale))
+                    or (source.requestedScale == routing.scale and (source.effectiveScale or 1) ~= scale))
                 if addon.dbRuntime.IsCleanType(point, "string") then
                     anchor = panel.pinTop and addon.positionRuntime.TopAnchor(point) or point
                 end
@@ -4688,6 +4688,50 @@ function addon.InstallWorkspace(runtime)
         return scale, available
     end
 
+    -- If a digit just forced a wrap, keep its space while the number
+    -- fluctuates. Larger changes and explicit layout edits still repack.
+    -- Reserve only measured space, never a copy of the displayed value.
+    local function slotWidth(width, previous, font)
+        if width > 0 and previous and previous > width and previous - width <= font then return previous end
+        return width
+    end
+
+    -- Live, draft and dock draw at different times. Share the same measured
+    -- widths for matching geometry, including after Apply or reopening Settings.
+    -- Allow for a draft width and the starter sample alongside the live HUD.
+    local history, owner = {}, nil
+    local function sameRows(slots, cells)
+        if #slots ~= #cells then return false end
+        for i, cell in ipairs(cells) do
+            local slot = slots[i]
+            if slot.id ~= cell.id or slot.font ~= cell.font or slot.label ~= cell.l or slot.inset ~= cell.inset then
+                return false
+            end
+        end
+        return true
+    end
+    local function flowSlots(panel, layout, grid, available, pitch, cells)
+        if not rawequal(owner, addon.dbRuntime.activeSettings) then
+            owner, history = addon.dbRuntime.activeSettings, {}
+        end
+        for i, slots in ipairs(history) do
+            if slots.grid == grid and slots.available == available and slots.height == layout.horizontalHeight
+                and slots.gap == layout.columnGap and slots.pitch == pitch and slots.face == panel.appliedFont
+                and slots.flags == panel.appliedFontFlags and sameRows(slots, cells) then
+                if i > 1 then table.insert(history, 1, table.remove(history, i)) end
+                return slots
+            end
+        end
+        local slots = { grid = grid, available = available, height = layout.horizontalHeight,
+            gap = layout.columnGap, pitch = pitch, face = panel.appliedFont, flags = panel.appliedFontFlags }
+        for i, cell in ipairs(cells) do
+            slots[i] = { id = cell.id, font = cell.font, label = cell.l, inset = cell.inset }
+        end
+        table.insert(history, 1, slots)
+        history[4] = nil
+        return slots
+    end
+
     function model.RenderFlow(panel, bucket)
         local layout = panel.previewLayout or cached.hudLayout
         addon.appearancePresets.PrepareRows(bucket)
@@ -4734,12 +4778,22 @@ function addon.InstallWorkspace(runtime)
             local l = prepare(panel, i, "l", label, font * 12, id, font, bucket.labelLocales and bucket.labelLocales[id])
             local r = prepare(panel, i, "r", rating, font * 6, id, font)
             local v = prepare(panel, i, "v", value, font * 7, id, font)
-            cells[i] = { l = l, r = r, v = v, meta = bucket.targetRows[i], font = font }
-            maxLabel, maxRating, maxValue = math.max(maxLabel, l), math.max(maxRating, r), math.max(maxValue, v)
+            local inset = (grid or (bucket.insets and bucket.insets[i])) and bucket.inset or 0
+            cells[i] = { id = id, inset = inset, l = l, r = r, v = v, meta = bucket.targetRows[i], font = font }
         end
         hideUnused(panel, count)
+        local slots = flowSlots(panel, layout, grid, available, pitch, cells)
+        for i, cell in ipairs(cells) do
+            local slot = slots[i]
+            local r, v = cell.r, cell.v
+            if slots.wrapped then
+                r, v = slotWidth(r, slot.r, cell.font), slotWidth(v, slot.v, cell.font)
+            end
+            slot.r, slot.v = r, v
+            maxLabel, maxRating, maxValue = math.max(maxLabel, cell.l), math.max(maxRating, r), math.max(maxValue, v)
+        end
         for index, cell in ipairs(cells) do
-            local lw, rw, vw = cell.l, cell.r, cell.v
+            local lw, rw, vw = cell.l, slots[index].r, slots[index].v
             if grid then
                 lw, rw, vw = maxLabel, maxRating, maxValue
             else
@@ -4751,19 +4805,21 @@ function addon.InstallWorkspace(runtime)
                 if vw > 0 then vw = vw + pad end
             end
             local labelGap, separator = lw > 0 and gap or 0, rw > 0 and vw > 0 and 2 or 0
-            local inset = (grid or (bucket.insets and bucket.insets[index])) and bucket.inset or 0
-            cell.inset, cell.lw, cell.rw, cell.vw = inset, lw, rw, vw
+            cell.lw, cell.rw, cell.vw = lw, rw, vw
             cell.ratingX, cell.valueX = lw + labelGap, lw + labelGap + rw + separator
-            cell.hitWidth = math.max(1, inset + cell.valueX + vw)
+            cell.hitWidth = math.max(1, cell.inset + cell.valueX + vw)
         end
         panel.flowScaleLimit = nil
         if not grid then
             panel.flowScaleLimit, available = fitStrip(cells, available, layout, pitch, gutter)
         end
+        slots.wrapped = panel.flowScaleLimit and panel.flowScaleLimit < 1
         local x, y, width = 0, 0, 0
         for index, cell in ipairs(cells) do
             local inset, span = cell.inset, cell.hitWidth
-            if x > 0 and ((grid and (index - 1) % 2 == 0) or (x + span) * (panel.flowScaleLimit or 1) > available) then
+            local newPair = grid and (index - 1) % 2 == 0
+            if x > 0 and (newPair or (x + span) * (panel.flowScaleLimit or 1) > available) then
+                if not newPair then slots.wrapped = true end
                 x, y = 0, y + pitch
             end
             local function place(key, left, space)

@@ -7239,6 +7239,11 @@ function addon.profileRuntime.ReadCombatState()
     return addon.profileRuntime.ReadBooleanDecision(InCombatLockdown)
 end
 
+-- Events and the combat API can settle on different frames.
+function addon.profileRuntime.CombatBlocksUI()
+    return addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false
+end
+
 function addon.profileRuntime.ReadPlayerContext()
     if addon.forever.enabled then
         local context = addon.forever.ReadContext()
@@ -10220,7 +10225,7 @@ function addon.legacyImport.ImportFreshIfAvailable()
 end
 
 local function ReadArmorDamageReduction()
-    if addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false then return end
+    if addon.profileRuntime.CombatBlocksUI() then return end
     local reductionFn, returnsFraction
     if C_PaperDollInfo and type(C_PaperDollInfo.GetArmorEffectiveness) == "function" then
         reductionFn = C_PaperDollInfo.GetArmorEffectiveness
@@ -10944,6 +10949,7 @@ function Panel:SavePositionTo(db, fromDrag, logout)
     db[self:DBKey("yOfs")] = yOfs
     self.positionUsesViewportFallbackX = false
     self.positionUsesViewportFallbackY = false
+    return true
 end
 
 function Panel:BeginDragGuard()
@@ -10963,6 +10969,7 @@ function Panel:StartMouseDrag()
     self.dragDraft = context and (context.frame:IsVisible() or addon.hudLayout.canvasActive) and context.layoutDraft or nil
     self.dragActive = true
     self:BeginDragGuard()
+    self.dragPin = not self.dragDraft and self.topPin or nil
     self.topPin = nil
     return true
 end
@@ -10984,6 +10991,8 @@ function Panel:FinishMouseDrag(savePosition, releasedHandle)
     -- Only a completed gesture can replace the last valid draft position.
     if draft and self.editDragging and self.editDragMode and (not releasedHandle or not self.alignDrop
         or self.editDragMode ~= addon.panelEditRuntime.draftMode) then savePosition = false end
+    if savePosition == false then self.topPin = self.dragPin end
+    self.dragPin = nil
     self.editDragMode, self.editSurface = nil, nil
     self.dragDraft = nil
     local align = self.alignDrop
@@ -11026,7 +11035,7 @@ function Panel:SavePosition(expectedSettings)
     if not db or (expectedSettings and not rawequal(db, expectedSettings)) then return end
     local draft = addon.hudLayout.CurrentDraft()
     if draft and draft.MovePanel and draft:MovePanel(self, db) then return end
-    self:SavePositionTo(db, true)
+    if self:SavePositionTo(db, true) then addon.profileRuntime.CancelOwnedMutationPopups() end
 end
 
 function Panel:LoadPosition(override)
@@ -12858,7 +12867,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         -- row the final baseline has no spare room in the sample.
         height = height + 2 + math.ceil(lineCount / 2)
     end
-    self:PrepareHeight(height)
+    self:PrepareHeight(height, self:FittedScale(totalW, height))
     self:ApplyWidth(self.frame, "lastFrameWidth", totalW)
     if lineCount ~= self.lastLineCount or hasRepair ~= self.lastHasRepair
         or self.heightDirty or height ~= self.lastFrameHeight then
@@ -13407,6 +13416,14 @@ end
 
 addon.panelEditRuntime.FinishDrags = function(savePosition)
     return mainPanel:FinishMouseDrag(savePosition), defensivePanel:FinishMouseDrag(savePosition)
+end
+
+addon.panelEditRuntime.CancelDrags = function()
+    -- Draft gestures restore themselves. A direct drag has already moved
+    -- the native frame, so restore its last completed drop as well.
+    local main, side = addon.panelEditRuntime.FinishDrags(false)
+    if main then mainPanel:LoadPosition() end
+    if side then defensivePanel:LoadPosition() end
 end
 
 addon.profileRuntime.restoreActivePositions = function()
@@ -16070,12 +16087,13 @@ local EVENT_HANDLERS = {
         cached.repairCostCombat = nil
         addon.durabilityRuntime.postCombatRecovery = nil
         addon.durabilityRuntime.postAuctionRecovery = nil
-        addon.panelEditRuntime.FinishDrags()
+        addon.panelEditRuntime.CancelDrags()
         addon.hudPresets.combatState = true
         if addon.hudLayout.canvasActive then addon.hudLayout.PauseCanvas() end
         if addon.hudLayout.CancelEditorInput then addon.hudLayout.CancelEditorInput() end
         addon.hudLayout.HideCompanion()
         addon.profileRuntime.CancelOwnedMutationPopups()
+        addon.settingsUI.CloseTransientPickers()
         local context = addon.settingsUI.context
         if context and context.layoutDraft and context.layoutDraft.PauseStyle then context.layoutDraft:PauseStyle() end
         addon.presetRuntime.ForceCancelAllPreviews()
@@ -17099,6 +17117,7 @@ addon.settingsUI.CloseColorPicker = COLOR_PICKER_STATE.Close
 
 local function OpenColorPicker(btn, statName, draft)
     if not ColorPickerFrame or type(ColorPickerFrame.SetupColorPickerAndShow) ~= "function" then return end
+    if addon.profileRuntime.CombatBlocksUI() then return end
     if draft and addon.hudPresets.session and not addon.hudPresets.CancelPreview(true) then return end
     if not draft and not addon.appearancePresets.BeforeManualEdit("colors") then return end
     if not addon.hudPresets.BeforeManualEdit("colors") then return end
@@ -17268,12 +17287,12 @@ local function CreateColorSwatch(parent, statName, x, y, draft, buttonName)
     well:SetSize(geometry.swatchWellWidth, geometry.swatchWellHeight)
     btn.statsProColorWell = well
     addon.settingsDesign.StyleSwatch(btn)
+    btn:SetScript("OnHide", function(self)
+        if COLOR_PICKER_STATE.active and COLOR_PICKER_STATE.active.btn == self then COLOR_PICKER_STATE.Close() end
+    end)
     if draft then
         btn:SetScript("OnClick", function(self)
             if self:IsEnabled() and self.statColor then OpenColorPicker(self, self.statColor, draft) end
-        end)
-        btn:SetScript("OnHide", function(self)
-            if COLOR_PICKER_STATE.active and COLOR_PICKER_STATE.active.btn == self then COLOR_PICKER_STATE.Close() end
         end)
         return btn
     end
@@ -17450,7 +17469,7 @@ addon.panelEditRuntime.Refresh = function(combatOverride)
     if type(combat) ~= "boolean" then
         combat = addon.profileRuntime.ReadCombatState()
     end
-    if cached.isLocked or combat ~= false then addon.panelEditRuntime.FinishDrags() end
+    if cached.isLocked or combat ~= false then addon.panelEditRuntime.CancelDrags() end
     local show = addon.panelEditRuntime.requested == true
         and cached.isLocked == false
         and combat == false
@@ -23625,7 +23644,7 @@ function addon.settingsUI.dropdownMenu.Show(self, dropdown)
     local trigger = dropdown and dropdown.statsProTrigger
     if not owner or not owner:IsShown() or not trigger
         or not self.settingsDesign.IsControlEnabled(trigger)
-        or self.profileRuntime.ReadCombatState() ~= false
+        or self.profileRuntime.CombatBlocksUI()
         or self.profileRuntime.transitioning or self.profileRuntime.forceReapply
         or type(dropdown.statsProBuildOptions) ~= "function" then return false end
     local root = self.dbRuntime.GetWritableRoot(false)
@@ -24096,14 +24115,18 @@ end
 
 addon.windowLayers = {}
 
+-- A popup owns a temporary preview and a full-screen click catcher. Use
+-- normal close handlers so losing focus or entering combat releases both.
+function addon.settingsUI.CloseTransientPickers()
+    addon.settingsUI.dropdownMenu.Hide(addon)
+    addon.settingsUI.fontPicker.Hide(addon)
+    addon.settingsUI.CloseColorPicker()
+end
+
 function addon.windowLayers.Register(self)
     local root = self.settingsUI.frame
     if not root then return end
-    _G.AntraktWindowLayers.Register(root, function()
-        self.settingsUI.dropdownMenu.Hide(self)
-        self.settingsUI.fontPicker.Hide(self)
-        if self.settingsUI.CloseColorPicker then self.settingsUI.CloseColorPicker() end
-    end)
+    _G.AntraktWindowLayers.Register(root, self.settingsUI.CloseTransientPickers)
 end
 
 function addon.windowLayers.Attach(self, frame, offset)
@@ -24390,7 +24413,10 @@ function addon.settingsUI.BuildShell(self)
             navigation.restoringScroll = true
             if idx ~= configFrame.activeTabIndex then navigation.scrollRestorePending[idx] = true end
         end
-        if configFrame.activeTabIndex ~= idx then self.hudLayout.HideCompanion() end
+        if configFrame.activeTabIndex ~= idx then
+            self.settingsUI.CloseTransientPickers()
+            self.hudLayout.HideCompanion()
+        end
         configFrame.activeTabIndex = idx
         self.settingsUI.UpdateFooter()
         for i, content in ipairs(tabContents) do
@@ -24756,7 +24782,7 @@ do
     local function show(blocks, routing, layouts, readOnly)
         local host = addon.settingsUI.frame
         if not host or (not host:IsVisible() and not model.canvasActive) or host.statsProMoving
-            or addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false
+            or addon.profileRuntime.CombatBlocksUI()
             or (addon.profileUI.manager and addon.profileUI.manager:IsShown()) then
             return model.HideCompanion()
         end
@@ -25361,7 +25387,7 @@ do
         end
 
         local function unavailable()
-            return addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false
+            return addon.profileRuntime.CombatBlocksUI()
                 or cached.isVisible == false or addon.hudLayout.canvasActive or addon.appearancePresets.session
                 or addon.hudPresets.session or addon.profileRuntime.transitioning or addon.profileRuntime.forceReapply
                 or addon.profileRuntime.BlocksUserWrites() or addon.dbRuntime.readOnly
@@ -26428,6 +26454,7 @@ function addon.settingsUI.fontPicker.SchedulePendingRetry(self, generation, atte
 end
 
 function addon.settingsUI.fontPicker.Show(self, anchor)
+    if self.profileRuntime.CombatBlocksUI() then return false end
     self.settingsUI.dropdownMenu.Hide(self)
     local picker = self.settingsUI.fontPicker
     if not picker.initialized then
@@ -28129,23 +28156,19 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
         end
     end
     local originalHeight, lastKey, lastEnabled
-    local indexedLocale, indexedMainStat, indexedNames, hideZeroSearch
+    local indexedLocale, indexedMainStat, hideZeroSearch
     local searchText = self.settingsUI.StatsSearchText
     local function updateIndex()
         local locale = cached.activeLabelsLocale or GetLocale()
         local mainStat = self.settingsUI.StatSearchMain()
-        local names = cached.hudLayout.names
-        if indexedLocale == locale and indexedMainStat == mainStat and indexedNames == names then return end
-        indexedLocale, indexedMainStat, indexedNames = locale, mainStat, names
+        if indexedLocale == locale and indexedMainStat == mainStat then return end
+        indexedLocale, indexedMainStat = locale, mainStat
         hideZeroSearch = searchText("Hide Zero Values")
         for _, group in ipairs(groups) do
             group.search = searchText(group.label)
             group.masterSearch = group.masterLabel and searchText(group.masterLabel)
             for _, row in ipairs(group.rows) do
                 row.search = self.settingsUI.StatSearchTerms(row.key, row.label, locale, mainStat)
-                if names and names[row.key] then
-                    row.search = row.search .. "\0" .. self.settingsUI.StatsSearchKey(names[row.key])
-                end
             end
         end
     end
@@ -28171,6 +28194,9 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
         local words = {}
         for word in query:gmatch("%S+") do words[#words + 1] = word end
         if query ~= "" then updateIndex() end
+        -- Draft names change in place. Keep only the stable terms in the index.
+        local route = context.layoutDraft
+        local names = cached.hudLayout and cached.hudLayout.names
         local y, found = firstY, false
         for _, group in ipairs(groups) do
             local masterOn = not group.masterKey or addon.settingsUI.ReadToggle(group.masterKey)
@@ -28179,7 +28205,14 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
             for _, row in ipairs(group.rows) do
                 local rowEnabled = not only or (masterOn and addon.settingsUI.ReadToggle(row.key)
                     and (not row.follows or addon.settingsUI.ReadToggle(row.follows)))
-                local rowHit = rowEnabled and (sectionHit or matches(words, row.search) or visibleKeys[row.follows])
+                local terms = row.search
+                if rowEnabled and not sectionHit then
+                    local alias
+                    if route then alias = route:CustomName(row.key)
+                    elseif names then alias = names[row.key] end
+                    if alias then terms = terms .. "\0" .. self.settingsUI.StatsSearchKey(alias) end
+                end
+                local rowHit = rowEnabled and (sectionHit or matches(words, terms) or visibleKeys[row.follows])
                 if rowHit then
                     visibleRows[#visibleRows + 1] = row
                     visibleKeys[row.key] = true
@@ -28263,7 +28296,7 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
             for _, row in ipairs(group.rows) do row.control:HookScript("OnClick", afterClick) end
         end
         PushRefresher(function()
-            if lastEnabled then update(true) end
+            if lastEnabled or (lastKey and lastKey ~= "") then update(true) end
         end)
         PushLocalizedLabel(function() update(true) end)
     end

@@ -1392,6 +1392,35 @@ do
     main:SetPoint("TOPRIGHT", root, "TOPRIGHT", -175, -125)
     main.scripts.OnDragStop(main)
     equal("direct frame dragging outside Settings saves immediately", db.xOfs == -175 and db.yOfs == -125, true)
+
+    local function expectDrop(reason)
+        local point, parent, relative, x, y = main:GetPoint()
+        equal(reason .. " restores the previous physical drop", not main.moving and point == "TOPRIGHT"
+            and parent == root and relative == point and x == -175 and y == -125, true)
+        equal(reason .. " leaves the profile unchanged", db.point == "TOPRIGHT" and db.relativePoint == db.point
+            and db.xOfs == -175 and db.yOfs == -125, true)
+    end
+    for _, boundary in ipairs({ "combat", "lock" }) do
+        main.scripts.OnDragStart(main)
+        assert(main.moving)
+        main:ClearAllPoints()
+        main:SetPoint("CENTER", root, "CENTER", 42, -55)
+        if boundary == "combat" then
+            combat = true
+            e.__fireEvent("PLAYER_REGEN_DISABLED")
+        else
+            db.isLocked = true
+            t.cacheSettings()
+            a.panelEditRuntime.Refresh()
+        end
+        expectDrop(boundary)
+        combat, db.isLocked = false, false
+        if boundary == "combat" then e.__fireEvent("PLAYER_REGEN_ENABLED") end
+        t.cacheSettings()
+        a.panelEditRuntime.Refresh()
+        main.scripts.OnDragStop(main)
+        expectDrop(boundary .. " followed by a late release")
+    end
 end
 
 -- Native dragging can switch the attachment corner mid-gesture. An empty
@@ -1729,6 +1758,20 @@ do
         equal(point .. " grows below its original top", top(), first)
         equal(point .. " keeps horizontal alignment", hud:GetPoint():match("LEFT$") or hud:GetPoint():match("RIGHT$"),
             point:match("LEFT$") or point:match("RIGHT$"))
+        if point == "BOTTOM" then
+            hud.scripts.OnDragStart(hud)
+            assert(hud.moving)
+            hud:ClearAllPoints()
+            hud:SetPoint("TOPLEFT", e.UIParent, "TOPLEFT", 12, -30)
+            db.isLocked = true
+            t.cacheSettings()
+            a.panelEditRuntime.Refresh()
+            hud.scripts.OnDragStop(hud)
+            equal("interrupted drag restores the projected top after a buff", top(), first)
+            db.isLocked = false
+            t.cacheSettings()
+            a.panelEditRuntime.Refresh()
+        end
         draw(2)
         equal(point .. " returns to the original top", top(), first)
         equal(point .. " passive refresh leaves settings alone", db.point == point and db.yOfs == -90, true)
@@ -1746,6 +1789,45 @@ do
     a.profileRuntime.restoreActivePositions()
     draw(6)
     equal("restoring the position while the buff changes keeps the top", top(), dropped)
+end
+
+-- Another digit can cross the width cap without changing the row count.
+-- The vertical footprint still changes when the viewport fits the panel.
+do
+    local stamina = 999
+    local function unitStat() return stamina, stamina end
+    local e, a, t = fixtures.loadStatsPro("enUS", {
+        forever = forever, uiParentWidth = 1024, uiParentHeight = 768,
+        unitStat = unitStat, foreverAPIs = { UnitStat = unitStat },
+        statsProDB = { scale = 2, fontSize = 32, isVisible = true, displayMode = "flat" },
+    })
+    e.__fireEvent("PLAYER_ENTERING_WORLD")
+    local hud, db = e.StatsProFrame, t.profileState().settings
+    for id in pairs(a.hudLayout.ids) do db[id] = false end
+    local layout = a.hudLayout.Default()
+    layout.widths = { l = 450 }
+    db.hudLayout, db.showStamina = a.hudLayout.Encode(layout), true
+    t.cacheSettings()
+    local function draw(value, width)
+        stamina = value
+        t.setPanelMeasurementOverride("main", "value", width, 32)
+        assert(a:RunUpdateStatsSafe())
+        local point, _, rp, _, y = hud:GetPoint()
+        assert(rp == "CENTER" and hud:GetHeight() == 32)
+        local fraction = point == "TOP" and 0 or point == "BOTTOM" and 1 or .5
+        return (y + hud:GetHeight() * fraction) * hud:GetScale()
+    end
+    for _, point in ipairs({ "CENTER", "BOTTOM", "TOP" }) do
+        db.point, db.relativePoint, db.xOfs, db.yOfs = point, "CENTER", 0, -110
+        a.profileRuntime.restoreActivePositions()
+        local first = draw(999, 54)
+        assert(hud:GetScale() == 2)
+        local fitted = draw(1000, 74)
+        assert(hud:GetScale() < 2)
+        equal(point .. " keeps its top when a wider number reduces zoom", math.abs(fitted - first) < 1e-6, true)
+        equal(point .. " keeps its top when zoom recovers", math.abs(draw(999, 54) - first) < 1e-6, true)
+        equal(point .. " fitting leaves the saved position alone", db.point == point and db.yOfs == -110, true)
+    end
 end
 
 -- Toggling a row in Layout must predict the same top before and after Apply.

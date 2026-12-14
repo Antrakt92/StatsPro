@@ -1,11 +1,11 @@
 {
   "schemaVersion": 2,
-  "totalAssertions": 72458,
+  "totalAssertions": 72542,
   "suites": [
     {
       "name": "core-panel-persistence",
-      "assertions": 2962,
-      "fingerprint": "3cc84296"
+      "assertions": 3046,
+      "fingerprint": "3d9eb41f"
     },
     {
       "name": "runtime-rendering",

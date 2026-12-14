@@ -107,6 +107,13 @@ for _, forever in ipairs({ false, true }) do
     env.__cancelColorPicker()
     checkSwatches(0.31, "picker Cancel restores the accepted draft color")
     assert(draft:Color("crit").r == 0.31 and db.colors.crit.r == savedRed)
+    previewColor(0.57)
+    query(input, "stamina")
+    assert(not swatch:IsVisible() and not env.ColorPickerFrame:IsShown(),
+        "filtering out the color owner closes its unfinished picker")
+    fire(clear, "OnClick")
+    checkSwatches(0.31, "filtering restores the accepted color on every matching swatch")
+    assert(draft:Color("crit").r == 0.31 and db.colors.crit.r == savedRed)
     fire(discard, "OnClick")
     checkSwatches(savedRed, "Discard restores the saved color after the picker closes")
     assert(not draft:IsDirty())
@@ -235,6 +242,51 @@ for _, forever in ipairs({ false, true }) do
         query(input, "ИНТЕЛЛЕКТ")
         assert(env.StatsProMainStatCheck:IsShown() and not stamina:IsShown(), "the active primary stat alias is localized")
     end
+end
+
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    db.displayMode, db.showStamina = "flat", true
+    test.cacheSettings()
+    assert(addon:RunUpdateStatsSafe())
+    local draft = openStats(addon, env)
+    local input = env.StatsProStatsSearch
+    local stamina = forever and env.StatsProForeverStamina or env.StatsProStaminaCheck
+    local function rename(text)
+        addon.settingsUI.frame.SwitchToTab(2)
+        local row
+        for _, item in ipairs(env.StatsProSplitBoardMain.pool) do
+            if item.rowID == "showStamina" then row = item end
+        end
+        assert(row and row:IsVisible())
+        row:GetScript("OnClick")(row, "LeftButton")
+        fire(env.StatsProLayoutRename, "OnClick")
+        local editor = env.StatsProSplitName
+        assert(editor:IsVisible())
+        editor:SetText(text)
+        fire(editor, "OnEnterPressed")
+        assert(draft:CustomName("showStamina") == text)
+        addon.settingsUI.frame.SwitchToTab(1)
+    end
+    rename("Vigor")
+    query(input, "vigor")
+    assert(stamina:IsVisible(), "All stats finds a pending name from My HUD")
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    assert(stamina:IsVisible(), "Apply preserves the matching name")
+    rename("Vitality")
+    assert(not stamina:IsVisible(), "a pending rename replaces the saved name in the current search")
+    query(input, "vitality")
+    assert(stamina:IsVisible(), "the replacement name is already searchable")
+    fire(env.StatsProLayoutEditorundo, "OnClick")
+    assert(not stamina:IsVisible(), "Undo refreshes the same query")
+    fire(env.StatsProLayoutEditorredo, "OnClick")
+    assert(stamina:IsVisible(), "Redo makes the pending name searchable again")
+    fire(env.StatsProLayoutEditorcancel, "OnClick")
+    assert(not stamina:IsVisible(), "Discard removes the pending alias from search")
+    query(input, "vigor")
+    assert(stamina:IsVisible(), "Discard restores the saved alias")
 end
 
 for _, forever in ipairs({ false, true }) do

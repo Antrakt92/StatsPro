@@ -600,6 +600,92 @@ for _, forever in ipairs({ false, true }) do
         attached(true)
         assert(not inline:IsVisible())
         click(cancel)
+
+        -- The same digit now crosses a line break in Horizontal or the
+        -- two-column threshold in Grid. Once the wider number has appeared,
+        -- shrinking it must not bounce the HUD, draft or editor controls.
+        local savedScale, savedLayout = db.scale, db.hudLayout
+        local hud, draft = env.StatsProFrame, env.StatsProHUDMainDraft
+        local function checkWrap(preview)
+            sample(1000)
+            local h, scale, content = hud:GetHeight(), preview:GetScale(), ui.layoutTab.contentHeight
+            assert(preview:IsVisible())
+            for _, value in ipairs({ 999, 1000, 999, 1000 }) do
+                sample(value)
+                if preview == main.frame then
+                    assert(main.flowTiles[2].v:GetText():find(tostring(value), 1, true), "keep updating Stamina")
+                end
+                assert(hud:GetHeight() == h and draft:GetHeight() == h,
+                    "the live HUD and draft must keep their line breaks when a digit comes and goes")
+                assert(preview:IsVisible() and preview:GetHeight() == h and preview:GetScale() == scale
+                    and ui.layoutTab.contentHeight == content, "a repeated digit boundary must not shift the preview")
+            end
+            sample(1)
+            assert(hud:GetHeight() < h and draft:GetHeight() < h and preview:GetHeight() < h,
+                "a substantially shorter number releases the reserved width")
+            sample(1000)
+        end
+        local limit = math.floor((short + long) / 2)
+        assert(short < limit and limit < long)
+        click(env["StatsProLayoutMode" .. mode])
+        if mode == 4 then
+            width:SetValue(limit)
+            sample(1000)
+            sample(999)
+            local wrapped = draft:GetHeight()
+            click(apply)
+            sample(999)
+            assert(hud:GetHeight() == wrapped, "Apply must preserve the draft's wrapped rows")
+            assert(route:Set("labelStyle", "short"))
+            sample(999)
+            assert(draft:GetHeight() < wrapped and hud:GetHeight() == wrapped,
+                "short labels in the draft must not reflow the saved HUD")
+            click(cancel)
+            sample(999)
+            assert(hud:GetHeight() == wrapped and draft:GetHeight() == wrapped,
+                "discarding the shorter labels must restore the same wrapping")
+            sample(1)
+            host:Hide()
+            sample(1000)
+            sample(999)
+            addon:OpenConfigMenu()
+            sample(999)
+            assert(hud:GetHeight() == wrapped and draft:GetHeight() == wrapped and main.frame:GetHeight() == wrapped,
+                "reopening the editor must follow wrapping that changed while it was closed")
+            checkWrap(main.frame)
+            env.UIParent:SetWidth(host:GetWidth() + 120)
+            sample(999)
+            assert(inline:IsVisible() and inline:GetHeight() == wrapped, "the inline fallback must inherit the same rows")
+            checkWrap(inline)
+            env.UIParent:SetWidth(1600)
+            width:SetValue(700)
+            sample(1000)
+            assert(main.frame:GetHeight() < hud:GetHeight() and draft:GetHeight() < hud:GetHeight(),
+                "explicitly widening the strip still unwraps it")
+            width:SetValue(119)
+        else
+            local function resize(w)
+                env.UIParent:SetWidth(w)
+                env.__fireEvent("DISPLAY_SIZE_CHANGED")
+                env.__flushTimers(0)
+            end
+            assert(route:Set("scale", 2))
+            click(apply)
+            sample(1000)
+            local oneRow = hud:GetHeight()
+            resize((limit + 24) * 2)
+            checkWrap(main.frame)
+            assert(hud:GetHeight() > oneRow, "a narrow viewport still wraps the grid")
+            resize(1600)
+            sample(1000)
+            assert(hud:GetHeight() == oneRow, "widening the viewport restores two columns")
+            assert(route:Set("scale", savedScale))
+        end
+        click(env.StatsProLayoutMode1)
+        click(apply)
+        sample(123)
+        assert(not route:IsDirty() and db.displayMode == "flat" and db.scale == savedScale
+            and (db.hudLayout or "") == (savedLayout or ""))
     end
 
     local saved = db.hudLayout

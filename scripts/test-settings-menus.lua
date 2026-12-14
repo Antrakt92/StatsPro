@@ -596,6 +596,97 @@ for _, forever in ipairs({ false, true }) do
     addon.settingsUI.context.frame:Hide()
     check(not menu.frame:IsShown() and not menu.catcher:IsShown(), 'Settings teardown leaves no orphan popup')
 end
+-- Combat must release the fullscreen click catcher and restore the active
+-- draft, even when the pointer is still over a temporary font or language.
+for _, forever in ipairs({ false, true }) do
+    local combat = false
+    local env, addon, test = fixtures.loadStatsPro('enUS', {
+        forever = forever, inCombatLockdown = function() return combat end,
+    })
+    env.__fireEvent('PLAYER_ENTERING_WORLD')
+    addon:OpenConfigMenu()
+    local ui = addon.settingsUI
+    ui.context.frame.SwitchToTab(3)
+    local draft = ui.context.layoutDraft
+    local stamina = not draft:Get('showStamina')
+    assert(draft:Set('showStamina', stamina))
+    local function enterCombat()
+        combat = true
+        env.__fireEvent('PLAYER_REGEN_DISABLED')
+    end
+    local function leaveCombat()
+        combat = false
+        env.__fireEvent('PLAYER_REGEN_ENABLED')
+        env.__flushTimers(0)
+    end
+    local initialFont = test.panelFontState().mainAppliedFont
+    local original = env.CopyTable(env.StatsProDB)
+    for _, picker in ipairs({ ui.dropdownMenu, ui.fontPicker }) do
+        local language = picker == ui.dropdownMenu
+        local trigger = (language and env.StatsProLanguageDropdown or env.StatsProFontDropdown).statsProTrigger
+        fire(trigger, 'OnClick')
+        check(picker.frame:IsVisible() and picker.catcher:IsVisible(), 'popup opens outside combat')
+        local row
+        for _, button in ipairs(picker.buttons) do
+            if (language and button.info and button.info.value == 'ruRU')
+                or (not language and button.fontPath == 'Fonts\\ARIALN.TTF') then row = button end
+        end
+        fire(assert(row), 'OnEnter')
+        check(language and ui.localization.previewLocale == 'ruRU' or not language and ui.fontPicker.previewedPath,
+            'hover starts a temporary text preview')
+        enterCombat()
+        check(not picker.frame:IsShown() and not picker.catcher:IsShown(), 'combat releases the popup and click catcher')
+        check(not ui.localization.previewActive and not ui.fontPicker.previewedPath
+            and test.panelFontState().mainAppliedFont == initialFont, 'combat restores the HUD text')
+        if trigger:IsEnabled() then fire(trigger, 'OnClick') end
+        check(not picker.frame:IsShown() and not picker.catcher:IsShown(), 'text popup cannot reopen during combat')
+        leaveCombat()
+        check(ui.context.frame:IsVisible() and trigger:IsEnabled() and draft:Get('showStamina') == stamina
+            and draft:IsDirty() and addon.presetRuntime.ValuesEqual(original, env.StatsProDB),
+            'combat keeps the draft intact without committing any settings')
+        fire(trigger, 'OnClick')
+        check(picker.frame:IsVisible(), 'text popup is available again after combat')
+        picker.Hide(addon)
+    end
+
+    ui.context.frame.SwitchToTab(1)
+    local swatch = (forever and env.StatsProForeverMeleeCrit or env.StatsProCritCheck).statsProSwatch
+    local picker = env.ColorPickerFrame
+    local function preview(red)
+        check(swatch:IsVisible() and swatch:IsEnabled(), 'crit swatch is available')
+        fire(swatch, 'OnClick')
+        env.__setColorPickerRGB(red, 0.4, 0.6)
+        picker.swatchFunc()
+        check(picker:IsVisible() and swatch.statsProColorWell.colorTexture.r == red, 'swatch previews the pending color')
+    end
+    preview(0.31)
+    env.__acceptColorPicker()
+    preview(0.57)
+    enterCombat()
+    check(not picker:IsShown() and not swatch.statsProActive and swatch.statsProColorWell.colorTexture.r == 0.31,
+        'combat cancels only the pending color gesture')
+    if swatch:IsEnabled() then fire(swatch, 'OnClick') end
+    check(not picker:IsShown(), 'the swatch cannot reopen the picker in combat')
+    leaveCombat()
+
+    -- Another addon may take over the shared Blizzard picker before combat.
+    preview(0.72)
+    local callbacks = 0
+    local function foreign() callbacks = callbacks + 1 end
+    picker:SetupColorPickerAndShow({ swatchFunc = foreign, cancelFunc = foreign })
+    local before = callbacks
+    enterCombat()
+    leaveCombat()
+    check(callbacks == before and picker:IsShown() and picker.swatchFunc == foreign and picker.cancelFunc == foreign,
+        'the foreign picker remains open and untouched')
+    picker:Hide()
+    check(draft:Color('crit').r == 0.31 and draft:Get('showStamina') == stamina
+        and addon.presetRuntime.ValuesEqual(original, env.StatsProDB), 'the accepted draft survives both transitions')
+    fire(env.StatsProLayoutEditorapply, 'OnClick')
+    local settings = test.profileState().settings
+    check(settings.colors.crit.r == 0.31 and settings.showStamina == stamina and not draft:HasPending(),
+        'Apply still saves the original draft after combat')
+end
 -- A selected raid difficulty can disappear for one specialization while the
 -- same menu continues to offer the other difficulties and specializations.
 do

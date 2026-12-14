@@ -5588,6 +5588,34 @@ do
     near("panel.drag.rollback.retry_target_preserved", target.xOfs, 618)
 end
 
+-- A live HUD drop is a committed settings edit, just like /ss hide.
+-- Even an accept callback already queued for the old prompt must be inert.
+for _, forever in ipairs({ false, true }) do
+    for _, command in ipairs({ "reset", "wipe", "import" }) do
+        local label = "panel.drag.prompt." .. (forever and "forever." or "retail.") .. command
+        local env, _, test = loadStatsPro("enUS", withProfileIdentity({
+            forever = forever,
+            statsProDB = { dbVersion = 9, isVisible = true, isLocked = false, scale = 1.4 },
+        }))
+        fireEvent(label .. ".pew", env, "PLAYER_ENTERING_WORLD")
+        env.SwiftStatsDB = { scale = 1.2 }
+        slash(label .. ".open", env, command)
+        local popup = exists(label .. ".pending", env.__lastStaticPopup)
+        local frame = env.StatsProFrame
+        callScript(label .. ".start", frame, "OnDragStart")
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", env.UIParent, "TOPLEFT", 170, -172)
+        callScript(label .. ".drop", frame, "OnDragStop")
+        local settings = test.profileState().settings
+        near(label .. ".x", settings.xOfs, 170)
+        near(label .. ".y", settings.yOfs, -172)
+        eq(label .. ".dismissed", env.__staticPopups[popup.key], nil)
+        local afterDrop = deepCopy(env.StatsProDB)
+        popup.definition.OnAccept(popup, popup.data)
+        assertDeepEqual(label .. ".late_accept", env.StatsProDB, afterDrop)
+    end
+end
+
 do
     local inCombat = false
     local editEnv, editAddon, editTest = loadStatsPro("enUS", {

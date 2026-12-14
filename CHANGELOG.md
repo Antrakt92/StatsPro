@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1 - 14-Dec-2026 — Archon target refresh
+
+- Refreshed Retail stat targets for Mythic+ and Normal, Heroic, and Mythic raids using the 14 December Archon check.
+
 ## 2.3.0 - 13-Dec-2026 — Steady previews and a flexible horizontal HUD
 
 ### A steadier HUD

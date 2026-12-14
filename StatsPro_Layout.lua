@@ -6,7 +6,10 @@ function addon.InstallLayoutModel(issecretvalue)
         canvasActive = false,
         maxRows = 64,
         maxNameLength = 28,
-        maxPanelBytes = 9500,
+        -- Main also carries names, goals, rules and styles for both panels.
+        -- Forever has 51 rows, each with up to 28 four-byte characters.
+        maxPanelBytes = addon.forever.enabled and 19000 or 9500,
+        maxSideBytes = 9500,
         maxRowGap = 16,
         maxColumnGap = 32,
         maxColumnWidth = 512,
@@ -89,6 +92,7 @@ function addon.InstallLayoutModel(issecretvalue)
     end
 
     local model = addon.hudLayout
+    model.maxLayoutBytes = model.maxPanelBytes + 1 + model.maxSideBytes
     model.VisualStyles = { "number", "bar", "goal", "delta", "card", "icon", "ring" }
     function model.ValidVisual(code, id)
         if issecretvalue(id) or issecretvalue(code) or type(id) ~= "string" or not model.ids[id]
@@ -360,8 +364,9 @@ function addon.InstallLayoutModel(issecretvalue)
     end
 
     function addon.hudLayout.DecodePanels(value)
-        if issecretvalue(value) or type(value) ~= "string" or #value > 2 * model.maxPanelBytes + 1 then return nil end
+        if issecretvalue(value) or type(value) ~= "string" or #value > model.maxLayoutBytes then return nil end
         local separator = value:find(";", 1, true)
+        if separator and #value - separator > model.maxSideBytes then return nil end
         local mainText = separator and value:sub(1, separator - 1) or value
         local sideText = separator and value:sub(separator + 1) or mainText
         -- Older profiles used one layout for both panels. Decode it twice so

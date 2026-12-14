@@ -5676,7 +5676,7 @@ do
     -- Bound a complete export even when both panels and a custom font are at
     -- their limits. UTF-8 profile names and font paths use two hex digits per byte.
     local valueBounds = {
-        ["hud-layout"] = 2 * addon.hudLayout.maxPanelBytes + 1,
+        ["hud-layout"] = addon.hudLayout.maxLayoutBytes,
         font = 2 * transfer.maxFontBytes,
         anchor = #"BOTTOMRIGHT",
         boolean = 1,
@@ -7600,18 +7600,25 @@ function addon.profileRuntime.RememberContextRetryPositions(settings)
     return true
 end
 
-function addon.profileRuntime.RestoreContextRetryPositionFrames()
+function addon.profileRuntime.ActiveRetryPositions()
     local runtime = addon.profileRuntime
     local settings = runtime.contextRetryPositionSettings
     local snapshot = runtime.contextRetryPositionSnapshot
-    if not settings or not snapshot then return true end
+    if not settings or not snapshot then return end
     if not rawequal(settings, addon.dbRuntime.activeSettings) then
         -- The saved position already belongs to the former payload. If another
         -- valid assignment became active before this retry, the journal can no
         -- longer restore live frames and must not keep the write gate pending.
         runtime.ClearContextRetryPositions()
-        return true
+        return
     end
+    return settings, snapshot
+end
+
+function addon.profileRuntime.RestoreContextRetryPositionFrames()
+    local runtime = addon.profileRuntime
+    local settings, snapshot = runtime.ActiveRetryPositions()
+    if not settings then return true end
     if type(runtime.restoreActivePositions) ~= "function" then return false end
     local committed = addon.profileOps.CapturePositionFields(settings)
     addon.profileOps.RestorePositionFields(settings, snapshot)
@@ -7622,13 +7629,8 @@ end
 
 function addon.profileRuntime.CommitContextRetryPositions()
     local runtime = addon.profileRuntime
-    local settings = runtime.contextRetryPositionSettings
-    local snapshot = runtime.contextRetryPositionSnapshot
-    if not settings or not snapshot then return true end
-    if not rawequal(settings, addon.dbRuntime.activeSettings) then
-        runtime.ClearContextRetryPositions()
-        return true
-    end
+    local settings, snapshot = runtime.ActiveRetryPositions()
+    if not settings then return true end
     addon.profileOps.RestorePositionFields(settings, snapshot)
     runtime.ClearContextRetryPositions()
     return true
@@ -7636,13 +7638,8 @@ end
 
 function addon.profileRuntime.FinalizeContextRetryPositions()
     local runtime = addon.profileRuntime
-    local settings = runtime.contextRetryPositionSettings
-    local snapshot = runtime.contextRetryPositionSnapshot
-    if not settings or not snapshot then return true end
-    if not rawequal(settings, addon.dbRuntime.activeSettings) then
-        runtime.ClearContextRetryPositions()
-        return true
-    end
+    local settings, snapshot = runtime.ActiveRetryPositions()
+    if not settings then return true end
     if type(runtime.restoreActivePositions) ~= "function" then return false end
     local previous = addon.profileOps.CapturePositionFields(settings)
     addon.profileOps.RestorePositionFields(settings, snapshot)
@@ -20938,65 +20935,51 @@ function addon.legacyImport.CommitConfirmed(pending)
     end
 end
 
-_G.StaticPopupDialogs[addon.developerLinks.popupKey] = {
-    text = "%s",
-    button1 = "",
-    hasEditBox = true,
-    editBoxWidth = 340,
-    OnShow = function(self, data)
-        if type(data) ~= "table" or addon.developerLinks[data.key] ~= data then
-            self:Hide()
-            return
-        end
-        local editBox = self:GetEditBox()
-        editBox:SetText(data.url)
-        editBox:HighlightText()
-        editBox:SetFocus()
-    end,
-    EditBoxOnEnterPressed = function(editBox)
+do
+    ---@param editBox StatsProStaticPopupEditBox
+    local function dismiss(editBox)
         editBox:GetParent():Hide()
-    end,
-    EditBoxOnEscapePressed = function(editBox)
-        editBox:GetParent():Hide()
-    end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    exclusive = true,
-    preferredIndex = 3,
-}
+    end
 
--- WHY: fallback copy box for the self-test report when the Settings profile
--- dialog was never built this session. Same StaticPopup + edit-box builder
--- shape as the link popup above; the payload comes from addon.selfTest state.
-_G.StaticPopupDialogs["STATSPRO_SELFTEST_COPY"] = {
-    text = "StatsPro self-test report is ready. Copy it (Ctrl+C), then close.",
-    button1 = "Close",
-    hasEditBox = true,
-    editBoxWidth = 340,
-    OnShow = function(self)
-        local text = addon.selfTest.pendingText
-        if type(text) ~= "string" or text == "" then
-            self:Hide()
-            return
-        end
-        local editBox = self:GetEditBox()
-        editBox:SetText(text)
-        editBox:HighlightText()
-        editBox:SetFocus()
-    end,
-    EditBoxOnEnterPressed = function(editBox)
-        editBox:GetParent():Hide()
-    end,
-    EditBoxOnEscapePressed = function(editBox)
-        editBox:GetParent():Hide()
-    end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    exclusive = true,
-    preferredIndex = 3,
-}
+    ---@param readText fun(data:any):string?
+    ---@return StatsProStaticPopupDefinition
+    local function copyPopup(title, button, readText)
+        return {
+            text = title,
+            button1 = button,
+            hasEditBox = true,
+            editBoxWidth = 340,
+            OnShow = function(self, data)
+                local text = readText(data)
+                if type(text) ~= "string" or text == "" then
+                    self:Hide()
+                    return
+                end
+                local editBox = self:GetEditBox()
+                editBox:SetText(text)
+                editBox:HighlightText()
+                editBox:SetFocus()
+            end,
+            EditBoxOnEnterPressed = dismiss,
+            EditBoxOnEscapePressed = dismiss,
+            timeout = 0,
+            whileDead = true,
+            hideOnEscape = true,
+            exclusive = true,
+            preferredIndex = 3,
+        }
+    end
+
+    _G.StaticPopupDialogs[addon.developerLinks.popupKey] = copyPopup("%s", "", function(data)
+        if type(data) == "table" and addon.developerLinks[data.key] == data then return data.url end
+        return nil
+    end)
+
+    -- The self-test can run before the Settings dialog has been built.
+    _G.StaticPopupDialogs["STATSPRO_SELFTEST_COPY"] = copyPopup(
+        "StatsPro self-test report is ready. Copy it (Ctrl+C), then close.", "Close",
+        function() return addon.selfTest.pendingText end)
+end
 
 function addon.developerLinks.Show(linkKey)
     local link = addon.developerLinks[linkKey]
@@ -21052,10 +21035,10 @@ function addon.legacyImport.Request()
         PrintMsg(L("SwiftStats import failed; profiles and assignments were preserved."))
         return
     end
+    if accountWide then guid, specID = nil, nil end
     addon.legacyImport.pending = {
         settings = candidateSettings,
-        expected = addon.profileUI.CaptureExpected(
-            accountWide and nil or guid, accountWide and nil or specID, activeProfileID),
+        expected = addon.profileUI.CaptureExpected(guid, specID, activeProfileID),
     }
     local definition = _G.StaticPopupDialogs[addon.legacyImport.popupKey]
     definition.text = L(accountWide
@@ -21100,11 +21083,10 @@ function addon.resetRuntime.Request()
         PrintMsg(addon.profileUI.OperationErrorText("missing-context"))
         return false
     end
+    if accountWide then guid, specID = nil, nil end
     addon.resetRuntime.pending = {
         profileID = profileID,
-        expected = addon.profileUI.CaptureExpected(
-            accountWide and nil or guid, accountWide and nil or specID,
-            profileID, not accountWide),
+        expected = addon.profileUI.CaptureExpected(guid, specID, profileID, not accountWide),
     }
     local definition = _G.StaticPopupDialogs[addon.resetRuntime.popupKey]
     local prompt = accountWide

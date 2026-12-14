@@ -145,6 +145,29 @@ for _, forever in ipairs({ false, true }) do
     local fullPackage = assert(transfer.Parse(fullCode))
     assert(fullPackage.values.hudLayout == dense and fullPackage.values.font == longFont,
         "a complete dense split profile preserves both panels and a maximum-length font")
+    -- Every stat can have a translated alias, its own look and a visibility
+    -- condition. A valid full layout must survive both the editor and export.
+    local decorated = densePanel(-16)
+    decorated.names, decorated.visuals, decorated.goals = {}, {}, {}
+    decorated.rules, decorated.styles, decorated.assigned = {}, {}, {}
+    for _, id in ipairs(decorated.order) do
+        decorated.names[id] = string.rep(four, model.maxNameLength)
+        decorated.rules[id] = "form12345"
+        decorated.assigned[id] = true
+        if id ~= "showRepairCost" then
+            decorated.visuals[id] = "goal"
+            decorated.goals[id] = 9999999.99
+            decorated.styles[id] = { scale = 125, border = true, opacity = 75 }
+        end
+    end
+    local detailed = model.EncodePanels(decorated, densePanel(16), true)
+    assert(model.DecodePanels(detailed), "the editor must accept fully styled rows with long translated labels")
+    local shared = assert(transfer.Serialize("Detailed split", {
+        displayMode = "split", hudLayout = detailed, font = longFont,
+    }, allSections))
+    assert(assert(transfer.Parse(shared)).values.hudLayout == detailed,
+        "full export must preserve all row names and visuals")
+
     local invalid, reason, detail = transfer.Parse(string.rep("x", transfer.maxEncodedBytes + 1))
     assert(not invalid and reason == "invalid" and detail == "size", "oversized input is rejected")
     local oversizedPayload = transfer.Base64Encode(string.rep("x", transfer.maxPayloadBytes + 1))

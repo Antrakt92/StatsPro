@@ -40,6 +40,7 @@ addon.durabilityRuntime = {
     pendingItemSlots = {},
     pendingRepairItemSlots = {},
     knownDurableItemIDs = {},
+    durabilitySamples = {},
     durabilityItemWakeups = {},
     repairItemWakeups = {},
     retryDelays = RETRY_DELAYS,
@@ -10291,7 +10292,7 @@ function addon.durabilityRuntime.ReadPendingSlotItemID(slot, confirmedDurable)
 end
 
 -- Both the cached HUD and the self-test classify the same live durability pair.
-function addon.durabilityRuntime.ReadSlot(slot)
+function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
     local runtime = addon.durabilityRuntime
     local ok, current, maximum = pcall(GetInventoryItemDurability, slot)
     if not ok then
@@ -10301,11 +10302,18 @@ function addon.durabilityRuntime.ReadSlot(slot)
     local zeroPair = current == 0 and maximum == 0
     if zeroPair or (current == nil and maximum == nil) then
         local itemID, emptySlot = runtime.GetCleanEquippedItemID(slot)
-        if itemID and runtime.IsItemDataPending(itemID) then return "uncached", nil, nil, itemID end
+        if itemID and runtime.IsItemDataPending(itemID) then
+            -- A missing pair already starts hydration for this replacement.
+            -- Its first readable sample should not schedule a second retry.
+            if not probeOnly and runtime.knownDurableItemIDs[slot] ~= itemID then
+                runtime.knownDurableItemIDs[slot] = nil
+            end
+            return "uncached", nil, nil, itemID
+        end
         local canHaveDurability = itemID and runtime.CanHaveDurability(slot, itemID)
         if canHaveDurability == false then
             -- A lagging positive sample can briefly belong to the previous item.
-            runtime.knownDurableItemIDs[slot] = nil
+            if not probeOnly then runtime.knownDurableItemIDs[slot] = nil end
             return "empty"
         end
         -- Neither an empty pair nor 0/0 can override an unchanged durable item.
@@ -10318,7 +10326,7 @@ function addon.durabilityRuntime.ReadSlot(slot)
         if knownDurableID and (itemID == knownDurableID or unresolved) then
             return "unavailable", nil, nil, canResolveLater and DURABILITY_SCAN.unresolvedItem or knownDurableID
         end
-        runtime.knownDurableItemIDs[slot] = nil
+        if not probeOnly then runtime.knownDurableItemIDs[slot] = nil end
         if canHaveDurability then
             return "unavailable", nil, nil, itemID
         end
@@ -10341,11 +10349,26 @@ function addon.durabilityRuntime.ReadSlot(slot)
     end
     if itemID and runtime.CanHaveDurability(slot, itemID) == false then
         -- Slot durability can still describe the previous item after its identity changes.
-        runtime.knownDurableItemIDs[slot] = nil
+        if not probeOnly then runtime.knownDurableItemIDs[slot] = nil end
         return "empty", nil, nil, nil, true
     end
-    if itemID or emptySlot then runtime.knownDurableItemIDs[slot] = itemID end
-    return "readable", (current / maximum) * 100, current < maximum
+    -- Either field can lag an equipment event. Do not consume a swap
+    -- from the self-test, or assume the first retry has fresh data.
+    local previous = runtime.knownDurableItemIDs[slot]
+    local replaced = itemID and previous and previous ~= itemID
+    local sample = runtime.durabilitySamples[slot]
+    local checkSwap = sample and (sample.changed or replaced)
+        and runtime.retryStates.durability.attempt < #runtime.retryDelays
+    local settling = checkSwap and current == sample.current and maximum == sample.maximum
+    if not probeOnly then
+        if itemID or emptySlot then runtime.knownDurableItemIDs[slot] = itemID end
+        if not sample then sample = {}; runtime.durabilitySamples[slot] = sample end
+        sample.current, sample.maximum, sample.changed = current, maximum, settling
+        sample.checkCost = (checkSwap or sample.checkCost) and cached.showRepairCost and current < maximum
+            and runtime.retryStates.durability.attempt < #runtime.retryDelays
+        if not cached.showRepairCost or current == maximum then sample.cost = nil end
+    end
+    return "readable", (current / maximum) * 100, current < maximum, nil, settling
 end
 
 local function ReadSlotRepairCost(slot)
@@ -10378,8 +10401,8 @@ local function ScanDurabilityAndCost()
     for slot = DURABILITY_SCAN.slotMin, DURABILITY_SCAN.slotMax do
         if not DURABILITY_SCAN.skipSlots[slot] then
             local state, pct, damaged, itemID, identityConflict = addon.durabilityRuntime.ReadSlot(slot)
-            -- The excluded pair never affects the totals. Recheck because either
-            -- slot identity or durability can arrive first after an equipment event.
+            if state == "empty" or state == "uncached" then runtime.durabilitySamples[slot] = nil end
+            -- Recheck when identity and durability arrive on different ticks.
             if identityConflict then runtime.hasIdentityConflict = true end
             if state == "readable" then
                 sum = sum + pct
@@ -10388,6 +10411,13 @@ local function ScanDurabilityAndCost()
                 if cached.showRepairCost and damaged then
                     local cost, costState = ReadSlotRepairCost(slot)
                     if costState == "clean" then
+                        -- The repair tooltip may still quote the previous item
+                        -- even after the durability pair has caught up.
+                        local sample = runtime.durabilitySamples[slot]
+                        if sample.checkCost and sample.cost == cost then
+                            sample.changed, runtime.hasIdentityConflict = true, true
+                        end
+                        sample.cost, sample.checkCost = cost, nil
                         totalCost = totalCost + cost
                     else
                         repairCostPending = true
@@ -14534,7 +14564,10 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
         local ratingIsClean = not ratingIsSecret and SAFE_NUM.IsCleanFiniteNumber(versFromRating)
         local flatIsClean = not flatIsSecret and SAFE_NUM.IsCleanFiniteNumber(versFlat)
         if ratingIsClean and flatIsClean then
-            versClean = versFromRating + versFlat
+            local total = versFromRating + versFlat
+            if IsFiniteNumber(total) then versClean = total end
+        end
+        if versClean ~= nil then
             versDisplay = versClean
             versLastKnown = false
             versTooltipDisplay = versClean
@@ -15923,7 +15956,11 @@ local EVENT_HANDLERS = {
     UPDATE_INVENTORY_DURABILITY = function() addon.durabilityRuntime.MarkDirty() end,
     GET_ITEM_INFO_RECEIVED      = addon.durabilityRuntime.OnItemDataReady,
     ITEM_DATA_LOAD_RESULT       = addon.durabilityRuntime.OnItemDataReady,
-    PLAYER_EQUIPMENT_CHANGED    = function()
+    PLAYER_EQUIPMENT_CHANGED    = function(slot)
+        local gear = addon.durabilityRuntime
+        if addon.IsCleanFiniteNumber(slot) and gear.knownDurableItemIDs[slot] and gear.durabilitySamples[slot] then
+            gear.durabilitySamples[slot].changed = true
+        end
         addon.smartCompare.Changed()
         if addon.forever.enabled then
             addon.forever.InvalidateStatContext()
@@ -30003,11 +30040,13 @@ function addon.selfTest.ProbeDurability()
     local incomplete = false
     for slot = DURABILITY_SCAN.slotMin, DURABILITY_SCAN.slotMax do
         if not DURABILITY_SCAN.skipSlots[slot] then
-            local state, pct, _, _, identityConflict = addon.durabilityRuntime.ReadSlot(slot)
+            local state, pct, _, _, identityConflict = addon.durabilityRuntime.ReadSlot(slot, true)
             if state == "restricted" then return 1, nil end
-            if state == "readable" then
+            if identityConflict then
+                incomplete = true
+            elseif state == "readable" then
                 count, sum, worst = count + 1, sum + pct, math.min(worst, pct)
-            elseif state ~= "empty" or identityConflict then
+            elseif state ~= "empty" then
                 incomplete = true
             end
         end

@@ -827,6 +827,62 @@ do
 end
 print(flavor .. " equipped durability completeness regressions passed")
 
+for _, swap in ipairs({ "normal", "combat", "delayedPair", "delayedIdentity", "delayedAfterCombat",
+        "delayedCost", "missingThenStale", "same" }) do
+    local latePrice = swap == "delayedCost" or swap == "missingThenStale"
+    local combatSwap = swap == "combat" or swap == "delayedAfterCombat"
+    local itemID, current, cost, combat = 317, 30, 640, false
+    local env, addon, test = loadStatsPro("enUS", {
+        statsProDB = { showDurability = true, showRepairCost = true },
+        inCombatLockdown = function() return combat end,
+        getInventoryItemDurability = function(slot)
+            if slot == 16 then return current, 100 end
+        end,
+        getTooltipInventoryItem = function() return { repairCost = cost } end,
+    })
+    env.GetInventoryItemID = function(_, slot) if slot == 16 then return itemID end end
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    assert(addon:RunUpdateStatsSafe() and test.durabilityState().durabilityValue == 30
+        and test.durabilityState().repairCost == 640)
+    if combatSwap then
+        combat = true
+        env.__fireEvent("PLAYER_REGEN_DISABLED")
+    end
+    if swap ~= "delayedIdentity" then itemID = 320 end
+    if latePrice then current = 10 end
+    if swap == "missingThenStale" then cost = nil end
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+    if not combatSwap and swap ~= "delayedIdentity" and not latePrice then
+        assert(addon.selfTest.ProbeDurability() == 2, "a diagnostic cannot confirm the outgoing item's reading")
+    end
+    assert(addon:RunUpdateStatsSafe(), "the previous weapon's durability can outlive the equipment event")
+    if swap == "combat" then current, cost = 100, 0 end
+    if combatSwap then
+        assert(not test.durabilityState().durabilityRetryScheduled, "weapon swaps do not poll in combat")
+        combat = false
+        env.__fireEvent("PLAYER_REGEN_ENABLED")
+    end
+    -- Neither a first retry nor the scan on leaving combat guarantees
+    -- the replacement has hydrated. No additional event wakes these cases.
+    if swap == "delayedPair" or swap == "delayedAfterCombat" or latePrice then
+        cost = 640
+        env.__flushTimers(1)
+        assert(addon:RunUpdateStatsSafe())
+    end
+    itemID = 320
+    if latePrice then cost = 700
+    elseif swap ~= "same" then current, cost = 100, 0 end
+    for _ = 1, test.durabilityState().retryLimit + 1 do
+        env.__flushNextTimer()
+        assert(addon:RunUpdateStatsSafe())
+    end
+    local state = test.durabilityState()
+    assert(state.durabilityValue == current and state.repairCost == cost
+        and not state.dirty and not state.durabilityRetryScheduled,
+        swap .. ": a positive pair from the old weapon cannot freeze both gear rows until the next inventory event")
+end
+print(flavor .. " delayed replacement weapon durability regressions passed")
+
 do
     local equippedID, zeroPair, cachedItem, inCombat = 103, false, true, false
     local identityUnavailable = false
@@ -2951,6 +3007,37 @@ if not forever then
     env.__fireEvent("PLAYER_REGEN_ENABLED")
     expect("10.0%", "", "Versatility recovers on the next clean reading")
     print("Retail Versatility protected formatter fallback regressions passed")
+end
+
+if not forever then
+    local bonus, flat = 5, 4
+    local env, addon, test = loadStatsPro("enUS", {
+        unitClassToken = "MAGE", specIndex = 1, specID = 64,
+        getCombatRatingBonus = function() return bonus end,
+        getVersatilityBonus = function() return flat end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings = test.profileState().settings
+    settings.showOffensive, settings.showVersatility = true, true
+    settings.showCrit, settings.showHaste, settings.showMastery = false, false, false
+    settings.showRating, settings.showPercentage, settings.hideZeroOffensive = false, true, true
+    test.cacheSettings()
+    local function expect(total, text, phase)
+        assert(addon:RunUpdateStatsSafe(), phase)
+        local block = test.buildRenderBlocks()[2]
+        assert(test.versatilityState().total == total and #block.labels == 1
+            and plain(block.ratings[1]) == text, phase)
+    end
+    expect(9, "9.0%", "a clean total seeds percentage-only Versatility")
+    for _, component in ipairs({ 1e308, -1e308 }) do
+        bonus, flat = component, component
+        expect(9, "9.0%", "finite components with an overflowing sum preserve the last clean total")
+        bonus, flat = nil, nil
+        expect(9, "9.0%", "a later missing sample still sees the clean total")
+    end
+    bonus, flat = 7, 5
+    expect(12, "12.0%", "Versatility recovers after overflow")
+    print("Retail Versatility finite total regressions passed")
 end
 
 if not forever then

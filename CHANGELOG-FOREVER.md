@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.3.1 - 14-Dec-2026 — Steadier layouts and reliable gear updates
+
+### HUD and preview
+
+- Horizontal and Grid keep space for a wider number after it wraps. When a value changes back and forth between 999 and 1,000, the rows stay in place. The same spacing carries over to the live HUD when you apply the layout or reopen Settings.
+- On narrow screens, a wider repair cost can make the panel scale down to fit. Its top edge now stays put as the cost changes.
+- If combat starts or you lock the HUD during a drag, the panel returns to its last drop. Moving it again also closes any old reset, wipe or import confirmation.
+
+### Gear and stats
+
+- Durability and repair cost now catch up after a gear swap even when the game reports the previous item's numbers for several updates. Checks resume after combat and stop automatically.
+
+### Settings and profiles
+
+- **All stats** finds a name you just typed in **My HUD**, even before you choose **Apply**. Search follows Undo, Redo and Discard.
+- Changing tabs or entering combat closes open language, font and color pickers and clears temporary previews. Filtering out a stat also closes its color picker. Confirmed edits stay in your draft.
+- Account-wide reset and SwiftStats import confirmations now follow the account profile independently of the current character's specialization.
+- Fixed an export issue that could drop a large custom layout. You can share a full set of long translated names, styles, goals and visibility rules together.
+
 ## 2.3.0 - 13-Dec-2026 — Steady previews and a flexible horizontal HUD
 
 ### A steadier HUD

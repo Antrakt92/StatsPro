@@ -799,6 +799,7 @@ for _, forever in ipairs({ false, true }) do
     local dock = assert(env.StatsProPreviewMainEditRow1)
     do
         local savedX, savedY, layout = db.xOfs, db.yOfs, db.hudLayout
+        local savedPoint, savedRelative = db.point, db.relativePoint
         for _, surface in ipairs({ a, frame }) do
             local anchor, parent, relative, startX, startY = live:GetPoint()
             assert(surface:IsVisible() and surface:IsMouseEnabled())
@@ -821,8 +822,10 @@ for _, forever in ipairs({ false, true }) do
                 "moving the HUD preserves row order and saved coordinates")
             click(cancel)
             local restored, _, restoredRelative, rx, ry = live:GetPoint()
-            assert(not route:IsDirty() and restored == db.point and restoredRelative == db.relativePoint
-                and rx == savedX and ry == savedY, "Discard restores the saved position")
+            assert(not route:IsDirty() and db.point == savedPoint and db.relativePoint == savedRelative
+                and db.xOfs == savedX and db.yOfs == savedY, "Discard preserves the saved position")
+            assert(restored == anchor and restoredRelative == relative and rx == startX and ry == startY,
+                "Discard restores the actual pre-drag position, including a pinned top")
         end
     end
     do

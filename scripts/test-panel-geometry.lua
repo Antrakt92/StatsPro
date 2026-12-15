@@ -1492,6 +1492,16 @@ for _, overshoot in ipairs({ 0, 40 }) do
     e.StatsProLayoutEditorhorizontalWidth:SetValue(1100)
     local oldH, newH = main:GetHeight(), draft:GetHeight()
     assert(oldH > newH and draft:IsClampedToScreen())
+    -- The shorter live list is already pinned to its original top. The saved
+    -- bottom offset alone no longer describes the visible position.
+    local originalPoint, _, originalRelative, originalX, originalY = main:GetPoint()
+    assert(originalPoint == "TOP" and originalRelative == "BOTTOM" and originalY > 60)
+    local function assertRestored()
+        local point, parent, relative, x, y = main:GetPoint()
+        assert(db.point == "BOTTOM" and db.yOfs == 60 and main:GetHeight() == oldH)
+        assert(point == originalPoint and parent == root and relative == originalRelative
+            and x == originalX and y == originalY, "the visible position must match the pre-drag position")
+    end
     local row = e.StatsProHUDMainDraftEditRow1
     local function drop(interrupt)
         row.scripts.OnDragStart(row)
@@ -1506,7 +1516,7 @@ for _, overshoot in ipairs({ 0, 40 }) do
         end
         row.scripts.OnDragStop(row)
         assert(not main.moving and db.yOfs == 60)
-        if interrupt then assert(select(5, main:GetPoint()) == 60, "interrupted drop escaped the screen") end
+        if interrupt then assertRestored() end
     end
     drop(function()
         e.__fireEvent("PLAYER_REGEN_DISABLED")
@@ -1523,7 +1533,8 @@ for _, overshoot in ipairs({ 0, 40 }) do
     end)
     drop()
     clickLayout(e, "undo")
-    assert(select(5, main:GetPoint()) == 60 and ui.layoutDraft:Get("displayMode") == "horizontal")
+    assertRestored()
+    assert(ui.layoutDraft:Get("displayMode") == "horizontal")
     drop()
     clickLayout(e, "apply")
     ui.frame:Hide()
@@ -1536,6 +1547,22 @@ for _, overshoot in ipairs({ 0, 40 }) do
     local _, vertical = a.positionRuntime.AnchorFractions(anchor)
     assert(relative == "BOTTOM" and math.abs(y - (1 - vertical) * main:GetHeight()) < .001,
         "the visible bottom survives Apply and reloading the saved position")
+end
+
+-- Reject the first frame after the candidate profile has been activated.
+local function rejectThemeRender(e, a)
+    local render, rejected = a.RunUpdateStatsSafe, false
+    a.RunUpdateStatsSafe = function(self, ...)
+        local ok = render(self, ...)
+        if a.profileRuntime.transitioning and not rejected then
+            rejected = true
+            return false
+        end
+        return ok
+    end
+    clickLayout(e, "apply")
+    a.RunUpdateStatsSafe = render
+    assert(rejected, "the candidate profile must reach the render step")
 end
 
 -- A drag can end without OnDragStop. Neither a pending position nor an
@@ -1599,21 +1626,9 @@ do
     t.profileOps.setFailureStage(nil)
     expect("failed theme transaction", 150, -80)
 
-    -- Also reject a frame *after* the candidate profile was activated
-    -- and its controls rendered. Rollback must preserve the undo stack.
-    local render, rejected = a.RunUpdateStatsSafe, false
-    a.RunUpdateStatsSafe = function(self, ...)
-        local ok = render(self, ...)
-        if a.profileRuntime.transitioning and not rejected then
-            rejected = true
-            return false
-        end
-        return ok
-    end
-    clickLayout(e, "apply")
-    a.RunUpdateStatsSafe = render
+    rejectThemeRender(e, a)
     expect("failed theme render", 150, -80)
-    equal("rollback keeps pending movement, zoom and history", rejected and ui.layoutDraft:IsDirty()
+    equal("rollback keeps pending movement, zoom and history", ui.layoutDraft:IsDirty()
         and ui.layoutDraft:Get("scale") == 2 and e.StatsProLayoutEditorundo:IsVisible(), true)
     clickLayout(e, "apply")
     db = t.profileState().settings
@@ -1831,7 +1846,8 @@ do
 end
 
 -- Toggling a row in Layout must predict the same top before and after Apply.
-do
+-- Once the HUD has grown, its visible top differs from its stored center.
+for _, action in ipairs({ "cancel", "undo", "interrupt", "theme", "retry" }) do
     local e, a, t = fixtures.loadStatsPro("enUS", {
         forever = forever, unitStat = function() return 20, 20 end,
         foreverAPIs = { UnitStat = function() return 20, 20 end },
@@ -1840,7 +1856,7 @@ do
     e.__fireEvent("PLAYER_ENTERING_WORLD")
     local db = t.profileState().settings
     for id in pairs(a.hudLayout.ids) do db[id] = false end
-    db.displayMode, db.showStamina, db.isVisible = "flat", true, true
+    db.displayMode, db.showStamina, db.isVisible, db.isLocked = "flat", true, true, false
     db.point, db.relativePoint, db.yOfs = "CENTER", "CENTER", -100
     a.profileRuntime.restoreActivePositions()
     t.cacheSettings()
@@ -1861,6 +1877,41 @@ do
         db.point == "CENTER" and db.yOfs == -100, true)
     a.profileRuntime.restoreActivePositions()
     equal("reapplying the same profile keeps its visible top", select(5, source:GetPoint()), first)
+    local function visibleTop()
+        local point, _, relativePoint, _, y = source:GetPoint()
+        local fraction = point:match("^TOP") and 0 or point:match("^BOTTOM") and 1 or .5
+        equal(action .. " retains the original reference", relativePoint, "CENTER")
+        return (y + source:GetHeight() * fraction) * source:GetScale()
+    end
+    if action == "theme" or action == "retry" then
+        assert(ui.layoutDraft:Set("scale", 2))
+        ui.switchToTab(3)
+        assert(a.appearancePresets.StartPreview("compact"))
+        if action == "retry" then
+            rejectThemeRender(e, a)
+            assert(ui.layoutDraft:IsDirty() and db.point == "CENTER" and db.yOfs == -100)
+            equal("rolling back a theme restores the live top before retry", visibleTop(), first)
+        end
+        clickLayout(e, "apply")
+        db = t.profileState().settings
+        assert(db.scale == 2 and a.appearancePresets.CurrentID() == "compact")
+        a.profileRuntime.restoreActivePositions()
+    else
+        t.firePanelEditHandleForSmoke("main", "OnDragStart")
+        assert(source.moving)
+        source:ClearAllPoints()
+        source:SetPoint("TOPLEFT", e.UIParent, "TOPLEFT", 120, -30)
+        if action == "interrupt" then
+            db.isLocked = true
+            t.cacheSettings()
+            a.panelEditRuntime.Refresh()
+        end
+        t.firePanelEditHandleForSmoke("main", "OnDragStop")
+        if action ~= "interrupt" then clickLayout(e, action) end
+        assert(not source.moving and db.point == "CENTER" and db.yOfs == -100)
+    end
+    assert(a:RunUpdateStatsSafe())
+    equal(action .. " retains the visible top after a row appeared", visibleTop(), first)
 end
 
 if #errors > 0 then error(table.concat(errors, "\n"), 0) end

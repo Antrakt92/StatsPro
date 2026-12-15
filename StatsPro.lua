@@ -8463,6 +8463,9 @@ end
 
 function addon.profileOps.CapturePositionFields(settings)
     local snapshot = {}
+    -- Projections belong to the live frames, never to SavedVariables. A
+    -- failed activation may have cleared both before restoring this profile.
+    for _, panel in ipairs(addon.profileRuntime.positionPanels) do snapshot[panel] = panel.topPin end
     for _, key in ipairs(addon.profileOps.positionKeys) do
         snapshot[key] = { present = rawget(settings, key) ~= nil, value = rawget(settings, key) }
     end
@@ -8471,6 +8474,7 @@ end
 
 function addon.profileOps.RestorePositionFields(settings, snapshot)
     if not settings or not snapshot then return end
+    for _, panel in ipairs(addon.profileRuntime.positionPanels) do panel.topPin = snapshot[panel] end
     for _, key in ipairs(addon.profileOps.positionKeys) do
         local entry = snapshot[key]
         if entry and entry.present then
@@ -10914,7 +10918,7 @@ function Panel:StartMouseDrag()
     self.dragDraft = context and (context.frame:IsVisible() or addon.hudLayout.canvasActive) and context.layoutDraft or nil
     self.dragActive = true
     self:BeginDragGuard()
-    self.dragPin = not self.dragDraft and self.topPin or nil
+    self.dragPin = self.topPin
     self.topPin = nil
     return true
 end
@@ -10936,7 +10940,7 @@ function Panel:FinishMouseDrag(savePosition, releasedHandle)
     -- Only a completed gesture can replace the last valid draft position.
     if draft and self.editDragging and self.editDragMode and (not releasedHandle or not self.alignDrop
         or self.editDragMode ~= addon.panelEditRuntime.draftMode) then savePosition = false end
-    if savePosition == false then self.topPin = self.dragPin end
+    if savePosition == false or draft then self.topPin = self.dragPin end
     self.dragPin = nil
     self.editDragMode, self.editSurface = nil, nil
     self.dragDraft = nil
@@ -10983,6 +10987,15 @@ function Panel:SavePosition(expectedSettings)
     if self:SavePositionTo(db, true) then addon.profileRuntime.CancelOwnedMutationPopups() end
 end
 
+function Panel:MatchingTopPin(point, relativePoint, yOfs)
+    local pin = self.topPin
+    if pin and pin.profileID == addon.dbRuntime.activeProfileID and addon.dbRuntime.IsCleanType(point, "string")
+        and addon.dbRuntime.IsCleanType(relativePoint, "string") and pin.point == point and pin.rp == relativePoint
+        and math.abs(pin.y - yOfs) < .001 and addon.positionRuntime.IsValidOffset(pin.top, "y") then
+        return pin
+    end
+end
+
 function Panel:LoadPosition(override)
     -- The active settings may already be a replacement/target payload. Settle the
     -- old native gesture without persisting its coordinates into that payload.
@@ -10997,13 +11010,10 @@ function Panel:LoadPosition(override)
     local xOfs             = NormalizePositionOffset(db[xOfsKey], defaults[xOfsKey] or 0, "x")
     local yOfs             = NormalizePositionOffset(db[yOfsKey], defaults[yOfsKey] or 0, "y")
 
-    local pin = self.topPin
+    local pin = self:MatchingTopPin(point, relativePoint, yOfs)
     local savedY = yOfs
-    if pin and pin.profileID == addon.dbRuntime.activeProfileID and pin.point == point and pin.rp == relativePoint
-        and math.abs(pin.y - yOfs) < .001 and addon.positionRuntime.IsValidOffset(pin.top, "y") then
+    if pin then
         point, yOfs = pin.anchor, pin.top
-    else
-        pin = nil
     end
     local oldPoint, oldRelativeTo, oldRelativePoint, oldX, oldY = self.frame:GetPoint()
     local factor = self.viewportOffsetFactor or 1
@@ -12989,6 +12999,7 @@ end
 ============================================================ ]]
 local mainPanel      = Panel:New("StatsProFrame",          "")
 local defensivePanel = Panel:New("StatsProDefensiveFrame", "defensive_")
+addon.profileRuntime.positionPanels = { mainPanel, defensivePanel }
 
 -- Focus shares the tooltip's validated breakdown. Only edges which actually
 -- produced a contribution in this reading may light up another HUD row.
@@ -15835,6 +15846,9 @@ end
 -- but if the user reloads/quits via a path that bypasses our drag handler (rare),
 -- this guarantees the latest GetPoint() is what hits disk.
 local function OnPlayerLogout()
+    -- Cancelling an unfinished draft restores its screen projection. Leave
+    -- the saved anchor untouched, just as for a completed but unapplied move.
+    local mainDraft, sideDraft = mainPanel.dragDraft, defensivePanel.dragDraft
     local mainDrag, defensiveDrag = addon.panelEditRuntime.FinishDrags(false)
     -- Restore any unaccepted StatsPro-owned color preview before SavedVariables
     -- flush. The ownership check inside Close leaves a foreign picker untouched.
@@ -15845,8 +15859,8 @@ local function OnPlayerLogout()
     if addon.profileRuntime.pendingResolution and addon.profileRuntime.activeGUID == nil then return end
     local settings = addon.dbRuntime.activeSettings
     if addon.dbRuntime.IsCleanTable(settings) then
-        mainPanel:SavePositionTo(settings, rawequal(mainDrag, settings), true)
-        defensivePanel:SavePositionTo(settings, rawequal(defensiveDrag, settings), true)
+        if not mainDraft then mainPanel:SavePositionTo(settings, rawequal(mainDrag, settings), true) end
+        if not sideDraft then defensivePanel:SavePositionTo(settings, rawequal(defensiveDrag, settings), true) end
     end
 end
 

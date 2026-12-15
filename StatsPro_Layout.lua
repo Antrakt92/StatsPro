@@ -3261,11 +3261,21 @@ function addon.InstallLayoutEditor(runtime)
         function route:MovedPanel(panel, settings)
             return rawequal(owner, settings) and moves[panel] ~= nil
         end
+        -- A draft drag temporarily replaces the live top anchor. Keep the
+        -- original projection through repeated moves, Undo and Redo.
+        local originalPins = {}
+        local function beginMove(panel, previous)
+            if not previous then originalPins[panel] = panel.topPin end
+            panel.topPin = nil
+        end
         local function restoreMoves(target)
             local previous = moves
             moves = target
             for _, panel in ipairs({ mainPanel, defensivePanel }) do
-                if previous[panel] ~= moves[panel] then panel:LoadPosition(moves[panel]) end
+                if previous[panel] ~= target[panel] then
+                    if target[panel] then beginMove(panel, previous[panel]) else panel.topPin = originalPins[panel] end
+                    panel:LoadPosition(target[panel])
+                end
             end
         end
         function route:MovePanel(panel, settings)
@@ -3276,6 +3286,7 @@ function addon.InstallLayoutEditor(runtime)
             panel:SavePositionTo(fields, true)
             if not next(fields) then panel:LoadPosition(moves[panel]); return true end
             local before = snapshot()
+            beginMove(panel, moves[panel])
             moves = addon.profileRuntime.ShallowCopy(moves)
             moves[panel] = fields
             remember(before)
@@ -3331,7 +3342,15 @@ function addon.InstallLayoutEditor(runtime)
                     for _, axis in ipairs({ "x", "y" }) do
                         local key = panel:DBKey(axis .. "Ofs")
                         local offset = settings[key]
-                        if addon.positionRuntime.IsValidOffset(offset, axis) and addon.positionRuntime.IsValidOffset(offset * ratio, axis) then
+                        local valid = addon.positionRuntime.IsValidOffset(offset, axis)
+                        -- Like SavePositionTo, never commit a temporary viewport projection.
+                        local pin = valid and axis == "y" and not moves[panel] and not panel.positionUsesViewportFallbackX
+                            and not panel.positionUsesViewportFallbackY and panel:MatchingTopPin(
+                            settings[panel:DBKey("point")], settings[panel:DBKey("relativePoint")], offset)
+                        if pin and addon.positionRuntime.IsValidOffset(pin.top * ratio, axis) then
+                            settings[panel:DBKey("point")] = pin.anchor
+                            settings[key] = pin.top * ratio
+                        elseif valid and addon.positionRuntime.IsValidOffset(offset * ratio, axis) then
                             settings[key] = offset * ratio
                         end
                     end

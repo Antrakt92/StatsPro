@@ -10231,13 +10231,19 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
         local itemID, emptySlot = runtime.GetCleanEquippedItemID(slot)
         -- An equip event can arrive before either inventory API sees the item.
         -- Keep the previous aggregate until the slot resolves or retries run out.
-        if emptySlot and runtime.pendingEquips[slot]
-            and runtime.retryStates.durability.attempt < #runtime.retryDelays then
-            return "unavailable", nil, nil, DURABILITY_SCAN.unresolvedItem
+        if emptySlot and runtime.pendingEquips[slot] then
+            if runtime.retryStates.durability.attempt < #runtime.retryDelays then
+                return "unavailable", nil, nil, DURABILITY_SCAN.unresolvedItem
+            end
+            -- No further polling. A matching item-data event can still wake
+            -- the slot once if the identity arrives after the last timer.
+            if not probeOnly then
+                runtime.pendingItemSlots[slot] = { itemID = DURABILITY_SCAN.unresolvedItem, restartOnLoad = true }
+            end
         end
         if itemID and runtime.IsItemDataPending(itemID) then
-            -- A missing pair already starts hydration for this replacement.
-            -- Its first readable sample should not schedule a second retry.
+            -- Drop the stale identity, but keep the comparison sample for an
+            -- explicit swap until durability and the repair quote catch up.
             if not probeOnly and runtime.knownDurableItemIDs[slot] ~= itemID then
                 runtime.knownDurableItemIDs[slot] = nil
             end
@@ -10292,7 +10298,7 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
     local sample = runtime.durabilitySamples[slot]
     local checkSwap = (runtime.pendingEquips[slot] or (sample and (sample.changed or replaced)))
         and runtime.retryStates.durability.attempt < #runtime.retryDelays
-    local settling = checkSwap and sample and current == sample.current and maximum == sample.maximum
+    local settling = checkSwap and (not sample or (current == sample.current and maximum == sample.maximum))
     if not probeOnly then
         if itemID or emptySlot then runtime.knownDurableItemIDs[slot] = itemID end
         if not sample then sample = {}; runtime.durabilitySamples[slot] = sample end
@@ -10338,7 +10344,11 @@ local function ScanDurabilityAndCost()
                 or runtime.retryStates.durability.attempt >= #runtime.retryDelays then
                 runtime.pendingEquips[slot] = nil
             end
-            if state == "empty" or state == "uncached" then runtime.durabilitySamples[slot] = nil end
+            -- The first readable pair after a swap may still describe the
+            -- previous item. Retain its comparison sample while the ID loads.
+            if not runtime.pendingEquips[slot] and (state == "empty" or state == "uncached") then
+                runtime.durabilitySamples[slot] = nil
+            end
             -- Recheck when identity and durability arrive on different ticks.
             if identityConflict then runtime.hasIdentityConflict = true end
             if state == "readable" then

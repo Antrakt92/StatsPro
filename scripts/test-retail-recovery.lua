@@ -883,30 +883,36 @@ for _, swap in ipairs({ "normal", "combat", "delayedPair", "delayedIdentity", "d
 end
 print(flavor .. " delayed replacement weapon durability regressions passed")
 
-for _, swap in ipairs({ "new", "replacement", "combat", "removed", "zeroQuote" }) do
-    local equipped = swap ~= "new"
-    local combat = false
+for _, swap in ipairs({ "new", "replacement", "combat", "removed", "zeroQuote", "stalePair", "uncached",
+        "firstPair", "firstPrice", "lateInfo" }) do
+    local combat, cold = false, false
     local itemID, current, cost = 220, 80, 400
+    local noSample = swap == "new" or swap == "firstPair" or swap == "firstPrice" or swap == "lateInfo"
+    if noSample then itemID, current = nil, nil end
     if swap == "zeroQuote" then current, cost = 100, 0 end
     local env, addon, test = loadStatsPro("enUS", {
         statsProDB = { showDurability = true, showRepairCost = true },
         inCombatLockdown = function() return combat end,
         getInventoryItemDurability = function(slot)
             if slot == 1 then return 100, 100 end
-            if slot == 16 and equipped then return current, 100 end
+            if slot == 16 and current then return current, 100 end
         end,
         getTooltipInventoryItem = function() return { repairCost = cost } end,
     })
     env.GetInventoryItemID = function(_, slot)
         if slot == 1 then return 123 end
-        if slot == 16 and equipped then return itemID end
+        if slot == 16 then return itemID end
     end
+    env.C_Item = { IsItemDataCachedByID = function(id) return id ~= 320 or not cold end }
     env.__fireEvent("PLAYER_ENTERING_WORLD")
-    assert(addon:RunUpdateStatsSafe() and test.durabilityState().durabilityValue == (equipped and (current + 100) / 2 or 100))
+    assert(addon:RunUpdateStatsSafe() and test.durabilityState().durabilityValue == (current and (current + 100) / 2 or 100))
     combat = swap == "combat"
     if combat then env.__fireEvent("PLAYER_REGEN_DISABLED") end
-    -- Either both weapon APIs still look empty, or only the price lags the swap.
-    equipped, itemID, current = swap == "zeroQuote", 320, 30
+    -- Identity, durability and repair quotes can each arrive on a different tick.
+    itemID, current = nil, nil
+    if swap == "zeroQuote" or swap == "firstPrice" then itemID, current = 320, 30 end
+    if swap == "stalePair" or swap == "firstPair" then current = 80 end
+    if swap == "uncached" then itemID, cold = 320, true end
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, swap ~= "removed")
     assert(addon:RunUpdateStatsSafe())
     if swap == "removed" then
@@ -917,14 +923,39 @@ for _, swap in ipairs({ "new", "replacement", "combat", "removed", "zeroQuote" }
         combat = false
         env.__fireEvent("PLAYER_REGEN_ENABLED")
     end
-    equipped, cost = swap ~= "removed", 640
+    if swap == "stalePair" or swap == "uncached" then
+        -- The new ID is ready but the old item's durability and price remain.
+        itemID, current, cold = 320, 80, false
+        env.__flushNextTimer()
+        assert(addon:RunUpdateStatsSafe())
+    end
+    if swap == "lateInfo" then
+        local limit = test.durabilityState().retryLimit
+        for _ = 1, limit do
+            assert(env.__flushNextTimer() and addon:RunUpdateStatsSafe())
+        end
+        local before = test.durabilityState()
+        assert(before.durabilityRetryAttempt == limit and not before.durabilityRetryScheduled
+            and not before.repairRetryScheduled and #env.__timers == 0, "an empty slot must stop polling")
+        itemID = 320
+        env.__fireEvent("GET_ITEM_INFO_RECEIVED", 320, false)
+        env.__fireEvent("ITEM_DATA_LOAD_RESULT", 999, true)
+        assert(not test.durabilityState().dirty, "unrelated or failed notifications cannot restart the scan")
+        env.__fireEvent("GET_ITEM_INFO_RECEIVED", 320, true)
+        assert(test.durabilityState().dirty and addon:RunUpdateStatsSafe()
+            and test.durabilityState().durabilityRetryScheduled, "identity can arrive before durability")
+        env.__fireEvent("ITEM_DATA_LOAD_RESULT", 320, true)
+        assert(not test.durabilityState().dirty, "duplicate notifications cannot restart the retry budget")
+    end
+    local equipped = swap ~= "removed"
+    if equipped then itemID, current, cost = 320, 30, 640 end
     for _ = 1, test.durabilityState().retryLimit + 1 do
         env.__flushNextTimer()
         assert(addon:RunUpdateStatsSafe())
     end
     local state = test.durabilityState()
     assert(state.durabilityValue == (equipped and 65 or 100) and state.repairCost == (equipped and 640 or 0)
-        and not state.dirty and not state.durabilityRetryScheduled,
+        and not state.dirty and not state.durabilityRetryScheduled and not state.repairRetryScheduled,
         swap .. ": a delayed slot or repair quote must settle without another inventory event")
 end
 
@@ -987,14 +1018,30 @@ do
     assert(addon:RunUpdateStatsSafe())
     expect(true, 62.5, 500, false)
 
+    local function expectUnchangedSwap(previousTimers)
+        local limit = test.durabilityState().retryLimit
+        expect(true, 62.5, 500, true)
+        for attempt = 1, limit do
+            local state = test.durabilityState()
+            assert(state.durabilityRetryAttempt == attempt and not state.repairRetryScheduled)
+            -- The first tick also drains any superseded callbacks from the old scan.
+            assert(env.__flushTimers() == 1 + (attempt == 1 and previousTimers or 0))
+            assert(addon:RunUpdateStatsSafe())
+            expect(true, 62.5, 500, attempt < limit)
+        end
+        local state = test.durabilityState()
+        assert(not state.dirty and not state.repairRetryScheduled and #env.__timers == 0,
+            "unchanged readings stop after the bounded equipment checks")
+    end
     equippedID, zeroPair, cachedItem = 104, true, false
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 3, true)
     assert(addon:RunUpdateStatsSafe())
     expect(false, 62.5, nil, true)
     zeroPair, cachedItem = false, true
+    local previousTimers = #env.__timers
     env.__fireEvent("ITEM_DATA_LOAD_RESULT", 104, true)
     assert(addon:RunUpdateStatsSafe())
-    expect(true, 62.5, 500, false)
+    expectUnchangedSwap(previousTimers)
 
     zeroPair = true
     env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
@@ -1014,7 +1061,7 @@ do
     equippedID, zeroPair = 104, false
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 3, true)
     assert(addon:RunUpdateStatsSafe())
-    expect(true, 62.5, 500, false)
+    expectUnchangedSwap(0)
     equippedID, zeroPair = 105, true
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 3, true)
     assert(addon:RunUpdateStatsSafe())

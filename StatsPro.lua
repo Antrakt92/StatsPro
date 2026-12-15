@@ -41,6 +41,7 @@ addon.durabilityRuntime = {
     pendingRepairItemSlots = {},
     knownDurableItemIDs = {},
     durabilitySamples = {},
+    pendingEquips = {},
     durabilityItemWakeups = {},
     repairItemWakeups = {},
     retryDelays = RETRY_DELAYS,
@@ -10228,6 +10229,12 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
     local zeroPair = current == 0 and maximum == 0
     if zeroPair or (current == nil and maximum == nil) then
         local itemID, emptySlot = runtime.GetCleanEquippedItemID(slot)
+        -- An equip event can arrive before either inventory API sees the item.
+        -- Keep the previous aggregate until the slot resolves or retries run out.
+        if emptySlot and runtime.pendingEquips[slot]
+            and runtime.retryStates.durability.attempt < #runtime.retryDelays then
+            return "unavailable", nil, nil, DURABILITY_SCAN.unresolvedItem
+        end
         if itemID and runtime.IsItemDataPending(itemID) then
             -- A missing pair already starts hydration for this replacement.
             -- Its first readable sample should not schedule a second retry.
@@ -10283,9 +10290,9 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
     local previous = runtime.knownDurableItemIDs[slot]
     local replaced = itemID and previous and previous ~= itemID
     local sample = runtime.durabilitySamples[slot]
-    local checkSwap = sample and (sample.changed or replaced)
+    local checkSwap = (runtime.pendingEquips[slot] or (sample and (sample.changed or replaced)))
         and runtime.retryStates.durability.attempt < #runtime.retryDelays
-    local settling = checkSwap and current == sample.current and maximum == sample.maximum
+    local settling = checkSwap and sample and current == sample.current and maximum == sample.maximum
     if not probeOnly then
         if itemID or emptySlot then runtime.knownDurableItemIDs[slot] = itemID end
         if not sample then sample = {}; runtime.durabilitySamples[slot] = sample end
@@ -10327,6 +10334,10 @@ local function ScanDurabilityAndCost()
     for slot = DURABILITY_SCAN.slotMin, DURABILITY_SCAN.slotMax do
         if not DURABILITY_SCAN.skipSlots[slot] then
             local state, pct, damaged, itemID, identityConflict = addon.durabilityRuntime.ReadSlot(slot)
+            if state == "readable" or (state == "empty" and not identityConflict)
+                or runtime.retryStates.durability.attempt >= #runtime.retryDelays then
+                runtime.pendingEquips[slot] = nil
+            end
             if state == "empty" or state == "uncached" then runtime.durabilitySamples[slot] = nil end
             -- Recheck when identity and durability arrive on different ticks.
             if identityConflict then runtime.hasIdentityConflict = true end
@@ -10340,7 +10351,7 @@ local function ScanDurabilityAndCost()
                         -- The repair tooltip may still quote the previous item
                         -- even after the durability pair has caught up.
                         local sample = runtime.durabilitySamples[slot]
-                        if sample.checkCost and sample.cost == cost then
+                        if sample.checkCost and (sample.cost == cost or cost == 0) then
                             sample.changed, runtime.hasIdentityConflict = true, true
                         end
                         sample.cost, sample.checkCost = cost, nil
@@ -15894,10 +15905,15 @@ local EVENT_HANDLERS = {
     UPDATE_INVENTORY_DURABILITY = function() addon.durabilityRuntime.MarkDirty() end,
     GET_ITEM_INFO_RECEIVED      = addon.durabilityRuntime.OnItemDataReady,
     ITEM_DATA_LOAD_RESULT       = addon.durabilityRuntime.OnItemDataReady,
-    PLAYER_EQUIPMENT_CHANGED    = function(slot)
+    PLAYER_EQUIPMENT_CHANGED    = function(slot, hasCurrent)
         local gear = addon.durabilityRuntime
-        if addon.IsCleanFiniteNumber(slot) and gear.knownDurableItemIDs[slot] and gear.durabilitySamples[slot] then
-            gear.durabilitySamples[slot].changed = true
+        if addon.IsCleanFiniteNumber(slot) and not DURABILITY_SCAN.skipSlots[slot] then
+            if DURABILITY_SCAN.potentiallyDurableSlots[slot] then
+                gear.pendingEquips[slot] = not issecretvalue(hasCurrent) and hasCurrent == true or nil
+            end
+            if gear.knownDurableItemIDs[slot] and gear.durabilitySamples[slot] then
+                gear.durabilitySamples[slot].changed = true
+            end
         end
         addon.smartCompare.Changed()
         if addon.forever.enabled then

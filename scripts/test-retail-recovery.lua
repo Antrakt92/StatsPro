@@ -883,6 +883,51 @@ for _, swap in ipairs({ "normal", "combat", "delayedPair", "delayedIdentity", "d
 end
 print(flavor .. " delayed replacement weapon durability regressions passed")
 
+for _, swap in ipairs({ "new", "replacement", "combat", "removed", "zeroQuote" }) do
+    local equipped = swap ~= "new"
+    local combat = false
+    local itemID, current, cost = 220, 80, 400
+    if swap == "zeroQuote" then current, cost = 100, 0 end
+    local env, addon, test = loadStatsPro("enUS", {
+        statsProDB = { showDurability = true, showRepairCost = true },
+        inCombatLockdown = function() return combat end,
+        getInventoryItemDurability = function(slot)
+            if slot == 1 then return 100, 100 end
+            if slot == 16 and equipped then return current, 100 end
+        end,
+        getTooltipInventoryItem = function() return { repairCost = cost } end,
+    })
+    env.GetInventoryItemID = function(_, slot)
+        if slot == 1 then return 123 end
+        if slot == 16 and equipped then return itemID end
+    end
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    assert(addon:RunUpdateStatsSafe() and test.durabilityState().durabilityValue == (equipped and (current + 100) / 2 or 100))
+    combat = swap == "combat"
+    if combat then env.__fireEvent("PLAYER_REGEN_DISABLED") end
+    -- Either both weapon APIs still look empty, or only the price lags the swap.
+    equipped, itemID, current = swap == "zeroQuote", 320, 30
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, swap ~= "removed")
+    assert(addon:RunUpdateStatsSafe())
+    if swap == "removed" then
+        assert(not test.durabilityState().durabilityRetryScheduled, "a confirmed removal needs no retry")
+    end
+    if combat then
+        assert(not test.durabilityState().durabilityRetryScheduled, "no polling in combat")
+        combat = false
+        env.__fireEvent("PLAYER_REGEN_ENABLED")
+    end
+    equipped, cost = swap ~= "removed", 640
+    for _ = 1, test.durabilityState().retryLimit + 1 do
+        env.__flushNextTimer()
+        assert(addon:RunUpdateStatsSafe())
+    end
+    local state = test.durabilityState()
+    assert(state.durabilityValue == (equipped and 65 or 100) and state.repairCost == (equipped and 640 or 0)
+        and not state.dirty and not state.durabilityRetryScheduled,
+        swap .. ": a delayed slot or repair quote must settle without another inventory event")
+end
+
 do
     local equippedID, zeroPair, cachedItem, inCombat = 103, false, true, false
     local identityUnavailable = false

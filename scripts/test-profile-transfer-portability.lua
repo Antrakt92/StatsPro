@@ -82,6 +82,37 @@ for _, forever in ipairs({ false, true }) do
     assert(import({ displayMode = "split" }).splitSectionHeaders == false,
         "layout codes without the heading option restore plain lists")
 
+    do
+        local source = {
+            showStamina = true, scale = 1.5, appearancePresetID = "custom",
+            matchValueColorToStat = true, useAutoColorDurability = false,
+            colors = { crit = { r = 0.25, g = 0, b = 1 } },
+            fontBeforeAutoSwitch = "Fonts\\ARIALN.TTF",
+        }
+        local target = {
+            showStamina = false, scale = 1, appearancePresetID = "default",
+            matchValueColorToStat = false, useAutoColorDurability = true,
+            colors = { crit = { r = 0.75, g = 1, b = 0 } },
+        }
+        for _, scope in ipairs({ "stats", "layout", "appearance" }) do
+            local copied = assert(addon.profileOps.BuildCopiedSettings(
+                { settings = source }, { settings = target }, scope))
+            local style = scope == "appearance" and source or target
+            assert(copied.showStamina == (scope == "stats")
+                and copied.scale == (scope == "layout" and 1.5 or 1),
+                scope .. " copy only changes the selected stat or layout fields")
+            assert(copied.appearancePresetID == style.appearancePresetID
+                and copied.matchValueColorToStat == style.matchValueColorToStat
+                and copied.useAutoColorDurability == style.useAutoColorDurability
+                and copied.colors.crit.r == style.colors.crit.r
+                and copied.fontBeforeAutoSwitch == style.fontBeforeAutoSwitch,
+                scope .. " copy keeps the palette, preset, color flags and font restore path together")
+            copied.colors.crit.r = 0
+            assert(source.colors.crit.r == 0.25 and target.colors.crit.r == 0.75,
+                scope .. " copy isolates nested colors from both profiles")
+        end
+    end
+
     local function displayMode(mode)
         addon.dbRuntime.GetActiveSettings().displayMode = mode
         test.cacheSettings()

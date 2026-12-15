@@ -5495,37 +5495,9 @@ addon.profileOps = {
         "defensive_point", "defensive_relativePoint",
         "defensive_xOfs", "defensive_yOfs",
     },
-    copyScopeKeys = {
-        stats = {
-            showRating = true, showPercentage = true, matchValueColorToStat = true,
-            targetSnapshot = true, showTertiary = true, hideZeroTertiary = true,
-            showLeech = true, showAvoidance = true, showSpeed = true,
-            showMainStat = true, showStamina = true, showItemLevel = true,
-            showDefensive = true, hideZeroDefensive = true, showDodge = true,
-            showParry = true, showBlock = true, showArmor = true, showStagger = true,
-            showOffensive = true, hideZeroOffensive = true, showCrit = true,
-            showHaste = true, showMastery = true, showVersatility = true,
-            showDurability = true, showRepairCost = true,
-            useAutoColorDurability = true, useWorstDurability = true, colors = true,
-        },
-        layout = {
-            point = true, relativePoint = true, xOfs = true, yOfs = true,
-            defensive_point = true, defensive_relativePoint = true,
-            defensive_xOfs = true, defensive_yOfs = true,
-            scale = true, isVisible = true, isLocked = true,
-            displayMode = true, labelStyle = true, hudLayout = true,
-            splitSectionHeaders = true, splitCharacter = true, splitItemLevel = true, splitOffensive = true,
-            splitTertiary = true, splitDefensive = true,
-            splitDurability = true, splitRepairCost = true,
-        },
-        appearance = {
-            font = true, fontSize = true, textAlpha = true,
-            panelBackgroundAlpha = true, textOutlineStyle = true,
-            fontBeforeAutoSwitch = true, appearancePresetID = true,
-            matchValueColorToStat = true, useAutoColorDurability = true,
-            colors = true,
-        },
-    },
+    -- Local copies use the same sections as sharing. The previous font is a
+    -- local restore path, so it travels with appearance only on this client.
+    copyScopeKeys = { stats = {}, layout = {}, appearance = { fontBeforeAutoSwitch = true } },
 }
 
 -- Profile strings are deliberately field-driven. They never serialize arbitrary
@@ -5632,7 +5604,6 @@ do
                     }
                     known[definition.showKey] = true
                 end
-                addon.profileOps.copyScopeKeys.stats[definition.showKey] = true
             end
         end
     end
@@ -5686,6 +5657,7 @@ do
         + #"\nsections=" + #table.concat(transfer.sectionOrder, ",")
     for _, field in ipairs(transfer.fields) do
         transfer.fieldByID[field.id] = field
+        addon.profileOps.copyScopeKeys[field.section][field.kind == "color" and "colors" or field.id] = true
         transfer.sectionFieldCounts[field.section] =
             transfer.sectionFieldCounts[field.section] + 1
         -- %.17g uses at most 24 bytes for a finite double including sign and exponent.
@@ -6125,23 +6097,20 @@ function addon.profileUI.RefreshSafe()
     end
 end
 
+function addon.profileOps.NewReferenceCounts()
+    return {
+        specs = 0, characterDefaults = 0, accountDefault = 0,
+        roleTemplates = 0, accountWide = 0, total = 0,
+    }
+end
+
 function addon.profileOps.CountAllReferences(root)
     local countsByProfile = {}
-    local function newCounts()
-        return {
-            specs = 0,
-            characterDefaults = 0,
-            accountDefault = 0,
-            roleTemplates = 0,
-            accountWide = 0,
-            total = 0,
-        }
-    end
     local function add(profileID, field)
         if type(profileID) ~= "string" then return end
         local counts = countsByProfile[profileID]
         if not counts then
-            counts = newCounts()
+            counts = addon.profileOps.NewReferenceCounts()
             countsByProfile[profileID] = counts
         end
         counts[field] = counts[field] + 1
@@ -6149,7 +6118,7 @@ function addon.profileOps.CountAllReferences(root)
     end
 
     for profileID in pairs(root.profiles or {}) do
-        countsByProfile[profileID] = newCounts()
+        countsByProfile[profileID] = addon.profileOps.NewReferenceCounts()
     end
     add(root.account and root.account.defaultProfileID, "accountDefault")
     add(root.account and root.account.accountWideProfileID, "accountWide")
@@ -8272,14 +8241,7 @@ end
 
 function addon.profileOps.CountReferences(root, profileID)
     return addon.profileOps.CountAllReferences(root)[profileID]
-        or {
-            specs = 0,
-            characterDefaults = 0,
-            accountDefault = 0,
-            roleTemplates = 0,
-            accountWide = 0,
-            total = 0,
-        }
+        or addon.profileOps.NewReferenceCounts()
 end
 
 addon.profileOps.referenceCountKeys = {
@@ -8850,7 +8812,6 @@ function addon.profileOps.BuildCopiedSettings(source, target, scope, cloneBudget
                     settings[key] = copiedValue
                 end
             end
-            if scope == "stats" then settings.appearancePresetID = "custom" end
         end
     end
     if not copied or not addon.dbRuntime.IsCleanTable(settings) then
@@ -9251,6 +9212,29 @@ function addon.profileOps.BuildAccountWideImportTransaction(
     return transaction, { profileID = profileID, name = name, accountWide = true }
 end
 
+function addon.profileOps.BuildContextImportTransaction(
+    root, settings, baseName, fallbackName, guid, specID, targetProfileID, cloneBudget)
+    local character = root.characters[guid]
+    if not targetProfileID or not addon.dbRuntime.IsCleanTable(character)
+        or not addon.dbRuntime.IsCleanType(specID, "number") then
+        return nil, "missing-context"
+    end
+    local account, changedCharacter, specProfiles = addon.profileOps.CloneContextAssignment(
+        root, character, specID, targetProfileID, cloneBudget)
+    if not account or not changedCharacter or not specProfiles then return nil, "clone-failed" end
+    local profiles = addon.profileRuntime.ShallowCopy(root.profiles)
+    local transaction, profileID, profile = addon.profileOps.BuildAssignedProfileTransaction(
+        root, account, profiles, changedCharacter, specProfiles, guid, specID,
+        function(candidateProfiles)
+            local name, reason = addon.profileOps.UniqueProfileName(
+                baseName, candidateProfiles, fallbackName)
+            if not name then return nil, fallbackName and reason or "duplicate-name" end
+            return { name = name, settings = settings }
+        end)
+    if not transaction then return nil, profileID end
+    return transaction, { profileID = profileID, name = profile.name }
+end
+
 function addon.profileOps.ImportAndAssign(importedSettings, expected)
     return addon.profileOps.Execute(expected, function(root)
         local cloneBudget = addon.dbRuntime.NewGraphBudget()
@@ -9273,31 +9257,9 @@ function addon.profileOps.ImportAndAssign(importedSettings, expected)
 
         local guid, specID = addon.profileOps.ReadCleanActiveContext()
         if not guid or not specID then return nil, "missing-context" end
-        local character = root.characters[guid]
         local targetProfileID = addon.profileOps.ResolveAssignment(root, guid, specID)
-        if not targetProfileID or type(character) ~= "table"
-            or not addon.dbRuntime.IsCleanTable(character) then
-            return nil, "missing-context"
-        end
-        local account, changedCharacter, specProfiles =
-            addon.profileOps.CloneContextAssignment(
-                root, character, specID, targetProfileID, cloneBudget)
-        if not account or not changedCharacter or not specProfiles then
-            return nil, "clone-failed"
-        end
-        local profiles = addon.profileRuntime.ShallowCopy(root.profiles)
-        local transaction, profileID, profile =
-            addon.profileOps.BuildAssignedProfileTransaction(
-            root, account, profiles, changedCharacter, specProfiles,
-            guid, specID, function(candidateProfiles)
-                local name = addon.profileOps.UniqueProfileName(
-                    "SwiftStats Import", candidateProfiles)
-                if not name then return nil, "duplicate-name" end
-                return { name = name, settings = settings }
-            end)
-        if not transaction then return nil, profileID end
-        if type(profile) ~= "table" then return nil, "clone-failed" end
-        return transaction, { profileID = profileID, name = profile.name }
+        return addon.profileOps.BuildContextImportTransaction(
+            root, settings, "SwiftStats Import", nil, guid, specID, targetProfileID, cloneBudget)
     end)
 end
 
@@ -9313,46 +9275,20 @@ function addon.profileOps.ImportTransferToContext(
         local settings, selected = addon.profileTransfer.BuildImportedSettings(
             target.settings, package, sections, cloneBudget)
         if not settings then return nil, selected end
+        local transaction, result
         if accountWide then
-            local transaction, result = addon.profileOps.BuildAccountWideImportTransaction(
+            transaction, result = addon.profileOps.BuildAccountWideImportTransaction(
                 root, settings, package.profileName, L("Imported profile"), cloneBudget)
-            if transaction and result then
-                result.sections = selected
-                result.previousProfileID = targetProfileID
-            end
-            return transaction, result
+        else
+            transaction, result = addon.profileOps.BuildContextImportTransaction(
+                root, settings, package.profileName, L("Imported profile"),
+                guid, specID, targetProfileID, cloneBudget)
         end
-
-        local character = root.characters[guid]
-        if not character
-            or not addon.dbRuntime.IsCleanType(specID, "number") then
-            return nil, "missing-context"
+        if transaction then
+            result.sections = selected
+            result.previousProfileID = targetProfileID
         end
-        local account, changedCharacter, specProfiles =
-            addon.profileOps.CloneContextAssignment(
-                root, character, specID, targetProfileID, cloneBudget)
-        if not account or not changedCharacter or not specProfiles then
-            return nil, "clone-failed"
-        end
-
-        local profiles = addon.profileRuntime.ShallowCopy(root.profiles)
-        local transaction, profileID, profile =
-            addon.profileOps.BuildAssignedProfileTransaction(
-            root, account, profiles, changedCharacter, specProfiles,
-            guid, specID, function(candidateProfiles)
-                local name, nameStatus = addon.profileOps.UniqueProfileName(
-                    package.profileName, candidateProfiles, L("Imported profile"))
-                if not name then return nil, nameStatus end
-                return { name = name, settings = settings }
-            end)
-        if not transaction then return nil, profileID end
-        if type(profile) ~= "table" then return nil, "clone-failed" end
-        return transaction, {
-            profileID = profileID,
-            name = profile.name,
-            sections = selected,
-            previousProfileID = targetProfileID,
-        }
+        return transaction, result
     end)
 end
 
@@ -9447,20 +9383,8 @@ function addon.profileOps.RecoverUnusedProfile(sourceProfileID, guid, specID, ex
         end
 
         local targetProfileID = addon.profileOps.ResolveAssignment(root, guid, specID)
-        local character = root.characters[guid]
-        if not targetProfileID or not character then return nil, "missing-context" end
-        local account, changedCharacter, specProfiles = addon.profileOps.CloneContextAssignment(
-            root, character, specID, targetProfileID, cloneBudget)
-        if not account then return nil, "clone-failed" end
-        local profiles = addon.profileRuntime.ShallowCopy(root.profiles)
-        local name, reason = addon.profileOps.UniqueProfileName(
-            source.name, profiles, L("Saved settings"))
-        if not name then return nil, reason end
-        local transaction, profileID = addon.profileOps.BuildAssignedProfileTransaction(
-            root, account, profiles, changedCharacter, specProfiles, guid, specID,
-            function() return { name = name, settings = settings } end)
-        if not transaction then return nil, profileID end
-        return transaction, { profileID = profileID, name = name }
+        return addon.profileOps.BuildContextImportTransaction(
+            root, settings, source.name, L("Saved settings"), guid, specID, targetProfileID, cloneBudget)
     end)
 end
 

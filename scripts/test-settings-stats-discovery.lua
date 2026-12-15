@@ -287,6 +287,16 @@ for _, forever in ipairs({ false, true }) do
     assert(not stamina:IsVisible(), "Discard removes the pending alias from search")
     query(input, "vigor")
     assert(stamina:IsVisible(), "Discard restores the saved alias")
+
+    -- Settings reopens on the previous tab, before My HUD builds a new draft.
+    rename("OnlyUnsaved")
+    addon.settingsUI.frame:Hide()
+    addon:OpenConfigMenu()
+    assert(input:IsVisible() and not draft:IsDirty())
+    query(input, "onlyunsaved")
+    assert(not stamina:IsVisible(), "closing Settings drops the unsaved alias from search")
+    query(input, "vigor")
+    assert(stamina:IsVisible(), "search on reopen uses the saved alias without visiting My HUD")
 end
 
 for _, forever in ipairs({ false, true }) do

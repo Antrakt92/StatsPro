@@ -3351,7 +3351,9 @@ function addon.InstallLayoutEditor(runtime)
             return true
         end
         function route:CustomName(id)
-            return layouts[1].names and layouts[1].names[id]
+            -- All stats can reopen before My HUD has initialized a new draft.
+            local layout = owner and layouts[1] or cached.hudLayout
+            return layout and layout.names and layout.names[id]
         end
         function route:Color(key) return colors[key] or runtime.getColor(key) end
         function route:Format(id)

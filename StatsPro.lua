@@ -11850,7 +11850,12 @@ function addon.archonTargets.ShowTooltip(anchor, meta)
         end
         if hint then tooltip:AddLine(L("Shift · All ratings"), 0.59, 0.72, 0.84) end
     end
-    if canReuseLayout and not liveRatingIsSecret and not displayIsSecret and tooltip:IsShown()
+    return addon.statTooltips.Present(tooltip, anchor, previousLines,
+        canReuseLayout and not liveRatingIsSecret and not displayIsSecret)
+end
+
+function addon.statTooltips.Present(tooltip, anchor, previousLines, canReuseLayout)
+    if canReuseLayout and tooltip:IsShown()
         and addon.archonTargets.CanReuseTooltipLayout(tooltip, previousLines) then
         tooltip.lines = previousLines
         tooltip.layoutReusable = true
@@ -11973,17 +11978,7 @@ function addon.statTooltips.ShowDetails(anchor, meta)
     tooltip.links = links
     tooltip:SetOwner(anchor)
     addon.statTooltips.ApplyFont(tooltip, cached.activeLabelsLocale)
-    if tooltip.layoutReusable and tooltip:IsShown()
-        and addon.archonTargets.CanReuseTooltipLayout(tooltip, previousLines) then
-        tooltip.lines = previousLines
-    else
-        tooltip:Layout()
-        tooltip:Show()
-    end
-    addon.settingsDesign.FitRootFrame(tooltip)
-    addon.archonTargets.PlaceTooltip(tooltip, anchor)
-    addon.focus.Paint(tooltip)
-    return true
+    return addon.statTooltips.Present(tooltip, anchor, previousLines, tooltip.layoutReusable)
 end
 
 function addon.statTooltips.Show(anchor, meta)

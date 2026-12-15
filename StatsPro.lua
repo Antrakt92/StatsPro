@@ -9237,6 +9237,7 @@ function addon.profileOps.BuildContextImportTransaction(
             return { name = name, settings = settings }
         end)
     if not transaction then return nil, profileID end
+    if type(profile) ~= "table" then return nil, "clone-failed" end
     return transaction, { profileID = profileID, name = profile.name }
 end
 

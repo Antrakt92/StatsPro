@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.5 - 15-Dec-2026 — Archon stat targets
+
+- Updated Mythic+ and raid stat targets from the December 15 Archon check.
+
 ## 2.3.4 - 15-Dec-2026 — HUD positioning, profiles and gear swaps
 
 - When buffs add rows, Undo and Discard restore the panel's top edge. Combat, closing Settings or reloading mid-drag no longer lose the saved position. Changing theme and scale together or retrying a failed change keeps both panels in place.

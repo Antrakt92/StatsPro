@@ -1566,7 +1566,13 @@ function Get-ReleaseBody {
         [string]$CanonicalNotes
     )
 
-    return "$(Get-ReleaseStateMarkerLine -State $State)`n`n$CanonicalNotes"
+    $body = "$(Get-ReleaseStateMarkerLine -State $State)`n`n$CanonicalNotes"
+    # Invoke-WithTemporaryReleaseBody writes a trailing LF to the notes file.
+    $length = $body.Length + 1
+    if ($length -gt 125000) {
+        throw "GitHub release body for $($State.tag) ($($State.phase)) is $length characters including the marker. Limit: 125000. Preserve all published entries."
+    }
+    return $body
 }
 
 function Read-ReleaseStateMarker {
@@ -4263,6 +4269,22 @@ function Invoke-SelfTest {
         -ArchiveSha256 $protocolArchiveSha `
         -CandidateSha256 $protocolCandidateSha
     $preparedV2Body = Get-ReleaseBody -State $preparedV2State -CanonicalNotes $protocolNotes
+    # Exercise the shipped changelog with the longer phase before the tag is pushed.
+    $history = Get-CanonicalFileText -Path (Join-Path $PSScriptRoot '../CHANGELOG.md') -Description 'Retail changelog'
+    $version = [regex]::Match($history, '(?m)^## ([0-9]+\.[0-9]+\.[0-9]+) ').Groups[1].Value
+    $historyState = Get-ReleaseStateData -SchemaVersion 2 -Phase 'marketplace-started' `
+        -Repository 'Antrakt92/StatsPro' -ExpectedTag "v$version" -ExpectedCommitSha $commit `
+        -ExpectedRunId '10000000000' -ExpectedRunAttempt '1' `
+        -NotesSha256 (Get-LowercaseTextSha256 -Text $history) -ManifestSha256 $protocolManifestSha `
+        -ArchiveSha256 $protocolArchiveSha -CandidateSha256 $protocolCandidateSha
+    $fullBody = Get-ReleaseBody -State $historyState -CanonicalNotes $history
+    Write-Host "Retail release body with marker and final LF: $($fullBody.Length + 1) characters."
+    $atLimit = 'x' * (124999 - (Get-ReleaseBody -State $historyState -CanonicalNotes '').Length)
+    [void](Get-ReleaseBody -State $historyState -CanonicalNotes $atLimit)
+    Assert-ThrowsMatch 'release body counts marker and final LF' {
+        [void](Get-ReleaseBody -State $historyState -CanonicalNotes ($atLimit + 'x'))
+    } '125000'
+
     $newProtocolRelease = {
         param([string]$Phase, [string]$RunId, [object[]]$Assets, [bool]$Draft = $true, [bool]$Immutable = $false)
         $state = Get-ReleaseStateData -SchemaVersion 2 -Phase $Phase -Repository 'owner/repo' -ExpectedTag $tag -ExpectedCommitSha $commit -ExpectedRunId $RunId -ExpectedRunAttempt $protocolRunAttempt -NotesSha256 (Get-LowercaseTextSha256 -Text $protocolNotes) -ManifestSha256 $protocolManifestSha -ArchiveSha256 $protocolArchiveSha -CandidateSha256 $protocolCandidateSha
@@ -5439,6 +5461,10 @@ switch ($Mode) {
             -ArchiveSha256 $ExpectedArchiveSha256 `
             -CandidateSha256 $ExpectedCandidateSha256
         $desiredBody = Get-ReleaseBody -State $desiredState -CanonicalNotes $notesText
+        # Reserve space for the longer marker before creating or rebinding a draft.
+        $nextState = $desiredState.PSObject.Copy()
+        $nextState.phase = 'marketplace-started'
+        [void](Get-ReleaseBody -State $nextState -CanonicalNotes $notesText)
         $release = Get-GitHubReleaseByTag -Repository $Repository -ExpectedTag $ExpectedTag -Deadline $deadline
         Assert-RemoteTagCommit -Repository $Repository -ExpectedTag $ExpectedTag -ExpectedCommitSha $ExpectedCommitSha -Deadline $deadline
         if ($null -eq $release) {

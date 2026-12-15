@@ -1,22 +1,11 @@
 # Changelog
 
-## 2.3.3 - 15-Dec-2026 — HUD positioning, profile copies and gear swaps
+## 2.3.4 - 15-Dec-2026 — HUD positioning, profiles and gear swaps
 
-### HUD positioning
-
-- If a buff adds rows to your HUD, dragging the panel and choosing Undo or Discard now puts its top edge back where you saw it. The same applies if combat interrupts a move or you close Settings without applying it.
-- Changing a theme and scale together keeps the top edge of each panel in place. If the change fails, you can retry without losing the position. Reloading during an unfinished drag keeps your saved anchor.
-
-### Profiles and settings
-
-- Copying just **Stat and gear settings** now keeps the destination profile's theme, colors and automatic durability coloring. Choose **Appearance settings** to copy those as well.
-- Reopening **All stats** refreshes your search results, category switches and available rows. A name you typed and discarded no longer appears in searches.
-- Closing another dropdown while previewing a language no longer switches the HUD back to the previous language.
-
-### Equipment
-
-- Durability and repair cost now recover when a newly equipped slot briefly looks empty or the game returns the old item's wear or price, including a zero repair quote. If the item loads late, its arrival can refresh the totals without another gear swap.
-- The self-test marks unconfirmed gear readings as pending while StatsPro rechecks the item. These checks stop automatically.
+- When buffs add rows, Undo and Discard restore the panel's top edge. Combat, closing Settings or reloading mid-drag no longer lose the saved position. Changing theme and scale together or retrying a failed change keeps both panels in place.
+- Copying **Stat and gear settings** preserves your theme and colors, including automatic durability colors. Use **Appearance settings** to copy them.
+- Reopening **All stats** restores saved names, search results and switches. Closing another menu no longer interrupts language previews.
+- Durability and repair cost recover when a slot briefly looks empty or shows the previous item's wear or price, even zero. The self-test reports pending readings. Retries stop automatically and can resume when the item loads.
 
 ## 2.3.2 - 14-Dec-2026 — Steadier layouts and reliable gear updates
 

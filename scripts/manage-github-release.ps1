@@ -35,6 +35,7 @@ if ($Mode -eq 'Verify') { throw 'Verify is supported only with -ForeverBeta.' }
 . (Join-Path $PSScriptRoot "release-tag-contract.ps1")
 . (Join-Path $PSScriptRoot 'flavor-release-contract.ps1')
 . (Join-Path $PSScriptRoot "native-process.ps1")
+. (Join-Path $PSScriptRoot "github-changelog.ps1")
 
 function Get-DeadlineRemainingMilliseconds {
     param(
@@ -1566,7 +1567,17 @@ function Get-ReleaseBody {
         [string]$CanonicalNotes
     )
 
-    $body = "$(Get-ReleaseStateMarkerLine -State $State)`n`n$CanonicalNotes"
+    # Reserve both newlines, the final LF and the longest phase marker up front.
+    # The transaction digest still authenticates the complete candidate notes.
+    $displayNotes = $CanonicalNotes
+    if ($CanonicalNotes) {
+        $largest = $State.PSObject.Copy()
+        $largest.phase = 'marketplace-started'
+        $displayNotes = Get-GitHubChangelog -Notes $CanonicalNotes -Repository $State.repository `
+            -Commit $State.commitSha -ChangelogPath 'CHANGELOG.md' `
+            -Reserved ((Get-ReleaseStateMarkerLine -State $largest).Length + 3)
+    }
+    $body = "$(Get-ReleaseStateMarkerLine -State $State)`n`n$displayNotes"
     # Invoke-WithTemporaryReleaseBody writes a trailing LF to the notes file.
     $length = $body.Length + 1
     if ($length -gt 125000) {
@@ -1576,7 +1587,7 @@ function Get-ReleaseBody {
 }
 
 function Read-ReleaseStateMarker {
-    param([string]$Body)
+    param([string]$Body, [AllowEmptyString()][string]$ExpectedNotes)
 
     $normalizedBody = (($Body -replace "`r`n", "`n") -replace "`r", "`n").TrimEnd([char[]]"`n")
     $markerPrefix = '<!-- statspro-release-state:'
@@ -1662,7 +1673,12 @@ function Read-ReleaseStateMarker {
     }
     $notes = $normalizedBody.Substring($match.Length)
     if (-not [System.StringComparer]::Ordinal.Equals((Get-LowercaseTextSha256 -Text $notes), [string]$state.notesSha256)) {
-        throw "Release notes do not match the release state marker digest."
+        # A continuation is valid only when reproduced from the exact full history.
+        if (-not $ExpectedNotes -or
+            -not [StringComparer]::Ordinal.Equals((Get-LowercaseTextSha256 -Text $ExpectedNotes), [string]$state.notesSha256) -or
+            -not [StringComparer]::Ordinal.Equals($normalizedBody, (Get-ReleaseBody -State $state -CanonicalNotes $ExpectedNotes))) {
+            throw "Release notes do not match the release state marker digest."
+        }
     }
     return [pscustomobject]@{
         State = $state
@@ -2016,7 +2032,7 @@ function Assert-ReleaseMarkerIdentity {
     }
     # WHY: GitHub reports target_commitish as the default branch for releases
     # created from existing tags. The peeled remote tag check is authoritative.
-    $parsed = Read-ReleaseStateMarker -Body ([string]$Release.body)
+    $parsed = Read-ReleaseStateMarker -Body ([string]$Release.body) -ExpectedNotes $ExpectedNotes
     $state = $parsed.State
     if (-not [System.StringComparer]::Ordinal.Equals([string]$state.repository, $Repository) -or
         -not [System.StringComparer]::Ordinal.Equals([string]$state.tag, $ExpectedTag) -or
@@ -4278,6 +4294,23 @@ function Invoke-SelfTest {
         -NotesSha256 (Get-LowercaseTextSha256 -Text $history) -ManifestSha256 $protocolManifestSha `
         -ArchiveSha256 $protocolArchiveSha -CandidateSha256 $protocolCandidateSha
     $fullBody = Get-ReleaseBody -State $historyState -CanonicalNotes $history
+    [void](Read-ReleaseStateMarker -Body $fullBody -ExpectedNotes $history)
+    $longHistory = "# Changelog`n`n## 1.2.3 - 10-Dec-2026`nNew`n`n## 1.2.2 - 09-Dec-2026`n" + ('x' * 125000)
+    foreach ($phase in 'prepared', 'marketplace-started') {
+        $longState = Get-ReleaseStateData -SchemaVersion 2 -Phase $phase -Repository 'owner/repo' `
+            -ExpectedTag 'v1.2.3' -ExpectedCommitSha $commit -ExpectedRunId '10000000000' -ExpectedRunAttempt '1' `
+            -NotesSha256 (Get-LowercaseTextSha256 -Text $longHistory) -ManifestSha256 $protocolManifestSha `
+            -ArchiveSha256 $protocolArchiveSha -CandidateSha256 $protocolCandidateSha
+        $view = Get-ReleaseBody -State $longState -CanonicalNotes $longHistory
+        $verified = Read-ReleaseStateMarker -Body ($view + "`n") -ExpectedNotes $longHistory
+        if (-not $verified.Notes.EndsWith("[Continue from 09-Dec-2026](https://github.com/owner/repo/blob/$commit/CHANGELOG.md?plain=1#L6)")) {
+            throw 'Retail continuation must open the first omitted date in the source changelog.'
+        }
+        Assert-ThrowsMatch 'continuation requires the original history' { Read-ReleaseStateMarker -Body $view } 'digest'
+        Assert-ThrowsMatch 'hidden history changed' { Read-ReleaseStateMarker -Body $view -ExpectedNotes ($longHistory + 'x') } 'digest'
+        Assert-ThrowsMatch 'visible history changed' { Read-ReleaseStateMarker -Body ($view.Replace('New','Old')) -ExpectedNotes $longHistory } 'digest'
+        Assert-ThrowsMatch 'continuation changed' { Read-ReleaseStateMarker -Body ($view.Replace('#L6','#L9')) -ExpectedNotes $longHistory } 'digest'
+    }
     Write-Host "Retail release body with marker and final LF: $($fullBody.Length + 1) characters."
     $atLimit = 'x' * (124999 - (Get-ReleaseBody -State $historyState -CanonicalNotes '').Length)
     [void](Get-ReleaseBody -State $historyState -CanonicalNotes $atLimit)

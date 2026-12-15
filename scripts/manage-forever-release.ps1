@@ -17,6 +17,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'native-process.ps1')
+. (Join-Path $PSScriptRoot 'github-changelog.ps1')
 
 function Invoke-ForeverGh {
     param([string[]]$Arguments)
@@ -65,14 +66,27 @@ function Assert-ForeverRemoteTag {
     }
 }
 
-function Get-ForeverReleaseBody {
+function Get-ForeverReleaseMarker {
     param([object]$Context, [ValidateSet('prepared', 'marketplace-started', 'asset-upload-started')][string]$Phase)
     $state = [ordered]@{ protocol = 'statspro-forever-release-v1'; phase = $Phase
         repository = $Context.Repository; tag = $Context.Tag; commit = $Context.Commit
         runId = $Context.RunId; runAttempt = $Context.RunAttempt
         archiveSha256 = $Context.ArchiveSha256; candidateSha256 = $Context.CandidateSha256 }
     $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($state | ConvertTo-Json -Compress)))
-    return $Context.Notes + "`n`n<!-- statspro-forever-release:$encoded -->"
+    return "`n`n<!-- statspro-forever-release:$encoded -->"
+}
+
+function Get-ForeverReleaseBody {
+    param([object]$Context, [string]$Phase)
+    return $Context.Notes + (Get-ForeverReleaseMarker -Context $Context -Phase $Phase)
+}
+
+function Get-ForeverGitHubNotes {
+    param([object]$Context)
+    # Only the GitHub view changes. The validated archive retains the full file.
+    return Get-GitHubChangelog -Notes $Context.Notes -Repository $Context.Repository `
+        -Commit $Context.Commit -ChangelogPath 'CHANGELOG-FOREVER.md' `
+        -Reserved (Get-ForeverReleaseMarker -Context $Context -Phase asset-upload-started).Length
 }
 
 function Get-ForeverReleaseTitle {
@@ -277,6 +291,7 @@ if ($Mode -ne 'RefuseExisting') {
     $context | Add-Member -NotePropertyMembers @{ Notes = ([IO.File]::ReadAllText($NotesPath).Replace("`r`n", "`n").Replace("`r", "`n")).TrimEnd([char[]]"`n")
         ArchivePath = (Resolve-Path -LiteralPath $ArchivePath).Path; ArchiveName = $contract.ArchiveName
         ArchiveSize = (Get-Item -LiteralPath $ArchivePath).Length; ArchiveSha256 = $ExpectedArchiveSha256; CandidateSha256 = $ExpectedCandidateSha256 }
+    $context.Notes = Get-ForeverGitHubNotes -Context $context
 }
 Invoke-ForeverReleaseMode -Context $context -SelectedMode $Mode
 Write-Host "Forever release $Mode verified for $ExpectedTag."

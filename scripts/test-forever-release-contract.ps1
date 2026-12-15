@@ -67,7 +67,7 @@ try {
         'scripts/release-tag-contract.ps1', 'scripts/saved-variables-contract.ps1',
         'scripts/third-party-contract.ps1', 'scripts/bundled-font-contract.ps1',
             'scripts/bundled-fonts.json', 'scripts/shared-font-export.json', 'scripts/manage-forever-release.ps1',
-        'scripts/manage-github-release.ps1', 'scripts/native-process.ps1',
+        'scripts/manage-github-release.ps1', 'scripts/native-process.ps1', 'scripts/github-changelog.ps1',
         'scripts/publish-marketplaces.ps1', 'scripts/release-check-contract.ps1',
         'scripts/marketplace-version-contract.ps1', 'scripts/check-marketplace-versions.ps1',
         '.github/workflows/forever-release.yml'

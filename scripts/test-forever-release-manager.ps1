@@ -62,6 +62,15 @@ try {
         Version = '1.18.1'; IsPrerelease = $true; RunId = '123'; RunAttempt = '1'; Notes = "# Forever changelog`n`n## 1.18.1`nCurrent notes`n`n## 1.18.0`nOriginal notes"
         ArchivePath = $fixture; ArchiveName = 'StatsPro-v1.18.1-Forever-beta.zip'; ArchiveSize = (Get-Item $fixture).Length
         ArchiveSha256 = (Get-FileHash $fixture -Algorithm SHA256).Hash.ToLowerInvariant(); CandidateSha256 = ('b' * 64) }
+    Assert-Test ((Get-ForeverGitHubNotes $context) -ceq $context.Notes) 'short history is unchanged'
+    $large = $context.PSObject.Copy()
+    $large.Notes = "# Changelog`n`n## 1.18.1 - 04-Dec-2026`nNew`n`n## 1.18.0 - 03-Dec-2026`n" + ('x' * 124900)
+    $large.Notes = Get-ForeverGitHubNotes $large
+    Assert-Test ($large.Notes.EndsWith("[Continue from 03-Dec-2026](https://github.com/Owner/StatsPro/blob/$($large.Commit)/CHANGELOG-FOREVER.md?plain=1#L6)")) 'the final marker forces a Forever continuation'
+    foreach ($phase in 'prepared', 'marketplace-started', 'asset-upload-started') {
+        $body = Get-ForeverReleaseBody $large $phase
+        Assert-Test ($body.Length -le 120000 -and $body.StartsWith($large.Notes + "`n`n<!--")) 'all phases use the same history'
+    }
     $script:remote = $null
     $script:mutations = [Collections.Generic.List[string]]::new()
     $script:attestedCommit = $context.Commit

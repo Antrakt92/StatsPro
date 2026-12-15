@@ -27420,7 +27420,11 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         if DropDownList1 then
             DropDownList1:HookScript("OnShow", HookLanguageMenuButtons)
             DropDownList1:HookScript("OnHide", function()
-                self.settingsUI.localization.CancelPreview(self)
+                -- Our own picker manages its preview until it closes. A
+                -- separate Blizzard dropdown can disappear while it is open.
+                if self.settingsUI.dropdownMenu.openDropdown ~= langDropdown then
+                    self.settingsUI.localization.CancelPreview(self)
+                end
             end)
         end
 
@@ -28496,6 +28500,8 @@ function addon.settingsUI.BuildStatsTab(self, context)
             for i = firstStatRefresh, lastStatRefresh do configRefreshers[i]() end
         end
     end
+    -- Closing Settings discards the draft, while the search query survives.
+    context.frame:HookScript("OnShow", context.refreshStats)
     self.hudPresets.RegisterView(setupUI)
 end
 

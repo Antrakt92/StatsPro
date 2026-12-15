@@ -166,6 +166,14 @@ for _, forever in ipairs({ false, true }) do
     check(fallback ~= neucha.path, 'Portuguese uses a fallback while keeping the draft preference')
     hoverLanguage(env, addon, 'enUS')
     check(test.panelFontState().mainAppliedFont == neucha.path, 'English hover restores the draft face immediately')
+    env.UIDROPDOWNMENU_OPEN_MENU = {}
+    env.DropDownList1:Show()
+    env.DropDownList1:Hide()
+    env.UIDROPDOWNMENU_OPEN_MENU = nil
+    check(addon.settingsUI.dropdownMenu.frame:IsVisible()
+        and addon.settingsUI.localization.previewLocale == 'enUS'
+        and test.panelFontState().mainAppliedFont == neucha.path,
+        'Closing an unrelated Blizzard dropdown preserves the open StatsPro language preview')
     addon.settingsUI.dropdownMenu.frame:Hide()
     check(test.getDB('forceLocale') == 'ptBR' and test.panelFontState().mainAppliedFont == fallback,
         'Closing the dropdown restores the draft language and fallback')

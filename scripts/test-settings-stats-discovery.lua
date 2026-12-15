@@ -186,6 +186,11 @@ for _, forever in ipairs({ false, true }) do
     toggle(master, false)
     toggle(enabled, true)
     assert(not master:IsShown() and not crit:IsShown() and empty:IsShown(), "enabled-only excludes an inactive category with a saved checked stat")
+    addon.settingsUI.frame:Hide()
+    addon:OpenConfigMenu()
+    assert(master:GetChecked() and crit:IsEnabled() and draft:Get("showOffensive")
+        and crit:IsVisible() and not empty:IsShown(), "reopening refreshes the group, its children and the active filter")
+    toggle(master, false)
     assert(db.showOffensive and not draft:Get("showOffensive") and db[rowKey] and draft:Get(rowKey),
         "a disabled category preserves both draft and saved row choices")
     fire(clear, "OnClick")
@@ -290,13 +295,16 @@ for _, forever in ipairs({ false, true }) do
 
     -- Settings reopens on the previous tab, before My HUD builds a new draft.
     rename("OnlyUnsaved")
+    query(input, "onlyunsaved")
+    assert(stamina:IsVisible())
     addon.settingsUI.frame:Hide()
     addon:OpenConfigMenu()
     assert(input:IsVisible() and not draft:IsDirty())
-    query(input, "onlyunsaved")
-    assert(not stamina:IsVisible(), "closing Settings drops the unsaved alias from search")
+    assert(not stamina:IsVisible(), "reopening Settings refreshes the current query after a pending rename")
     query(input, "vigor")
     assert(stamina:IsVisible(), "search on reopen uses the saved alias without visiting My HUD")
+    query(input, "onlyunsaved")
+    assert(not stamina:IsVisible(), "closing Settings drops the unsaved alias from search")
 end
 
 for _, forever in ipairs({ false, true }) do

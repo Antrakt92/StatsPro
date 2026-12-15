@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.3.2 - 15-Dec-2026 — HUD positioning, profile copies and gear swaps
+
+### HUD positioning
+
+- If a buff adds rows to your HUD, dragging the panel and choosing Undo or Discard now puts its top edge back where you saw it. The same applies if combat interrupts a move or you close Settings without applying it.
+- Changing a theme and scale together keeps the top edge of each panel in place. If the change fails, you can retry without losing the position. Reloading during an unfinished drag keeps your saved anchor.
+
+### Profiles and settings
+
+- Copying just **Stat and gear settings** now keeps the destination profile's theme, colors and automatic durability coloring. Choose **Appearance settings** to copy those as well.
+- Reopening **All stats** refreshes your search results, category switches and available rows. A name you typed and discarded no longer appears in searches.
+- Closing another dropdown while previewing a language no longer switches the HUD back to the previous language.
+
+### Equipment
+
+- Durability and repair cost now recover when a newly equipped slot briefly looks empty or the game returns the old item's wear or price, including a zero repair quote. If the item loads late, its arrival can refresh the totals without another gear swap.
+- The self-test marks unconfirmed gear readings as pending while StatsPro rechecks the item. These checks stop automatically.
+
 ## 2.3.1 - 14-Dec-2026 — Steadier layouts and reliable gear updates
 
 ### HUD and preview

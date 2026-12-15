@@ -121,6 +121,10 @@ for _, forever in ipairs({ false, true }) do
         local rows = assert(samples[#samples]).rows
         assert(rows.durability.s == expected and rows.repair.s == expected, message)
     end
+    expectGearSample(2, "the first unchanged pair after an equip is still awaiting confirmation")
+    for _ = 1, #addon.durabilityRuntime.retryDelays do
+        assert(env.__flushNextTimer() and addon:RunUpdateStatsSafe())
+    end
     expectGearSample(0, "settled equipment totals are clean in the self-test")
 
     equippedID = 1002

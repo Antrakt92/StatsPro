@@ -63,6 +63,9 @@ try {
         ArchivePath = $fixture; ArchiveName = 'StatsPro-v1.18.1-Forever-beta.zip'; ArchiveSize = (Get-Item $fixture).Length
         ArchiveSha256 = (Get-FileHash $fixture -Algorithm SHA256).Hash.ToLowerInvariant(); CandidateSha256 = ('b' * 64) }
     Assert-Test ((Get-ForeverGitHubNotes $context) -ceq $context.Notes) 'short history is unchanged'
+    $hidden = $context.PSObject.Copy()
+    $hidden.Notes = "## 1.18.1 - 04-Dec-2026`nNew`n<!--`n## 1.18.0 - 03-Dec-2026`n" + ('x' * 125000) + "`n-->"
+    Assert-Rejected { Get-ForeverGitHubNotes $hidden | Out-Null } 'a hidden heading cannot split an oversized day'
     $large = $context.PSObject.Copy()
     $large.Notes = "# Changelog`n`n## 1.18.1 - 04-Dec-2026`nNew`n`n## 1.18.0 - 03-Dec-2026`n" + ('x' * 124900)
     $large.Notes = Get-ForeverGitHubNotes $large
@@ -236,6 +239,10 @@ try {
     $script:remote = $null
     Invoke-ForeverReleaseMode $context CreateDraft
     Assert-Test (-not $script:remote.prerelease -and $script:remote.name -ceq 'StatsPro 1.18.1 — Forever') 'stable draft identifies the Forever release'
+    $altered = $script:remote.PSObject.Copy()
+    $altered.body = $altered.body.Insert(2, [string][char]0x200B)
+    Assert-Rejected { Assert-ForeverRelease $context $altered prepared } 'invisible edits invalidate release notes'
+    Assert-Test ((Get-ForeverStateDiagnostic $context $altered prepared $false 0).Contains('bodyMatch=False')) 'diagnostic uses the same exact comparison'
     Invoke-ForeverReleaseMode $context MarkMarketplaceStarted
     Invoke-ForeverReleaseMode $context AttachAssets
     Invoke-ForeverReleaseMode $context Publish

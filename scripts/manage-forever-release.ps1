@@ -101,7 +101,7 @@ function Assert-ForeverRelease {
     if ($null -eq $Release -or $Release.tag_name -cne $Context.Tag -or $Release.name -cne (Get-ForeverReleaseTitle $Context) -or
         $Release.prerelease -isnot [bool] -or $Release.prerelease -ne $Context.IsPrerelease -or
         $Release.draft -isnot [bool] -or $Release.draft -ne (-not $Published) -or
-        $Release.body -cne (Get-ForeverReleaseBody -Context $Context -Phase $Phase)) {
+        $Release.body -isnot [string] -or -not [StringComparer]::Ordinal.Equals($Release.body, (Get-ForeverReleaseBody -Context $Context -Phase $Phase))) {
         throw 'Forever release identity, phase, notes, run ownership or prerelease state mismatch.'
     }
     if (@($Release.assets).Count -ne $AssetCount) { throw 'Forever release must contain exactly the expected asset set.' }
@@ -173,7 +173,7 @@ function Get-ForeverStateDiagnostic {
     $expectedBody = Get-ForeverReleaseBody $Context $Phase
     $notesMatch = $Release.body -is [string] -and $Release.body.StartsWith(($Context.Notes + "`n`n"), [StringComparison]::Ordinal)
     $markerMatch = $Release.body -is [string] -and $Release.body.EndsWith($expectedBody.Substring($Context.Notes.Length + 2), [StringComparison]::Ordinal)
-    return "exists=$($null -ne $Release) tagMatch=$($Release.tag_name -ceq $Context.Tag) titleMatch=$($Release.name -ceq (Get-ForeverReleaseTitle $Context)) draftMatch=$($Release.draft -eq (-not $Published)) prereleaseMatch=$($Release.prerelease -eq $Context.IsPrerelease) bodyMatch=$($Release.body -ceq $expectedBody) notesMatch=$notesMatch markerMatch=$markerMatch assetsMatch=$($observedCount -eq $AssetCount) immutable=$($Release.immutable -eq $true) expectedPhase=$Phase"
+    return "exists=$($null -ne $Release) tagMatch=$($Release.tag_name -ceq $Context.Tag) titleMatch=$($Release.name -ceq (Get-ForeverReleaseTitle $Context)) draftMatch=$($Release.draft -eq (-not $Published)) prereleaseMatch=$($Release.prerelease -eq $Context.IsPrerelease) bodyMatch=$($Release.body -is [string] -and [StringComparer]::Ordinal.Equals($Release.body, $expectedBody)) notesMatch=$notesMatch markerMatch=$markerMatch assetsMatch=$($observedCount -eq $AssetCount) immutable=$($Release.immutable -eq $true) expectedPhase=$Phase"
 }
 
 function Wait-ForeverReleaseState {

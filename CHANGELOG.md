@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.6 - 16-Dec-2026 — Archon stat targets
+
+- Updated Mythic+ and raid stat targets from the December 16 Archon check.
+- GitHub release notes link to the remaining history if the full changelog exceeds GitHub's limit.
+
 ## 2.3.5 - 15-Dec-2026 — Archon stat targets
 
 - Updated Mythic+ and raid stat targets from the December 15 Archon check.

@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.3.7 - 16-Dec-2026 — Steadier HUD previews and gear updates
+
+### HUD and preview
+
+- Quick Setup and HUD Preview keep rows steady when a value changes by one digit or the repair price changes slightly.
+- The HUD and editor now fit the same screen area after you resize the game window or change the UI scale, even if you were dragging a panel.
+
+### Gear
+
+- Durability and repair cost update when WoW takes a moment to load a gear swap, including swaps between two copies of the same item. An old price or a temporary zero can no longer prevent the updated repair bill from appearing.
+- Item level, durability and repair cost can refresh in HUD Preview before you choose Apply, even when those rows are hidden on your saved HUD. Discard stops the extra checks.
+
+### Fonts and settings
+
+- The font picker lists each font file once. Your selection and favorites stay together when the same font has several names.
+- Profile imports reject invalid font paths. Exports use a fallback for a broken path without changing your saved profile. You can still share a valid font choice with someone who hasn't installed it yet.
+- The scale and refresh rate sliders recover from invalid saved values, including after Discard.
+
 ## 2.3.6 - 16-Dec-2026 — Archon stat targets
 
 - Updated Mythic+ and raid stat targets from the December 16 Archon check.

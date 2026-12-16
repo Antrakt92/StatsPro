@@ -5797,8 +5797,7 @@ function addon.profileTransfer.ReadField(settings, field)
         value = main and addon.hudLayout.EncodePanels(main, side, independent) or ""
     elseif field.kind == "font" then
         value = addon.fontRuntime.savedPreference(settings)
-        if not addon.dbRuntime.IsCleanType(value, "string") or #value > addon.profileTransfer.maxFontBytes
-            or value:find("[%z\1-\31\127]") or not FontPathKey(value) then
+        if not addon.sharedFonts.IsReference(value) or #value > addon.profileTransfer.maxFontBytes then
             value = defaults.font
         end
     end
@@ -5840,8 +5839,7 @@ function addon.profileTransfer.DecodeFieldValue(field, encoded)
     end
     if field.kind == "font" then
         local value = addon.profileTransfer.HexDecode(encoded)
-        if not value or #value == 0 or #value > addon.profileTransfer.maxFontBytes
-            or value:find("[%z\1-\31\127]") or not FontPathKey(value) then
+        if not addon.sharedFonts.IsReference(value) or #value > addon.profileTransfer.maxFontBytes then
             return nil, false
         end
         return value, true
@@ -18986,6 +18984,8 @@ local function CreateConfigSlider(parent, name, labelText, dbKey, cd, minVal, ma
 
     local syncingValue = false
     local function SyncValue(value)
+        -- Before a layout draft exists the route can return raw saved values.
+        value = NormalizeNumberSetting(dbKey, value)
         syncingValue = true
         slider:SetValue(value)
         syncingValue = false
@@ -25925,7 +25925,7 @@ function addon.settingsUI.fontPicker.ReadFavoritePaths(self, stored)
         -- Earlier versions could write one extra path when aliases occupied
         -- multiple entries. Read it so the next edit can repair the list.
         if count > self.settingsUI.fontPicker.maxFavorites + 1 then return nil end
-        if self.dbRuntime.IsCleanType(path, "string") and #path <= 1024
+        if addon.sharedFonts.IsReference(path)
             and self.dbRuntime.IsCleanType(value, "boolean") and value == true then
             local key = addon.sharedFonts.Identity(path)
             if key and (not result[key] or path < result[key]) then result[key] = path end
@@ -25996,12 +25996,14 @@ function addon.settingsUI.fontPicker.BuildFontsList(self, retryPending)
         return picker.cachedFontsList
     end
 
-    local list, seenNames, seenOwned = {}, {}, {}
+    local list, seenNames, seenIdentities = {}, {}, {}
     local hasPending = false
     local function add(name, path)
-        if type(name) ~= "string" or seenNames[name] then return end
-        local owned = addon.sharedFonts.Lookup(path)
-        if owned and seenOwned[owned.id] then return end
+        if type(name) ~= "string" or seenNames[name] or not addon.sharedFonts.IsReference(path) then return end
+        -- SharedMedia can register several names for one file. Use the same
+        -- identity as the star and reserve it only after a successful probe.
+        local identity = addon.sharedFonts.Identity(path)
+        if not identity or seenIdentities[identity] then return end
         if not FontSupports(path, requirement, outputLocale) then return end
         local bundled = addon.fontRuntime.bundledByPath[FontPathKey(path)]
         if bundled and not self.fontRuntime.offersLocale(bundled, outputLocale) then return end
@@ -26009,11 +26011,11 @@ function addon.settingsUI.fontPicker.BuildFontsList(self, retryPending)
         if status == "pending" then hasPending = true end
         if usable then
             seenNames[name] = true
-            if owned then seenOwned[owned.id] = true end
+            seenIdentities[identity] = true
             list[#list + 1] = {
-                name = name, path = usable,
+                name = name, path = usable, identity = identity,
                 sortKey = self.fontRuntime.asciiLower(name),
-                favorite = favorites[addon.sharedFonts.Identity(usable)] == true,
+                favorite = favorites[identity] == true,
             }
         end
     end
@@ -26056,8 +26058,9 @@ end
 
 function addon.settingsUI.fontPicker.CurrentFontName(self)
     local current = self.fontRuntime.preferredPath()
+    local identity = self.sharedFonts.Identity(current)
     for _, font in ipairs(self.settingsUI.fontPicker.BuildFontsList(self)) do
-        if SameFontPath(font.path, current) then return font.name end
+        if font.identity == identity then return font.name end
     end
     return self.fontRuntime.catalogName(current)
 end
@@ -26285,7 +26288,7 @@ function addon.settingsUI.fontPicker.Populate(self, centerSelection)
     end
     local fonts = picker.BuildFontsList(self, true)
     picker.populatedLocale = picker.cachedFontsListLocale
-    local currentPath = self.fontRuntime.preferredPath()
+    local currentIdentity = self.sharedFonts.Identity(self.fontRuntime.preferredPath())
     local rows = math.ceil(#fonts / picker.columns)
     local currentRow
     local hoveredVisibleButton
@@ -26398,7 +26401,7 @@ function addon.settingsUI.fontPicker.Populate(self, centerSelection)
         else
             button.favorite.icon:SetVertexColor(0.55, 0.65, 0.7, 0.8)
         end
-        if SameFontPath(font.path, currentPath) then
+        if font.identity == currentIdentity then
             self.settingsDesign.SetListRowSelected(button, true)
             currentRow = row
         else

@@ -14,6 +14,80 @@ local function countEntries(values)
     return count
 end
 for _, forever in ipairs({ false, true }) do
+    local path, alias = 'Fonts\\ARIALN.TTF', 'fonts/arialn.ttf'
+    local thirdParty = 'Interface\\AddOns\\OtherMedia\\Face.otf'
+    local invalid = 'Fonts/../Bad.ttf'
+    local env, addon, test = fixtures.loadStatsPro('enUS', {
+        forever = forever, statsProDB = { font = alias },
+        lsmFonts = {
+            { name = 'Alias A', path = path }, { name = 'Alias B', path = alias },
+            { name = 'Other Face', path = thirdParty },
+            { name = 'Invalid Media', path = invalid },
+        },
+        isKnownFontFile = function() return true end,
+    })
+    env.__fireEvent('PLAYER_ENTERING_WORLD')
+    local account = env.StatsProDB.account
+    account.fontFavorites = { [alias] = true }
+    addon:OpenConfigMenu()
+    local picker = addon.settingsUI.fontPicker
+    picker.Show(addon)
+    local matches, other = 0, false
+    for _, font in ipairs(picker.BuildFontsList(addon)) do
+        if addon.sharedFonts.Identity(font.path) == addon.sharedFonts.Identity(path) then
+            matches = matches + 1
+            check(font.favorite and font.name == picker.CurrentFontName(addon), 'saved alias selects its starred face')
+        elseif font.path == thirdParty and font.name == 'Other Face' then
+            other = true
+        end
+    end
+    check(matches == 1 and other, 'LSM and Blizzard aliases share one row without hiding a distinct face')
+    check(not picker.ToggleFavorite(addon, invalid), 'an unusable reference must not be offered or starred')
+    check(picker.ToggleFavorite(addon, path) and not next(account.fontFavorites),
+        'unstar removes a differently spelled path')
+    check(test.profileState().settings.font == alias and test.panelFontState().mainAppliedFont == path,
+        'legacy selection remains unchanged while rendering the resolved file')
+    local corrupt = {}
+    for i = 1, picker.maxFavorites do corrupt['bad' .. i .. '.txt'] = true end
+    account.fontFavorites = corrupt
+    check(picker.ToggleFavorite(addon, thirdParty) and countEntries(account.fontFavorites) == 1,
+        'invalid paths do not consume favorite slots or survive the next edit')
+    corrupt.extra, corrupt.extra2 = true, true
+    account.fontFavorites = corrupt
+    check(not picker.ToggleFavorite(addon, thirdParty) and account.fontFavorites == corrupt,
+        'the physical entry limit still applies to corrupt favorites')
+end
+
+local catalog = assert(loadfile('AntraktFontCatalog.lua'))()
+for _, forever in ipairs({ false, true }) do
+    for _, alias in ipairs({ 'Interface\\AddOns\\StatsPro\\fonts\\AntraktUISans.ttf', catalog.fonts[1].aliases[1] }) do
+        local env, addon, test = fixtures.loadStatsPro('enUS', {
+            forever = forever, bundledFonts = true, sharedBaseline = true,
+            statsProDB = { font = alias }, isKnownFontFile = function() return true end,
+        })
+        env.__fireEvent('PLAYER_ENTERING_WORLD')
+        addon:OpenConfigMenu()
+        addon.settingsUI.context.switchToTab(3)
+        local picker = addon.settingsUI.fontPicker
+        picker.Show(addon)
+        local path = test.panelFontState().mainAppliedFont
+        for pass = 1, 2 do
+            local selected = 0
+            for i, font in ipairs(picker.BuildFontsList(addon)) do
+                if picker.buttons[i].statsProSelected then
+                    selected = selected + 1
+                    check(font.path == path and font.name == picker.CurrentFontName(addon),
+                        'the highlighted face matches the active font and caption')
+                end
+            end
+            check(selected == 1 and test.profileState().settings.font == alias,
+                'a historical provider path highlights one row without being rewritten')
+            if pass == 1 then check(picker.ToggleFavorite(addon, path), 'star the selected provider face') end
+        end
+    end
+end
+
+for _, forever in ipairs({ false, true }) do
     local combat = false
     local opts = { forever = forever, bundledFonts = true,
         inCombatLockdown = function() return combat end,

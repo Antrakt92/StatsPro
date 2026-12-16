@@ -85,6 +85,25 @@ do
 end
 
 for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever, statsProDB = { scale = {} } })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings, account = test.profileState().settings, env.StatsProDB.account
+    local rawScale = settings.scale
+    -- Simulate malformed account data after login, before the first draft exists.
+    account.updateInterval = "bad"
+    addon:OpenConfigMenu()
+    addon.settingsUI.context.switchToTab(2)
+    env.StatsProScaleSlider:SetValue(1.7)
+    env.StatsProRefreshSlider:SetValue(0.8)
+    fire(env.StatsProLayoutEditorcancel, "OnClick")
+    check(env.StatsProScaleSlider:GetValue() == 1 and env.StatsProScaleSliderText:GetText() == "1.0"
+        and env.StatsProRefreshSlider:GetValue() == 0.5 and env.StatsProRefreshSliderText:GetText() == "0.50",
+        "Malformed settings fall back to usable scale and refresh controls after Cancel")
+    check(type(rawScale) == "table" and settings.scale == rawScale and account.updateInterval == "bad",
+        "Opening and cancelling the editor do not rewrite malformed saved values")
+end
+
+for _, forever in ipairs({ false, true }) do
     local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever })
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     addon:OpenConfigMenu()

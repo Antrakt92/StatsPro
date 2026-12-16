@@ -254,6 +254,23 @@ for _, forever in ipairs({ false, true }) do
     local transferred = assert(addon.profileTransfer.BuildImportedSettings({}, fontPackage, appearance))
     assert(transferred.font == font and transferred.fontBeforeAutoSwitch == nil,
         "appearance transfer lost the legacy preferred font")
+    local transfer = addon.profileTransfer
+    local _, encoded = fontCode:match(transfer.envelopePattern)
+    local payload = assert(transfer.Base64Decode(encoded))
+    for _, invalid in ipairs({ "Bad file.txt", "Fonts/../../Unknown.ttf", "Fonts/NotAFont.png" }) do
+        local rewritten = payload:gsub("\nfont=[^\n]+", "\nfont=" .. transfer.HexEncode(invalid), 1)
+        local parsed, reason, detail = transfer.Parse(test.profileTransfer.encodePayload(rewritten))
+        assert(not parsed and reason == "invalid" and detail == "value:font",
+            "an invalid font path must be rejected before importing the profile")
+        local source = { font = invalid }
+        local sanitized = assert(transfer.Serialize("Fallback", source, appearance))
+        assert(assert(transfer.Parse(sanitized)).values.font == "Fonts\\FRIZQT__.TTF" and source.font == invalid,
+            "export uses a valid fallback without editing the saved profile")
+    end
+    local unavailable = "Interface/AddOns/Uninstalled/Fonts/Custom.otf"
+    local portable = assert(transfer.Serialize("Uninstalled", { font = unavailable }, appearance))
+    assert(assert(transfer.Parse(portable)).values.font == unavailable,
+        "uninstalled add-on fonts can still be transferred")
 end
 
 for _, forever in ipairs({ false, true }) do

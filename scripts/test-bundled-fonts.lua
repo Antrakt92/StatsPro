@@ -181,12 +181,13 @@ for _, forever in ipairs({ false, true }) do
     end
     selectLanguage(env, "ruRU")
     env.__registerLSMFont("Late Latin", "Fonts\\MORPHEUS.TTF")
-    env.__registerLSMFont("Late Cyrillic", "Fonts\\ARIALN.TTF")
+    -- Test two distinct Cyrillic files, not aliases collapsed by the picker.
+    env.__registerLSMFont("Late Cyrillic", "Fonts\\MORPHEUS_CYR.TTF")
     env.__registerLSMFont("Bangers", "Fonts\\ARIALN.TTF")
     env.__flushTimers(0)
     local late = {}
     for _, font in ipairs(picker.BuildFontsList(addon)) do late[font.name] = font.path end
-    check(not late["Late Latin"] and late["Late Cyrillic"] == "Fonts\\ARIALN.TTF",
+    check(not late["Late Latin"] and late["Late Cyrillic"] == "Fonts\\MORPHEUS_CYR.TTF",
         "late SharedMedia registrations retain output-language filtering")
     check(late.Bangers == "Fonts\\ARIALN.TTF", "external same-name face retains ownership")
     picker.Hide(addon)

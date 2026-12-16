@@ -10993,7 +10993,16 @@ function Panel:FinishMouseDrag(savePosition, releasedHandle)
         self:SavePosition(settings)
     end
     self:ScheduleDragGuardRelease()
-    if savePosition ~= false then pcall(self.ApplyViewportFit, self) end
+    if addon.panelEditRuntime.viewportPending then
+        addon.panelEditRuntime.FitViewport()
+        -- The last display timer can expire during a long drag. A failed
+        -- read on drop gets one bounded settle cycle, outside the timer.
+        if addon.panelEditRuntime.viewportPending then
+            addon.settingsDesign.RequestResponsiveFrameResize()
+        end
+    elseif savePosition ~= false then
+        pcall(self.ApplyViewportFit, self)
+    end
     return settings
 end
 
@@ -12105,8 +12114,13 @@ end
 -- Mitigation: keep last non-secret measurement separate from the conservative fallback
 -- used by this render. The second return value is always the last CLEAN measurement;
 -- fallback geometry must not masquerade as clean cache state across content changes.
-local function MeasuredOrCached(fs, current_cache, method, fallback, keepKnownSize)
+local function MeasuredOrCached(fs, current_cache, method, fallback, keepKnownSize, holdOnError)
     local ok, v = pcall(fs[method], fs)
+    -- A failed probe on plain preview text should not recenter the sample.
+    -- Clean zeros and protected metrics still follow their own rules below.
+    if not ok and holdOnError and current_cache and current_cache > 0 then
+        return current_cache, current_cache
+    end
     -- For a populated Forever number column, zero is not a usable measurement.
     if ok and SAFE_NUM.IsCleanFiniteNumber(v) and (v > 0 or (v == 0 and not keepKnownSize)) then
         return v, v
@@ -12578,12 +12592,14 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         if hasRatingText then
             ratingW, self.cachedRatingW = MeasuredOrCached(
                 ratingMetrics, self.cachedRatingW, (ratingAlign ~= "RIGHT" or (self.lastRatingWidth or 0) > 0) and "GetUnboundedStringWidth" or "GetStringWidth",
-                effectiveFontSize * Panel.SECRET_NUMERIC_WIDTH_UNITS, addon.forever.enabled)
+                effectiveFontSize * Panel.SECRET_NUMERIC_WIDTH_UNITS, addon.forever.enabled,
+                self.sampleWidths and not issecretvalue(ratingStr))
         end
         if hasValueText then
             valueW, self.cachedValueW = MeasuredOrCached(
                 valueMetrics, self.cachedValueW, (valueAlign ~= "LEFT" or (self.lastValueWidth or 0) > 0) and "GetUnboundedStringWidth" or "GetStringWidth",
-                effectiveFontSize * Panel.SECRET_NUMERIC_WIDTH_UNITS, addon.forever.enabled)
+                effectiveFontSize * Panel.SECRET_NUMERIC_WIDTH_UNITS, addon.forever.enabled,
+                self.sampleWidths and not issecretvalue(valueStr))
         end
         if not labelsHidden then
             local labelWidthUnits = labelStyle == "short"
@@ -12591,7 +12607,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
                 or Panel.SECRET_FULL_LABEL_WIDTH_UNITS
             labelW, self.cachedLabelW = MeasuredOrCached(
                 labelMetrics, self.cachedLabelW, "GetUnboundedStringWidth",
-                effectiveFontSize * labelWidthUnits)
+                effectiveFontSize * labelWidthUnits, false, self.sampleWidths and not issecretvalue(labelStr))
             -- The welcome sample scales down after text is measured. Leave
             -- room for the fractional glyph advance on the scaled frame.
             if aliasWidth then labelW = math.max(labelW, aliasWidth) end
@@ -12624,8 +12640,11 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         if valueW > 0 then valueW = math.ceil(valueW * multiplier) + 2 end
     end
     local naturalRatingW, naturalValueW = ratingW, valueW
-    ratingW = model.ColumnWidth(layout, ratingKey, naturalRatingW)
-    valueW = model.ColumnWidth(layout, "v", naturalValueW)
+    if self.sampleWidths then
+        ratingW, valueW = model.PreviewColumns(self, lineCount, labelW, ratingW, valueW, effectiveFontSize)
+    end
+    ratingW = model.ColumnWidth(layout, ratingKey, ratingW)
+    valueW = model.ColumnWidth(layout, "v", valueW)
     if fitRating or self.lastRatingWidth then
         local width = fitRating and not issecretvalue(ratingStr) and ratingW or 0
         self:ApplyWidth(self.ratingText, "lastRatingWidth", width, naturalRatingW)
@@ -12690,7 +12709,8 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
             repairLabelW, self.cachedRepairLabelW = MeasuredOrCached(
                 captionMetrics, self.cachedRepairLabelW, "GetUnboundedStringWidth",
                 effectiveFontSize * (labelStyle == "short"
-                    and Panel.SECRET_SHORT_LABEL_WIDTH_UNITS or Panel.SECRET_FULL_LABEL_WIDTH_UNITS))
+                    and Panel.SECRET_SHORT_LABEL_WIDTH_UNITS or Panel.SECRET_FULL_LABEL_WIDTH_UNITS),
+                false, self.sampleWidths and not issecretvalue(repairLabelStr))
             -- Only the independent repair row widens for a long label; ordinary
             -- stat columns retain their natural spacing above it.
             if repairAliasWidth then
@@ -12714,7 +12734,7 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         -- WHY measure here (not in width math below): coin width depends on Text just set.
         self.lastRenderedRepairW, self.cachedRepairW = MeasuredOrCached(
             coinMetrics, self.cachedRepairW, "GetStringWidth",
-            effectiveFontSize * Panel.SECRET_REPAIR_WIDTH_UNITS)
+            effectiveFontSize * Panel.SECRET_REPAIR_WIDTH_UNITS, false, self.sampleWidths and not issecretvalue(repairStr))
         -- Coin textures and the repair label can be taller than one stat line.
         -- The frame's screen clamp only accounts for its measured bounds.
         local coinH, captionH
@@ -12756,7 +12776,12 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     -- strings would push every percent and rating column rightward on rows that have
     -- nothing to do with repair, breaking the visual contract of column alignment.
     local repairGap = (repairLabelW > 0) and 2 or 0
-    local repairTotal = hasRepair and (repairLabelW + repairGap + (self.lastRenderedRepairW or 0)) or 0
+    local coinWidth = self.lastRenderedRepairW or 0
+    if self.sampleWidths then
+        coinWidth = model.SlotWidth(coinWidth, self.sampleWidths.coin, effectiveFontSize)
+        self.sampleWidths.coin = coinWidth
+    end
+    local repairTotal = hasRepair and (repairLabelW + repairGap + coinWidth) or 0
     local statWidth = math.max(rowsTotal, 80)
 
     -- Forever uses one number column. Pin its left edge to the labels so wider combat
@@ -13947,8 +13972,41 @@ function addon.panelEditRuntime.RefreshViewport()
     local width = addon.settingsDesign.ReadUIParentWidth()
     local height = addon.settingsDesign.ReadUIParentHeight()
     if width and height then
+        local changed = width ~= runtime.viewportWidth or height ~= runtime.viewportHeight
         runtime.viewportWidth = width
         runtime.viewportHeight = height
+        return changed
+    end
+end
+
+function addon.panelEditRuntime.FitViewport()
+    local runtime = addon.panelEditRuntime
+    -- Keep both projections on the same viewport throughout a native drag.
+    -- Read the final dimensions on drop, even if the settle timer has fired.
+    if mainPanel.dragActive or defensivePanel.dragActive then
+        runtime.viewportPending = true
+        return
+    end
+    local oldWidth = runtime.viewportWidth
+    local changed = runtime.RefreshViewport()
+    if changed == nil then
+        runtime.viewportPending = true
+        return
+    end
+    local rewrap = mainPanel.flowBucket and (runtime.viewportPending or oldWidth ~= runtime.viewportWidth)
+    runtime.viewportPending = nil
+    if rewrap then
+        -- Reflow also applies the scale cap. Retry a transient native failure
+        -- on the existing settle timer without starting a second timer chain.
+        if not pcall(mainPanel.Reflow, mainPanel) then runtime.viewportPending = true end
+    else
+        pcall(mainPanel.ApplyViewportFit, mainPanel)
+    end
+    pcall(defensivePanel.ApplyViewportFit, defensivePanel)
+    local model = addon.hudLayout
+    if (changed or rewrap) and model.IsEditorVisible and model.IsEditorVisible()
+        and not (model.canvasActive and cached.activeHUDContext) then
+        pcall(model.RefreshPreview)
     end
 end
 
@@ -15990,12 +16048,6 @@ local EVENT_HANDLERS = {
             addon.settingsDesign.RequestResponsiveFrameResize()
         end
     end,
-    UI_SCALE_CHANGED            = function()
-        addon.archonTargets.InvalidateTooltipLayout()
-        if type(addon.settingsDesign.RequestResponsiveFrameResize) == "function" then
-            addon.settingsDesign.RequestResponsiveFrameResize()
-        end
-    end,
     -- WHY: bag/equipment events can precede Blizzard's asynchronous average-iLvl
     -- recompute. This authoritative follow-up reopens the cache for the coalesced ticker.
     PLAYER_AVG_ITEM_LEVEL_UPDATE = function() addon.itemLevelRuntime.MarkDirty() end,
@@ -16100,6 +16152,8 @@ local EVENT_HANDLERS = {
         end
     end,
 }
+
+EVENT_HANDLERS.UI_SCALE_CHANGED = EVENT_HANDLERS.DISPLAY_SIZE_CHANGED
 
 if addon.forever.enabled then
     -- These are the talent changes consumed by the Forever character sheet.
@@ -17544,7 +17598,7 @@ addon.settingsDesign = {
             minHitTarget = 24,
             sectionHeaderHeight = 22,
             scrollbarTrackWidth = 4, scrollbarArrowInset = 18,
-            controlRowHeight = 28, controlHitTarget = 24,
+            controlHitTarget = 24,
             checkboxLabelGap = 6,
             checkboxLabelWidth = 176, checkboxColorLabelWidth = 140,
             checkboxColorLabelMaxWidth = 146,
@@ -18904,11 +18958,7 @@ function addon.settingsDesign.RequestResponsiveFrameResize()
         if welcomeShown then pcall(addon.settingsDesign.FitRootFrame, welcome) end
         if noticeShown then pcall(addon.settingsDesign.FitRootFrame, notice) end
         if pickerShown then pcall(addon.settingsDesign.FitRootFrame, picker.frame) end
-        if isLoaded then
-            addon.panelEditRuntime.RefreshViewport()
-            pcall(mainPanel.ApplyViewportFit, mainPanel)
-            pcall(defensivePanel.ApplyViewportFit, defensivePanel)
-        end
+        if isLoaded then addon.panelEditRuntime.FitViewport() end
         local retryWindows = attempt == 1 and (settingsShown or profilesShown or welcomeShown or noticeShown or pickerShown)
         if retryPositions or retryWindows then RunCoalesced("responsiveFrameSize", 0.1, refresh) end
     end
@@ -19931,6 +19981,7 @@ function addon.hudPresets.BuildWelcomeSample(parent, x, y, width, height, ui)
     local main = model.NewGridMeasurement(content, "StatsProWelcomeMain")
     local side = model.NewGridMeasurement(content, "StatsProWelcomeSide")
     main.welcomeSample, side.welcomeSample = true, true
+    main.sampleWidths, side.sampleWidths = {}, {}
     local function clear(reason, hint)
         content:Hide()
         live:Hide()
@@ -24661,6 +24712,7 @@ do
         style.ApplySeparator(line)
         panels = { model.NewGridMeasurement(dock, "StatsProPreviewMain"),
             model.NewGridMeasurement(dock, "StatsProPreviewSide") }
+        panels[1].sampleWidths, panels[2].sampleWidths = {}, {}
     end
 
     -- In Layout the HUD can itself be the drop target. Leave it clear when

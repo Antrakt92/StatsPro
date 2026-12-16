@@ -2531,6 +2531,7 @@ function addon.InstallLayoutEditor(runtime)
                     for _, region in ipairs(panel:FontRegions()) do region:Hide() end
                 end
                 panel.lastFrameWidth, panel.lastFrameHeight = nil, nil
+                panel.requestedScale, panel.flowScaleLimit = routing.scale or 1, nil
                 model.StyleMeasurement(panel, source, routing.previewCustomStyle)
                 frame:SetSize(134, 24)
                 panel.prompt:SetText("+  " .. L(side == 1 and "Main Panel" or "Side Panel"))
@@ -2549,9 +2550,7 @@ function addon.InstallLayoutEditor(runtime)
             if not w or w <= 0 or h <= 0 then
                 return restore(side)
             end
-            local viewport = addon.panelEditRuntime
-            local scale = math.min((routing.scale or 1) * (not empty and panel.flowScaleLimit or 1),
-                (viewport.viewportWidth or 1920) / w, (viewport.viewportHeight or 1080) / h)
+            local scale = panel:FittedScale(w, h)
             -- A cell edit keeps the content origin. A taller or shorter
             -- routed draft follows the same top edge as the live panel.
             local anchor = "TOPLEFT"
@@ -4712,9 +4711,28 @@ function addon.InstallWorkspace(runtime)
     -- If a digit just forced a wrap, keep its space while the number
     -- fluctuates. Larger changes and explicit layout edits still repack.
     -- Reserve only measured space, never a copy of the displayed value.
-    local function slotWidth(width, previous, font)
+    function model.SlotWidth(width, previous, font)
         if width > 0 and previous and previous > width and previous - width <= font then return previous end
         return width
+    end
+
+    -- Centered previews otherwise shift all rows when a single number
+    -- crosses a digit boundary. Keep only the clean column measurements.
+    function model.PreviewColumns(panel, rows, label, rating, value, size)
+        local slots = panel.sampleWidths
+        local owner = addon.profileRuntime.activationCount
+        if slots.owner == owner and slots.rows == rows and slots.label == label
+            and slots.face == panel.appliedFont and slots.flags == panel.appliedFontFlags
+            and slots.size == size and slots.mode == cached.displayMode then
+            rating = model.SlotWidth(rating, slots.r, size)
+            value = model.SlotWidth(value, slots.v, size)
+        else
+            slots.coin = nil
+        end
+        slots.owner, slots.rows, slots.label = owner, rows, label
+        slots.face, slots.flags = panel.appliedFont, panel.appliedFontFlags
+        slots.size, slots.mode, slots.r, slots.v = size, cached.displayMode, rating, value
+        return rating, value
     end
 
     -- Live, draft and dock draw at different times. Share the same measured
@@ -4808,7 +4826,7 @@ function addon.InstallWorkspace(runtime)
             local slot = slots[i]
             local r, v = cell.r, cell.v
             if slots.wrapped then
-                r, v = slotWidth(r, slot.r, cell.font), slotWidth(v, slot.v, cell.font)
+                r, v = model.SlotWidth(r, slot.r, cell.font), model.SlotWidth(v, slot.v, cell.font)
             end
             slot.r, slot.v = r, v
             maxLabel, maxRating, maxValue = math.max(maxLabel, cell.l), math.max(maxRating, r), math.max(maxValue, v)

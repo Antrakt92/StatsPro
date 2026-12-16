@@ -451,6 +451,13 @@ for _, forever in ipairs({ false, true }) do
     local live = test.panelFontState()
     local initialLabel = live.mainFontRegions[1]:GetText()
     assert(initialLabel:find("Stamina") and main.labelText:GetText() == initialLabel and not side.frame:IsVisible())
+    stamina = 1000
+    assert(addon:RunUpdateStatsSafe())
+    local dockWidth = main.frame:GetWidth()
+    stamina = 999
+    assert(addon:RunUpdateStatsSafe())
+    assert(main.frame:GetWidth() == dockWidth, "one digit must not recenter the settings preview")
+    stamina = 123
     assert(route:Set("showStamina", false))
     assert(not main.labelText:GetText():find("Stamina") and db.showStamina
         and live.mainFontRegions[1]:GetText() == initialLabel, "editing only changes the preview")
@@ -673,10 +680,60 @@ for _, forever in ipairs({ false, true }) do
             click(apply)
             sample(1000)
             local oneRow = hud:GetHeight()
+            local setSize, failed = hud.SetSize, false
+            hud.SetSize = function(...)
+                if not failed then failed = true; error("transient resize failure") end
+                return setSize(...)
+            end
             resize((limit + 24) * 2)
+            env.__flushTimers(0.1)
+            hud.SetSize = setSize
+            assert(failed and hud:GetHeight() > oneRow and draft:GetHeight() == hud:GetHeight(),
+                "settling resize retries a failed grid projection without a stat tick")
+            resize(1600)
+            local locked = db.isLocked
+            db.isLocked = false
+            test.cacheSettings()
+            sample(1000)
+            local scale, top, left = draft.GetEffectiveScale, draft.GetTop, draft.GetLeft
+            local uiScale = env.UIParent.GetEffectiveScale
+            env.UIParent.GetEffectiveScale = function() return 1 end
+            draft.GetEffectiveScale = function() return draft:GetScale() end
+            draft.GetTop, draft.GetLeft = function() return 750 end, function() return 120 end
+            fire(draft, "OnDragStart", "LeftButton")
+            assert(hud.moving)
+            resize((limit + 24) * 2)
+            env.__flushTimers(0.1)
+            sample(1000)
+            assert(hud:GetHeight() == oneRow and draft:GetHeight() == oneRow,
+                "a viewport change must not move the grid beneath a drag")
+            fire(draft, "OnDragStop")
+            assert(hud:GetHeight() > oneRow and draft:GetHeight() == hud:GetHeight(),
+                "the pending viewport applies as soon as the grid is dropped")
+            resize(1600)
+            fire(draft, "OnDragStart", "LeftButton")
+            resize((limit + 24) * 2)
+            env.__flushTimers(0.1)
+            local readWidth = env.UIParent.GetWidth
+            env.UIParent.GetWidth = function() error("display settling during drop") end
+            fire(draft, "OnDragStop")
+            env.UIParent.GetWidth = readWidth
+            env.__flushTimers(0.2)
+            assert(hud:GetHeight() > oneRow and draft:GetHeight() == hud:GetHeight(),
+                "a failed viewport read on drop gets another chance after the resize timer expired")
+            draft.GetEffectiveScale, draft.GetTop, draft.GetLeft = scale, top, left
+            env.UIParent.GetEffectiveScale = uiScale
+            db.isLocked = locked
+            test.cacheSettings()
+            resize(1600)
+            resize((limit + 24) * 2)
+            assert(hud:GetHeight() > oneRow and draft:GetHeight() == hud:GetHeight(),
+                "grid and editor must wrap together before the next stat sample")
             checkWrap(main.frame)
             assert(hud:GetHeight() > oneRow, "a narrow viewport still wraps the grid")
             resize(1600)
+            assert(hud:GetHeight() == oneRow and draft:GetHeight() == oneRow,
+                "grid and editor must unwrap together when the viewport widens")
             sample(1000)
             assert(hud:GetHeight() == oneRow, "widening the viewport restores two columns")
             assert(route:Set("scale", savedScale))
@@ -1716,6 +1773,50 @@ for _, forever in ipairs({ false, true }) do
         return w, h, scale
     end
     local width, h, scale = steady()
+    local function fluctuates(column, text)
+        local old = column[2]
+        column[2] = "1234567890"
+        refresh()
+        local wide = frame:GetWidth()
+        for _, value in ipairs({ "123456789", "1234567890", "123456789" }) do
+            column[2] = value
+            refresh()
+            assert(text:GetText():find(value, 1, true) and frame:GetWidth() == wide,
+                "a one-digit fluctuation must update the number without recentering Quick Setup")
+        end
+        column[2] = old
+        refresh()
+        assert(frame:GetWidth() < wide, "a large numeric change releases the reserved width")
+    end
+    fluctuates(bucket.values, panel.valueText)
+    if not forever then fluctuates(bucket.ratings, panel.ratingText) end
+    local probe = panel:ColumnProbe(panel.valueText)
+    local bounded, natural = probe.GetStringWidth, probe.GetUnboundedStringWidth
+    local oldValues = bucket.values
+    bucket.values = {}
+    for i in ipairs(bucket.labels) do bucket.values[i] = "100%" end
+    refresh()
+    local measuredWidth = frame:GetWidth()
+    local function unavailable() error("transient measure failure") end
+    probe.GetStringWidth, probe.GetUnboundedStringWidth = unavailable, unavailable
+    refresh()
+    probe.GetStringWidth, probe.GetUnboundedStringWidth = bounded, natural
+    assert(frame:GetWidth() == measuredWidth, "one failed measurement must not resize a populated preview")
+    bucket.values = oldValues
+    refresh()
+    local cost = bucket.repairStr
+    bucket.repairStr = "1000 99 99"
+    refresh()
+    local repairWidth = frame:GetWidth()
+    for _, price in ipairs({ "999 99 99", "1000 99 99", "999 99 99" }) do
+        bucket.repairStr = price
+        refresh()
+        assert(panel.repairText:GetText() == price and frame:GetWidth() == repairWidth,
+            "a one-digit repair price change must not shift the other rows")
+    end
+    bucket.repairStr = cost
+    refresh()
+    assert(frame:GetWidth() == width, "a much shorter repair amount releases the extra space")
     bucket.values[2], bucket.repairStr = "349", "26 95"
     refresh()
     assert(panel.valueText:GetText():find("349") and panel.repairText:GetText() == "26 95",

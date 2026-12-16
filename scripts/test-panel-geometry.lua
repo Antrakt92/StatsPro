@@ -906,6 +906,16 @@ do
     viewportAddon:OpenConfigMenu()
     local ui = viewportAddon.settingsUI.context
     equal("HUD editor opens first", ui.frame.activeTabIndex, 2)
+    -- Check before the next stat tick. The on-screen editor must fit at the
+    -- same time as the live frame, including when a previous cap is removed.
+    local draft = viewportEnv.StatsProHUDMainDraft
+    resize(140, 160)
+    equal("draft shrinks with the viewport", near(draft:GetWidth() * draft:GetScale(), 140), true)
+    viewportEnv.UIParent:SetSize(280, 330)
+    viewportEnv.__fireEvent("UI_SCALE_CHANGED")
+    viewportEnv.__flushTimers(0)
+    equal("draft expands with the viewport", near(draft:GetWidth() * draft:GetScale(), 280), true)
+    equal("viewport changes alone do not edit the profile", ui.layoutDraft:IsDirty(), false)
     -- Apply remeasures the live rows. Freeze the same row set for the
     -- before/after comparison (Forever has no synthetic rating column).
     assert(viewportAddon:RunUpdateStatsSafe())

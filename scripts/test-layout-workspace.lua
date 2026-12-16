@@ -469,6 +469,88 @@ for _, forever in ipairs({ false, true }) do
     click(cancel)
     assert(main.labelText:GetText() == initialLabel and not route:IsDirty())
 
+    -- Unapplied gear rows must recover with the real dock open, even when
+    -- their live HUD checkboxes are off.
+    do
+        local wear, quote, reads = 75, 120, 0
+        local oldID, oldWear, oldTooltip = env.GetInventoryItemID, env.GetInventoryItemDurability,
+            env.C_TooltipInfo.GetInventoryItem
+        env.GetInventoryItemID = function(_, slot) if slot == 1 then return 101 end end
+        env.GetInventoryItemDurability = function(slot)
+            if slot == 1 then
+                reads = reads + 1
+                if wear then return wear, 100 end
+            end
+        end
+        env.C_TooltipInfo.GetInventoryItem = function() return { repairCost = quote } end
+        local function tick()
+            env.__flushTimers(60)
+            assert(addon:RunUpdateStatsSafe() and dock:IsVisible())
+        end
+        local function refreshGear()
+            env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+            assert(addon:RunUpdateStatsSafe())
+        end
+        assert(route:Set("showDurability", true) and route:Set("showRepairCost", true))
+        refreshGear()
+        assert(main.valueText:GetText():find("75.0%", 1, true) and main.repairText:IsShown())
+        wear = nil
+        refreshGear()
+        wear, quote = 60, 350
+        tick()
+        assert(main.valueText:GetText():find("60.0%", 1, true)
+            and main.repairText:GetText():find("coin:350:", 1, true),
+            "draft-only durability must recover without another equipment event")
+        wear = nil
+        refreshGear()
+        click(cancel)
+        local discarded = reads
+        tick()
+        assert(reads == discarded and main.labelText:GetText() == initialLabel and not main.repairText:IsShown()
+            and not db.showDurability and not db.showRepairCost and not route:IsDirty(),
+            "Discard hides both draft rows and stops pending gear reads")
+
+        -- If only the quote is new, the live scan still skips tooltip reads.
+        wear = 60
+        assert(route:Set("showDurability", true))
+        click(apply)
+        assert(db.showDurability and route:Set("showRepairCost", true))
+        quote = nil
+        refreshGear()
+        quote = 420
+        tick()
+        assert(main.repairText:GetText():find("coin:420:", 1, true),
+            "draft-only repair must recover when the tooltip becomes readable")
+        quote = nil
+        refreshGear()
+        for _ = 1, test.durabilityState().retryLimit + 1 do tick() end
+        local stopped = reads
+        assert(test.durabilityState().repairRetryAttempt == test.durabilityState().retryLimit)
+        tick()
+        assert(reads == stopped and not test.durabilityState().repairRetryScheduled,
+            "a missing draft price must not poll indefinitely")
+        click(cancel)
+        assert(not main.repairText:IsShown() and db.showDurability and not db.showRepairCost)
+        assert(route:Set("showDurability", false))
+        click(apply)
+        env.GetInventoryItemID, env.GetInventoryItemDurability, env.C_TooltipInfo.GetInventoryItem = oldID, oldWear, oldTooltip
+
+        local oldLevel = env.GetAverageItemLevel
+        local level
+        env.GetAverageItemLevel = function() return level, level end
+        assert(route:Set("showItemLevel", true))
+        env.__fireEvent("PLAYER_AVG_ITEM_LEVEL_UPDATE")
+        for _ = 1, addon.itemLevelRuntime.maxAttempts do assert(addon:RunUpdateStatsSafe()) end
+        assert(not test.itemLevelState().complete and not test.itemLevelState().dirty)
+        level = 461
+        tick()
+        assert(test.itemLevelState().equipped == level and (main.ratingText:GetText() .. main.valueText:GetText()):find("461"),
+            "draft-only item level must retry after the first attempts")
+        click(cancel)
+        assert(not db.showItemLevel and not route:IsDirty())
+        env.GetAverageItemLevel = oldLevel
+    end
+
     -- Hovering a font changes the visible draft and the dock on this tick,
     -- without waiting for the next stat sample or changing the profile.
     click(env.StatsProLayoutMode4)

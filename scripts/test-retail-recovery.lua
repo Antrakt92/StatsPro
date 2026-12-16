@@ -1010,6 +1010,122 @@ for _, lag in ipairs({ "oldPair", "newID", "earlyData", "oldID", "empty", "anoth
     end
 end
 
+-- The old and new copies of an item can have the same ID. A late signal
+-- must also leave room for a different replacement still loading in that slot.
+for _, delay in ipairs({ "missing", "zeros", "throw", "invalid", "uncached", "unchanged", "gap", "combat",
+        "latePair", "latePrice", "zeroPrice", "firstPair", "firstQuote", "secondPair", "anotherUpdate",
+        "delayedQuote", "newQuote" }) do
+    local id, current, cost = 317, 30, 640
+    local combat = false
+    local env, addon, test = loadStatsPro("enUS", {
+        statsProDB = { showDurability = true, showRepairCost = true, useWorstDurability = false },
+        inCombatLockdown = function() return combat end,
+        getInventoryItemDurability = function(slot)
+            if slot == 1 then return 80, 100 end
+            if slot ~= 16 then return end
+            if current then return current, 100 end
+            if delay == "zeros" then return 0, 0 end
+            if delay == "invalid" then return 101, 100 end
+            if delay == "throw" then error("slot still loading") end
+        end,
+        getTooltipInventoryItem = function(_, slot) return { repairCost = slot == 1 and 123 or cost } end,
+    })
+    env.GetInventoryItemID = function(_, slot)
+        if slot == 1 then return 999 elseif slot == 16 then return id end
+    end
+    env.C_Item = { IsItemDataCachedByID = function() return delay ~= "uncached" or current ~= nil end }
+    local function scan()
+        assert(addon:RunUpdateStatsSafe())
+        return test.durabilityState()
+    end
+    local function settle()
+        local state = scan()
+        for _ = 1, state.retryLimit * 3 do
+            if not (state.durabilityRetryScheduled or state.repairRetryScheduled) then return state end
+            assert(not combat and env.__flushNextTimer(), delay .. ": unexpected retry")
+            state = scan()
+        end
+        error(delay .. ": did not stop polling")
+    end
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    assert(settle().durabilityValue == 55 and test.durabilityState().repairCost == 763)
+    local first = delay == "firstPair" or delay == "firstQuote"
+    local price = delay == "latePrice" or delay == "zeroPrice"
+    if first or delay == "gap" then
+        id, current = nil, nil
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+        if first then assert(settle().durabilityValue == 80) end
+    end
+    if delay == "combat" then combat = true; env.__fireEvent("PLAYER_REGEN_DISABLED") end
+    if delay ~= "latePair" then current = nil end
+    if delay == "firstPair" then id = 320 end
+    if price then id, current, cost = 320, 60, delay == "zeroPrice" and 0 or 640 end
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+    if first then
+        scan()
+        id = 320
+        if delay == "firstQuote" then current, cost = 60, 0 else current = 30 end
+    else
+        local state = settle()
+        if not current and id then
+            assert(not state.durabilityComplete and state.repairCost == nil)
+            env.__fireEvent("GET_ITEM_INFO_RECEIVED", id, true)
+            assert(not test.durabilityState().dirty, "a missing pair cannot spend the matching event")
+        end
+        if price then
+            -- The old quote and zero may alternate before the actual price.
+            cost = delay == "zeroPrice" and 640 or 0
+            env.__fireEvent("GET_ITEM_INFO_RECEIVED", id, true)
+            settle()
+            env.__fireEvent("GET_ITEM_INFO_RECEIVED", id, true)
+            assert(not test.durabilityState().dirty, "a repeated intermediate quote cannot restart a scan")
+        end
+        if delay == "gap" or delay == "unchanged" or delay == "secondPair" then
+            id, current = 317, 30
+        else
+            current = 60
+            if delay == "newQuote" then id = 320 end
+            if delay ~= "missing" and delay ~= "delayedQuote" and delay ~= "newQuote" then cost = 220 end
+        end
+    end
+    env.__fireEvent("ITEM_DATA_LOAD_RESULT", id, true)
+    local state = scan()
+    if first or delay == "missing" then
+        assert(state.durabilityRetryScheduled, delay .. ": the first quote or pair may be stale")
+        current, cost = 60, 220
+    end
+    state = settle()
+    if delay == "anotherUpdate" then
+        assert(state.durabilityValue == 70 and state.repairCost == 343)
+        current = nil
+        env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+        assert(not settle().durabilityComplete)
+    end
+    if delay == "secondPair" or delay == "anotherUpdate" or delay == "delayedQuote" or delay == "newQuote" then
+        env.__fireEvent("GET_ITEM_INFO_RECEIVED", id, true)
+        assert(not test.durabilityState().dirty, delay .. ": repeated stale data must not start another scan")
+        current, cost = 60, 220
+        env.__fireEvent("GET_ITEM_INFO_RECEIVED", id, true)
+        state = settle()
+    end
+    local same = delay == "gap" or delay == "unchanged"
+    assert(state.durabilityComplete and state.durabilityValue == (same and 55 or 70)
+        and state.repairCost == (same and 763 or 343), delay .. ": late data must restore both totals")
+    env.__fireEvent("GET_ITEM_INFO_RECEIVED", id, true)
+    assert(not test.durabilityState().dirty, delay .. ": duplicate notifications cannot restart the scan")
+    if combat then
+        combat = false
+        env.__fireEvent("PLAYER_REGEN_ENABLED")
+        assert(settle().repairCost == 343)
+    elseif delay == "gap" then
+        id, current, cost = 320, 60, 220
+        env.__fireEvent("GET_ITEM_INFO_RECEIVED", id, true)
+        state = settle()
+        assert(state.durabilityValue == 70 and state.repairCost == 343, "the real replacement still gets its own wakeup")
+    end
+end
+print(flavor .. " same-ID equipment and late repair recovery passed")
+
 for _, swap in ipairs({ "new", "replacement", "combat", "removed", "zeroQuote", "stalePair", "uncached",
         "firstPair", "firstPrice", "lateInfo" }) do
     local combat, cold = false, false

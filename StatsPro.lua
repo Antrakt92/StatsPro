@@ -1912,21 +1912,52 @@ function addon.durabilityRuntime.IsItemDataPending(itemID)
     return ok and not issecretvalue(isCached) and isCached == false
 end
 
+-- One wake per transition in this inventory generation. A missing pair
+-- can return with the old numbers before the new copy or ID is visible.
+function addon.durabilityRuntime.ItemWakeup(slot, pending, itemID)
+    local runtime = addon.durabilityRuntime
+    local previous = runtime.durabilityItemWakeups[slot]
+    if previous == "loaded" then return end
+    if itemID ~= pending.staleID then return "loaded" end
+    if previous == "changed" then return end
+    local state, current, maximum = runtime.ReadPair(slot)
+    if state ~= "readable" or runtime.CanHaveDurability(slot, itemID) == false then return end
+    local sample = runtime.durabilitySamples[slot]
+    if sample and (current ~= sample.current or maximum ~= sample.maximum) then return "changed" end
+    if pending.missingPair and not previous then return "restored" end
+end
+
+-- After a swap, a tooltip can alternate once between zero and the old
+-- price. Show that change without consuming the final price notification.
+function addon.durabilityRuntime.RepairWakeup(slot, itemID)
+    local runtime = addon.durabilityRuntime
+    local sample = runtime.durabilitySamples[slot]
+    local waiting = sample and sample.awaitCost
+    if not waiting or waiting.id ~= itemID then return true, true end
+    local quote = runtime.ReadSlotRepairCost(slot)
+    if not quote or quote == sample.cost then return false, false end
+    if quote ~= 0 and quote ~= waiting.prior then return true, true end
+    if waiting.rechecked then return false, false end
+    waiting.rechecked = true
+    return true, false
+end
+
+
 function addon.durabilityRuntime.OnItemDataReady(itemID, success)
     if not addon.IsCleanFiniteNumber(itemID) or issecretvalue(success)
         or type(success) ~= "boolean" or not success then return end
     local runtime = addon.durabilityRuntime
     local restartForHydration = false
     for slot, pending in pairs(runtime.pendingItemSlots) do
-        if not runtime.durabilityItemWakeups[slot] and itemID ~= pending.staleID
-            and (itemID == pending.itemID or pending.itemID == DURABILITY_SCAN.unresolvedItem)
-            and runtime.GetCleanEquippedItemID(slot) == itemID then
-            runtime.durabilityItemWakeups[slot] = true
-            runtime.pendingItemSlots[slot] = nil
-            -- The notification confirms the ID, not the pair or repair quote.
-            local sample = runtime.durabilitySamples[slot]
-            if sample and pending == runtime.pendingEquips[slot] then sample.changed = true end
-            runtime.pendingEquips[slot] = nil
+        local wake = (itemID == pending.itemID or pending.itemID == DURABILITY_SCAN.unresolvedItem)
+            and runtime.GetCleanEquippedItemID(slot) == itemID
+            and runtime.ItemWakeup(slot, pending, itemID)
+        if wake then
+            runtime.durabilityItemWakeups[slot] = wake
+            if wake == "loaded" then runtime.pendingItemSlots[slot] = nil end
+            -- Let the scan confirm the pair and quote, even on a previously empty slot.
+            local equip = runtime.pendingEquips[slot]
+            if equip then equip.poll = true end
             restartForHydration = restartForHydration or pending.restartOnLoad
             durabilityDirty = true
         end
@@ -1937,17 +1968,22 @@ function addon.durabilityRuntime.OnItemDataReady(itemID, success)
         runtime.MarkDirty(true)
         return
     end
-    if not cached.showRepairCost or durabilityDirty
-        or runtime.retryStates.repair.scheduledGeneration == runtime.generation then return end
+    if durabilityDirty or not next(runtime.pendingRepairItemSlots)
+        or runtime.retryStates.repair.scheduledGeneration == runtime.generation
+        or not addon.hudLayout.WantsGearRow("showRepairCost") then return end
     for slot, pendingID in pairs(runtime.pendingRepairItemSlots) do
         if not runtime.repairItemWakeups[slot]
             and (itemID == pendingID or pendingID == DURABILITY_SCAN.unresolvedItem)
             and runtime.GetCleanEquippedItemID(slot) == itemID then
             -- Item-data events can overlap. Allow one repair-only rescan per
             -- slot and generation without resetting either timer budget.
-            runtime.repairItemWakeups[slot] = true
-            runtime.pendingRepairItemSlots[slot] = nil
-            durabilityDirty = true
+            runtime.repairItemWakeups[slot] = true -- guard against reentrant tooltip events
+            local refresh, consumed = runtime.RepairWakeup(slot, itemID)
+            runtime.repairItemWakeups[slot] = consumed
+            if refresh then
+                runtime.pendingRepairItemSlots[slot] = nil
+                durabilityDirty = true
+            end
         end
     end
 end
@@ -1992,10 +2028,10 @@ function addon.durabilityRuntime.ScheduleRetry(kind, pending)
         local canRecover = outsideCombat or runtime.postCombatRecovery
         local shouldRetry
         if kind == "durability" then
-            shouldRetry = (cached.showDurability or cached.showRepairCost)
+            shouldRetry = (addon.hudLayout.WantsGearRow("showDurability") or addon.hudLayout.WantsGearRow("showRepairCost"))
                 and (cached.durabilityComplete == false or runtime.hasIdentityConflict) and canRecover
         else
-            shouldRetry = cached.showRepairCost and cached.repairCostComplete == false
+            shouldRetry = addon.hudLayout.WantsGearRow("showRepairCost") and cached.repairCostComplete == false
                 and canRecover
         end
         if shouldRetry then
@@ -2054,7 +2090,7 @@ function addon.itemLevelRuntime.ScheduleRetry(pending)
                 or runtime.scheduledAttempt ~= armIndex then return end
         runtime.scheduledGeneration = nil
         runtime.scheduledAttempt = nil
-        if cached.showItemLevel and cached.itemLevelComplete == false then
+        if addon.hudLayout.WantsGearRow("showItemLevel") and cached.itemLevelComplete == false then
             itemLevelDirty = true
         end
     end)
@@ -4206,6 +4242,14 @@ function addon.hudLayout.CurrentDraft(requireVisible)
     if context and (not requireVisible or addon.hudLayout.canvasActive or context.frame:IsVisible()) then
         return context.layoutDraft
     end
+end
+
+-- Timers and item notifications fire outside WithDraft. Recheck the
+-- visible editor at delivery time so Discard also cancels draft-only reads.
+function addon.hudLayout.WantsGearRow(key)
+    if cached[key] then return true end
+    local draft = addon.hudLayout.CurrentDraft(true)
+    return draft and draft:Get(key) == true
 end
 
 function addon.fontRuntime.DraftText(key)
@@ -10225,17 +10269,23 @@ function addon.durabilityRuntime.ReadPendingSlotItemID(slot, confirmedDurable)
     if not confirmedDurable then return runtime.knownDurableItemIDs[slot] end
 end
 
+function addon.durabilityRuntime.ReadPair(slot)
+    local ok, current, maximum = pcall(GetInventoryItemDurability, slot)
+    if not ok then return "unavailable" end
+    if issecretvalue(current) or issecretvalue(maximum) then return "restricted" end
+    if (current == 0 and maximum == 0) or (current == nil and maximum == nil) then return "missing" end
+    if not SAFE_NUM.IsCleanFiniteNumber(current) or not SAFE_NUM.IsCleanFiniteNumber(maximum)
+        or maximum <= 0 or current < 0 or current > maximum then return "invalid" end
+    return "readable", current, maximum
+end
+
 -- Both the cached HUD and the self-test classify the same live durability pair.
 function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
     local runtime = addon.durabilityRuntime
     local equip = runtime.pendingEquips[slot]
-    local ok, current, maximum = pcall(GetInventoryItemDurability, slot)
-    if not ok then
-        return "unavailable", nil, nil, runtime.ReadPendingSlotItemID(slot)
-    end
-    if issecretvalue(current) or issecretvalue(maximum) then return "restricted" end
-    local zeroPair = current == 0 and maximum == 0
-    if zeroPair or (current == nil and maximum == nil) then
+    local state, current, maximum = runtime.ReadPair(slot)
+    if state == "restricted" then return state end
+    if state == "missing" then
         local itemID, emptySlot = runtime.GetCleanEquippedItemID(slot)
         -- An equip event can arrive before either inventory API sees the item.
         -- Keep the previous aggregate until the slot resolves or retries run out.
@@ -10277,9 +10327,8 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
         end
         return "empty"
     end
-    local finitePair = SAFE_NUM.IsCleanFiniteNumber(current) and SAFE_NUM.IsCleanFiniteNumber(maximum)
-    if not finitePair or maximum <= 0 or current < 0 or current > maximum then
-        return "invalid", nil, nil, runtime.ReadPendingSlotItemID(slot)
+    if state ~= "readable" then
+        return state, nil, nil, runtime.ReadPendingSlotItemID(slot)
     end
     local itemID, emptySlot = runtime.GetCleanEquippedItemID(slot)
     if emptySlot and runtime.knownDurableItemIDs[slot] then
@@ -10306,7 +10355,7 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
         sample.current, sample.maximum, sample.changed = current, maximum, settling
         sample.checkCost = (checkSwap or sample.checkCost) and cached.showRepairCost and current < maximum
             and runtime.retryStates.durability.attempt < #runtime.retryDelays
-        if not cached.showRepairCost or current == maximum then sample.cost = nil end
+        if not cached.showRepairCost or current == maximum then sample.cost, sample.awaitCost = nil, nil end
     end
     return "readable", (current / maximum) * 100, current < maximum, itemID, settling
 end
@@ -10327,10 +10376,7 @@ function addon.durabilityRuntime.TrackEquip(slot, state, itemID, exhausted)
             runtime.pendingEquips[slot] = nil
             return
         end
-    elseif not itemID then
-        -- An observed gap also permits a replacement with the same item ID.
-        equip.staleID = nil
-    elseif itemID ~= DURABILITY_SCAN.unresolvedItem and itemID ~= equip.staleID then
+    elseif itemID and itemID ~= DURABILITY_SCAN.unresolvedItem and itemID ~= equip.staleID then
         -- A different confirmed frill/relic has replaced the durable item.
         -- ReadSlot still flags any leftover positive pair until it clears.
         if state == "empty" and equip.staleID then
@@ -10341,12 +10387,13 @@ function addon.durabilityRuntime.TrackEquip(slot, state, itemID, exhausted)
         if state ~= "empty" and runtime.CanHaveDurability(slot, itemID) ~= false then return end
         equip.staleID = itemID
     end
+    equip.missingPair = state ~= "readable"
     equip.restartOnLoad = not polling
     runtime.pendingItemSlots[slot] = equip
     return polling and state == "empty"
 end
 
-local function ReadSlotRepairCost(slot)
+function addon.durabilityRuntime.ReadSlotRepairCost(slot)
     -- C_TooltipInfo exposes repairCost through TooltipData on both clients.
     if not C_TooltipInfo or not C_TooltipInfo.GetInventoryItem then return nil, "unavailable" end
     local okData, data = pcall(C_TooltipInfo.GetInventoryItem, "player", slot)
@@ -10390,17 +10437,26 @@ local function ScanDurabilityAndCost()
                 count = count + 1
                 if not minPct or pct < minPct then minPct, worstSlot = pct, slot end
                 if cached.showRepairCost and damaged then
-                    local cost, costState = ReadSlotRepairCost(slot)
+                    local cost, costState = runtime.ReadSlotRepairCost(slot)
                     if costState == "clean" then
                         -- The repair tooltip may still quote the previous item
                         -- even after the durability pair has caught up.
                         local sample = runtime.durabilitySamples[slot]
-                        if sample.checkCost and (sample.cost == cost or cost == 0) then
+                        local waiting = sample.awaitCost
+                        if waiting and waiting.id ~= itemID then waiting = nil end
+                        local suspect = cost == 0 or cost == sample.cost or (waiting and cost == waiting.prior)
+                        if sample.checkCost and suspect then
                             sample.changed, runtime.hasIdentityConflict = true, true
+                            if itemID and not waiting then waiting = { id = itemID, prior = sample.cost } end
                         end
+                        sample.awaitCost = suspect and waiting or nil
+                        -- The slot can settle before the tooltip. Keep one matching
+                        -- notification for a stale quote after the last timed retry.
+                        if sample.awaitCost and exhausted then pendingRepairItemSlots[slot] = itemID end
                         sample.cost, sample.checkCost = cost, nil
                         totalCost = totalCost + cost
                     else
+                        runtime.durabilitySamples[slot].awaitCost = nil
                         repairCostPending = true
                         if costState == "restricted" then
                             repairCostRestricted = true
@@ -15955,10 +16011,11 @@ function addon.durabilityRuntime.SetAuctionOpen(isOpen)
     runtime.postAuctionRecovery = nil
     -- Repair can be the only row in the Gear section. Let the normal renderer
     -- update the section on the next frame without scanning in this callback.
-    if cached.showRepairCost then timeSinceLastUpdate = cached.updateInterval or 0.5 end
+    local wantsRepair = addon.hudLayout.WantsGearRow("showRepairCost")
+    if wantsRepair then timeSinceLastUpdate = cached.updateInterval or 0.5 end
     -- Closing the auction can leave a previously incomplete price without
     -- another inventory event. Give it one fresh, coalesced retry budget.
-    if wasOpen and not isOpen and cached.showRepairCost and not cached.repairCostComplete then
+    if wasOpen and not isOpen and wantsRepair and not cached.repairCostComplete then
         runtime.postAuctionRecovery = true
         runtime.MarkDirty()
     end
@@ -16025,6 +16082,7 @@ local EVENT_HANDLERS = {
             end
             if gear.knownDurableItemIDs[slot] and gear.durabilitySamples[slot] then
                 gear.durabilitySamples[slot].changed = true
+                gear.durabilitySamples[slot].awaitCost = nil
             end
         end
         addon.smartCompare.Changed()
@@ -16087,9 +16145,11 @@ local EVENT_HANDLERS = {
         SAFE_NUM.RecoverSecretFormatter()
         cached.repairCostCombat = nil
         local gear = addon.durabilityRuntime
-        if not gear.postCombatRecovery and (cached.showDurability or cached.showRepairCost)
-                and (durabilityDirty or gear.hasIdentityConflict or (cached.showDurability and not cached.durabilityComplete)
-                    or (cached.showRepairCost and not cached.repairCostComplete)) then
+        local wantsWear = addon.hudLayout.WantsGearRow("showDurability")
+        local wantsRepair = addon.hudLayout.WantsGearRow("showRepairCost")
+        if not gear.postCombatRecovery and (wantsWear or wantsRepair)
+                and (durabilityDirty or gear.hasIdentityConflict or (wantsWear and not cached.durabilityComplete)
+                    or (wantsRepair and not cached.repairCostComplete)) then
             -- The event can precede the first readable gear sample. Let the
             -- normal retry budget span that handoff until the snapshot settles.
             gear.postCombatRecovery = true
@@ -16110,7 +16170,7 @@ local EVENT_HANDLERS = {
         local context = addon.settingsUI.context
         if context and context.layoutDraft and context.layoutDraft.pausedStyle then context.layoutDraft:ResumeStyle() end
         if addon.hudLayout.canvasActive then addon.hudLayout.RefreshPreview() end
-        if cached.showItemLevel and cached.itemLevelComplete == false then
+        if addon.hudLayout.WantsGearRow("showItemLevel") and cached.itemLevelComplete == false then
             addon.itemLevelRuntime.MarkDirty()
         end
         addon.profileUI.RefreshSafe()

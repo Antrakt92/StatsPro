@@ -784,33 +784,85 @@ do
     state = test.durabilityState()
     assert(state.durabilityComplete and state.durabilityValue == 80 and state.repairCost == 100,
         "a different cached item with no durability does not inherit the old identity")
+    assert(not state.durabilityRetryScheduled and addon.selfTest.ProbeDurability() == 0
+        and addon.selfTest.ProbeRepair() == 0,
+        "a new non-durable ID with a settled pair is immediately clean in both diagnostics")
 
-    current, maximum = 40, 100
+    local function finishSwap(incomplete)
+        for _ = 1, limit * 3 do
+            local scan = test.durabilityState()
+            if not (scan.durabilityRetryScheduled or scan.repairRetryScheduled) then break end
+            assert(env.__flushNextTimer() and addon:RunUpdateStatsSafe())
+        end
+        local settled = test.durabilityState()
+        assert(settled.durabilityComplete == not incomplete and not settled.durabilityRetryScheduled
+            and not settled.repairRetryScheduled and not settled.dirty)
+        return settled
+    end
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, true)
     assert(addon:RunUpdateStatsSafe())
-    state = test.durabilityState()
-    assert(state.durabilityValue == 80 and state.repairCost == 100 and state.durabilityRetryScheduled,
-        "a new durability pair and old non-durable identity queue verification without counting the pair")
-    equippedID = 100
-    for _ = 1, limit * 3 do
-        if not test.durabilityState().durabilityRetryScheduled then break end
-        assert(env.__flushNextTimer() and addon:RunUpdateStatsSafe())
-    end
-    state = test.durabilityState()
-    assert(state.durabilityComplete and state.durabilityValue == 60 and state.repairCost == 400
-        and not state.durabilityRetryScheduled,
-        "a delayed durable item identity restores both totals without another event")
+    state = finishSwap()
+    assert(state.durabilityRetryAttempt == limit and state.durabilityValue == 80 and state.repairCost == 100,
+        "an unchanged non-durable ID after another equip stops after one retry budget")
+    env.__fireEvent("ITEM_DATA_LOAD_RESULT", nonDurableID, true)
+    assert(not test.durabilityState().dirty, "the old item cannot spend the late equipment wakeup")
+    equippedID, current, maximum = 100, 40, 100
+    env.__fireEvent("GET_ITEM_INFO_RECEIVED", 100, true)
+    assert(test.durabilityState().dirty and addon:RunUpdateStatsSafe(),
+        "the new equipped ID can arrive after the old non-durable ID exhausted the retries")
+    state = finishSwap()
+    assert(state.durabilityValue == 60 and state.repairCost == 400)
+    env.__fireEvent("ITEM_DATA_LOAD_RESULT", 100, true)
+    assert(not test.durabilityState().dirty, "duplicate item notifications must not restart polling")
 
-    equippedID = nonDurableID
+    for _, old in ipairs({ "missing", "frill" }) do
+        equippedID = old == "frill" and nonDurableID or nil
+        durabilityUnavailable = true
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, true)
+        assert(addon:RunUpdateStatsSafe())
+        state = finishSwap(true)
+        assert(state.repairCost == nil, "a failed durability read cannot produce a complete repair bill")
+        env.__fireEvent("ITEM_DATA_LOAD_RESULT", nonDurableID, true)
+        assert(not test.durabilityState().dirty, "a stale ID cannot wake a failed durability read")
+        equippedID, durabilityUnavailable, current = 100, false, 30
+        env.__fireEvent("ITEM_DATA_LOAD_RESULT", 100, true)
+        assert(test.durabilityState().dirty and addon:RunUpdateStatsSafe())
+        state = finishSwap()
+        assert(state.durabilityValue == 55 and state.repairCost == 400,
+            old .. ": a delayed ID restores totals even after the durability API failed")
+    end
+
+    for _, lag in ipairs({ "pairReady", "zero", "missing", "combat" }) do
+        equippedID, current, maximum = nonDurableID, 0, 0
+        env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+        assert(addon:RunUpdateStatsSafe() and not test.durabilityState().durabilityRetryScheduled,
+            "a non-durable item alone never starts a retry")
+        if lag == "pairReady" then current, maximum = 40, 100 end
+        if lag == "missing" then current, maximum = nil, nil end
+        inCombat = lag == "combat"
+        if inCombat then env.__fireEvent("PLAYER_REGEN_DISABLED") end
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, true)
+        assert(addon:RunUpdateStatsSafe())
+        state = test.durabilityState()
+        assert(state.durabilityValue == 80 and state.repairCost == 100
+            and state.durabilityRetryScheduled == not inCombat,
+            lag .. ": an old non-durable identity must not settle an equip event or poll in combat")
+        equippedID, current, maximum = 100, 40, 100
+        if inCombat then
+            inCombat = false
+            env.__fireEvent("PLAYER_REGEN_ENABLED")
+            assert(addon:RunUpdateStatsSafe())
+        end
+        state = finishSwap()
+        assert(state.durabilityValue == 60 and state.repairCost == 400,
+            lag .. ": a delayed durable item identity restores both totals without another inventory event")
+    end
+
+    equippedID, current, maximum = nonDurableID, 40, 100
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, true)
     assert(addon:RunUpdateStatsSafe())
-    for _ = 1, limit * 3 do
-        if not test.durabilityState().durabilityRetryScheduled then break end
-        assert(env.__flushNextTimer() and addon:RunUpdateStatsSafe())
-    end
-    state = test.durabilityState()
-    assert(state.durabilityRetryAttempt == limit and not state.durabilityRetryScheduled and not state.dirty
-        and state.durabilityValue == 80 and state.repairCost == 100,
+    state = finishSwap()
+    assert(state.durabilityRetryAttempt == limit and state.durabilityValue == 80 and state.repairCost == 100,
         "a frozen contradictory pair consumes only the normal durability budget and never enters the totals")
 
     inCombat = true
@@ -882,6 +934,81 @@ for _, swap in ipairs({ "normal", "combat", "delayedPair", "delayedIdentity", "d
         swap .. ": a positive pair from the old weapon cannot freeze both gear rows until the next inventory event")
 end
 print(flavor .. " delayed replacement weapon durability regressions passed")
+
+-- A swap may stay ambiguous past the last timer. Item-data notifications can
+-- arrive after an unrelated inventory refresh or a retry for another slot.
+for _, lag in ipairs({ "oldPair", "newID", "earlyData", "oldID", "empty", "anotherSlot", "repair", "removed", "fresh" }) do
+    local itemID, current, cost, helmCost = 317, 30, 640, 123
+    local env, addon, test = loadStatsPro("enUS", {
+        statsProDB = { showDurability = true, showRepairCost = true, useWorstDurability = false },
+        getInventoryItemDurability = function(slot)
+            if slot == 1 then return 80, 100 end
+            if slot == 16 and current then return current, 100 end
+        end,
+        getTooltipInventoryItem = function(_, slot)
+            if slot == 1 then return { repairCost = helmCost } end
+            return { repairCost = cost }
+        end,
+    })
+    env.GetInventoryItemID = function(_, slot)
+        if slot == 1 then return 999 end
+        if slot == 16 then return itemID end
+    end
+    local function scan()
+        assert(addon:RunUpdateStatsSafe())
+        return test.durabilityState()
+    end
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    assert(scan().durabilityValue == 55 and test.durabilityState().repairCost == 763)
+    if lag == "newID" or lag == "earlyData" then itemID = 320 end
+    if lag == "oldID" then current = nil end
+    if lag == "empty" or lag == "repair" or lag == "anotherSlot" then itemID, current = nil, nil end
+    if lag == "fresh" then itemID, current, cost = 320, 60, 220 end
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+    local state = scan()
+    for _ = 1, state.retryLimit * 2 do
+        if not state.durabilityRetryScheduled then break end
+        assert(env.__flushNextTimer())
+        state = scan()
+    end
+    assert(not state.durabilityRetryScheduled and not state.dirty, "an ambiguous swap must stop polling")
+    if lag == "removed" then
+        itemID, current = nil, nil
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+        scan()
+    elseif lag == "anotherSlot" then
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 1, true)
+        scan()
+    elseif lag == "empty" or lag == "repair" then
+        if lag == "repair" then helmCost = nil end
+        env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+        scan()
+        if lag == "repair" then
+            helmCost = 123
+            assert(env.__flushNextTimer() and scan().repairCost == 123)
+        end
+    end
+    env.__fireEvent("GET_ITEM_INFO_RECEIVED", 317, true)
+    assert(not test.durabilityState().dirty, lag .. ": old data cannot spend the one late wakeup")
+    itemID = 320
+    if lag ~= "earlyData" then current, cost = 60, 220 end
+    env.__fireEvent("ITEM_DATA_LOAD_RESULT", itemID, true)
+    if lag == "removed" or lag == "fresh" then
+        assert(not test.durabilityState().dirty, lag .. ": completed swaps must not track late data")
+    else
+        assert(test.durabilityState().dirty, lag .. ": a delayed equipped item must wake its slot")
+        state = scan()
+        if lag == "earlyData" then
+            assert(state.durabilityRetryScheduled, "the fresh ID can still report the old pair after item data loads")
+            current, cost = 60, 220
+            assert(env.__flushNextTimer())
+            state = scan()
+        end
+        assert(state.durabilityValue == 70 and state.repairCost == 343, lag .. ": both totals recover")
+        env.__fireEvent("GET_ITEM_INFO_RECEIVED", itemID, true)
+        assert(not test.durabilityState().dirty, lag .. ": duplicate notifications cannot restart polling")
+    end
+end
 
 for _, swap in ipairs({ "new", "replacement", "combat", "removed", "zeroQuote", "stalePair", "uncached",
         "firstPair", "firstPrice", "lateInfo" }) do

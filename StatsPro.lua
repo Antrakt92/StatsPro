@@ -1918,11 +1918,15 @@ function addon.durabilityRuntime.OnItemDataReady(itemID, success)
     local runtime = addon.durabilityRuntime
     local restartForHydration = false
     for slot, pending in pairs(runtime.pendingItemSlots) do
-        if not runtime.durabilityItemWakeups[slot]
+        if not runtime.durabilityItemWakeups[slot] and itemID ~= pending.staleID
             and (itemID == pending.itemID or pending.itemID == DURABILITY_SCAN.unresolvedItem)
             and runtime.GetCleanEquippedItemID(slot) == itemID then
             runtime.durabilityItemWakeups[slot] = true
             runtime.pendingItemSlots[slot] = nil
+            -- The notification confirms the ID, not the pair or repair quote.
+            local sample = runtime.durabilitySamples[slot]
+            if sample and pending == runtime.pendingEquips[slot] then sample.changed = true end
+            runtime.pendingEquips[slot] = nil
             restartForHydration = restartForHydration or pending.restartOnLoad
             durabilityDirty = true
         end
@@ -10226,6 +10230,7 @@ end
 -- Both the cached HUD and the self-test classify the same live durability pair.
 function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
     local runtime = addon.durabilityRuntime
+    local equip = runtime.pendingEquips[slot]
     local ok, current, maximum = pcall(GetInventoryItemDurability, slot)
     if not ok then
         return "unavailable", nil, nil, runtime.ReadPendingSlotItemID(slot)
@@ -10236,15 +10241,9 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
         local itemID, emptySlot = runtime.GetCleanEquippedItemID(slot)
         -- An equip event can arrive before either inventory API sees the item.
         -- Keep the previous aggregate until the slot resolves or retries run out.
-        if emptySlot and runtime.pendingEquips[slot] then
-            if runtime.retryStates.durability.attempt < #runtime.retryDelays then
-                return "unavailable", nil, nil, DURABILITY_SCAN.unresolvedItem
-            end
-            -- No further polling. A matching item-data event can still wake
-            -- the slot once if the identity arrives after the last timer.
-            if not probeOnly then
-                runtime.pendingItemSlots[slot] = { itemID = DURABILITY_SCAN.unresolvedItem, restartOnLoad = true }
-            end
+        if emptySlot and equip and equip.poll
+            and runtime.retryStates.durability.attempt < #runtime.retryDelays then
+            return "unavailable", nil, nil, DURABILITY_SCAN.unresolvedItem
         end
         if itemID and runtime.IsItemDataPending(itemID) then
             -- Drop the stale identity, but keep the comparison sample for an
@@ -10256,9 +10255,8 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
         end
         local canHaveDurability = itemID and runtime.CanHaveDurability(slot, itemID)
         if canHaveDurability == false then
-            -- A lagging positive sample can briefly belong to the previous item.
             if not probeOnly then runtime.knownDurableItemIDs[slot] = nil end
-            return "empty"
+            return "empty", nil, nil, itemID
         end
         -- Neither an empty pair nor 0/0 can override an unchanged durable item.
         -- Cached item metadata also does not prove a replacement's live
@@ -10294,14 +10292,14 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
     if itemID and runtime.CanHaveDurability(slot, itemID) == false then
         -- Slot durability can still describe the previous item after its identity changes.
         if not probeOnly then runtime.knownDurableItemIDs[slot] = nil end
-        return "empty", nil, nil, nil, true
+        return "empty", nil, nil, itemID, true
     end
     -- Either field can lag an equipment event. Do not consume a swap
     -- from the self-test, or assume the first retry has fresh data.
     local previous = runtime.knownDurableItemIDs[slot]
     local replaced = itemID and previous and previous ~= itemID
     local sample = runtime.durabilitySamples[slot]
-    local checkSwap = (runtime.pendingEquips[slot] or (sample and (sample.changed or replaced)))
+    local checkSwap = ((equip and equip.poll) or (sample and (sample.changed or replaced)))
         and runtime.retryStates.durability.attempt < #runtime.retryDelays
     local settling = checkSwap and (not sample or (current == sample.current and maximum == sample.maximum))
     if not probeOnly then
@@ -10312,7 +10310,42 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
             and runtime.retryStates.durability.attempt < #runtime.retryDelays
         if not cached.showRepairCost or current == maximum then sample.cost = nil end
     end
-    return "readable", (current / maximum) * 100, current < maximum, nil, settling
+    return "readable", (current / maximum) * 100, current < maximum, itemID, settling
+end
+
+-- The item ID and durability can arrive independently. Once timers stop,
+-- keep only a one-shot item-data listener across unrelated slot scans.
+function addon.durabilityRuntime.TrackEquip(slot, state, itemID, exhausted)
+    local runtime = addon.durabilityRuntime
+    local equip = runtime.pendingEquips[slot]
+    if not equip then return end
+    local polling = equip.poll and not exhausted
+    if state == "readable" or exhausted then equip.poll = false end
+    if state == "restricted" then return end
+    if state == "readable" then
+        local sample = runtime.durabilitySamples[slot]
+        if itemID and itemID ~= equip.staleID
+            and (sample.current ~= equip.current or sample.maximum ~= equip.maximum) then
+            runtime.pendingEquips[slot] = nil
+            return
+        end
+    elseif not itemID then
+        -- An observed gap also permits a replacement with the same item ID.
+        equip.staleID = nil
+    elseif itemID ~= DURABILITY_SCAN.unresolvedItem and itemID ~= equip.staleID then
+        -- A different confirmed frill/relic has replaced the durable item.
+        -- ReadSlot still flags any leftover positive pair until it clears.
+        if state == "empty" and equip.staleID then
+            runtime.pendingEquips[slot] = nil
+            return
+        end
+        -- A confirmed durable replacement uses the ordinary hydration path.
+        if state ~= "empty" and runtime.CanHaveDurability(slot, itemID) ~= false then return end
+        equip.staleID = itemID
+    end
+    equip.restartOnLoad = not polling
+    runtime.pendingItemSlots[slot] = equip
+    return polling and state == "empty"
 end
 
 local function ReadSlotRepairCost(slot)
@@ -10342,13 +10375,11 @@ local function ScanDurabilityAndCost()
     local pendingItemSlots, pendingRepairItemSlots = {}, {}
     runtime.pendingItemSlots = pendingItemSlots
     runtime.pendingRepairItemSlots = pendingRepairItemSlots
+    local exhausted = runtime.retryStates.durability.attempt >= #runtime.retryDelays
     for slot = DURABILITY_SCAN.slotMin, DURABILITY_SCAN.slotMax do
         if not DURABILITY_SCAN.skipSlots[slot] then
             local state, pct, damaged, itemID, identityConflict = addon.durabilityRuntime.ReadSlot(slot)
-            if state == "readable" or (state == "empty" and not identityConflict)
-                or runtime.retryStates.durability.attempt >= #runtime.retryDelays then
-                runtime.pendingEquips[slot] = nil
-            end
+            if runtime.TrackEquip(slot, state, itemID, exhausted) then identityConflict = true end
             -- The first readable pair after a swap may still describe the
             -- previous item. Retain its comparison sample while the ID loads.
             if not runtime.pendingEquips[slot] and (state == "empty" or state == "uncached") then
@@ -10383,7 +10414,7 @@ local function ScanDurabilityAndCost()
                 end
             elseif state ~= "empty" then
                 durabilityIncomplete = true
-                if itemID then
+                if itemID and not pendingItemSlots[slot] then
                     pendingItemSlots[slot] = {
                         itemID = itemID,
                         restartOnLoad = state == "uncached" and runtime.knownDurableItemIDs[slot] ~= itemID,
@@ -15929,7 +15960,12 @@ local EVENT_HANDLERS = {
         local gear = addon.durabilityRuntime
         if addon.IsCleanFiniteNumber(slot) and not DURABILITY_SCAN.skipSlots[slot] then
             if DURABILITY_SCAN.potentiallyDurableSlots[slot] then
-                gear.pendingEquips[slot] = not issecretvalue(hasCurrent) and hasCurrent == true or nil
+                local sample = gear.durabilitySamples[slot]
+                gear.pendingItemSlots[slot] = nil
+                gear.pendingEquips[slot] = not issecretvalue(hasCurrent) and hasCurrent == true and {
+                    itemID = DURABILITY_SCAN.unresolvedItem, staleID = gear.knownDurableItemIDs[slot],
+                    current = sample and sample.current, maximum = sample and sample.maximum, poll = true,
+                } or nil
             end
             if gear.knownDurableItemIDs[slot] and gear.durabilitySamples[slot] then
                 gear.durabilitySamples[slot].changed = true

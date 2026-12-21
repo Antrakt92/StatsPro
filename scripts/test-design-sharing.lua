@@ -213,4 +213,22 @@ for _, isForever in ipairs({ false, true }) do
     assert(styles.session.candidate.matchValueColorToStat == match and styles.session.candidate.useAutoColorDurability == auto)
     assert(not styles.session.candidate.displayMode and not styles.session.candidate.hudLayout)
 end
+-- Export the colors the HUD actually shows, even with old numeric strings
+-- or channels outside the supported range. Export must not rewrite them.
+for _, isForever in ipairs({ false, true }) do
+    local target = start(isForever)
+    local settings, transfer = target.api.profileState().settings, target.transfer
+    settings.appearancePresetID = "custom"
+    settings.colors = { stamina = { r = ".11", g = "2", b = -.5 } }
+    local visible = target.addon.settingsUI.context.layoutDraft:Color("stamina")
+    assert(visible.r == .11 and visible.g == 1 and visible.b == 0)
+    local package = assert(transfer.Parse(assert(transfer.Serialize("Legacy", settings, { appearance = true }))))
+    click(target.env.StatsProShareDesign)
+    local shared = assert(target.styles.ReadDesign(target.env.StatsProDesignCode:GetText()))
+    for _, key in ipairs({ "r", "g", "b" }) do
+        assert(package.values["colors.stamina." .. key] == visible[key], "profile exported a different color")
+        assert(shared.payload.colors.stamina[key] == visible[key], "design exported a different color")
+    end
+    assert(settings.colors.stamina.r == ".11" and settings.colors.stamina.g == "2" and settings.colors.stamina.b == -.5)
+end
 print("StatsPro shared design round trips, preview and isolation passed")

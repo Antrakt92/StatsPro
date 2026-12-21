@@ -3304,7 +3304,8 @@ function addon.InstallLayoutEditor(runtime)
                 end
             end
             if next(colors) then
-                settings.colors = addon.profileRuntime.ShallowCopy(settings.colors or {})
+                local previous = settings.colors
+                settings.colors = addon.dbRuntime.IsCleanTable(previous) and addon.profileRuntime.ShallowCopy(previous) or {}
                 for key, rgb in pairs(colors) do settings.colors[key] = rgb end
                 if not deferMarker then settings.appearancePresetID = "custom" end
             end
@@ -4241,7 +4242,7 @@ function addon.InstallLayoutEditor(runtime)
             local previousColors, previousMarker = db.colors, db.appearancePresetID
             local oldFont, oldAuto = db.font, db.fontBeforeAutoSwitch
             local colorChanged = routing.useAutoColorDurability ~= committed.useAutoColorDurability or routing.matchValueColorToStat ~= committed.matchValueColorToStat or next(colors) ~= nil
-            local previousRouting = {}
+            local previousRouting, oldCommitted = {}, committed
             local positionsBefore = addon.profileOps.CapturePositionFields(db)
             local zoomRatio = committed.scale ~= routing.scale and committed.scale / routing.scale
             local mainOrigin = geometryChanged and mainPanel:CaptureLayoutOrigin()
@@ -4251,11 +4252,12 @@ function addon.InstallLayoutEditor(runtime)
             for _, key in ipairs(model.routingKeys) do
                 previousRouting[key] = rawget(accountKey(key) and account or db, key)
             end
-            writeSettings(db, account, true)
-            if geometryChanged then db.hudLayout = encoded ~= "" and encoded or nil end
-            for _, key in ipairs(model.routingKeys) do committed[key] = routing[key] end
-            baseline = encoded
             local applied, reanchored = pcall(function()
+                writeSettings(db, account, true)
+                if geometryChanged then db.hudLayout = encoded ~= "" and encoded or nil end
+                committed = {}
+                for _, key in ipairs(model.routingKeys) do committed[key] = routing[key] end
+                baseline = encoded
                 ApplyDraftSettings()
                 if not addon:RunUpdateStatsSafe() then return false end
                 mainPanel:PreserveLayoutOrigin(mainOrigin, db, zoomRatio)
@@ -4278,6 +4280,11 @@ function addon.InstallLayoutEditor(runtime)
                     for _, key in ipairs(model.routingKeys) do committed[key] = cached[key] end
                     pcall(addon.RunUpdateStatsSafe, addon)
                     pcall(addon.panelEditRuntime.Refresh)
+                else
+                    -- A partial cache refresh is not a new edit. Keep the saved
+                    -- routing baseline so syncOwner cannot discard the draft.
+                    committed = oldCommitted
+                    for _, key in ipairs(model.routingKeys) do cached[key] = committed[key] end
                 end
                 PrintMsg(L("Could not apply the HUD layout."))
             else

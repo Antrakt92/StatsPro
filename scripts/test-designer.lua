@@ -326,4 +326,64 @@ do
         end
     end
 end
+-- Bad saved colors must not prevent a new swatch from being saved. A failed
+-- projection must also roll back changes to the profile and account together.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    db.colors, db.showStamina = "broken", true
+    test.cacheSettings()
+    assert(addon:RunUpdateStatsSafe())
+    addon:OpenConfigMenu()
+    local route, apply = addon.settingsUI.context.layoutDraft, env.StatsProLayoutEditorapply
+    local before = env.CopyTable(env.StatsProDB)
+    assert(route:Set("showStamina", false) and route:Set("reduceMotion", true))
+    assert(route:SetSwatch("stamina", { r = .11, g = .22, b = .33 }))
+    local project = route.ProjectColors
+    route.ProjectColors = function() error("simulated projection failure") end
+    click(apply)
+    route.ProjectColors = project
+    assert(addon.presetRuntime.ValuesEqual(env.StatsProDB, before) and route:IsDirty())
+    click(apply)
+    local palette = rawget(db, "colors")
+    assert(not route:IsDirty() and type(palette) == "table" and palette.stamina.r == .11)
+    assert(db.showStamina == false and env.StatsProDB.account.reduceMotion == true)
+end
+-- A failed refresh during rollback must not turn the draft into the saved
+-- baseline. Exercise both a routing-only edit and a mixed layout change.
+for _, forever in ipairs({ false, true }) do
+    for _, geometry in ipairs({ false, true }) do
+        local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever })
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        local db = test.profileState().settings
+        db.showStamina = true
+        test.cacheSettings()
+        assert(addon:RunUpdateStatsSafe())
+        addon:OpenConfigMenu()
+        local route, apply = addon.settingsUI.context.layoutDraft, env.StatsProLayoutEditorapply
+        local before = env.CopyTable(env.StatsProDB)
+        assert(route:Set("showStamina", false) and route:Set("reduceMotion", true))
+        if geometry then
+            assert(route:Set("scale", 1.3) and route:Set("displayMode", "split"))
+            click(env.StatsProLayoutEditoralignCenter)
+        end
+        local cache, attempts = addon.contextHUD.Cache, 0
+        addon.contextHUD.Cache = function()
+            attempts = attempts + 1
+            error("cache unavailable")
+        end
+        click(apply)
+        addon.contextHUD.Cache = cache
+        assert(attempts == 2 and addon.presetRuntime.ValuesEqual(env.StatsProDB, before))
+        assert(route:IsDirty() and apply:IsEnabled(), "the failed draft must remain retryable")
+        assert(route:Get("showStamina") == false and route:Get("reduceMotion") == true)
+        click(apply)
+        assert(not route:IsDirty() and db.showStamina == false and env.StatsProDB.account.reduceMotion == true)
+        if geometry then
+            assert(db.scale == 1.3 and db.displayMode == "split")
+            assert(addon.hudLayout.DecodePanels(db.hudLayout).align == "CENTER")
+        end
+    end
+end
 print("Retail and Forever row styles, goals, synchronized spacing, restricted samples and brush checks passed")

@@ -5332,8 +5332,8 @@ local function ComputeDurabilityColor(pct)
 end
 
 local function ClampColorChannel(value, fallback)
-    local n = tonumber(value)
-    if n == nil then n = fallback or 0 end
+    local n = not issecretvalue(value) and tonumber(value)
+    if not IsFiniteNumber(n) then n = fallback or 0 end
     return math.max(0, math.min(1, n))
 end
 
@@ -5810,13 +5810,11 @@ end
 function addon.profileTransfer.ReadField(settings, field)
     local value
     if field.kind == "color" then
-        local colors = addon.dbRuntime.IsCleanTable(settings) and rawget(settings, "colors") or nil
-        local color = addon.dbRuntime.IsCleanTable(colors) and rawget(colors, field.color) or nil
-        value = addon.dbRuntime.IsCleanTable(color) and rawget(color, field.channel) or nil
-        if not addon.IsCleanFiniteNumber(value) or value < 0 or value > 1 then
-            value = defaults.colors[field.color][field.channel]
-        end
-        return value
+        local colors, color
+        if addon.dbRuntime.IsCleanTable(settings) then colors = rawget(settings, "colors") end
+        if addon.dbRuntime.IsCleanTable(colors) then color = rawget(colors, field.color) end
+        if addon.dbRuntime.IsCleanTable(color) then value = rawget(color, field.channel) end
+        return ClampColorChannel(value, defaults.colors[field.color][field.channel])
     end
     if addon.dbRuntime.IsCleanTable(settings) then
         value = rawget(settings, field.id)

@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.3.11 - 21-Dec-2026 — More reliable Crit comparisons and HUD edits
+
+### Critical strike and Archon
+
+- When melee, ranged and spell Crit differ, the rating now follows the highest chance shown on the HUD. Settings, the Shift overview and diagnostics use the same attack type, including during specialization changes.
+- If a full Crit chance cannot be calculated from an Archon target, StatsPro keeps the rating comparison without comparing a partial bonus to your total chance.
+
+### HUD and gear
+
+- Quick Setup and HUD Preview stay steadier as numbers change width. Icons line up with their rows again after font or scale changes.
+- When Repair disappears, the remaining rows and tooltips close the gap, even in a custom order. Empty section headings disappear too.
+- After a gear swap, durability and repair cost catch up if WoW returns the item, its condition and the final price at different times.
+
+### Profiles and editing
+
+- If Apply fails, your saved layout stays intact. The draft and its Undo history stay open so you can adjust it and try again.
+- StatsPro protects existing profiles when an old or missing version marker suggests a fresh setup. It also checks that migrations and edits will fit when you next log in.
+- Exporting a profile or sharing a design keeps the colors you see, even if an older profile stored them as text or out-of-range values.
+- Dragging Refresh Rate takes one Undo. Color swatches follow the picker while the HUD updates and stay in sync after Undo or Discard.
+- Settings that cannot be changed in combat are dimmed until combat ends. You can still search for stats.
+
 ## 2.3.10 - 19-Dec-2026 — Archon stat targets
 
 - Updated Mythic+ and raid stat targets from the December 19 Archon check.

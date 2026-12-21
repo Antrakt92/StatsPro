@@ -1786,4 +1786,64 @@ for _, forever in ipairs({ false, true }) do
     end
 end
 
+
+-- Combat leaves the editor open for inspection, but its draft is paused.
+for _, forever in ipairs({ false, true }) do
+    local combat = false
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, inCombatLockdown = function() return combat end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local frame = addon.settingsUI.frame
+    local apply, undo, discard = env.StatsProLayoutEditorapply, env.StatsProLayoutEditorundo, env.StatsProLayoutEditorcancel
+    local lock = env.StatsProLockCheck
+    local saved = test.profileState().settings
+    local old = saved.isLocked
+    lock:SetChecked(not old)
+    fire(lock, "OnClick")
+    local stamina = forever and env.StatsProForeverStamina or env.StatsProStaminaCheck
+    local dodge = forever and env.StatsProForeverDodge or env.StatsProDodgeCheck
+    local dependency = addon.settingsDesign.DisabledControlTooltip(dodge)
+    check(dependency and not dodge:IsEnabled(), "the inactive defensive category starts blocked")
+    local controls = {
+        apply, undo, discard, lock, stamina, stamina.statsProSwatch, env.StatsProLayoutMode3,
+        env.StatsProScaleSlider, env.StatsProRefreshSlider, env.StatsProLayoutEditorrowGap,
+        env.StatsProFontSlider, env.StatsProLanguageDropdown.statsProTrigger,
+    }
+    for _, control in ipairs(controls) do check(control:IsEnabled(), "draft controls start enabled") end
+    frame.SwitchToTab(1)
+    combat = true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    for _, control in ipairs(controls) do
+        check(not control:IsEnabled() and addon.settingsDesign.DisabledControlTooltip(control)
+            == "Profile changes are unavailable during combat.", "a paused control explains its combat restriction")
+    end
+    test.setSettingsContextBlockedForSmoke(true)
+    check(addon.settingsDesign.DisabledControlTooltip(lock) == "Waiting for a safe profile context.",
+        "pending profile context takes precedence over combat")
+    test.setSettingsContextBlockedForSmoke(false)
+    check(not lock:IsEnabled(), "resolving the profile cannot bypass combat")
+    fire(apply, "OnClick")
+    check(saved.isLocked == old and lock:GetChecked() ~= old, "combat cannot apply or discard a pending change")
+    local search = env.StatsProStatsSearch
+    search:SetText("Stamina")
+    fire(search, "OnTextChanged")
+    check(stamina:IsVisible() and not env.StatsProRepairCostCheck:IsVisible()
+        and env.StatsProStatsOnlyEnabled:IsEnabled(), "search remains usable during combat")
+    fire(env.StatsProStatsSearchClear, "OnClick")
+    frame.SwitchToTab(2)
+    check(lock:IsVisible() and not lock:IsEnabled(), "tab changes retain the combat gate")
+    combat = false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    for _, control in ipairs(controls) do check(control:IsEnabled(), "draft controls reopen after combat") end
+    check(not dodge:IsEnabled() and not dodge.statsProSwatch:IsEnabled()
+        and addon.settingsDesign.DisabledControlTooltip(dodge) == dependency, "combat exit preserves row dependencies")
+    fire(undo, "OnClick")
+    check(lock:GetChecked() == old and not apply:IsEnabled(), "Undo works and a clean draft still blocks Apply")
+    fire(env.StatsProLayoutEditorredo, "OnClick")
+    fire(apply, "OnClick")
+    check(saved.isLocked ~= old and not apply:IsEnabled(), "the paused edit can be redone and saved")
+end
+
 print('Settings menus: ' .. checks .. ' checks passed')

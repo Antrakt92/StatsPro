@@ -17585,7 +17585,12 @@ local function CreateColorSwatch(parent, statName, x, y, draft, buttonName)
     local function refreshColor()
         local context = addon.settingsUI.context
         local route = context and context.layoutDraft
-        local c = route and route.Color and route:Color(statName) or GetColor(statName)
+        -- Shared wells preview one picker choice until OK or Cancel resolves it.
+        local session = COLOR_PICKER_STATE.active
+        local preview = session and session.statName == statName and session.btn.statsProFixedSwatch
+            and session.generation == addon.dbRuntime.generation and COLOR_PICKER_STATE.OwnsFrame(session)
+            and session.choice
+        local c = preview or route and route.Color and route:Color(statName) or GetColor(statName)
         addon.settingsDesign.SetSwatchColor(btn, c.r, c.g, c.b)
         addon.settingsDesign.RefreshControl(btn)
     end
@@ -18349,6 +18354,11 @@ function addon.settingsDesign.RegisterMutationControl(control)
     return true
 end
 
+function addon.settingsDesign.RegisterDraftControl(control)
+    control.statsProBlocksInCombat = true
+    addon.settingsDesign.RegisterMutationControl(control)
+end
+
 function addon.settingsDesign.UnregisterMutationControl(control)
     if not control or control.statsProMutationRegistered ~= true then return false end
     local controls = addon.settingsDesign.mutationControls or {}
@@ -18371,6 +18381,15 @@ function addon.settingsDesign.RefreshMutationControls()
         or "Compatibility mode - profiles are read-only."
     local contextBlocked = addon.profileRuntime.BlocksUserWrites() == true
     local combatBlocked = addon.hudPresets.CombatIsBlocked()
+    -- Undo, Discard and layout tools edit the draft only. Keep their existing
+    -- dependency and edit-input blockers independent of profile write access.
+    local context = addon.settingsUI.context
+    for _, control in pairs(context and context.actions or {}) do
+        if not control.statsProMutationRegistered then
+            addon.settingsDesign.SetControlBlocked(control, "combat", combatBlocked,
+                "message", "Profile changes are unavailable during combat.")
+        end
+    end
     for _, control in ipairs(addon.settingsDesign.mutationControls or {}) do
         addon.settingsDesign.SetControlBlocked(control, "schema", schemaBlocked,
             "message", schemaReason)
@@ -18414,7 +18433,7 @@ function addon.settingsDesign.StyleCheckbox(control, text, nonMutating)
     if nonMutating == true then
         addon.settingsDesign.AttachTooltip(control, addon.settingsDesign.ControlTextTooltip)
     else
-        addon.settingsDesign.RegisterMutationControl(control)
+        addon.settingsDesign.RegisterDraftControl(control)
     end
     addon.settingsDesign.HookControl(control)
     addon.settingsDesign.RefreshControl(control)
@@ -18428,7 +18447,7 @@ end
 
 function addon.settingsDesign.StyleSwatch(control)
     addon.settingsDesign.RegisterControl(control, "swatch")
-    addon.settingsDesign.RegisterMutationControl(control)
+    addon.settingsDesign.RegisterDraftControl(control)
     addon.settingsDesign.HookControl(control)
     addon.settingsDesign.RefreshControl(control)
 end
@@ -18463,7 +18482,7 @@ function addon.settingsDesign.StyleSlider(slider, label, valueText, lowText, hig
     slider.statsProLowText = lowText
     slider.statsProHighText = highText
     addon.settingsDesign.RegisterControl(slider, "slider")
-    addon.settingsDesign.RegisterMutationControl(slider)
+    addon.settingsDesign.RegisterDraftControl(slider)
     addon.settingsDesign.HookControl(slider)
     addon.settingsDesign.RefreshControl(slider)
 end
@@ -18541,7 +18560,7 @@ function addon.settingsDesign.StyleDropdown(dropdown, label, nameText, fieldWidt
         addon.settingsDesign.dropdownCloseHooked = true
     end
     addon.settingsDesign.RegisterControl(button, "dropdown")
-    addon.settingsDesign.RegisterMutationControl(button)
+    addon.settingsDesign.RegisterDraftControl(button)
     addon.settingsDesign.HookControl(button)
     button:HookScript("OnClick", addon.settingsDesign.RefreshControl)
     addon.settingsDesign.AttachTooltip(button, addon.settingsDesign.ControlTextTooltip)
@@ -25498,7 +25517,7 @@ function addon.contextHUD.Build(parent, cursor, route, resize)
         end)
         local cd = NewCursor(panel, cursor.padX, -42)
         local function add(key, title, choices)
-            local dropdown, _, update = addon.settingsUI.CreateSimpleDropdownRow(panel, rows,
+            local _, _, update = addon.settingsUI.CreateSimpleDropdownRow(panel, rows,
                 "StatsPro" .. key, title, choices, cd, function() return route:Get(key) end,
                 function(value)
                     if route.active() and panel:IsVisible() then
@@ -25507,7 +25526,6 @@ function addon.contextHUD.Build(parent, cursor, route, resize)
                     end
                     CloseDropDownMenus()
                 end, function() return L("Saved rows") end)
-            dropdown.statsProTrigger.statsProBlocksInCombat = true
             rows[#rows].update = update
         end
         for _, area in ipairs(hud.areas) do add(area[1], area[2], rowChoices) end

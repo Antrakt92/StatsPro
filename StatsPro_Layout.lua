@@ -3038,7 +3038,7 @@ function addon.InstallLayoutEditor(runtime)
         local original = { Get = function(_, key) return committed[key] end }
         local layouts = { model.Default(), model.Default() }
         local owner, activation, baseline, keepSide
-        local blocks, selectedCell, spacingGesture, scaleGesture
+        local blocks, selectedCell, spacingGesture, sliderGesture
         local activePanel, activeGroup = 1, 1
         local route, outer = context.layoutDraft, context.scrollFrame
         local includeHidden = false
@@ -3120,8 +3120,8 @@ function addon.InstallLayoutEditor(runtime)
 
         local function finishSlider()
             if spacingGesture then remember(spacingGesture.before) end
-            if scaleGesture then remember(scaleGesture) end
-            spacingGesture, scaleGesture = nil, nil
+            if sliderGesture then remember(sliderGesture.before) end
+            spacingGesture, sliderGesture = nil, nil
         end
 
         local function writable()
@@ -3167,7 +3167,7 @@ function addon.InstallLayoutEditor(runtime)
             colors = {}
             activePanel, selectedCell, blocks, activeGroup = 1, nil, nil, 1
             includeHidden = false
-            spacingGesture, scaleGesture = nil, nil
+            spacingGesture, sliderGesture = nil, nil
             clearHistory()
             if board then board.CancelDrag() end
             if model.HideScreenDraft then model.HideScreenDraft() end
@@ -3845,21 +3845,21 @@ function addon.InstallLayoutEditor(runtime)
 
         function route:Set(key, value)
             if not addon.dbRuntime.IsCleanType(key, "string") or issecretvalue(value) or value == nil then return false end
-            if key == "scale" and scaleGesture then
+            if sliderGesture and sliderGesture.key == key then
                 if not writable() or board.IsDragging() or syncOwner() or not SAFE_NUM.IsCleanFiniteNumber(value) then return false end
-                routing.scale = runtime.NormalizeNumberSetting(key, value)
+                routing[key] = runtime.NormalizeNumberSetting(key, value)
                 refresh()
                 return true
             end
             return editSettings({ [key] = value })
         end
-        function route:BindScale(slider)
+        function route:BindSlider(slider, key)
             slider:HookScript("OnMouseDown", function()
                 if board.IsDragging() or not beginEdit() then return end
-                scaleGesture = snapshot()
+                sliderGesture = { key = key, before = snapshot() }
             end)
             slider:HookScript("OnMouseUp", function()
-                if not scaleGesture then return end
+                if not sliderGesture or sliderGesture.key ~= key then return end
                 if not syncOwner() then finishSlider() end
                 refresh()
             end)

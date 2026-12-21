@@ -17469,13 +17469,15 @@ local function CreateColorSwatch(parent, statName, x, y, draft, buttonName)
             OpenColorPicker(self, statName, route)
         end
     end)
-    PushRefresher(function()
+    local function refreshColor()
         local context = addon.settingsUI.context
         local route = context and context.layoutDraft
         local c = route and route.Color and route:Color(statName) or GetColor(statName)
         addon.settingsDesign.SetSwatchColor(btn, c.r, c.g, c.b)
         addon.settingsDesign.RefreshControl(btn)
-    end)
+    end
+    btn.statsProRefreshColor = refreshColor
+    PushRefresher(refreshColor)
     return btn
 end
 
@@ -19199,7 +19201,10 @@ local function CreateConfigSlider(parent, name, labelText, dbKey, cd, minVal, ma
         addon.settingsDesign.RefreshControl(slider)
     end)
 
-    if draft then draft[dbKey == "scale" and "syncScale" or "syncInterval"] = SyncValue end
+    if draft then
+        draft[dbKey == "scale" and "syncScale" or "syncInterval"] = SyncValue
+        draft:BindSlider(slider, dbKey)
+    end
     local route = addon.hudLayout.CurrentDraft()
     if route and addon.appearancePresets.allowlist[dbKey] then
         slider:HookScript("OnMouseDown", function() route:StyleGesture(true) end)
@@ -25909,13 +25914,11 @@ function addon.settingsUI.BuildLayoutTab(self, context)
 
     -- Scale slider — panel-level visual scale. Grouped with Frame & Position because it
     -- sizes the panel (visual layout), not the text rendering.
-    local scaleSlider = CreateConfigSlider(layoutTab, "StatsProScaleSlider", "Scale:", "scale", cd,
+    CreateConfigSlider(layoutTab, "StatsProScaleSlider", "Scale:", "scale", cd,
         0.5, 2.0, 0.1, "0.5", "2.0", "%.1f",
         function(value)
             return pcall(SetAllPanelsScale, value)
         end, route)
-
-    route:BindScale(scaleSlider)
 
     -- Value Display covers rated-stat column visibility plus label presentation for all
     -- normal HUD rows.
@@ -26048,6 +26051,7 @@ function addon.settingsUI.BuildLayoutTab(self, context)
                 local checked = route:Get(key)
                 if addon.hudPresets.session then checked = GetBoolDB(key) end
                 cb:SetChecked(checked == true)
+                if cb.statsProSwatch and cb:GetParent() == layoutTab then cb.statsProSwatch.statsProRefreshColor() end
                 style.RefreshControl(cb)
             end
         end

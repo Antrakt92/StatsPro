@@ -716,6 +716,24 @@ for _, forever in ipairs({ false, true }) do
     button("undo")
     assert(route:Get("scale") == 1 and not route:IsDirty(), "one Undo reverses a whole scale gesture")
 
+    local interval = env.StatsProRefreshSlider
+    local startInterval = route:Get("updateInterval")
+    local lock = route:Get("isLocked")
+    assert(route:Set("isLocked", not lock))
+    for _, direction in ipairs({ 1, -1 }) do
+        for _, hook in ipairs(interval.hooks.OnMouseDown or {}) do hook(interval, "LeftButton") end
+        for notch = 0, 18 do interval:SetValue(.1 + .05 * (direction == 1 and notch or 18 - notch)) end
+        for _, hook in ipairs(interval.hooks.OnMouseUp or {}) do hook(interval, "LeftButton") end
+    end
+    assert(math.abs(route:Get("updateInterval") - .1) < 1e-6 and route:Get("scale") == 1)
+    button("undo")
+    assert(route:Get("updateInterval") == 1, "Undo reverses a refresh rate drag in one step")
+    button("undo")
+    assert(route:Get("updateInterval") == startInterval and route:Get("isLocked") ~= lock)
+    button("undo")
+    assert(not route:IsDirty(), "slider movement must not evict prior edits")
+
+
     fire(second, "OnClick")
     assert(not route:SetRule(stamina, "bogus"))
     assert(route:SetRule(stamina, "combat"))

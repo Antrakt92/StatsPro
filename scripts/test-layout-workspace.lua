@@ -1543,6 +1543,43 @@ for _, forever in ipairs({ false, true }) do
     assert(not classic.statsProSkinID and classic.statsProSkinAlpha == 0)
     for _, stroke in ipairs(classic.statsProSkinLines) do assert(not stroke:IsShown()) end
 end
+-- The value colors belong to My HUD. History and reopening the window must
+-- repaint the fixed wells even when All stats was never opened.
+do
+    local env, addon, test = fixtures.loadStatsPro("enUS")
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local ui = addon.settingsUI.context
+    ui.switchToTab(2)
+    local saved = test.profileState().settings
+    for _, key in ipairs({ "rating", "percentage" }) do
+        local check = key == "rating" and env.StatsProRatingCheck or env.StatsProPercentageCheck
+        local well = check.statsProSwatch
+        local original = saved.colors[key]
+        local function expect(color)
+            local actual = well.statsProColorWell.colorTexture
+            assert(actual.r == color.r and actual.g == color.g and actual.b == color.b, "stale " .. key .. " well")
+            assert(saved.colors[key] == original)
+        end
+        local chosen = { r = .26, g = .42, b = .55 }
+        click(well)
+        env.__setColorPickerRGB(chosen.r, chosen.g, chosen.b)
+        env.ColorPickerFrame.swatchFunc()
+        env.__acceptColorPicker()
+        expect(chosen)
+        click(env.StatsProLayoutEditorundo)
+        expect(original)
+        click(env.StatsProLayoutEditorredo)
+        expect(chosen)
+        click(env.StatsProLayoutEditorcancel)
+        expect(original)
+        ui.frame:Hide()
+        addon:OpenConfigMenu()
+        ui.switchToTab(2)
+        expect(original)
+    end
+end
+
 -- Context actions share the board's draft and must never commit a color when
 -- the picker is cancelled, ownership changes, or the HUD update fails.
 for _, forever in ipairs({ false, true }) do

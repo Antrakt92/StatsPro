@@ -696,12 +696,31 @@ function addon.GetBestCritChance()
         runtime.selectedSource = source
         runtime.selectedSpellSchool = school
     end
-    return value, "exact"
+    return value, "exact", nil, source
+end
+
+-- Match the paper doll's winning attack type. A live proxy may keep the
+-- last confirmed source, but never borrow one from an unsettled spec.
+function addon.critRuntime.RatingIndex(source)
+    if not source and not addon.critRuntime.HasUnsettledSpecIdentity() then
+        source = addon.critRuntime.selectedSource
+    end
+    local index
+    if source == "spell" then index = CR_CRIT_SPELL
+    elseif source == "ranged" then index = CR_CRIT_RANGED end
+    if addon.IsCleanFiniteNumber(index) and index > 0 and index == math.floor(index) then return index end
+    return CR_CRIT_MELEE
+end
+
+-- A Shift overview or a debug request can include Crit when its HUD row is off.
+function addon.critRuntime.ReadRatingIndex()
+    local _, _, _, _, source = pcall(addon.GetBestCritChance)
+    return addon.critRuntime.RatingIndex(source)
 end
 
 local OFFENSIVE_STATS = {
     { statKey = "crit", label = "Crit", api = addon.GetBestCritChance,
-      ratingCR = CR_CRIT_MELEE, colorKey = "crit", showKey = "showCrit", composite = true },
+      colorKey = "crit", showKey = "showCrit", composite = true },
     { statKey = "haste",   label = "Haste",   api = GetHaste,         ratingCR = CR_HASTE_MELEE, colorKey = "haste",   showKey = "showHaste"   },
     { statKey = "mastery", label = "Mastery", api = GetMasteryEffect, ratingCR = CR_MASTERY,     colorKey = "mastery", showKey = "showMastery" },
     -- versatility handled specially (dual-source: rating + flat); gated by showVersatility
@@ -5201,12 +5220,12 @@ function addon.movementRuntime.ResolvePercent(runSpeed)
 end
 
 function SAFE_NUM.SafeCompositePercent(fn, ...)
-    local ok, value, state, sourceLabel = pcall(fn, ...)
+    local ok, value, state, sourceLabel, source = pcall(fn, ...)
     if not ok then return nil, nil, "unavailable" end
     local display, clean = SAFE_NUM.ResolveDisplayNumber(value, false)
     -- A readable winning-source proxy is still not an authoritative aggregate.
     if state == "liveProxy" then clean = nil end
-    return display, clean, state, sourceLabel
+    return display, clean, state, sourceLabel, source
 end
 
 function SAFE_NUM.ReadRatingValue(fn, ...)
@@ -11797,8 +11816,14 @@ function addon.archonTargets.AddRatingOverview(tooltip, meta)
         local key = def and def.statKey or "versatility"
         local target = meta.overviewTargets[key]
         if not IsCleanNonNegativeNumber(target) or target == 0 then return false end
-        local rating = addon.archonTargets.CleanNumberCall(GetCombatRating,
-            def and def.ratingCR or CR_VERSATILITY_DAMAGE_DONE)
+        local ratingCR
+        if key == "crit" then
+            ratingCR = addon.critRuntime.ReadRatingIndex()
+            if key == meta.statKey and meta.ratingCR and meta.ratingCR ~= ratingCR then return false end
+        else
+            ratingCR = def and def.ratingCR or CR_VERSATILITY_DAMAGE_DONE
+        end
+        local rating = addon.archonTargets.CleanNumberCall(GetCombatRating, ratingCR)
         if not rating or rating < 0 then return false end
         if key == meta.statKey and (rating ~= meta.current or target ~= meta.target) then return false end
         local delta = rating - target
@@ -14615,8 +14640,17 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
     for _, def in ipairs(OFFENSIVE_STATS) do
         if cached[def.showKey] then
             local val, currentPercent, percentState, sourceLabel
+            local ratingCR = def.ratingCR
             if def.composite then
-                val, currentPercent, percentState, sourceLabel = SAFE_NUM.SafeCompositePercent(def.api)
+                local source
+                val, currentPercent, percentState, sourceLabel, source = SAFE_NUM.SafeCompositePercent(def.api)
+                ratingCR = addon.critRuntime.RatingIndex(source)
+                if not specUnsettled and cached.critRatingCR ~= ratingCR then
+                    -- A new winner can arrive before its rating is readable.
+                    cached.critRatingCR = ratingCR
+                    cached.retailStatValues.showCritRating = nil
+                    cached.cleanRowVisibility.showCritRating = nil
+                end
             elseif def.statKey == "mastery" and targetContext then
                 local effect, coefficient = addon.archonTargets.ReadMasteryEffect()
                 targetContext.masterySampled = true
@@ -14640,8 +14674,7 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
             local format = addon.hudLayout.RowFormat(def.showKey)
             local visible = format ~= "r" and percentAffectsVisibility and percentVisible
             if cached.showRating then
-                ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(
-                    GetCombatRating, def.ratingCR)
+                ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR)
                 lastRating = SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, targetRating)
                 ratingRead = true
                 local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroOffensive, lastRating)
@@ -14649,8 +14682,7 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
             end
             if visible then
                 if needTargetRating and not ratingRead then
-                    ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(
-                        GetCombatRating, def.ratingCR)
+                    ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR)
                     -- A hidden rating can refresh the next Hide Zero decision
                     -- without affecting this render's visible columns.
                     if ratingVisibilityKey and targetRating ~= nil then
@@ -14673,7 +14705,7 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
                 end
                 if targetRows then
                     targetRows[#targetRows + 1] = needTargetRating and addon.archonTargets.BuildMeta(
-                        def.statKey, targetRating, def.ratingCR, currentPercent,
+                        def.statKey, targetRating, ratingCR, currentPercent,
                         def.colorKey, val, ratingDisplay, percentIsProxy, targetContext, sourceLabel) or false
                 end
                 PushRow(labels, ratings, values,
@@ -18021,8 +18053,9 @@ function addon.settingsDesign.AddRetailStatDetails(key, add)
                         or (definition.appliesFn and not definition.appliesFn()) then return end
                     local read = definition.composite and SAFE_NUM.SafeCompositePercent
                         or SAFE_NUM.SafeDisplayPercent
-                    local _, clean = read(definition.api)
+                    local _, clean, _, _, source = read(definition.api)
                     percent, ratingCR = clean, definition.ratingCR
+                    if definition.composite then ratingCR = addon.critRuntime.RatingIndex(source) end
                     break
                 end
             end
@@ -29026,7 +29059,7 @@ function addon:PrintDebugLiveStats()
         addon.DebugStatCall(addon.GetBestCritChance, "%.2f"),
         addon.DebugStatCall(GetCritChance, "%.2f"),
         addon.DebugStatCall(GetRangedCritChance, "%.2f"),
-        addon.DebugStatCall(GetCombatRating, "%d", CR_CRIT_MELEE)))
+        addon.DebugStatCall(GetCombatRating, "%d", addon.critRuntime.RatingIndex())))
     local spellSchoolValues = {}
     for school = 2, addon.GetMaxSpellSchool() do
         spellSchoolValues[#spellSchoolValues + 1] = string.format(
@@ -29062,7 +29095,7 @@ function addon:PrintDebugRatingConversion()
         return
     end
     local rows = {
-        { "crit", CR_CRIT_MELEE },
+        { "crit", addon.critRuntime.ReadRatingIndex() },
         { "haste", CR_HASTE_MELEE },
         { "mastery", CR_MASTERY },
         { "vers", CR_VERSATILITY_DAMAGE_DONE },

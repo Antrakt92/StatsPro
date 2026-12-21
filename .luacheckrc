@@ -51,7 +51,7 @@ read_globals = {
     "GetInventoryItemDurability",
     "GameTooltip", "C_TooltipInfo", "TooltipUtil", "GetCoinTextureString",
     -- Combat ratings constants (CR_*)
-    "CR_CRIT_MELEE", "CR_HASTE_MELEE",
+    "CR_CRIT_MELEE", "CR_CRIT_RANGED", "CR_CRIT_SPELL", "CR_HASTE_MELEE",
     "CR_MASTERY", "CR_VERSATILITY_DAMAGE_DONE",
     "CR_LIFESTEAL", "CR_AVOIDANCE", "CR_SPEED",
     -- Misc Blizzard globals

@@ -2959,6 +2959,96 @@ end
 
 if not forever then
     local fixture = archonTargetsFixture()
+    local targets = fixture.snapshots.mythicPlusCurrent.specs.MAGE.frost.targets
+    targets.crit, targets.versatility = 800, 700
+    local melee, ranged, spell = 18, 19, 25
+    local ratings, protected = { 600, 1100, 1000, 801, [10] = 750, [11] = 900 }, {}
+    local env, addon, test = loadStatsPro("enUS", {
+        unitClassToken = "MAGE", specIndex = 1, specID = 64,
+        statsProArchonTargets = fixture,
+        statsProDB = { showOffensive = true, showCrit = true, showHaste = true,
+            showMastery = false, showVersatility = false, showRating = true, showPercentage = true },
+        getCritChance = function() return melee end,
+        getRangedCritChance = function() return ranged end,
+        getSpellCritChance = function(school)
+            if rawequal(spell, protected) then return spell end
+            return school == 4 and spell or spell + 10
+        end,
+        getCombatRating = function(cr) return ratings[cr] end,
+        getCombatRatingBonusForCombatRatingValue = function(cr, value)
+            return value / (cr == 11 and 50 or 100)
+        end,
+        issecretvalue = function(value) return rawequal(value, protected) end,
+        setFormattedText = function() return "32.0%" end,
+    })
+    env.CR_CRIT_RANGED, env.CR_CRIT_SPELL = 10, 11
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local function crit()
+        local block = test.buildRenderBlocks()[2]
+        return block.targetRows[1], plain(block.ratings[1]), plain(block.values[1])
+    end
+    local function verify(index, pct)
+        local meta, rating, percent = crit()
+        local expected = ratings[index]
+        assert(rating == expected .. " |" and percent == pct .. ".0%", "Crit must pair the winning chance with its rating")
+        assert(meta.current == expected and meta.ratingCR == index and meta.delta == expected - 800,
+            "Archon must compare the displayed Crit rating")
+        local current
+        addon.settingsDesign.AddRetailStatDetails("showCrit", function(_, value) current = value end)
+        assert(current == expected .. " | " .. pct .. ".00%", "Settings must use the same source")
+        return meta
+    end
+    local function tooltip(meta)
+        assert(addon.archonTargets.ShowTooltip(env.UIParent, meta))
+        local rows = {}
+        for _, line in ipairs(test.getArchonTooltip().lines) do rows[line.left] = plain(line.right or "") end
+        return rows
+    end
+    local meta = verify(11, 25)
+    assert(tooltip(meta)["Difference:"] == "+100 (~+2.0%)", "spell rating projection uses spell conversion")
+    env.IsShiftKeyDown = function() return true end
+    assert(tooltip(meta).Crit == "900  /  800   (+100)")
+    addon:PrintDebugLiveStats()
+    addon:PrintDebugRatingConversion()
+    local log = table.concat(env.__prints, "\n")
+    assert(log:find("best=25.00 melee=18.00 ranged=19.00 rating=900", 1, true))
+    assert(log:find("debug rating crit: rating=900", 1, true))
+    spell = protected
+    local proxy, rating, percent = crit()
+    assert(proxy.currentPctIsProxy and rating == "900 |" and percent == "32.0%",
+        "a restricted update keeps the most recent clean channel")
+    spell, ranged = 15, 20
+    ratings[10] = 900
+    assert(not tooltip(meta).Crit, "a different winning source invalidates the expanded comparison even at equal ratings")
+    ratings[10] = nil
+    local missing, cell = crit()
+    assert(cell == "? |" and missing.comparisonState == "targetOnly", "no stale spell rating on a ranged win")
+    ratings[10] = 750
+    verify(10, 20)
+    melee = 20
+    verify(10, 20)
+    spell = 20
+    verify(11, 20)
+    melee = 21
+    verify(env.CR_CRIT_MELEE, 21)
+    local settings = test.profileState().settings
+    settings.showCrit = false
+    test.cacheSettings()
+    ranged = 28
+    assert(tooltip(test.buildRenderBlocks()[2].targetRows[1]).Crit == "750  /  800   (-50)",
+        "Shift gets the current winning channel even with Crit hidden")
+    settings.showCrit, settings.showRating = true, false
+    test.cacheSettings()
+    assert(crit().current == 750, "tooltip-only rating reads follow the same channel")
+    env.CR_CRIT_RANGED = protected
+    assert(crit().current == 600, "a protected index must never be passed through as a key")
+    env.CR_CRIT_RANGED = nil
+    assert(crit().current == 600, "clients without distinct rating indices keep the common index")
+    print("Retail Crit rating source regressions passed")
+end
+
+if not forever then
+    local fixture = archonTargetsFixture()
     fixture.snapshots.mythicPlusCurrent.specs.MAGE.frost.targets.crit = 1000
     local phase, protected = "clean", {}
     local function crit() return 30 end

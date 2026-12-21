@@ -1,5 +1,34 @@
 local fixtures = assert(loadfile("scripts/smoke.lua"))("fixtures")
 
+-- A restored registry can have an old numeric marker. The flat migration
+-- must never rebuild it from defaults, even when only one table survived.
+for _, forever in ipairs({ false, true }) do
+    local function login(root)
+        local env, addon = fixtures.loadStatsPro("enUS", { forever = forever, statsProDB = root })
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        env.__fireEvent("PLAYER_LOGOUT")
+        assert(env.StatsProDB == root)
+        return addon.dbRuntime
+    end
+    for _, marker in ipairs({ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, "9" }) do
+        local root = { dbVersion = marker, fontSize = 23 }
+        assert(login(root).mode == "current", "valid flat settings must migrate")
+        local profiles, characters = root.profiles, root.characters
+        local saved = profiles.p1.settings
+        assert(saved.fontSize == 23)
+        root.dbVersion = marker
+        local state = login(root)
+        assert(state.readOnly and state.mode == "corrupt", "old marker on existing profiles")
+        assert(root.dbVersion == marker and root.profiles == profiles and root.characters == characters)
+        assert(profiles.p1.settings == saved and saved.fontSize == 23)
+    end
+    for _, key in ipairs({ "account", "profiles", "roleTemplates", "characters" }) do
+        local retained = {}
+        local root = { dbVersion = 9, [key] = retained }
+        assert(login(root).readOnly and root[key] == retained and root.dbVersion == 9)
+    end
+end
+
 for _, forever in ipairs({ false, true }) do
     local env, addon, test = fixtures.loadStatsPro("enUS", {
         forever = forever,

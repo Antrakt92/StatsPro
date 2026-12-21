@@ -9746,11 +9746,11 @@ local function MigrateDB(dbOverride)
     local rawVersion = rawget(destination, "dbVersion")
     local dbVersion, versionReadable = NormalizeDBVersion(rawVersion)
     if not versionReadable then return FailMigration() end
-    if type(rawVersion) == "nil" then
-        -- A genuinely flat pre-registry DB has none of these reserved tables.
-        -- Missing the marker on registry-shaped data is corruption, not v0.
-        for _, key in ipairs({ "account", "profiles", "roleTemplates", "characters" }) do
-            if type(rawget(destination, key)) ~= "nil" then return FailMigration() end
+    if dbVersion < 10 then
+        -- Flat migrations discard registry keys. A missing or stale marker
+        -- must not let them replace existing profiles with fresh defaults.
+        for key in pairs(addon.dbRuntime.registryRootKeys) do
+            if key ~= "dbVersion" and type(rawget(destination, key)) ~= "nil" then return FailMigration() end
         end
     end
     if dbVersion > CURRENT_DB_VERSION then return false end

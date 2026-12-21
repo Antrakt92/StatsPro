@@ -1085,6 +1085,18 @@ check(hasManaRow("Casting Mana Regen / sec", "6"), "rejected casting MP5 uses th
 do
     local original = settings.hudLayout
     local layout = addon.hudLayout.Default()
+    for _, code in ipairs({ "number", "icon" }) do
+        layout.visuals = { showManaRegenMP5 = code, showCastingManaRegenMP5 = code }
+        settings.hudLayout = addon.hudLayout.Encode(layout)
+        test.cacheSettings()
+        check(hasManaRow("Mana Regen / sec", "8/s") and hasManaRow("Casting Mana Regen / sec", "6/s"),
+            code .. " MP5 fallbacks keep the unit when the renderer removes the label")
+        manaRegen, castingRegen = 6, 1
+        check(hasManaRow("Mana Regen / 5 sec", "30.00/5s") and hasManaRow("Casting Mana Regen / 5 sec", "5.00/5s"),
+            code .. " MP5 values keep the five-second unit")
+        manaRegen, castingRegen = nextRestrictedRegen, restrictedRegen
+    end
+    layout.visuals = nil
     layout.names = { showManaRegenMP5 = "MP5", showCastingManaRegenMP5 = "Casting MP5" }
     settings.hudLayout = addon.hudLayout.Encode(layout)
     test.cacheSettings()

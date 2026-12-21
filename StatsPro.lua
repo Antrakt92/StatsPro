@@ -14408,7 +14408,9 @@ function addon.forever.BuildLines(group, labels, ratings, values, hideZero, tool
                 local color = cached.colorStrings[definition.colorKey] or cached.colorStrings.mainStat
                 local valueColor = cached.matchValueColorToStat and color or cached.colorStrings.percentage
                 local label = definition.label
+                local visuals = cached.hudLayout and cached.hudLayout.visuals
                 local hideLabel = cached.labelStyle == "hidden"
+                    or addon.hudLayout.HidesRowLabel(visuals and visuals[definition.showKey])
                 local suffix = hideLabel and definition.rateSeconds
                     and addon.forever.RateSuffix(cached.activeLabelsLocale, definition.rateSeconds) or ""
                 local unknownSuffix = (isMovement or definition.kind == "percent")
@@ -14454,7 +14456,7 @@ function addon.forever.BuildLines(group, labels, ratings, values, hideZero, tool
                     local rCol, vCol = RouteValueOnly(rendered)
                     PushRow(labels, ratings, values, FormatLabel(color, label), rCol, vCol, definition.showKey,
                         formatted and not placeholder and displayState == "clean" and value or nil,
-                        isMovement and "pct1" or definition.kind == "percent" and "pct2" or group == "utility" and "rate" or nil)
+                        isMovement and "pct0" or definition.kind == "percent" and "pct2" or group == "utility" and "rate" or nil)
                     if tooltipRows and definition.key == "MovementSpeed" then
                         tooltipRows[#labels] = false
                     elseif tooltipRows then
@@ -15161,6 +15163,14 @@ do
         end
     end
 
+    function addon.hudLayout.HidesRowLabel(code)
+        return code == "number" or code == "icon"
+    end
+
+    local function percentage(unit)
+        return unit == "pct0" or unit == "pct1" or unit == "pct2"
+    end
+
     -- Each bucket can be projected to two different frames. Decorate once,
     -- before measurement. Never parse formatted or fallback display text.
     function styles.PrepareRows(bucket)
@@ -15173,14 +15183,14 @@ do
             local custom = layout.styles and layout.styles[id]
             local goal = layout.goals and layout.goals[id]
             local sample = bucket.readings and bucket.readings[id]
-            if code == "number" or code == "icon" then
+            if addon.hudLayout.HidesRowLabel(code) then
                 bucket.labels[i] = "\194\160"
             end
             if code == "icon" or code == "ring" then
                 bucket.insets = bucket.insets or {}
                 bucket.insets[i] = true
             elseif code == "goal" and goal and sample then
-                local pct = sample.unit == "pct1" or sample.unit == "pct2"
+                local pct = percentage(sample.unit)
                 local text = string.format("%.2f", goal):gsub("0+$", ""):gsub("%.$", "")
                 local suffix = " |cff92aabf/ " .. text .. (pct and "%" or "") .. "|r"
                 if id == "showItemLevel" then
@@ -15365,7 +15375,7 @@ do
         end
         local r, g, b = .46, 1, .76
         if delta < 0 then r, g, b = 1, .51, .42 end
-        local fmt = unit == "pct1" and "%+.1f%%" or unit == "pct2" and "%+.2f%%"
+        local fmt = unit == "pct0" and "%+.0f%%" or unit == "pct1" and "%+.1f%%" or unit == "pct2" and "%+.2f%%"
             or unit == "rate" and "%+.2f" or "%+.0f"
         local size = math.max(8, math.min(16, math.floor(height - 2)))
         local text = badge.text
@@ -15405,6 +15415,7 @@ do
     end
 
     local function rounded(value, unit)
+        if unit == "pct0" then return math.floor(value + .5) end
         if not unit then return value < 0 and math.ceil(value) or math.floor(value) end
         return tonumber(string.format(unit == "pct1" and "%.1f" or "%.2f", value))
     end
@@ -15474,7 +15485,7 @@ do
             if cell then y, h = cell.y, math.max(1, cell.hitHeight)
             else y, h = rowBounds(panel, i, #bucket.labels, bucket.sectionGaps) end
             if paint then
-                local pct = sample and (sample.unit == "pct1" or sample.unit == "pct2") and sample.value
+                local pct = sample and percentage(sample.unit) and sample.value
                 if sample and (code == "bar" or code == "goal" or code == "ring") then
                     local limit = layout.goals and layout.goals[id] or 100
                     pct = math.min(limit, math.max(0, sample.value)) / limit * 100

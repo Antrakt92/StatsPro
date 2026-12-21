@@ -269,6 +269,41 @@ for _, forever in ipairs({ false, true }) do
     click(env.StatsProLayoutEditorcancel)
     assert(not route:IsDirty() and not model.previewErrors and addon.selfTest.ReadErrorCount() == 0)
 end
+-- Forever shows whole movement percentages. Changes must follow the
+-- same rounding boundary as the visible row, even across a tiny step.
+do
+    local speed = 7.014
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = true, getUnitSpeed = function() return 0, speed, 14, 4.9 end,
+    })
+    local styles, model = addon.appearancePresets, addon.hudLayout
+    local panel, render = nil, styles.RenderTiles
+    styles.RenderTiles = function(owner, bucket, cells)
+        if owner.frame == env.StatsProFrame then panel = owner end
+        return render(owner, bucket, cells)
+    end
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    for id in pairs(model.ids) do db[id] = false end
+    local layout = model.Default()
+    layout.visuals = { showMovementSpeed = "delta" }
+    db.hudLayout = model.Encode(layout)
+    db.showTertiary, db.showMovementSpeed, db.displayMode = true, true, "flat"
+    test.cacheSettings()
+    local function step(run, expected)
+        speed = run
+        assert(addon:RunUpdateStatsSafe())
+        local badge = panel.flashes and panel.flashes[1]
+        local delta = badge and badge:IsShown() and badge.text:GetText() or nil
+        assert(delta == expected, "movement change: " .. tostring(delta))
+    end
+    step(7.014)
+    step(7.028)
+    step(7.0343)
+    step(7.0357, "+1%")
+    step(7.0343, "-1%")
+end
+
 -- Two successive restricted Haste values must continue to reach the label.
 -- Only the decoration is suspended, including the first delta on recovery.
 do

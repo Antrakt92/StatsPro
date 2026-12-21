@@ -277,9 +277,9 @@ do
         forever = true, getUnitSpeed = function() return 0, speed, 14, 4.9 end,
     })
     local styles, model = addon.appearancePresets, addon.hudLayout
-    local panel, render = nil, styles.RenderTiles
+    local observed, render = {}, styles.RenderTiles
     styles.RenderTiles = function(owner, bucket, cells)
-        if owner.frame == env.StatsProFrame then panel = owner end
+        observed[owner.frame] = owner
         return render(owner, bucket, cells)
     end
     env.__fireEvent("PLAYER_ENTERING_WORLD")
@@ -293,6 +293,7 @@ do
     local function step(run, expected)
         speed = run
         assert(addon:RunUpdateStatsSafe())
+        local panel = assert(observed[env.StatsProFrame], "main HUD did not render")
         local badge = panel.flashes and panel.flashes[1]
         local delta = badge and badge:IsShown() and badge.text:GetText() or nil
         assert(delta == expected, "movement change: " .. tostring(delta))

@@ -6669,7 +6669,7 @@ function addon.dbRuntime.ValidateRegistry(root, budget)
     addon.dbRuntime.validationCount = addon.dbRuntime.validationCount + 1
     local valid, account, profiles, roleTemplates, characters =
         addon.dbRuntime.CheckRegistryGraph(root, budget or addon.dbRuntime.NewGraphBudget())
-    if not valid then return false end
+    if not valid or not account or not profiles or not roleTemplates or not characters then return false end
     local registryVersion = NormalizeDBVersion(rawget(root, "dbVersion"))
     local profileID = account.defaultProfileID
     if not addon.dbRuntime.IsCleanType(profileID, "string") or profileID == "" then
@@ -7412,11 +7412,13 @@ function addon.dbRuntime.CanStoreEdits(account, settings, notify)
     if account then candidate.account = account end
     if settings then
         local id = runtime.activeProfileID
+        if not id then return false end
         local profile = root.profiles[id]
         if not profile or not rawequal(profile.settings, runtime.activeSettings) then return false end
-        candidate.profiles = copy(root.profiles)
-        candidate.profiles[id] = copy(profile)
-        candidate.profiles[id].settings = settings
+        local profiles, edited = copy(root.profiles), copy(profile)
+        edited.settings = settings
+        profiles[id] = edited
+        candidate.profiles = profiles
     end
     local budget = runtime.NewGraphBudget()
     if runtime.CheckRegistryGraph(candidate, budget) then return true end

@@ -699,6 +699,10 @@ function addon.GetBestCritChance()
     return value, "exact", nil, source
 end
 
+function addon.critRuntime.ValidRatingIndex(index)
+    if addon.IsCleanFiniteNumber(index) and index > 0 and index == math.floor(index) then return index end
+end
+
 -- Match the paper doll's winning attack type. A live proxy may keep the
 -- last confirmed source, but never borrow one from an unsettled spec.
 function addon.critRuntime.RatingIndex(source)
@@ -708,8 +712,7 @@ function addon.critRuntime.RatingIndex(source)
     local index
     if source == "spell" then index = CR_CRIT_SPELL
     elseif source == "ranged" then index = CR_CRIT_RANGED end
-    if addon.IsCleanFiniteNumber(index) and index > 0 and index == math.floor(index) then return index end
-    return CR_CRIT_MELEE
+    return addon.critRuntime.ValidRatingIndex(index) or addon.critRuntime.ValidRatingIndex(CR_CRIT_MELEE)
 end
 
 -- A Shift overview or a debug request can include Crit when its HUD row is off.
@@ -11882,6 +11885,7 @@ function addon.archonTargets.AddRatingOverview(tooltip, meta)
         local ratingCR
         if key == "crit" then
             ratingCR = addon.critRuntime.ReadRatingIndex()
+            if not ratingCR then return false end
             if key == meta.statKey and meta.ratingCR and meta.ratingCR ~= ratingCR then return false end
         else
             ratingCR = def and def.ratingCR or CR_VERSATILITY_DAMAGE_DONE
@@ -14740,7 +14744,7 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
             local format = addon.hudLayout.RowFormat(def.showKey)
             local visible = format ~= "r" and percentAffectsVisibility and percentVisible
             if cached.showRating then
-                ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR)
+                if ratingCR then ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR) end
                 lastRating = SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, targetRating)
                 ratingRead = true
                 local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroOffensive, lastRating)
@@ -14748,7 +14752,7 @@ local function BuildOffensiveLines(labels, ratings, values, targetRows)
             end
             if visible then
                 if needTargetRating and not ratingRead then
-                    ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR)
+                    if ratingCR then ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR) end
                     -- A hidden rating can refresh the next Hide Zero decision
                     -- without affecting this render's visible columns.
                     if ratingVisibilityKey and targetRating ~= nil then
@@ -29140,11 +29144,19 @@ function addon:PrintDebugLiveStats()
     PrintMsg(string.format("debug live: updateErrors=%d lastError=%s",
         cached.updateErrorCount or 0,
         cached.lastUpdateError or "<none>"))
+    -- A clean interim winner is available before the specialization settles,
+    -- even though it cannot replace the last confirmed proxy source yet.
+    local critIndex
+    local bestCrit = addon.DebugStatCall(function()
+        local value, _, _, source = addon.GetBestCritChance()
+        critIndex = addon.critRuntime.RatingIndex(source)
+        return value
+    end, "%.2f")
     PrintMsg(string.format("debug live crit: best=%s melee=%s ranged=%s rating=%s",
-        addon.DebugStatCall(addon.GetBestCritChance, "%.2f"),
+        bestCrit,
         addon.DebugStatCall(GetCritChance, "%.2f"),
         addon.DebugStatCall(GetRangedCritChance, "%.2f"),
-        addon.DebugStatCall(GetCombatRating, "%d", addon.critRuntime.RatingIndex())))
+        critIndex and addon.DebugStatCall(GetCombatRating, "%d", critIndex) or "missing"))
     local spellSchoolValues = {}
     for school = 2, addon.GetMaxSpellSchool() do
         spellSchoolValues[#spellSchoolValues + 1] = string.format(
@@ -29187,8 +29199,8 @@ function addon:PrintDebugRatingConversion()
     }
     for _, row in ipairs(rows) do
         local label, ratingCR = row[1], row[2]
-        local rating = addon.archonTargets.CleanNumberCall(GetCombatRating, ratingCR)
-        local live = addon.archonTargets.CleanNumberCall(GetCombatRatingBonus, ratingCR)
+        local rating = ratingCR and addon.archonTargets.CleanNumberCall(GetCombatRating, ratingCR)
+        local live = ratingCR and addon.archonTargets.CleanNumberCall(GetCombatRatingBonus, ratingCR)
         local converted = rating and addon.archonTargets.CleanNumberCall(GetCombatRatingBonusForCombatRatingValue, ratingCR, rating) or nil
         local delta = (live and converted) and (converted - live) or nil
         local text = string.format("debug rating %s: rating=%s live=%s converted=%s delta=%s",

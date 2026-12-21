@@ -2974,7 +2974,10 @@ if not forever then
             if rawequal(spell, protected) then return spell end
             return school == 4 and spell or spell + 10
         end,
-        getCombatRating = function(cr) return ratings[cr] end,
+        getCombatRating = function(cr)
+            if rawequal(cr, protected) or cr == nil then return 777 end
+            return ratings[cr]
+        end,
         getCombatRatingBonusForCombatRatingValue = function(cr, value)
             return value / (cr == 11 and 50 or 100)
         end,
@@ -3044,6 +3047,23 @@ if not forever then
     assert(crit().current == 600, "a protected index must never be passed through as a key")
     env.CR_CRIT_RANGED = nil
     assert(crit().current == 600, "clients without distinct rating indices keep the common index")
+    local meleeIndex = env.CR_CRIT_MELEE
+    env.CR_CRIT_MELEE = protected
+    assert(crit().comparisonState == "targetOnly", "a restricted fallback index cannot drive a rating lookup")
+    env.CR_CRIT_MELEE = nil
+    assert(crit().comparisonState == "targetOnly", "a missing fallback index cannot reuse an old rating")
+    assert(not tooltip(test.buildRenderBlocks()[2].targetRows[2]).Crit, "Shift needs a complete current rating set")
+    addon:PrintDebugLiveStats()
+    addon:PrintDebugRatingConversion()
+    assert(not table.concat(env.__prints, "\n"):find("rating=777", 1, true), "debug must skip unavailable rating indices")
+    env.CR_CRIT_MELEE, env.CR_CRIT_RANGED = meleeIndex, 10
+    env.__fireEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
+    assert(addon.critRuntime.HasUnsettledSpecIdentity())
+    spell = 29
+    addon:PrintDebugLiveStats()
+    assert(table.concat(env.__prints, "\n"):find("best=29.00 melee=21.00 ranged=28.00 rating=900", 1, true),
+        "a clean interim chance and rating must agree before the specialization settles")
+    assert(addon.critRuntime.selectedSource == "ranged", "the interim winner must not become the next proxy")
     print("Retail Crit rating source regressions passed")
 end
 

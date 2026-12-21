@@ -11849,10 +11849,10 @@ function addon.archonTargets.ShowTooltip(anchor, meta)
         deltaBonus = meta.targetPct - meta.currentPct
     end
     local isHaste = meta.statKey == "haste"
-    -- Haste, Versatility, and Mastery need a complete live percentage to
-    -- present projected totals. The rating conversion alone is only one component.
-    if not meta.masterySampled and (hasCleanCurrentPct or (not isHaste
-        and meta.statKey ~= "versatility" and meta.statKey ~= "mastery")) then
+    -- Crit can compare rating bonuses alone only when no total is displayed.
+    -- A partial conversion must never put a rating bonus beside a full percentage.
+    local ratingOnly = meta.statKey == "crit" and not hasCleanCurrentPct and not hasCurrentPctDisplay
+    if not meta.masterySampled and (hasCleanCurrentPct or ratingOnly) then
         currentBonus, targetBonus = addon.archonTargets.GetRatingBonusesForValues(
             meta.ratingCR,
             hasComparison and deltaBonus == nil and meta.current or nil,
@@ -11884,10 +11884,12 @@ function addon.archonTargets.ShowTooltip(anchor, meta)
     else
         currentDisplayBonus = currentBonus
     end
-    local targetDisplayBonus = hasTargetPct and meta.targetPct or targetBonus
-    if isHaste or meta.statKey == "versatility" then targetDisplayBonus = nil end
-    if not hasTargetPct and hasCleanCurrentPct
-        and SAFE_NUM.IsCleanFiniteNumber(deltaBonus) then
+    local targetDisplayBonus
+    if hasTargetPct then
+        targetDisplayBonus = meta.targetPct
+    elseif ratingOnly then
+        targetDisplayBonus = targetBonus
+    elseif hasCleanCurrentPct and SAFE_NUM.IsCleanFiniteNumber(deltaBonus) then
         targetDisplayBonus = meta.currentPct + deltaBonus
     end
     -- A restricted live percentage is displayable but cannot participate in Lua

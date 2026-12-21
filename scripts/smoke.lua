@@ -7700,10 +7700,19 @@ do
     local ticker = findFrame("render.target_hover_lifecycle.ticker", hoverEnv, function(frame)
         return frame.scripts and type(frame.scripts.OnUpdate) == "function"
     end)
+    -- A protected current rating leaves only the live total. Across
+    -- refreshes, keep Reference in rating units and skip one-sided conversion.
+    local function checkRestrictedCrit(phase, tick, calls)
+        local prefix = "render.target_hover_lifecycle." .. phase .. ".crit." .. tick
+        eq(prefix .. ".rating_only", tooltipRowValue(tooltipNumericRow(archonTooltip(hoverEnv), 1)), "1000")
+        eq(prefix .. ".no_conversion", #conversionArgs, calls)
+    end
     for tick = 1, 3 do
+        local calls = #conversionArgs
         callScript("render.target_hover_lifecycle.cold.tick." .. tick, ticker, "OnUpdate", 999)
         assertPanelTargets("render.target_hover_lifecycle.cold.after_tick." .. tick,
             "main", "liveOnly")
+        checkRestrictedCrit("cold", tick, calls)
         eq("render.target_hover_lifecycle.cold.open_tooltip_survives_tick." .. tick,
             archonTooltip(hoverEnv):IsShown(), true)
         eq("render.target_hover_lifecycle.cold.owner_survives_tick." .. tick,
@@ -7757,9 +7766,11 @@ do
 
     restricted = true
     for tick = 1, 3 do
+        local calls = #conversionArgs
         callScript("render.target_hover_lifecycle.live_restricted.tick." .. tick, ticker, "OnUpdate", 999)
         assertPanelTargets("render.target_hover_lifecycle.live_restricted.after_tick." .. tick,
             "main", "liveOnly")
+        checkRestrictedCrit("live_restricted", tick, calls)
     end
     eq("render.target_hover_lifecycle.live_restricted.held_owner",
         archonTooltip(hoverEnv):GetOwner(), heldOwner)

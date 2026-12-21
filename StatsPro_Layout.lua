@@ -4242,6 +4242,16 @@ function addon.InstallLayoutEditor(runtime)
             local validated, _, independent = model.DecodePanels(encoded)
             local geometryChanged = encoded ~= baseline
             if (not geometryChanged and not routingChanged()) or not validated then return end
+            -- Check a detached copy first. A rejected edit must leave the
+            -- draft open without briefly activating an oversized profile.
+            local function fits(candidate)
+                local transaction = { account = addon.dbRuntime.GetAccount() }
+                if not route:WriteTo(transaction, candidate, db) then return false end
+                return addon.dbRuntime.CanStoreEdits(transaction.account, candidate, true)
+            end
+            local ok, allowed = pcall(fits, addon.profileRuntime.ShallowCopy(db))
+            if not ok then PrintMsg(L("Could not apply the HUD layout.")) end
+            if not ok or not allowed then return end
             local previous, oldBaseline = db.hudLayout, baseline
             local previousColors, previousMarker = db.colors, db.appearancePresetID
             local oldFont, oldAuto = db.font, db.fontBeforeAutoSwitch
@@ -4266,6 +4276,18 @@ function addon.InstallLayoutEditor(runtime)
                 if not addon:RunUpdateStatsSafe() then return false end
                 mainPanel:PreserveLayoutOrigin(mainOrigin, db, zoomRatio)
                 defensivePanel:PreserveLayoutOrigin(sideOrigin, db, zoomRatio)
+                -- A sparse profile can acquire missing coordinates only
+                -- after measuring the new panel. Include them in rollback.
+                if (zoomRatio or mainOrigin or sideOrigin) then
+                    for _, key in ipairs(addon.profileOps.positionKeys) do
+                        if not positionsBefore[key].present and db[key] ~= nil then
+                            local candidate = addon.profileRuntime.ShallowCopy(db)
+                            if colorChanged then candidate.appearancePresetID = "custom" end
+                            if not addon.dbRuntime.CanStoreEdits(nil, candidate, true) then return false end
+                            break
+                        end
+                    end
+                end
                 addon.panelEditRuntime.Refresh()
                 return true
             end)

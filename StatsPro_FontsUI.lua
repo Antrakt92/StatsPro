@@ -207,8 +207,7 @@ end
 function shared.PersistAcknowledgement()
     local root = addon.dbRuntime.GetWritableRoot(false)
     if not root or addon.profileRuntime.ReadCombatState() ~= false then return false end
-    root.account.sharedFontsNotice = "acknowledged"
-    return true
+    return addon.dbRuntime.StoreField(root.account, "sharedFontsNotice", "acknowledged")
 end
 local function scheduleNotice(delay)
     if not pcall(C_Timer.After, delay, shared.RequestNotice) then shared.RequestNotice() end

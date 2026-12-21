@@ -1,5 +1,75 @@
 local fixtures = assert(loadfile("scripts/smoke.lua"))("fixtures")
 
+-- Account and layout edits must leave a registry that still opens on login.
+-- Lower the budget to the measured size, so this covers the last available
+-- slot without constructing dozens of unrelated profiles on every test run.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, statsProDB = { dbVersion = 9, fontSize = 20 },
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local runtime, ui = addon.dbRuntime, addon.settingsUI.context
+    local root, account = env.StatsProDB, env.StatsProDB.account
+    local settings = test.profileState().settings
+    local limit, budget = runtime.maxGraphNodes, runtime.NewGraphBudget()
+    local stale = addon.profileRuntime.ShallowCopy(settings)
+    assert(not runtime.StoreField(stale, "scale", 1.3) and stale.scale == settings.scale)
+    settings.xOfs, settings.appearancePresetID = nil, nil
+    assert(runtime.ValidateRegistry(root, budget))
+    runtime.maxGraphNodes = budget.nodes
+    local function click(button)
+        assert(button:IsVisible() and button:IsEnabled())
+        button:GetScript("OnClick")(button, "LeftButton")
+    end
+    ui.switchToTab(3)
+    click(env.StatsProAppearancePresetsDisclosure)
+    click(env.StatsProStyleSaveA)
+    assert(not account.savedStyleA and runtime.ValidateRegistry(root), "style storage exceeded capacity")
+    local picker = addon.settingsUI.fontPicker
+    picker.Show(addon)
+    click(picker.buttons[1].favorite)
+    assert(not account.fontFavorites and runtime.ValidateRegistry(root), "favorite exceeded capacity")
+    picker.Hide(addon)
+    ui.switchToTab(2)
+    assert(ui.layoutDraft:Set("focusKey", "ALT") and ui.layoutDraft:Set("contextRaid", "gear"))
+    local focus, raid = account.focusKey, settings.contextRaid
+    click(env.StatsProLayoutEditorapply)
+    assert(ui.layoutDraft:HasPending() and account.focusKey == focus and settings.contextRaid == raid)
+    assert(runtime.ValidateRegistry(root) and not addon.sharedFonts.PersistAcknowledgement())
+    assert(not addon.appearancePresets.MarkCustom())
+    runtime.maxGraphNodes = limit
+    click(env.StatsProLayoutEditorapply)
+    assert(not ui.layoutDraft:HasPending() and account.focusKey == "ALT" and settings.contextRaid == "gear")
+    assert(runtime.ValidateRegistry(root))
+
+    -- Zoom fills missing offsets after measurement. Count the color marker
+    -- as part of the same edit, even though its UI is updated on success.
+    settings.defensive_yOfs = nil
+    budget = runtime.NewGraphBudget()
+    assert(runtime.ValidateRegistry(root, budget))
+    runtime.maxGraphNodes = budget.nodes + 2
+    assert(ui.layoutDraft:Set("scale", 1.3) and ui.layoutDraft:Set("useAutoColorDurability", false))
+    click(env.StatsProLayoutEditorapply)
+    assert(ui.layoutDraft:HasPending() and settings.scale == 1 and settings.useAutoColorDurability)
+    assert(settings.defensive_yOfs == nil and settings.appearancePresetID == nil)
+    runtime.maxGraphNodes = budget.nodes + 4
+    click(env.StatsProLayoutEditorapply)
+    assert(not ui.layoutDraft:HasPending() and settings.scale == 1.3 and not settings.useAutoColorDurability)
+    assert(settings.defensive_yOfs and settings.appearancePresetID == "custom" and runtime.ValidateRegistry(root))
+end
+
+do
+    local extra = {}
+    for i = 1, 5000 do extra[i] = i end
+    local root = { dbVersion = 9, fontSize = 22, extra = extra }
+    local env, addon = fixtures.loadStatsPro("enUS", { statsProDB = root })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    assert(addon.dbRuntime.readOnly and env.StatsProDB == root)
+    assert(root.dbVersion == 9 and root.extra == extra and not root.profiles and not root.account,
+        "an oversized migration must leave the entire legacy database intact")
+end
+
 -- A restored registry can have an old numeric marker. The flat migration
 -- must never rebuild it from defaults, even when only one table survived.
 for _, forever in ipairs({ false, true }) do

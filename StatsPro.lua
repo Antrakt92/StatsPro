@@ -6616,16 +6616,13 @@ function addon.dbRuntime.CloneMigrationWork(source, dbVersion)
     return copy
 end
 
-function addon.dbRuntime.ValidateRegistry(root, budget)
-    addon.dbRuntime.validationCount = addon.dbRuntime.validationCount + 1
-    budget = budget or addon.dbRuntime.NewGraphBudget()
+function addon.dbRuntime.CheckRegistryGraph(root, budget)
     if not addon.dbRuntime.ConsumeGraphBudget(budget, 0)
         or not addon.dbRuntime.IsInspectableGraphTable(root, budget) then return false end
     local account = rawget(root, "account")
     local profiles = rawget(root, "profiles")
     local roleTemplates = rawget(root, "roleTemplates")
     local characters = rawget(root, "characters")
-    local registryVersion = NormalizeDBVersion(rawget(root, "dbVersion"))
     if not addon.dbRuntime.IsCleanTable(account)
         or not addon.dbRuntime.IsCleanTable(profiles)
         or not addon.dbRuntime.IsCleanTable(roleTemplates)
@@ -6662,6 +6659,15 @@ function addon.dbRuntime.ValidateRegistry(root, budget)
         end
     end
 
+    return true, account, profiles, roleTemplates, characters
+end
+
+function addon.dbRuntime.ValidateRegistry(root, budget)
+    addon.dbRuntime.validationCount = addon.dbRuntime.validationCount + 1
+    local valid, account, profiles, roleTemplates, characters =
+        addon.dbRuntime.CheckRegistryGraph(root, budget or addon.dbRuntime.NewGraphBudget())
+    if not valid then return false end
+    local registryVersion = NormalizeDBVersion(rawget(root, "dbVersion"))
     local profileID = account.defaultProfileID
     if not addon.dbRuntime.IsCleanType(profileID, "string") or profileID == "" then
         return false
@@ -7391,6 +7397,46 @@ function addon.profileRuntime.ShallowCopy(source)
     local copy = {}
     for key, value in pairs(source) do copy[key] = value end
     return copy
+end
+
+-- Ordinary edits don't change profile bindings. Check growth against the
+-- same graph limit as login, on detached tables, before publishing any field.
+function addon.dbRuntime.CanStoreEdits(account, settings, notify)
+    local runtime, copy = addon.dbRuntime, addon.profileRuntime.ShallowCopy
+    local root = runtime.rootRef
+    if not runtime.registryReady or runtime.readOnly or not root then return false end
+    local candidate = copy(root)
+    if account then candidate.account = account end
+    if settings then
+        local id = runtime.activeProfileID
+        local profile = root.profiles[id]
+        if not profile or not rawequal(profile.settings, runtime.activeSettings) then return false end
+        candidate.profiles = copy(root.profiles)
+        candidate.profiles[id] = copy(profile)
+        candidate.profiles[id].settings = settings
+    end
+    local budget = runtime.NewGraphBudget()
+    if runtime.CheckRegistryGraph(candidate, budget) then return true end
+    if notify then
+        local reason = budget.failure == "node-limit" and "profile-capacity" or "validate-failed"
+        PrintMsg(addon.profileUI.OperationErrorText(reason))
+    end
+    return false
+end
+
+function addon.dbRuntime.StoreField(store, key, value, notify)
+    local runtime = addon.dbRuntime
+    if not runtime.registryReady or runtime.readOnly or not store then return false end
+    local account = rawequal(store, runtime.activeAccount)
+    if not account and not rawequal(store, runtime.activeSettings) then return false end
+    -- Replacing an existing entry with a scalar cannot grow the graph.
+    if type(rawget(store, key)) == "nil" or type(value) == "table" then
+        local candidate = addon.profileRuntime.ShallowCopy(store)
+        candidate[key] = value
+        if not runtime.CanStoreEdits(account and candidate, not account and candidate, notify) then return false end
+    end
+    store[key] = value
+    return true
 end
 
 function addon.profileRuntime.AllocateProfileID(account, profiles)
@@ -9996,6 +10042,15 @@ local function MigrateDB(dbOverride)
     if not registry then
         return FailMigration()
     end
+    if not freshInstall then
+        -- The old flat fields remain as a downgrade shadow. The registry and
+        -- shadow must fit together before changing even the version marker.
+        local candidate = addon.profileRuntime.ShallowCopy(destination)
+        for key, value in pairs(registry) do candidate[key] = value end
+        if not addon.dbRuntime.CheckRegistryGraph(candidate, addon.dbRuntime.NewGraphBudget()) then
+            return FailMigration()
+        end
+    end
     if liveDestination and freshInstall and addon.forever.enabled and not addon.forever.classToken then
         addon.forever.ClearStarterClassSettings(registry.profiles.p1.settings)
         addon.profileRuntime.foreverColdFactoryRoot = destination
@@ -11022,6 +11077,14 @@ function Panel:SavePositionTo(db, fromDrag, logout)
     end
     if not addon.positionRuntime.IsPortableOffset(xOfs)
         or not addon.positionRuntime.IsPortableOffset(yOfs) then return end
+    if rawequal(db, addon.dbRuntime.activeSettings) and (type(db[self:DBKey("point")]) == "nil"
+        or type(db[self:DBKey("relativePoint")]) == "nil" or type(db[self:DBKey("xOfs")]) == "nil"
+        or type(db[self:DBKey("yOfs")]) == "nil") then
+        local candidate = addon.profileRuntime.ShallowCopy(db)
+        candidate[self:DBKey("point")], candidate[self:DBKey("relativePoint")] = point, relativePoint
+        candidate[self:DBKey("xOfs")], candidate[self:DBKey("yOfs")] = xOfs, yOfs
+        if not addon.dbRuntime.CanStoreEdits(nil, candidate, fromDrag and not logout) then return end
+    end
     db[self:DBKey("point")] = point
     db[self:DBKey("relativePoint")] = relativePoint
     db[self:DBKey("xOfs")] = xOfs
@@ -13642,7 +13705,7 @@ function addon.fontRuntime.repairSavedPaths()
     if status == "pending" then
         addon.fontRuntime.pendingSavedFont = addon.fontRuntime.catalogEntry(preferred)
     end
-    if not addon.sharedFonts.IsReference(db.font) then db.font = defaults.font end
+    if not addon.sharedFonts.IsReference(db.font) then addon.dbRuntime.StoreField(db, "font", defaults.font) end
     if db.fontBeforeAutoSwitch ~= nil and not addon.sharedFonts.IsReference(db.fontBeforeAutoSwitch) then
         db.fontBeforeAutoSwitch = nil
     end
@@ -14021,7 +14084,10 @@ addon.readabilityConfig.selectTextOutlineStyle = function(value, opt, dropdown)
         return false
     end
     local selected = addon.readabilityConfig.normalizeTextOutlineStyle(value)
-    db.textOutlineStyle = selected
+    if not addon.dbRuntime.StoreField(db, "textOutlineStyle", selected, true) then
+        CloseDropDownMenus()
+        return false
+    end
     CacheSettings()
     local applied = addon.fontRuntime.applyCommittedTextStyle(
         addon.fontRuntime.preferredPath(), GetNumberDB("fontSize"), false, true)
@@ -17117,7 +17183,11 @@ local function CreateCheckbox(parent, name, label, dbKey, x, y, onChange, textWi
             return
         end
         local previous = db[dbKey]
-        db[dbKey] = requestedChecked
+        if not addon.dbRuntime.StoreField(db, dbKey, requestedChecked, true) then
+            self:SetChecked(GetBoolDB(dbKey))
+            addon.settingsDesign.RefreshControl(self)
+            return
+        end
         self:SetChecked(requestedChecked)
         if previous ~= db[dbKey] and addon.appearancePresets.allowlist[dbKey] then
             addon.appearancePresets.MarkCustom(db)
@@ -17323,9 +17393,16 @@ local function OpenColorPicker(btn, statName, draft)
     -- WHY: capture "uses default" state so cancel can restore exactly that — writing
     -- the resolved-default tuple back would convert unset → explicit-default in DB
     -- (visible only between cancel and the next /reload, but the invariant is correct).
-    if not draft and type(db.colors) ~= "table" then db.colors = {} end
-    local hadExplicitColor = not draft and IsCompleteColor(db.colors[statName])
     local current = draft and draft:Color(statName) or GetColor(statName)
+    local hadExplicitColor = not draft and type(db.colors) == "table" and IsCompleteColor(db.colors[statName])
+    if not draft and not hadExplicitColor then
+        local candidate = addon.profileRuntime.ShallowCopy(db)
+        candidate.colors = type(db.colors) == "table" and addon.profileRuntime.ShallowCopy(db.colors) or {}
+        candidate.colors[statName] = { r = current.r, g = current.g, b = current.b }
+        candidate.appearancePresetID = "custom"
+        if not addon.dbRuntime.CanStoreEdits(nil, candidate, true) then return end
+        if type(db.colors) ~= "table" then db.colors = {} end
+    end
     local snapshot = { r = current.r, g = current.g, b = current.b }
 
     local session = {
@@ -19213,7 +19290,10 @@ local function CreateConfigSlider(parent, name, labelText, dbKey, cd, minVal, ma
             SyncValue(previous)
             return
         end
-        db[dbKey] = normalized
+        if not addon.dbRuntime.StoreField(db, dbKey, normalized, true) then
+            SyncValue(previous)
+            return
+        end
         local accepted = onChange and onChange(normalized, previous)
         if accepted == false then
             db[dbKey] = previous
@@ -19367,7 +19447,7 @@ function addon.appearancePresets.MarkCustom(settings)
     if not settings or rawget(settings, "appearancePresetID") == "custom" then
         return false
     end
-    settings.appearancePresetID = "custom"
+    if not addon.dbRuntime.StoreField(settings, "appearancePresetID", "custom", true) then return false end
     if mainPanel and mainPanel.statsProSkinID then
         addon.readabilityConfig.applyPanelBackgroundAlphaToAllPanels(cached.panelBackgroundAlpha)
     end
@@ -26012,7 +26092,10 @@ function addon.settingsUI.BuildLayoutTab(self, context)
                     CloseDropDownMenus()
                     return false
                 end
-                db.labelStyle = value
+                if not addon.dbRuntime.StoreField(db, "labelStyle", value, true) then
+                    CloseDropDownMenus()
+                    return false
+                end
                 CacheSettings()
                 UIDropDownMenu_SetText(dropdown, L(opt.label))
                 CloseDropDownMenus()
@@ -26171,7 +26254,7 @@ function addon.settingsUI.fontPicker.ToggleFavorite(self, path)
         if count > picker.maxFavorites then return false end
         stored[favoritePath] = true
     end
-    account.fontFavorites = stored
+    if not addon.dbRuntime.StoreField(account, "fontFavorites", stored, true) then return false end
     picker.cachedFontsList = nil
     picker.Populate(self, false)
     return true
@@ -26363,7 +26446,10 @@ function addon.settingsUI.fontPicker.Pick(self, font)
             return false
         end
     else
-        settings.font = font.path
+        if not addon.dbRuntime.StoreField(settings, "font", font.path, true) then
+            picker.CancelPreview(self, true)
+            return false
+        end
         self.fontRuntime.clearSavedAutoFont()
         self.fontRuntime.repairSavedPaths()
     end
@@ -27326,8 +27412,7 @@ do
                 return
             end
         end
-        root.account[key] = code
-        presets.RefreshUI()
+        if addon.dbRuntime.StoreField(root.account, key, code, true) then presets.RefreshUI() end
     end
 
     function presets.BuildBookmarks(parent, cursor)
@@ -31122,7 +31207,7 @@ local function SetVisible(visible)
         end
         return false
     end
-    db.isVisible = visible
+    if not addon.dbRuntime.StoreField(db, "isVisible", visible, true) then return false end
     CacheSettings()
     if preview and hud.welcome:IsVisible() and not hud.CombatIsBlocked()
         and addon.presetRuntime.SessionIsCurrent(hud, preview) then

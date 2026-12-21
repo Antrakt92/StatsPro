@@ -545,7 +545,11 @@ function addon.InstallLayoutModel(issecretvalue)
                         rank = ranks[id] or (#layout.order + #rows + 1) }
                 end
             end
-            for index, id in ipairs(block.layoutIDs or {}) do add(id, index) end
+            -- Plain render blocks can carry labels without editable IDs.
+            -- Preserve their rows and tooltip slots in the grouped path.
+            for index = 1, #(block.layoutIDs or block.labels or {}) do
+                add(block.layoutIDs and block.layoutIDs[index] or false, index)
+            end
             if block.repairStr and block.repairStr ~= "" then add("showRepairCost") end
         end
         if #layout.order > 0 then
@@ -4715,8 +4719,8 @@ function addon.InstallWorkspace(runtime)
         return scale, available
     end
 
-    -- If a digit just forced a wrap, keep its space while the number
-    -- fluctuates. Larger changes and explicit layout edits still repack.
+    -- A single digit can change the fitted preview scale even without
+    -- a line break. Larger changes and explicit layout edits still repack.
     -- Reserve only measured space, never a copy of the displayed value.
     function model.SlotWidth(width, previous, font)
         if width > 0 and previous and previous > width and previous - width <= font then return previous end
@@ -4802,7 +4806,7 @@ function addon.InstallWorkspace(runtime)
         local repair = bucket.repairIndex
         if not repair and bucket.repairStr ~= "" then count, repair = count + 1, count + 1 end
         panel.flowTiles = panel.flowTiles or {}
-        panel.flowBucket = bucket
+        panel.flowBucket, panel.lastRepairBucket = bucket, nil
         panel.lastLineH = pitch
         if not panel:IsShown() then panel.frame:Show() end
         for _, fs in ipairs(panel:FontRegions()) do fs:Hide() end
@@ -4831,15 +4835,18 @@ function addon.InstallWorkspace(runtime)
         local slots = flowSlots(panel, layout, grid, available, pitch, cells)
         for i, cell in ipairs(cells) do
             local slot = slots[i]
-            local r, v = cell.r, cell.v
-            if slots.wrapped then
-                r, v = model.SlotWidth(r, slot.r, cell.font), model.SlotWidth(v, slot.v, cell.font)
-            end
-            slot.r, slot.v = r, v
+            local r = model.SlotWidth(cell.r, slot.r, cell.font)
+            local v = model.SlotWidth(cell.v, slot.v, cell.font)
+            -- A cold protected metric uses an estimate for this render only.
+            -- Never promote that estimate to the shared digit reserve.
+            local tile = panel.flowTiles[i]
+            if cell.r == 0 or tile.r.statsProMeasure then slot.r = r end
+            if cell.v == 0 or tile.v.statsProMeasure then slot.v = v end
+            cell.rw, cell.vw = r, v
             maxLabel, maxRating, maxValue = math.max(maxLabel, cell.l), math.max(maxRating, r), math.max(maxValue, v)
         end
-        for index, cell in ipairs(cells) do
-            local lw, rw, vw = cell.l, slots[index].r, slots[index].v
+        for _, cell in ipairs(cells) do
+            local lw, rw, vw = cell.l, cell.rw, cell.vw
             if grid then
                 lw, rw, vw = maxLabel, maxRating, maxValue
             else
@@ -4859,13 +4866,11 @@ function addon.InstallWorkspace(runtime)
         if not grid then
             panel.flowScaleLimit, available = fitStrip(cells, available, layout, pitch, gutter)
         end
-        slots.wrapped = panel.flowScaleLimit and panel.flowScaleLimit < 1
         local x, y, width = 0, 0, 0
         for index, cell in ipairs(cells) do
             local inset, span = cell.inset, cell.hitWidth
             local newPair = grid and (index - 1) % 2 == 0
             if x > 0 and (newPair or (x + span) * (panel.flowScaleLimit or 1) > available) then
-                if not newPair then slots.wrapped = true end
                 x, y = 0, y + pitch
             end
             local function place(key, left, space)

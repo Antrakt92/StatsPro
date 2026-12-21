@@ -11285,6 +11285,7 @@ function Panel:Hide()
     self.lastRepairText = nil
     self.lastRepairLabelText = nil
     self.lastCellBucket = nil
+    self.lastRepairBucket = nil
     for _, region in ipairs(self.cellRegions or {}) do region:Hide() end
     self:ApplySectionDividers()
     if self.repairText:IsShown() then self.repairText:Hide() end
@@ -13100,19 +13101,23 @@ end
 -- No-op pre-first-render or post-Hide (no rows and no repair payload); callers there fall
 -- back to the regular UpdateStats path indirectly via the next OnUpdate tick.
 function Panel:Reflow()
-    if self.flowBucket then
-        local bucket = self.flowBucket
-        if bucket.repairStr and bucket.repairStr ~= "" then
-            local cost = addon.durabilityRuntime.GetRepairCostText()
-            if cost ~= "" then bucket.repairStr = cost end
-        end
-        return addon.hudLayout.RenderFlow(self, bucket)
-    end
-    local hasRepair = self.lastRepairText and self.lastRepairText ~= ""
-    if (not self.lastLabelText or self.lastLineCount < 0) and not hasRepair then return end
+    local flow = self.flowBucket
+    local price = flow and flow.repairStr or self.lastRepairText
+    local hasRepair = price and price ~= ""
+    if not flow and (not self.lastLabelText or self.lastLineCount < 0) and not hasRepair then return end
     -- Inline coins carry their own size. Reformat only a currently valid price,
     -- without reopening a row hidden by the previous render or scanning gear.
     local repairText = hasRepair and addon.durabilityRuntime.GetRepairCostText() or ""
+    if hasRepair and repairText == "" then
+        local bucket = flow or self.lastRepairBucket
+        if bucket and bucket.repairRows then return self:ReflowWithoutRepair(bucket) end
+        if (flow and #flow.labels or self.lastLineCount) == 0 then return self:Hide() end
+    end
+    addon.appearancePresets.UpdateInset(flow or self.lastCellBucket, self.appliedSize)
+    if flow then
+        flow.repairStr = repairText
+        return addon.hudLayout.RenderFlow(self, flow)
+    end
     self:SetTextSafe(
         self.lastLabelText,
         self.lastRatingText or "",
@@ -15129,20 +15134,6 @@ local function BucketHasContent(bucket)
     return #bucket.labels > 0 or (bucket.repairStr and bucket.repairStr ~= "")
 end
 
-local function AddSectionedBlockToBucket(bucket, block, lastSectionKey, labelStyle)
-    if not BucketHasContent(block) then return lastSectionKey end
-    if NormalizeLabelStyle(labelStyle) ~= "hidden" and block.sectionKey and block.sectionKey ~= lastSectionKey then
-        PushHeader(bucket.labels, bucket.ratings, bucket.values, SectionHeader(block.sectionKey))
-        if bucket.collectIDs then bucket.layoutIDs[#bucket.labels] = false end
-        if bucket.targetRows then bucket.targetRows[#bucket.targetRows + 1] = false end
-        lastSectionKey = block.sectionKey
-    elseif block.sectionKey and block.sectionKey ~= lastSectionKey then
-        lastSectionKey = block.sectionKey
-    end
-    AddBlockToBucket(bucket, block)
-    return lastSectionKey
-end
-
 -- Decorations never contribute to font measurement, hit areas or column width.
 -- All widths below come from clean geometry; no displayed text is inspected.
 do
@@ -15161,6 +15152,13 @@ do
         end
         texture:SetColorTexture(r, g, b, alpha)
         texture:Show()
+    end
+
+    -- Font-only reflows need fresh icon spacing without decorating the strings again.
+    function styles.UpdateInset(bucket, size)
+        if bucket and bucket.insets then
+            bucket.inset = math.ceil((size or cached.fontSize or 14) * (bucket.maxScale or 1)) + 5
+        end
     end
 
     -- Each bucket can be projected to two different frames. Decorate once,
@@ -15207,7 +15205,7 @@ do
                 bucket.cellLayout = true
             end
         end
-        if bucket.insets then bucket.inset = math.ceil((cached.fontSize or 14) * (bucket.maxScale or 1)) + 5 end
+        styles.UpdateInset(bucket)
     end
 
     -- Seven-pixel glyphs keep icons legible at small HUD sizes without relying
@@ -15434,14 +15432,15 @@ do
             return
         end
         local lines = panel.lastLineCount
-        local gaps = panel.lastCellBucket and panel.lastCellBucket.sectionGaps
+        local bucket = panel.lastCellBucket
+        local gaps = bucket and bucket.sectionGaps
         local count = lines + (panel.lastHasRepair and not panel.lastRepairIndex and 1 or 0)
         for i = 1, count do
             local tile = panel.statTiles[i]
             if tile and tile.base:IsShown() then
                 local y, height = rowBounds(panel, i, lines, gaps)
                 styles.PaintTile(panel, i, 0, y, panel.lastFrameWidth, height, tile.percent, nil,
-                    tile.code, tile.custom, tile.stat, tile.inset)
+                    tile.code, tile.custom, tile.stat, tile.inset and bucket and bucket.inset)
             end
         end
         hideAfter(panel, count)
@@ -15514,6 +15513,7 @@ local function RenderBucket(panel, bucket)
             return addon.hudLayout.RenderFlow(panel, bucket)
         end
         addon.hudLayout.ClearFlow(panel)
+        panel.lastRepairBucket = bucket.repairRows and bucket or nil
         -- In dual-column mode Forever places all numbers in the value column.
         local ratingText = addon.forever.enabled and IsDualColMode() and ""
             or JoinLinesSecretSafe(bucket.ratings)
@@ -15617,6 +15617,9 @@ function addon.hudLayout.BuildBucket(rows, sectionStyle, bucket, offsets)
             bucket.layoutIDs[#bucket.labels] = row.id
         else
             bucket.repairStr, bucket.repairLabelStr = block.repairStr, addon.hudLayout.RowLabel(row)
+            if sectionStyle or position < #rows then
+                bucket.repairRows, bucket.repairStyle, bucket.repairOffsets = rows, sectionStyle, offsets
+            end
             if position < #rows then
                 -- A nonbreaking space reserves one real line without inserting the coin
                 -- string into the stat columns or giving it a stat tooltip.
@@ -15628,6 +15631,22 @@ function addon.hudLayout.BuildBucket(rows, sectionStyle, bucket, offsets)
             end
         end
     end
+end
+
+-- Removing a reordered price can also remove a category or shift a custom
+-- row. Rebuild from this panel's last visible rows, without querying stats,
+-- changing the draft, or splitting strings that may contain protected values.
+function Panel:ReflowWithoutRepair(bucket)
+    local rows = {}
+    for _, row in ipairs(bucket.repairRows) do
+        if row.index then rows[#rows + 1] = row end
+    end
+    if #rows == 0 then return self:Hide() end
+    local nextBucket = NewRenderBucket()
+    nextBucket.rowStyle, nextBucket.readings = bucket.rowStyle, bucket.readings
+    addon.hudLayout.BuildBucket(rows, bucket.repairStyle, nextBucket, bucket.repairOffsets)
+    if self.flowBucket then return addon.hudLayout.RenderFlow(self, nextBucket) end
+    RenderBucket(self, nextBucket)
 end
 
 local function RouteRenderBlocks(blocks, mode, splitSelection, labelStyle, layout, sideLayout, forEditor)
@@ -15650,8 +15669,8 @@ local function RouteRenderBlocks(blocks, mode, splitSelection, labelStyle, layou
     local selection = splitSelection or cached
     local showSections = model.ShowSections(mode, selection, style)
     sideLayout = sideLayout or layout
-    if model.IsFlow(mode) or (showSections and style == "short") or model.HasCustomRows(layout)
-        or (mode == "split" and (showSections or model.HasCustomRows(sideLayout))) then
+    if model.IsFlow(mode) or showSections or model.HasCustomRows(layout)
+        or (mode == "split" and model.HasCustomRows(sideLayout)) then
         layout = layout or model.Default()
         sideLayout = sideLayout or layout
         model.BuildBucket(model.VisibleRows(model.CollectRows(blocks, mode, selection, false, layout, sideLayout), layout.rules),
@@ -15665,11 +15684,6 @@ local function RouteRenderBlocks(blocks, mode, splitSelection, labelStyle, layou
     if mode == "split" then
         for _, block in ipairs(blocks) do
             AddBlockToBucket(selection[block.splitKey] and sideBucket or mainBucket, block)
-        end
-    elseif mode == "sectioned" then
-        local lastSectionKey
-        for _, block in ipairs(blocks) do
-            lastSectionKey = AddSectionedBlockToBucket(mainBucket, block, lastSectionKey, style)
         end
     else
         for _, block in ipairs(blocks) do

@@ -663,6 +663,13 @@ for _, forever in ipairs({ false, true }) do
             return main.frame:GetWidth()
         end
         local short, long = sample(999), sample(1000)
+        local fullScale = main.frame:GetScale()
+        for _, value in ipairs({ 999, 1000, 999 }) do
+            assert(sample(value) == long and main.frame:GetScale() == fullScale
+                and main.flowTiles[2].v:GetText():find(tostring(value), 1, true),
+                "an unwrapped preview must refresh its numbers without pulsing at a digit boundary")
+        end
+        assert(sample(1) < long, "a large change must release the unwrapped space")
         local room = math.floor((short + long) * 0.45 / 2 + 0.5)
         assert(room / short > 0.45 and room / long < 0.45)
         env.UIParent:SetWidth(host:GetRight() + 56 + room)
@@ -1773,6 +1780,57 @@ local function roundMetrics(frame, regions, uiScale, lineHeight)
         function region:GetStringHeight()
             local _, breaks = self:GetText():gsub("\n", "")
             return (breaks + 1) * rounded(lineHeight)
+        end
+    end
+end
+
+-- A protected first measurement reserves space for this render only.
+for _, forever in ipairs({ false, true }) do
+    local protected = {}
+    local env, addon = fixtures.loadStatsPro("enUS", {
+        forever = forever, issecretvalue = function(value) return value == protected end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local model = addon.hudLayout
+    local panel = model.NewGridMeasurement(env.UIParent)
+    panel.previewLayout, panel.appliedSize = model.Default(), 14
+    local bucket = { labels = { "" }, ratings = { "" }, values = { "12" }, layoutIDs = { "showArmor" },
+        repairStr = "", targetRows = {} }
+    model.RenderFlow(panel, bucket)
+    local value = panel.flowTiles[1].v
+    local function measure(width)
+        value.statsProWidthOverride = width
+        model.RenderFlow(panel, bucket)
+        return panel.frame:GetWidth()
+    end
+    local clean = measure(91)
+    bucket.layoutIDs[1] = "showStamina"
+    assert(measure(protected) > clean and measure(protected) > clean)
+    assert(measure(91) == clean, "an estimated width must not become a measured digit reserve")
+end
+
+-- Icon spacing follows a font edit immediately, before the next character update.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitStat = function() return 20, 200 end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db, frame = test.profileState().settings, env.StatsProFrame
+    local layout = addon.hudLayout.Default()
+    layout.visuals = { showStamina = "icon" }
+    db.showStamina, db.hudLayout = true, addon.hudLayout.Encode(layout)
+    test.cacheSettings()
+    addon:OpenConfigMenu()
+    for mode = 1, 5 do
+        click(env["StatsProLayoutMode" .. mode])
+        if addon.settingsUI.context.layoutDraft:IsDirty() then click(env.StatsProLayoutEditorapply) end
+        assert(addon:RunUpdateStatsSafe())
+        for _, size in ipairs({ 32, 8, 14 }) do
+            env.StatsProFontSlider:SetValue(size)
+            local w, h = frame:GetWidth(), frame:GetHeight()
+            assert(addon:RunUpdateStatsSafe())
+            assert(frame:GetWidth() == w and frame:GetHeight() == h,
+                db.displayMode .. " icon spacing must not jump after the font slider moves")
         end
     end
 end

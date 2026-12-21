@@ -378,7 +378,7 @@ do
     end
 end
 
-for _, mode in ipairs({ "flat", "split" }) do
+for _, mode in ipairs({ "flat", "split", "horizontal", "grid" }) do
     local available, equippedID, amount = true, 6001, 12345
     local inventoryReads, tooltipReads = 0, 0
     local refreshEnv, refreshAddon, refreshTest = fixtures.loadStatsPro("enUS", {
@@ -397,16 +397,35 @@ for _, mode in ipairs({ "flat", "split" }) do
         end,
     })
     refreshEnv.GetInventoryItemID = function(_, slot) return slot == 1 and equippedID or nil end
+    local model = refreshAddon.hudLayout
+    local live, render = {}, model.RenderFlow
+    if model.IsFlow(mode) then
+        model.RenderFlow = function(panel, bucket)
+            if panel.frame == refreshEnv.StatsProFrame then live.panel = panel end
+            return render(panel, bucket)
+        end
+        if mode == "grid" then
+            local layout = model.Default()
+            layout.order = { "showRepairCost", "showDurability" }
+            refreshEnv.StatsProDB.hudLayout = model.Encode(layout)
+        end
+    end
     refreshEnv.__fireEvent("PLAYER_ENTERING_WORLD")
     refreshAddon:OpenConfigMenu()
     local fonts = refreshTest.panelFontState()
     local repair = (mode == "split" and fonts.sideFontRegions or fonts.mainFontRegions)[4]
     local otherRepair = (mode == "split" and fonts.mainFontRegions or fonts.sideFontRegions)[4]
+    if model.IsFlow(mode) then
+        model.RenderFlow = render
+        local tiles = assert(live.panel and live.panel.flowTiles, "missing live flow tiles")
+        local index = mode == "grid" and 1 or #tiles
+        repair = tiles[index].v
+    end
     local function reflow(size, message, shown, text)
         local beforeInventory, beforeTooltip = inventoryReads, tooltipReads
         refreshEnv.StatsProFontSlider:SetValue(size)
         local prefix = mode .. " " .. message
-        equal(prefix .. " repair visibility", repair:IsShown(), shown)
+        equal(prefix .. " repair visibility", repair:IsShown() and (not model.IsFlow(mode) or repair.statsProID == "showRepairCost"), shown)
         if text then equal(prefix .. " repair text", repair:GetText(), text) end
         equal(prefix .. " other panel has no repair", otherRepair:IsShown(), false)
         equal(prefix .. " reflow reads no inventory", inventoryReads, beforeInventory)
@@ -416,9 +435,12 @@ for _, mode in ipairs({ "flat", "split" }) do
     equal(mode .. " initially shows the confirmed price", repair:GetText(), "coin:12345:14")
     equippedID, available = 6002, false
     refreshEnv.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 1, true)
-    reflow(18, "dirty equipment", true, "—")
+    if mode ~= "grid" then reflow(18, "dirty equipment", true, "—") end
     refreshEnv.__fireEvent("AUCTION_HOUSE_SHOW")
     reflow(21, "dirty equipment at auction", false)
+    if mode == "grid" then
+        equal("the next stat fills the vacated first tile", repair.statsProID, "showDurability")
+    end
     available, amount = true, 23456
     refreshEnv.__fireEvent("AUCTION_HOUSE_CLOSED")
     reflow(22, "closing auction defers read and reveal", false)
@@ -432,6 +454,52 @@ for _, mode in ipairs({ "flat", "split" }) do
     amount = 34567
     equal(mode .. " later durability update succeeds", refreshAddon:RunUpdateStatsSafe(), true)
     equal(mode .. " later durability update shows current price", repair:GetText(), "coin:34567:24")
+end
+
+-- Reformatting during an auction cannot leave a placeholder, orphaned
+-- category or empty side panel when the quote is no longer reliable.
+for _, mode in ipairs({ "flat", "sectioned", "split", "grid", "horizontal" }) do
+    for _, style in ipairs({ "full", "short" }) do
+        for _, reordered in ipairs({ false, true }) do
+            local e, a, t = fixtures.loadStatsPro("enUS", {
+                forever = forever, statsProDB = {},
+                getInventoryItemDurability = function(slot) if slot == 1 then return 75, 100 end end,
+                getTooltipInventoryItem = function() return { repairCost = 12345 } end,
+            })
+            local itemID = 6001
+            e.GetInventoryItemID = function(_, slot) if slot == 1 then return itemID end end
+            e.__fireEvent("PLAYER_ENTERING_WORLD")
+            local db = t.profileState().settings
+            db.displayMode, db.labelStyle, db.splitSectionHeaders = mode, style, true
+            db.showDurability, db.showRepairCost, db.showItemLevel = reordered, true, false
+            db.splitDurability, db.splitRepairCost, db.splitDefensive = true, true, false
+            if reordered then
+                local layout = a.hudLayout.Default()
+                layout.order = { "showRepairCost", "showDurability" }
+                db.hudLayout = a.hudLayout.Encode(layout)
+            end
+            t.cacheSettings()
+            assert(a:RunUpdateStatsSafe())
+            a:OpenConfigMenu()
+            local side = mode == "split"
+            local function geometry()
+                local state = t.panelVisualState()
+                if side then return state.sideShown and state.sideFrameHeight or 0 end
+                return e.StatsProFrame:IsShown() and e.StatsProFrame:GetHeight() or 0
+            end
+            assert(geometry() > 0)
+            itemID = 6002
+            e.C_TooltipInfo.GetInventoryItem = function() return {} end
+            e.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 1, true)
+            e.__fireEvent("AUCTION_HOUSE_SHOW")
+            e.StatsProFontSlider:SetValue(21)
+            local immediate = geometry()
+            assert(a:RunUpdateStatsSafe())
+            equal("the replacement has no quote during the auction", a.durabilityRuntime.GetRepairCostText(), "")
+            equal(mode .. " " .. style .. " immediate repair removal, reordered=" .. tostring(reordered),
+                immediate, geometry())
+        end
+    end
 end
 
 do

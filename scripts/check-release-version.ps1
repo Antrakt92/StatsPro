@@ -194,6 +194,18 @@ function Get-CommitRecordsSinceTag {
         '39754b7b95fa8747a7f90f0d53264d5037771165' = 'fix'      # Forever regeneration
         '22b58a1fa3b7eb80d49355e264c7deefd61e0918' = 'refactor' # Button state cleanup
         'e177ee5df59360e6d76453bb7d3e63ab6cf5dcea' = 'feat'     # Horizontal sizing and panel dragging
+        '9fee40674da156ff730d833d9a77d62143266581' = 'fix'      # Draft rollback and exported colors
+        'c099d6f5455d3d5e1e32295d785278d3358d3f0c' = 'fix'      # Late equipment updates
+        '4d5b8b3758884add09de41e96302f089080411f2' = 'fix'      # Crit reference comparisons
+        'ca0a0dbab1992160af6c0115e5e4c744d646d6d4' = 'fix'      # Preview sizing and repair row reflow
+        '6a5e6108174534d8d0d2c678e636c5acba553ed9' = 'fix'      # Legacy profile migration
+        '43a5f64c66d7f927f15f1479f4cef3c8d3070895' = 'fix'      # Forever movement and regeneration units
+        'c917f345c1a5bc922393ed05603228199bf5906a' = 'fix'      # Color and refresh rate undo
+        '02103dcb40766ad95965911c23f44a8e300e671b' = 'fix'      # Retail Crit source selection
+        '49e4814f28340b5555390206e3c07f15ab1afe22' = 'fix'      # Profile size and edit rollback
+        '2f204112dcfe65da75a9be524af00db6a8385259' = 'fix'      # Crit diagnostics during spec changes
+        '4406a897c3076348a33650c337e216b5f4ea3a12' = 'fix'      # Color previews and combat controls
+        '03e176a4d2873433e06b6c3374b720e168d819de' = 'fix'      # Profile registry ownership
     }
     $separator = [string][char]0x1e
     $result = Invoke-Git -Arguments @(

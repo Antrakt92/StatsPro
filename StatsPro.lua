@@ -1917,14 +1917,23 @@ end
 function addon.durabilityRuntime.ItemWakeup(slot, pending, itemID)
     local runtime = addon.durabilityRuntime
     local previous = runtime.durabilityItemWakeups[slot]
-    if previous == "loaded" then return end
-    if itemID ~= pending.staleID then return "loaded" end
+    local equip = runtime.pendingEquips[slot]
+    if previous == "loaded" and not equip then return end
+    -- A replacement ID may load before its pair. Once that ID has
+    -- signalled, accept only a restored or changed pair for the swap.
+    if equip and equip.loadedID then
+        if equip.loadedID ~= itemID then return end
+    elseif itemID ~= pending.staleID then
+        return "loaded"
+    end
     if previous == "changed" then return end
     local state, current, maximum = runtime.ReadPair(slot)
     if state ~= "readable" or runtime.CanHaveDurability(slot, itemID) == false then return end
     local sample = runtime.durabilitySamples[slot]
-    if sample and (current ~= sample.current or maximum ~= sample.maximum) then return "changed" end
-    if pending.missingPair and not previous then return "restored" end
+    if not sample or current ~= sample.current or maximum ~= sample.maximum then return "changed" end
+    if equip and equip.missingPair and (not previous or previous == "loaded") then
+        return "restored"
+    end
 end
 
 -- After a swap, a tooltip can alternate once between zero and the old
@@ -1935,7 +1944,16 @@ function addon.durabilityRuntime.RepairWakeup(slot, itemID)
     local waiting = sample and sample.awaitCost
     if not waiting or waiting.id ~= itemID then return true, true end
     local quote = runtime.ReadSlotRepairCost(slot)
-    if not quote or quote == sample.cost then return false, false end
+    local restored = waiting.missing and not waiting.restored
+    if not quote or (not restored and quote == sample.cost) then return false, false end
+    -- An early quote cannot confirm a slot whose pair just disappeared.
+    if runtime.ReadPair(slot) ~= "readable" then return false, false end
+    -- The probe and the following scan can disagree. A tooltip alternating
+    -- between an old price and nil must not wake a scan on every event.
+    if restored then
+        waiting.restored = true
+        return true, false
+    end
     if quote ~= 0 and quote ~= waiting.prior then return true, true end
     if waiting.rechecked then return false, false end
     waiting.rechecked = true
@@ -1957,7 +1975,10 @@ function addon.durabilityRuntime.OnItemDataReady(itemID, success)
             if wake == "loaded" then runtime.pendingItemSlots[slot] = nil end
             -- Let the scan confirm the pair and quote, even on a previously empty slot.
             local equip = runtime.pendingEquips[slot]
-            if equip then equip.poll = true end
+            if equip then
+                equip.poll = true
+                if wake == "loaded" then equip.loadedID = itemID end
+            end
             restartForHydration = restartForHydration or pending.restartOnLoad
             durabilityDirty = true
         end
@@ -1975,8 +1996,8 @@ function addon.durabilityRuntime.OnItemDataReady(itemID, success)
         if not runtime.repairItemWakeups[slot]
             and (itemID == pendingID or pendingID == DURABILITY_SCAN.unresolvedItem)
             and runtime.GetCleanEquippedItemID(slot) == itemID then
-            -- Item-data events can overlap. Allow one repair-only rescan per
-            -- slot and generation without resetting either timer budget.
+            -- Coalesce overlapping events. An observed swap may still need
+            -- the first readable quote, one correction and the final price.
             runtime.repairItemWakeups[slot] = true -- guard against reentrant tooltip events
             local refresh, consumed = runtime.RepairWakeup(slot, itemID)
             runtime.repairItemWakeups[slot] = consumed
@@ -10344,22 +10365,27 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
     local previous = runtime.knownDurableItemIDs[slot]
     local replaced = itemID and previous and previous ~= itemID
     local sample = runtime.durabilitySamples[slot]
-    local checkSwap = ((equip and equip.poll) or (sample and (sample.changed or replaced)))
-        and runtime.retryStates.durability.attempt < #runtime.retryDelays
-    local settling = checkSwap and (not sample or (current == sample.current and maximum == sample.maximum))
+    local checkSwap = (equip and equip.poll) or (sample and (sample.changed or replaced))
+    local settling = checkSwap and runtime.retryStates.durability.attempt < #runtime.retryDelays
+        and (not sample or (current == sample.current and maximum == sample.maximum))
     if not probeOnly then
         if itemID or emptySlot then runtime.knownDurableItemIDs[slot] = itemID end
         if not sample then sample = {}; runtime.durabilitySamples[slot] = sample end
         sample.current, sample.maximum, sample.changed = current, maximum, settling
-        sample.checkCost = (checkSwap or sample.checkCost) and cached.showRepairCost and current < maximum
-            and runtime.retryStates.durability.attempt < #runtime.retryDelays
-        if not cached.showRepairCost or current == maximum then sample.cost, sample.awaitCost = nil, nil end
+        if not cached.showRepairCost or current == maximum then
+            sample.cost, sample.awaitCost = nil, nil
+        elseif checkSwap and itemID and (not sample.awaitCost or sample.awaitCost.id ~= itemID) then
+            -- Preserve the pre-swap quote even if the tooltip is still missing
+            -- when the last timed durability check runs.
+            sample.awaitCost = { id = itemID, prior = sample.cost }
+        end
+        sample.checkCost = checkSwap
     end
     return "readable", (current / maximum) * 100, current < maximum, itemID, settling
 end
 
 -- The item ID and durability can arrive independently. Once timers stop,
--- keep only a one-shot item-data listener across unrelated slot scans.
+-- keep only the pending ID and pair transitions across unrelated scans.
 function addon.durabilityRuntime.TrackEquip(slot, state, itemID, exhausted)
     local runtime = addon.durabilityRuntime
     local equip = runtime.pendingEquips[slot]
@@ -10367,6 +10393,7 @@ function addon.durabilityRuntime.TrackEquip(slot, state, itemID, exhausted)
     local polling = equip.poll and not exhausted
     if state == "readable" or exhausted then equip.poll = false end
     if state == "restricted" then return end
+    equip.missingPair = state ~= "readable"
     if state == "readable" then
         local sample = runtime.durabilitySamples[slot]
         if itemID and itemID ~= equip.staleID
@@ -10385,7 +10412,6 @@ function addon.durabilityRuntime.TrackEquip(slot, state, itemID, exhausted)
         if state ~= "empty" and runtime.CanHaveDurability(slot, itemID) ~= false then return end
         equip.staleID = itemID
     end
-    equip.missingPair = state ~= "readable"
     equip.restartOnLoad = not polling
     runtime.pendingItemSlots[slot] = equip
     return polling and state == "empty"
@@ -10443,18 +10469,19 @@ local function ScanDurabilityAndCost()
                         local waiting = sample.awaitCost
                         if waiting and waiting.id ~= itemID then waiting = nil end
                         local suspect = cost == 0 or cost == sample.cost or (waiting and cost == waiting.prior)
-                        if sample.checkCost and suspect then
+                        if (sample.checkCost or (waiting and waiting.missing)) and suspect and not exhausted then
                             sample.changed, runtime.hasIdentityConflict = true, true
-                            if itemID and not waiting then waiting = { id = itemID, prior = sample.cost } end
                         end
+                        if waiting then waiting.missing = nil end
                         sample.awaitCost = suspect and waiting or nil
-                        -- The slot can settle before the tooltip. Keep one matching
-                        -- notification for a stale quote after the last timed retry.
+                        -- The slot can settle before the tooltip. Keep listening
+                        -- for a corrected price after the last timed retry.
                         if sample.awaitCost and exhausted then pendingRepairItemSlots[slot] = itemID end
                         sample.cost, sample.checkCost = cost, nil
                         totalCost = totalCost + cost
                     else
-                        runtime.durabilitySamples[slot].awaitCost = nil
+                        local waiting = runtime.durabilitySamples[slot].awaitCost
+                        if waiting and costState == "retryable" then waiting.missing = true end
                         repairCostPending = true
                         if costState == "restricted" then
                             repairCostRestricted = true

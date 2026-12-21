@@ -1012,10 +1012,10 @@ end
 
 -- The old and new copies of an item can have the same ID. A late signal
 -- must also leave room for a different replacement still loading in that slot.
-for _, delay in ipairs({ "missing", "zeros", "throw", "invalid", "uncached", "unchanged", "gap", "combat",
-        "latePair", "latePrice", "zeroPrice", "firstPair", "firstQuote", "secondPair", "anotherUpdate",
-        "delayedQuote", "newQuote" }) do
+local function checkLateSwap(delay)
+    local label = type(delay) == "table" and delay[1] or delay
     local id, current, cost = 317, 30, 640
+    local unstableReads
     local combat = false
     local env, addon, test = loadStatsPro("enUS", {
         statsProDB = { showDurability = true, showRepairCost = true, useWorstDurability = false },
@@ -1028,7 +1028,13 @@ for _, delay in ipairs({ "missing", "zeros", "throw", "invalid", "uncached", "un
             if delay == "invalid" then return 101, 100 end
             if delay == "throw" then error("slot still loading") end
         end,
-        getTooltipInventoryItem = function(_, slot) return { repairCost = slot == 1 and 123 or cost } end,
+        getTooltipInventoryItem = function(_, slot)
+            if slot == 16 and unstableReads then
+                unstableReads = unstableReads + 1
+                return { repairCost = unstableReads % 2 == 1 and 640 or nil }
+            end
+            return { repairCost = slot == 1 and 123 or cost }
+        end,
     })
     env.GetInventoryItemID = function(_, slot)
         if slot == 1 then return 999 elseif slot == 16 then return id end
@@ -1042,13 +1048,48 @@ for _, delay in ipairs({ "missing", "zeros", "throw", "invalid", "uncached", "un
         local state = scan()
         for _ = 1, state.retryLimit * 3 do
             if not (state.durabilityRetryScheduled or state.repairRetryScheduled) then return state end
-            assert(not combat and env.__flushNextTimer(), delay .. ": unexpected retry")
+            assert(not combat and env.__flushNextTimer(), label .. ": unexpected retry")
             state = scan()
         end
-        error(delay .. ": did not stop polling")
+        error(label .. ": did not stop polling")
     end
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     assert(settle().durabilityValue == 55 and test.durabilityState().repairCost == 763)
+    if type(delay) == "table" then
+        local name, initial = delay[1], delay[2]
+        id, current, cost = 320, initial[1], initial[2]
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+        settle()
+        if name == "unstable tooltip" then
+            unstableReads = 0
+            local wakes = 0
+            for _ = 1, 20 do
+                env.__fireEvent("GET_ITEM_INFO_RECEIVED", 320, true)
+                if test.durabilityState().dirty then wakes = wakes + 1 end
+                settle()
+            end
+            unstableReads = nil
+            assert(wakes <= 2, "an oscillating tooltip cannot wake every scan")
+        end
+        for i = 3, #delay do
+            current, cost = delay[i][1], delay[i][2]
+            env.__fireEvent("GET_ITEM_INFO_RECEIVED", 320, true)
+            local state = settle()
+            if current and current <= 100 and cost then
+                assert(state.repairCost == 123 + cost, name .. ": intermediate price must reach the HUD")
+            end
+            env.__fireEvent("ITEM_DATA_LOAD_RESULT", 320, true)
+            assert(not test.durabilityState().dirty, name .. ": duplicate cannot restart the scan")
+        end
+        current, cost = 60, 220
+        env.__fireEvent("ITEM_DATA_LOAD_RESULT", 320, true)
+        local state = settle()
+        assert(state.durabilityComplete and state.durabilityValue == 70 and state.repairCost == 343,
+            name .. ": different item must settle after a partial notification")
+        env.__fireEvent("GET_ITEM_INFO_RECEIVED", 320, true)
+        assert(not test.durabilityState().dirty, name .. ": a complete sample stops listening")
+        return
+    end
     local first = delay == "firstPair" or delay == "firstQuote"
     local price = delay == "latePrice" or delay == "zeroPrice"
     if first or delay == "gap" then
@@ -1124,7 +1165,28 @@ for _, delay in ipairs({ "missing", "zeros", "throw", "invalid", "uncached", "un
         assert(state.durabilityValue == 70 and state.repairCost == 343, "the real replacement still gets its own wakeup")
     end
 end
-print(flavor .. " same-ID equipment and late repair recovery passed")
+for _, delay in ipairs({ "missing", "zeros", "throw", "invalid", "uncached", "unchanged", "gap", "combat",
+        "latePair", "latePrice", "zeroPrice", "firstPair", "firstQuote", "secondPair", "anotherUpdate",
+        "delayedQuote", "newQuote",
+        -- Each sequence starts with the first post-swap reading, followed
+        -- by any intermediate {durability, price} pairs before {60, 220}.
+        { "missing price", { 60 }, { 60, 640 } },
+        { "double miss", { 60 }, { 60 } },
+        { "unstable tooltip", { 60 } },
+        { "zero then old", { 60 }, { 60, 0 }, { 60, 640 } },
+        { "old then zero", { 60 }, { 60, 640 }, { 60, 0 } },
+        { "missing pair", {}, { 60, 640 } },
+        { "free then priced", {}, { 60, 0 } },
+        { "late pair", {}, { 30, 640 } },
+        { "invalid pair", {}, { 101, 640 } },
+        { "invalid twice", { 101, 640 }, { 101, 640 } },
+        { "paired price gap", { 60 }, { 101, 640 } },
+        { "pair unavailable at final price", { 60, 640 }, { nil, 220 } },
+        { "price before pair", { 30, 640 }, { 30, 220 } },
+    }) do
+    checkLateSwap(delay)
+end
+print(flavor .. " equipment and late repair recovery passed")
 
 for _, swap in ipairs({ "new", "replacement", "combat", "removed", "zeroQuote", "stalePair", "uncached",
         "firstPair", "firstPrice", "lateInfo" }) do

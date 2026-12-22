@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.13 - 22-Dec-2026 — Archon stat targets
+
+- Updated Mythic+ and raid stat targets from the December 22 Archon check.
+
 ## 2.3.12 - 21-Dec-2026 — Archon stat targets
 
 - Updated Mythic+ and raid stat targets from the December 21 Archon check.

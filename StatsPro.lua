@@ -11459,6 +11459,41 @@ function addon.archonTargets.AddRatingOverview(tooltip, meta)
     return true
 end
 
+-- Keep the tooltip specific to one clean character sample. Never infer a
+-- bonus from a stale row or from the protected text drawn by the game.
+do
+    local clean = SAFE_NUM.IsCleanFiniteNumber
+    local attributes = { Strength = 1, Agility = 2, Stamina = 3, Intellect = 4, Spirit = 5 }
+    function addon.statTooltips.Attribute(index, expected, add)
+        if not index or not clean(expected) then return end
+        local ok, base, total, positive, negative = pcall(UnitStat, "player", index)
+        if not ok or not clean(base) or not clean(total) or not clean(positive) or not clean(negative)
+            or total ~= expected or base < 0 or positive < 0 or negative > 0
+            or (positive == 0 and negative == 0) or base + positive + negative ~= total then return end
+        local value = string.format("%.0f", base)
+        if positive > 0 then value = value .. string.format(" + %.0f", positive) end
+        if negative < 0 then value = value .. string.format(" - %.0f", -negative) end
+        add("Base and modifiers", value, "rate")
+    end
+
+    function addon.statTooltips.Character(meta, add)
+        if meta.state == "clean" then addon.statTooltips.Attribute(attributes[meta.key], meta.value, add) end
+    end
+
+    -- The same conversion is used for Archon and the optional hover example.
+    -- Haste includes non-rating multipliers, applied to the entire new total.
+    function addon.archonTargets.RatingShift(haste, percent, from, to)
+        if not clean(from) or not clean(to) then return end
+        local shift = to - from
+        if haste then
+            if not clean(percent) or percent <= -100 or from <= -100 or to <= -100 then return end
+            shift = shift * ((100 + percent) / (100 + from))
+            if not clean(percent + shift) then return end
+        end
+        if clean(shift) then return shift end
+    end
+end
+
 function addon.archonTargets.ShowTooltip(anchor, meta)
     if type(meta) ~= "table" or not SAFE_NUM.IsCleanFiniteNumber(meta.target) or meta.target < 0 then
         return false
@@ -11498,19 +11533,7 @@ function addon.archonTargets.ShowTooltip(anchor, meta)
     -- WHY: subtract converted total ratings, not converted `abs(delta)`, so DR brackets
     -- and hard caps are evaluated at the player's current/target stat positions.
     if SAFE_NUM.IsCleanFiniteNumber(currentBonus) and SAFE_NUM.IsCleanFiniteNumber(targetBonus) then
-        deltaBonus = targetBonus - currentBonus
-        if isHaste then
-            -- Preserve the current non-rating haste multiplier when substituting
-            -- target rating, including multiplicative racial and temporary buffs.
-            if meta.currentPct > -100 and currentBonus > -100 and targetBonus > -100 then
-                deltaBonus = deltaBonus * ((100 + meta.currentPct) / (100 + currentBonus))
-                if not SAFE_NUM.IsCleanFiniteNumber(meta.currentPct + deltaBonus) then
-                    deltaBonus = nil
-                end
-            else
-                deltaBonus = nil
-            end
-        end
+        deltaBonus = addon.archonTargets.RatingShift(isHaste, meta.currentPct, currentBonus, targetBonus)
     end
     local currentDisplayBonus
     if (comparisonState == "exact" or comparisonState == "liveOnly")
@@ -11607,6 +11630,7 @@ function addon.archonTargets.ShowTooltip(anchor, meta)
             addon.archonTargets.AddTooltipRow(L("Difference:"),
                 addon.archonTargets.FormatRatingWithBonus(delta, deltaBonus and -deltaBonus, true), 0.68, 0.83, 1)
         end
+        if visualComparison then addon.statTooltips.AppendGoal(meta) end
         if hint then tooltip:AddLine(L("Shift · All ratings"), 0.59, 0.72, 0.84) end
     end
     return addon.statTooltips.Present(tooltip, anchor, previousLines,
@@ -11693,6 +11717,8 @@ function addon.durabilityRuntime.AddTooltipDetails(meta, add)
 end
 
 function addon.statTooltips.AddDetails(meta, add)
+    if meta.goalOnly then return end
+    addon.statTooltips.Character(meta, add)
     if meta.state == "stale" then add("Last reliable reading") end
     if meta.key == "Durability" then return addon.durabilityRuntime.AddTooltipDetails(meta, add) end
     if meta.state == "clean" and addon.forever.BuildAttackPowerTooltip then
@@ -11721,14 +11747,19 @@ function addon.statTooltips.ShowDetails(anchor, meta)
         end
         tooltip.lines[#tooltip.lines].style = style
     end
-    local display = meta.display
-    local title = L(meta.label)
+    local display, title = meta.display, meta.label and L(meta.label)
+    if meta.goalOnly then
+        local sample = meta.personalSample
+        title = meta.goalName or addon.hudLayout.StatName(nil, meta.goalOnly)
+        display = addon.statTooltips.GoalReading(sample)
+    end
     if display then
         tooltip:AddDoubleLine(title, display, 0.68, 0.83, 1, 0.97, 0.98, 1)
     else
         tooltip:AddLine(title, 0.68, 0.83, 1)
     end
     addon.statTooltips.AddDetails(meta, add)
+    addon.statTooltips.AppendGoal(meta)
     if #tooltip.lines == 1 then
         tooltip.lines = previousLines
         if tooltip:GetOwner() == anchor then tooltip:Hide() end
@@ -11742,7 +11773,7 @@ end
 
 function addon.statTooltips.Show(anchor, meta)
     if not meta then return false end
-    if addon.forever.enabled or meta.key == "Durability" then return addon.statTooltips.ShowDetails(anchor, meta) end
+    if addon.forever.enabled or meta.key == "Durability" or meta.goalOnly then return addon.statTooltips.ShowDetails(anchor, meta) end
     return addon.archonTargets.ShowTooltip(anchor, meta)
 end
 
@@ -14875,6 +14906,42 @@ do
         return readingUnits[unit or "number"].percent
     end
 
+    -- Bind only the numeric sample that drove the gauge. Drafts share the
+    -- source metadata with the HUD, so never decorate that record in place.
+    local function attachGoal(bucket, i, id, goal, sample)
+        if not bucket.targetRows or not clean(goal) or goal <= 0 or not clean(sample.value) then return end
+        local source = bucket.targetRows[i]
+        if source and ((source.state and source.state ~= "clean")
+            or (source.comparisonState and source.comparisonState ~= "exact")
+            or source.currentPctIsProxy or issecretvalue(source.currentPctDisplay)
+            or issecretvalue(source.currentRatingDisplay)) then return end
+        local meta = source and addon.profileRuntime.ShallowCopy(source)
+            or { statKey = "goal:" .. id, goalOnly = id, goalName = bucket.rowStyle.names and bucket.rowStyle.names[id] }
+        meta.personalGoal, meta.personalSample = goal, sample
+        bucket.targetRows[i] = meta
+    end
+
+    local function shortNumber(n)
+        return (string.format("%.2f", n):gsub("0+$", ""):gsub("%.$", ""))
+    end
+
+    function addon.statTooltips.AppendGoal(meta)
+        local goal, sample = meta.personalGoal, meta.personalSample
+        if not clean(goal) or not sample or not clean(sample.value) then return end
+        local pct = percentage(sample.unit)
+        local gap = goal - RoundReading(sample.value, sample.unit)
+        local label = L("Your goal") .. "  " .. shortNumber(goal) .. (pct and "%" or "")
+        local value = gap <= 0 and L("Goal reached")
+            or string.format(L(pct and "%s pp to go" or "%s to go"), shortNumber(gap))
+        addon.archonTargets.AddTooltipRow(label, value, .50, .88, .81)
+    end
+
+    function addon.statTooltips.GoalReading(sample)
+        if sample and clean(sample.value) then
+            return string.format(readingUnits[sample.unit or "number"].display, RoundReading(sample.value, sample.unit))
+        end
+    end
+
     -- Each bucket can be projected to two different frames. Decorate once,
     -- before measurement. Never parse formatted or fallback display text.
     function styles.PrepareRows(bucket)
@@ -14887,6 +14954,9 @@ do
             local custom = layout.styles and layout.styles[id]
             local goal = layout.goals and layout.goals[id]
             local sample = bucket.readings and bucket.readings[id]
+            if goal and sample and (code == "ring" or code == "bar" or code == "goal") then
+                attachGoal(bucket, i, id, goal, sample)
+            end
             if addon.hudLayout.HidesRowLabel(code) then
                 bucket.labels[i] = "\194\160"
             end
@@ -14895,7 +14965,7 @@ do
                 bucket.insets[i] = true
             elseif code == "goal" and goal and sample then
                 local pct = percentage(sample.unit)
-                local text = string.format("%.2f", goal):gsub("0+$", ""):gsub("%.$", "")
+                local text = shortNumber(goal)
                 local suffix = " |cff92aabf/ " .. text .. (pct and "%" or "") .. "|r"
                 if id == "showItemLevel" then
                     -- The gauge measures the equipped item level. Place its goal
@@ -17278,50 +17348,77 @@ function addon.settingsDesign.AddForeverStatDetails(definition, group, add)
     }, add)
 end
 
-function addon.settingsDesign.AddRetailStatDetails(key, add)
-    if key == "showMainStat" or key == "showStamina" then
-        local id = key == "showStamina" and STAMINA_UNIT_STAT_ID or GetCurrentMainStatId()
-        local value = id and GetEffectiveStat(id)
-        if SAFE_NUM.IsCleanFiniteNumber(value) then
-            add(PRIMARY_STATS_BY_ID[id] and PRIMARY_STATS_BY_ID[id].label or "Stamina",
-                string.format("%d", value))
+do
+    local function readRetail(key)
+        if key == "showArmor" then
+            return (ReadArmorDamageReduction())
+        elseif key == "showVersatility" then
+            local cr = CR_VERSATILITY_DAMAGE_DONE
+            local bonus, flat = safeCall(GetCombatRatingBonus, cr), safeCall(GetVersatilityBonus, cr)
+            if SAFE_NUM.IsCleanFiniteNumber(bonus) and SAFE_NUM.IsCleanFiniteNumber(flat) then
+                return bonus + flat, cr
+            end
+            return nil, cr
+        elseif key == "showMastery" then
+            local effect, coefficient = addon.archonTargets.ReadMasteryEffect()
+            local _, clean = SAFE_NUM.ResolveDisplayNumber(effect, false)
+            return clean, CR_MASTERY, coefficient
         end
-        return
-    end
-    if addon.critRuntime.HasUnsettledSpecIdentity() then return end
-    local percent, ratingCR
-    if key == "showArmor" then
-        percent = ReadArmorDamageReduction()
-    elseif key == "showVersatility" then
-        ratingCR = CR_VERSATILITY_DAMAGE_DONE
-        local bonus = safeCall(GetCombatRatingBonus, ratingCR)
-        local flat = safeCall(GetVersatilityBonus, ratingCR)
-        if SAFE_NUM.IsCleanFiniteNumber(bonus) and SAFE_NUM.IsCleanFiniteNumber(flat) then
-            percent = bonus + flat
-        end
-    else
         for _, definitions in ipairs({ OFFENSIVE_STATS, TERTIARY_STATS, DEFENSIVE_STATS }) do
-            for _, definition in ipairs(definitions) do
-                if definition.showKey == key then
-                    if definition.valueKind == "movement"
-                        or (definition.appliesFn and not definition.appliesFn()) then return end
-                    local read = definition.composite and SAFE_NUM.SafeCompositePercent
-                        or SAFE_NUM.SafeDisplayPercent
-                    local _, clean, _, _, source = read(definition.api)
-                    percent, ratingCR = clean, definition.ratingCR
-                    if definition.composite then ratingCR = addon.critRuntime.RatingIndex(source) end
-                    break
+            for _, def in ipairs(definitions) do
+                if def.showKey == key then
+                    if def.valueKind == "movement" or (def.appliesFn and not def.appliesFn()) then return end
+                    local read = def.composite and SAFE_NUM.SafeCompositePercent or SAFE_NUM.SafeDisplayPercent
+                    local _, percent, _, _, source = read(def.api)
+                    local cr = def.ratingCR
+                    if def.composite then cr = addon.critRuntime.RatingIndex(source) end
+                    return percent, cr
                 end
             end
         end
     end
-    local _, rating
-    if ratingCR then _, rating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR) end
-    local percentText = SAFE_NUM.IsCleanFiniteNumber(percent) and string.format("%.2f%%", percent)
-    if rating and percentText then
-        add("Current:", string.format("%d | %s", rating, percentText))
-    elseif rating or percentText then
-        add("Current:", percentText or string.format("%d", rating))
+
+    -- Query the client's conversion curve only on hover, never on a stat tick.
+    -- Drop the example if the winning crit source, spec or sample changed.
+    local function ratingExample(key, cr, rating, percent, coefficient)
+        if key ~= "showCrit" and key ~= "showHaste" and key ~= "showMastery" and key ~= "showVersatility" then return end
+        if not SAFE_NUM.IsCleanFiniteNumber(cr) or rating < 0 or rating > 1e8 then return end
+        local context = key == "showMastery" and { masterySampled = true, masteryCoefficient = coefficient } or nil
+        local a, b = addon.archonTargets.GetRatingBonusesForValues(cr, rating, rating + 100, context)
+        local shift = addon.archonTargets.RatingShift(key == "showHaste", percent, a, b)
+        if not shift or shift <= 0 or not SAFE_NUM.IsCleanFiniteNumber(percent + shift) then return end
+        local pct, source, factor = readRetail(key)
+        local _, latest = SAFE_NUM.ReadRatingValue(GetCombatRating, cr)
+        if latest == rating and pct == percent and source == cr and factor == coefficient
+            and not addon.critRuntime.HasUnsettledSpecIdentity() then
+            return string.format("~%.2f%%", percent + shift)
+        end
+    end
+
+    function addon.settingsDesign.AddRetailStatDetails(key, add)
+        if key == "showMainStat" or key == "showStamina" then
+            local id = key == "showStamina" and STAMINA_UNIT_STAT_ID or GetCurrentMainStatId()
+            local value
+            if id then value = GetEffectiveStat(id) end
+            if SAFE_NUM.IsCleanFiniteNumber(value) then
+                add(PRIMARY_STATS_BY_ID[id] and PRIMARY_STATS_BY_ID[id].label or "Stamina",
+                    string.format("%d", value))
+                addon.statTooltips.Attribute(id, value, add)
+            end
+            return
+        end
+        if addon.critRuntime.HasUnsettledSpecIdentity() then return end
+        local percent, cr, coefficient = readRetail(key)
+        local _, rating
+        if cr then _, rating = SAFE_NUM.ReadRatingValue(GetCombatRating, cr) end
+        local percentText = SAFE_NUM.IsCleanFiniteNumber(percent) and string.format("%.2f%%", percent)
+        if rating and percentText then
+            add("Current:", string.format("%d | %s", rating, percentText))
+            local example = ratingExample(key, cr, rating, percent, coefficient)
+            if example then add("With +100 rating", example, "active") end
+        elseif rating or percentText then
+            add("Current:", percentText or string.format("%d", rating))
+        end
     end
 end
 
@@ -24585,6 +24682,21 @@ addon.InstallCatalogue({ L = L, labels = LABELS_BY_LOCALE, font = RegisterConfig
     yOffset = CONFIG_DROPDOWN_Y_OFFSET })
 addon.InstallCatalogue = nil
 
+do
+    local messages = {
+        enUS = { "Base and modifiers", "With +100 rating", "Your goal", "Goal reached", "%s to go", "%s pp to go" },
+        ruRU = { "База и эффекты", "При +100 рейтинга", "Ваша цель", "Цель достигнута", "Осталось %s", "Осталось %s п. п." },
+        deDE = { "Basis und Effekte", "Mit +100 Wertung", "Dein Ziel", "Ziel erreicht", "Noch %s", "Noch %s Pp." },
+        frFR = { "Base et effets", "Avec +100 au score", "Votre objectif", "Objectif atteint", "Il manque %s", "Il manque %s pts" },
+        esES = { "Base y efectos", "Con +100 de índice", "Tu objetivo", "Objetivo logrado", "Faltan %s", "Faltan %s p. p." },
+        itIT = { "Base ed effetti", "Con +100 all'indice", "Il tuo obiettivo", "Obiettivo raggiunto", "Mancano %s", "Mancano %s p.p." },
+        ptBR = { "Base e efeitos", "Com +100 de índice", "Sua meta", "Meta atingida", "Faltam %s", "Faltam %s p.p." },
+        koKR = { "기본 및 보정치", "평점 +100 적용 시", "내 목표", "목표 달성", "%s 남음", "%s%%p 남음" },
+        zhCN = { "基础与加成", "等级再加 100", "个人目标", "已达成目标", "还差 %s", "还差 %s 个百分点" },
+        zhTW = { "基礎與加成", "等級再加 100", "個人目標", "達成目標", "還差 %s", "還差 %s 個百分點" },
+    }
+    RegisterLabels(messages, messages.enUS)
+end
 do
     local messages = {
         enUS = { "Before", "Hold to see your saved HUD. Release to return to your edits." },

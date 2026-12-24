@@ -555,4 +555,115 @@ for _, forever in ipairs({ false, true }) do
     click(game.StatsProLayoutEditorcancel)
     assert(not button:IsShown() and not route:HasPending() and equal(game.StatsProDB, original))
 end
+-- The player can set a personal threshold even when no external comparison
+-- exists for the row. Read the actual projected overlay and hover it.
+for _, forever in ipairs({ false, true }) do
+    local hidden = setmetatable({}, { __add = error, __lt = error, __tostring = error })
+    local base, value, positive, negative = 100, 118, 20, -2
+    local function stat() return base, value, positive, negative end
+    local e, a, t = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitStat = stat, foreverAPIs = { UnitStat = stat },
+        issecretvalue = function(n) return rawequal(n, hidden) end,
+        getInventoryItemDurability = function(slot) if slot == 1 then return 75, 100 end end,
+        getAverageItemLevel = function() return 30, 28 end,
+    })
+    e.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db, model = t.profileState().settings, a.hudLayout
+    for id in pairs(model.ids) do db[id] = false end
+    db.isVisible, db.showStamina, db.showDurability = true, true, true
+    local function details()
+        local result = {}
+        local function add(label, text) result[label] = text end
+        if forever then
+            for _, row in ipairs(a.forever.rows.character) do
+                if row.key == "Stamina" then a.settingsDesign.AddForeverStatDetails(row, "character", add) end
+            end
+        else
+            a.settingsDesign.AddRetailStatDetails("showStamina", add)
+        end
+        return result
+    end
+    assert(details()["Base and modifiers"] == "100 + 20 - 2")
+    positive = hidden
+    assert(not details()["Base and modifiers"], "suppress a partially restricted explanation")
+    positive = 21
+    assert(not details()["Base and modifiers"], "do not explain mismatched totals")
+    positive = 20
+    local layout = model.Default()
+    layout.visuals, layout.goals = { showStamina = "ring", showDurability = "goal" },
+        { showStamina = 120, showDurability = 80.5 }
+    db.hudLayout = model.Encode(layout)
+    local function hoverGoal(index, expected)
+        local panel = a.profileRuntime.positionPanels[1]
+        local anchor = assert(panel.tooltipOverlays[index], "no target for goal " .. index)
+        assert(anchor.statsProTargetMeta and anchor:IsVisible(), "goal lost its overlay")
+        fire(anchor, "OnEnter")
+        local tooltip = a.archonTargets.GetTooltip()
+        assert(tooltip:IsVisible() and tooltip:GetOwner() == anchor)
+        local row = tooltip.lines[#tooltip.lines]
+        assert(row.left:find("Your goal", 1, true) and row.right == expected, row.left .. " -> " .. tostring(row.right))
+        fire(anchor, "OnLeave")
+    end
+    for _, mode in ipairs({ "flat", "horizontal", "grid" }) do
+        value, base, db.displayMode = 118, 100, mode
+        t.cacheSettings()
+        assert(a:RunUpdateStatsSafe())
+        hoverGoal(1, "2 to go")
+        hoverGoal(2, "5.5 pp to go")
+        value, base = 125, 107
+        assert(a:RunUpdateStatsSafe())
+        hoverGoal(1, "Goal reached")
+    end
+    layout.visuals, layout.goals = nil, nil
+    db.hudLayout = model.Encode(layout)
+    db.displayMode = "flat"
+    t.cacheSettings()
+    assert(a:RunUpdateStatsSafe())
+    local target = a.profileRuntime.positionPanels[1].tooltipOverlays[1]
+    assert(not target or not target.statsProTargetMeta or not target.statsProTargetMeta.personalGoal)
+    assert(a.selfTest.ReadErrorCount() == 0)
+end
+
+-- Haste preserves the character's current multiplier. Mastery shares a
+-- single coefficient between both totals, with no guess on partial data.
+do
+    local hidden = setmetatable({}, { __add = error, __lt = error, __tostring = error })
+    local rating, haste, factor, restricted, switch = 1000, 44, 1.5, false, false
+    local e, a = fixtures.loadStatsPro("enUS", {
+        getCombatRating = function() return rating end,
+        getHaste = function() return haste end,
+        getMasteryEffect = function() return 35, factor end,
+        getCombatRatingBonus = function() return 20 end,
+        getVersatilityBonus = function() return 3 end,
+        getCombatRatingBonusForCombatRatingValue = function(_, n)
+            assert(type(n) == "number")
+            if restricted then return hidden end
+            if switch then rating = 1101 end
+            return n <= 1000 and n / 50 or 20 + (n - 1000) / 100
+        end,
+        issecretvalue = function(n) return rawequal(n, hidden) end,
+    })
+    e.__fireEvent("PLAYER_ENTERING_WORLD")
+    local function example(key)
+        local result
+        a.settingsDesign.AddRetailStatDetails(key, function(label, text)
+            if label == "With +100 rating" then result = text end
+        end)
+        return result
+    end
+    assert(example("showHaste") == "~45.20%")
+    assert(example("showMastery") == "~36.50%")
+    assert(example("showVersatility") == "~24.00%")
+    assert(not example("showDodge"))
+    factor = hidden
+    assert(not example("showMastery"))
+    haste = hidden
+    assert(not example("showHaste"))
+    haste, restricted = 44, true
+    assert(not example("showHaste"))
+    restricted, switch = false, true
+    assert(not example("showHaste"), "rating changed in the middle of the sample")
+    rating, switch = hidden, false
+    assert(not example("showHaste"))
+end
 print("Retail and Forever row styles, goals, synchronized spacing, restricted samples and brush checks passed")

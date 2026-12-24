@@ -2997,7 +2997,12 @@ if not forever then
         assert(meta.current == expected and meta.ratingCR == index and meta.delta == expected - 800,
             "Archon must compare the displayed Crit rating")
         local current
-        addon.settingsDesign.AddRetailStatDetails("showCrit", function(_, value) current = value end)
+        local example
+        addon.settingsDesign.AddRetailStatDetails("showCrit", function(label, value)
+            if label == "Current:" then current = value end
+            if label == "With +100 rating" then example = value end
+        end)
+        assert(example == string.format("~%.2f%%", pct + (index == 11 and 2 or 1)), "example keeps the winning rating curve")
         assert(current == expected .. " | " .. pct .. ".00%", "Settings must use the same source")
         return meta
     end

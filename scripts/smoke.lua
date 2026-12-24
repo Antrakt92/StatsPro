@@ -28128,7 +28128,11 @@ do
             local name = prefix .. ".tab" .. index
             config.SwitchToTab(index)
             eq(name .. ".header_height", ui.disclosure:GetHeight(), 44)
-            eq(name .. ".header_width", ui.disclosure:GetWidth(), index == 1 and 274 or 426)
+            eq(name .. ".header_width", ui.disclosure:GetWidth(), index == 1 and 246 or 426)
+            if index == 1 then
+                eq(name .. ".setup_actions_fit", ui.disclosure:GetWidth() + env.StatsProSetupLauncher:GetWidth() + 8, 426)
+                eq(name .. ".summary_fits", ui.status:GetWidth() + 74, ui.disclosure:GetWidth())
+            end
             eq(name .. ".collapsed", ui.choiceBody:IsShown(), false)
             eq(name .. ".manual_controls_top", ui.bodyTop, -60)
             check(name .. ".current_summary", #ui.status:GetText() > 0)

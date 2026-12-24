@@ -27974,16 +27974,16 @@ end
 
 do
     local messages = {
-        enUS = { "Hidden zero", "No reading", "Open setting", "StatsPro has no current value for this row." },
-        ruRU = { "Нулевое значение", "Нет данных", "К настройке", "Для этой строки сейчас нет данных." },
-        deDE = { "Nullwert verborgen", "Kein Wert", "Zur Einstellung", "Für diese Zeile liegt gerade kein Wert vor." },
-        frFR = { "Zéro masqué", "Sans valeur", "Voir le réglage", "Aucune valeur disponible pour cette ligne." },
-        esES = { "Cero oculto", "Sin datos", "Abrir ajuste", "Esta fila no tiene un valor disponible en este momento." },
-        itIT = { "Zero nascosto", "Nessun dato", "Apri opzione", "Nessun valore disponibile per questa riga al momento." },
-        ptBR = { "Zero oculto", "Sem dados", "Abrir ajuste", "Nenhum valor disponível para esta linha no momento." },
-        koKR = { "0 숨김", "값 없음", "설정 열기", "현재 이 항목의 값을 불러올 수 없습니다." },
-        zhCN = { "已隐藏零值", "暂无数据", "打开设置", "当前无法获取此行的数据。" },
-        zhTW = { "已隱藏零值", "暫無資料", "開啟設定", "目前無法取得此列的數值。" },
+        enUS = { "Hidden zero", "No reading", "Open setting", "StatsPro has no current value for this row.", "Group off" },
+        ruRU = { "Нулевое значение", "Нет данных", "К настройке", "Для этой строки сейчас нет данных.", "Группа выключена" },
+        deDE = { "Nullwert verborgen", "Kein Wert", "Zur Einstellung", "Für diese Zeile liegt gerade kein Wert vor.", "Gruppe aus" },
+        frFR = { "Zéro masqué", "Sans valeur", "Voir le réglage", "Aucune valeur disponible pour cette ligne.", "Groupe masqué" },
+        esES = { "Cero oculto", "Sin datos", "Abrir ajuste", "Esta fila no tiene un valor disponible en este momento.", "Grupo oculto" },
+        itIT = { "Zero nascosto", "Nessun dato", "Apri opzione", "Nessun valore disponibile per questa riga al momento.", "Gruppo nascosto" },
+        ptBR = { "Zero oculto", "Sem dados", "Abrir ajuste", "Nenhum valor disponível para esta linha no momento.", "Grupo oculto" },
+        koKR = { "0 숨김", "값 없음", "설정 열기", "현재 이 항목의 값을 불러올 수 없습니다.", "그룹 꺼짐" },
+        zhCN = { "已隐藏零值", "暂无数据", "打开设置", "当前无法获取此行的数据。", "分组已关闭" },
+        zhTW = { "已隱藏零值", "暫無資料", "開啟設定", "目前無法取得此列的數值。", "群組已關閉" },
     }
     RegisterLabels(messages, messages.enUS)
 
@@ -28083,7 +28083,7 @@ do
                 local reason, target, caption
                 if not issue and route.active() and row.group.master and not route:Get(row.group.masterKey) then
                     reason, target = string.format(L("Requires %s."), L(row.group.masterLabel)), "group"
-                    caption = L(row.group.masterLabel)
+                    caption = L("Group off")
                 elseif issue then
                     reason, target, caption = issue.reason, issue.target, issue.caption
                     if not reason and blocks and not present[row.key] then
@@ -28426,7 +28426,7 @@ function addon.settingsUI.BuildStatsTab(self, context)
     local setupUI = self.settingsUI.CreatePresetDisclosure(statsTab,
         "StatsProQuickSetupDisclosure", "Quick Setup")
     local launch = self.settingsDesign.CreateShellButton(statsTab, "StatsProSetupLauncher", "field")
-    launch:SetSize(144, 36)
+    launch:SetSize(172, 36)
     launch:SetPoint("TOPRIGHT", -12, -12)
     launch.statsProBlocksInCombat = true
     self.settingsDesign.RegisterMutationControl(launch)
@@ -28439,9 +28439,11 @@ function addon.settingsUI.BuildStatsTab(self, context)
         context.frame:Hide()
         if not hud.OpenSetup() then context.frame:Show() end
     end)
-    setupUI.disclosure:SetWidth(274)
-    setupUI.status:SetWidth(200)
-    setupUI.title:SetWidth(200)
+    -- Leave room for "Configuration rapide" without wrapping either action.
+    local presetsWidth = context.scrollChildWidth - cs.padX * 2 - launch:GetWidth() - self.settingsDesign.tokens.spacing.sm
+    setupUI.disclosure:SetWidth(presetsWidth)
+    setupUI.status:SetWidth(presetsWidth - 74)
+    setupUI.title:SetWidth(presetsWidth - 74)
     PushLocalizedLabel(function() setupUI.title:SetText(L("Role presets")) end)
     self.hudPresets.BuildCardList(setupUI.choiceBody, cs.padX, 0, 426, setupUI)
     context.scrollFrame:HookScript("OnVerticalScroll", function()

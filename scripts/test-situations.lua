@@ -58,6 +58,8 @@ for _, forever in ipairs({ false, true }) do
     ui.switchToTab(2)
     assert(route:Set("showDefensive", false))
     assert(search(addon, env, "Dodge", "showDodge") == missing and missing.target == "group")
+    assert(missing.text:GetText() == "Group off  >" and missing.reason:find("Defensive"),
+        "the compact link keeps the name of the exact category in its tooltip")
     click(missing)
     assert(ui.frame.activeTabIndex == 1 and not route:Get("showDefensive"), "a reason never checks a box")
     local cue = assert(ui.revealCue, "the jump identifies the switch on the destination page")

@@ -23939,6 +23939,8 @@ addon.windowLayers = {}
 -- A popup owns a temporary preview and a full-screen click catcher. Use
 -- normal close handlers so losing focus or entering combat releases both.
 function addon.settingsUI.CloseTransientPickers()
+    local context = addon.settingsUI.context
+    if context and context.revealCue then context.revealCue:Hide() end
     addon.settingsUI.dropdownMenu.Hide(addon)
     addon.settingsUI.fontPicker.Hide(addon)
     addon.settingsUI.CloseColorPicker()
@@ -28106,6 +28108,36 @@ function addon.settingsUI.RevealControl(context, control)
     end
     context.scrollOffsets[index] = offset
     addon.settingsUI.RefreshActiveScroll()
+
+    -- Point at the actual switch or menu without taking focus or intercepting
+    -- the player's next click. One static outline serves all destinations.
+    local target = control.statsProTrigger or control
+    local cue = context.revealCue
+    if cue then cue:Hide() end
+    if not target:IsVisible() then return end
+    if not cue then
+        cue = CreateFrame("Frame", nil, target)
+        cue:EnableMouse(false)
+        cue.surface = addon.settingsDesign.CreateTextureSurface(cue, "raised")
+        cue.surface:SetAllPoints(cue)
+        cue:SetScript("OnHide", function(self)
+            self:SetScript("OnUpdate", nil)
+            if self:IsShown() then self:Hide() end
+        end)
+        context.revealCue = cue
+    end
+    cue:ClearAllPoints()
+    cue:SetParent(target)
+    cue:SetPoint("TOPLEFT", target, "TOPLEFT", -2, 2)
+    cue:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", 2, -2)
+    addon.settingsDesign.SetTextureSurfaceColor(cue.surface, "accent", .09)
+    addon.settingsDesign.SetTextureSurfaceBorder(cue.surface, "accent")
+    local left = 2.8
+    cue:SetScript("OnUpdate", function(self, elapsed)
+        left = left - elapsed
+        if left <= 0 then self:Hide() end
+    end)
+    cue:Show()
 end
 
 function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)

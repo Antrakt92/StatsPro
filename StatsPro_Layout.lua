@@ -3068,7 +3068,8 @@ function addon.InstallLayoutEditor(runtime)
         local original = { Get = function(_, key) return committed[key] end }
         local layouts = { model.Default(), model.Default() }
         local owner, activation, baseline, keepSide
-        local blocks, selectedCell, spacingGesture, sliderGesture
+        local blocks, selectedCell, sliderGesture
+        local pressedSliders = {}
         local activePanel, activeGroup = 1, 1
         local route, outer = context.layoutDraft, context.scrollFrame
         local includeHidden = false
@@ -3152,9 +3153,12 @@ function addon.InstallLayoutEditor(runtime)
         end
 
         local function finishSlider()
-            if spacingGesture then remember(spacingGesture.before) end
             if sliderGesture then remember(sliderGesture.before) end
-            spacingGesture, sliderGesture = nil, nil
+            sliderGesture = nil
+        end
+
+        local function spacingGesture()
+            return sliderGesture and sliderGesture.spacing and sliderGesture or nil
         end
 
         local function writable()
@@ -3198,7 +3202,7 @@ function addon.InstallLayoutEditor(runtime)
             colors = {}
             activePanel, selectedCell, blocks, activeGroup = 1, nil, nil, 1
             includeHidden = false
-            spacingGesture, sliderGesture = nil, nil
+            sliderGesture = nil
             history.Clear()
             if board then board.CancelDrag() end
             if model.HideScreenDraft then model.HideScreenDraft() end
@@ -3451,7 +3455,7 @@ function addon.InstallLayoutEditor(runtime)
             return self:SetMany(disabled)
         end
         function route:FlowRows()
-            return visibleRows[1] or {}, layouts[1], routing, spacingGesture
+            return visibleRows[1] or {}, layouts[1], routing, spacingGesture()
         end
         function route:AssignedSide(id)
             for side, layout in ipairs(layouts) do
@@ -3867,7 +3871,7 @@ function addon.InstallLayoutEditor(runtime)
 
         function route:Set(key, value)
             if not addon.dbRuntime.IsCleanType(key, "string") or issecretvalue(value) or value == nil then return false end
-            if sliderGesture and sliderGesture.key == key then
+            if sliderGesture and not sliderGesture.spacing and sliderGesture.key == key then
                 if not writable() or board.IsDragging() or syncOwner() or not SAFE_NUM.IsCleanFiniteNumber(value) then return false end
                 routing[key] = runtime.NormalizeNumberSetting(key, value)
                 refresh()
@@ -3875,14 +3879,22 @@ function addon.InstallLayoutEditor(runtime)
             end
             return editSettings({ [key] = value })
         end
-        function route:BindSlider(slider, key)
-            slider:HookScript("OnMouseDown", function()
+        -- The physical press can survive a profile switch, combat or a hidden
+        -- editor. Keep only the key until release, never the stale snapshot.
+        function route:RejectSliderChange(key)
+            return pressedSliders[key] and (not self.active() or not sliderGesture or sliderGesture.key ~= key)
+        end
+        function route:BindSlider(slider, key, spacingControl)
+            local bind = spacingControl and slider.SetScript or slider.HookScript
+            bind(slider, "OnMouseDown", function()
+                pressedSliders[key] = true
                 if board.IsDragging() or not beginEdit() then return end
-                sliderGesture = { key = key, before = snapshot() }
+                sliderGesture = { key = key, spacing = spacingControl, before = snapshot() }
             end)
-            slider:HookScript("OnMouseUp", function()
-                if not sliderGesture or sliderGesture.key ~= key then return end
-                if not syncOwner() then finishSlider() end
+            bind(slider, "OnMouseUp", function()
+                if not pressedSliders[key] then return end
+                pressedSliders[key] = nil
+                if sliderGesture and sliderGesture.key == key and not syncOwner() then finishSlider() end
                 refresh()
             end)
         end
@@ -4186,23 +4198,15 @@ function addon.InstallLayoutEditor(runtime)
                 updateCaption()
                 syncing = false
             end
-            slider:SetScript("OnMouseDown", function()
-                if not writable() or board.IsDragging() or not beginEdit() then return end
-                spacingGesture = { key = key, before = snapshot() }
-            end)
-            slider:SetScript("OnMouseUp", function()
-                if not spacingGesture or spacingGesture.key ~= key then return end
-                if not syncOwner() then finishSlider() end
-                refresh()
-            end)
+            route:BindSlider(slider, key, true)
             slider:SetScript("OnValueChanged", function(_, value)
                 if syncing or (minimum and routing.displayMode ~= "horizontal") then return end
-                if not writable() or board.IsDragging() or syncOwner() then
+                if route:RejectSliderChange(key) or not writable() or board.IsDragging() or syncOwner() then
                     refresh()
                     return
                 end
                 if not SAFE_NUM.IsCleanFiniteNumber(value) then return end
-                local before = not spacingGesture and snapshot()
+                local before = not spacingGesture() and snapshot()
                 local layout = layouts[activePanel]
                 local previous = layout[key]
                 local stop = math.min(max, math.floor(value + 0.5))
@@ -4391,11 +4395,11 @@ function addon.InstallLayoutEditor(runtime)
         end
         local function resize(side, key)
             if not allowed() or not beginEdit() then return end
-            local gesture = { before = snapshot() }
-            spacingGesture = gesture
+            local gesture = { spacing = true, before = snapshot() }
+            sliderGesture = gesture
             local layout = layouts[side]
             local function change(requested)
-                if spacingGesture ~= gesture or not writable() or syncOwner() then return false end
+                if sliderGesture ~= gesture or not writable() or syncOwner() then return false end
                 local previous = layout.widths
                 if (previous and previous[key] or 0) == requested then return true end
                 local widths = addon.profileRuntime.ShallowCopy(previous or {})
@@ -4406,7 +4410,7 @@ function addon.InstallLayoutEditor(runtime)
                 return true
             end
             local function close(hidden)
-                if spacingGesture ~= gesture then return end
+                if sliderGesture ~= gesture then return end
                 finishSlider()
                 if not hidden then refresh() end
             end
@@ -4440,7 +4444,7 @@ function addon.InstallLayoutEditor(runtime)
             local railWidth = math.floor(width * 0.38)
             local rail = not split and #visibleRows[1] >= 3 and board:GetWidth() + railWidth + 24 <= width
             local horizontal = routing.displayMode == "horizontal"
-            if spacingGesture and spacing.inRail ~= nil then rail = spacing.inRail end
+            if spacingGesture() and spacing.inRail ~= nil then rail = spacing.inRail end
             if spacing.inRail ~= rail or spacing.horizontal ~= horizontal then
                 spacing.inRail, spacing.horizontal = rail, horizontal
                 spacing:ClearAllPoints()

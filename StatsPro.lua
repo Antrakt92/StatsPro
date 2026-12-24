@@ -19306,6 +19306,10 @@ local function CreateConfigSlider(parent, name, labelText, dbKey, cd, minVal, ma
     end
     slider:SetScript("OnValueChanged", function(_, value)
         if syncingValue then return end
+        if draft and draft:RejectSliderChange(dbKey) then
+            SyncValue(draft:Get(dbKey) or GetNumberDB(dbKey))
+            return
+        end
         if draft and draft.active() then
             draft:Set(dbKey, NormalizeNumberSetting(dbKey, value))
             SyncValue(draft:Get(dbKey) or GetNumberDB(dbKey))

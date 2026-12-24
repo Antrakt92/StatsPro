@@ -750,6 +750,67 @@ for _, forever in ipairs({ false, true }) do
     assert(route:SetIncludeHidden(false))
     order(main, primary, stamina, level, gear)
 
+    -- OnValueChanged can outlive the draft that received MouseDown. A late
+    -- value must not become a fresh edit or write through to saved settings.
+    for _, case in ipairs({
+        { env.StatsProLayoutEditorrowGap, 5, 6 },
+        { env.StatsProScaleSlider, 1.5, 1.7, "scale" },
+        { env.StatsProRefreshSlider, .7, .8, "updateInterval" },
+    }) do
+        local knob, firstValue, lateValue, key = unpack(case)
+        local original = knob:GetValue()
+        local function mouse(event)
+            if not key then return fire(knob, event, "LeftButton") end
+            for _, hook in ipairs(knob.hooks[event]) do hook(knob, "LeftButton") end
+        end
+        local function startGesture()
+            mouse("OnMouseDown")
+            knob:SetValue(firstValue)
+            assert(route:IsDirty())
+        end
+        startGesture()
+        addon.profileRuntime.activationCount = addon.profileRuntime.activationCount + 1
+        assert(addon:RunUpdateStatsSafe() and not route:HasActions())
+        knob:SetValue(lateValue)
+        mouse("OnMouseUp")
+        assert(not route:HasActions() and knob:GetValue() == original, "a held slider cannot edit the next profile")
+
+        startGesture()
+        addon.profileRuntime.activationCount = addon.profileRuntime.activationCount + 1
+        knob:SetValue(lateValue)
+        knob:SetValue(firstValue)
+        assert(not route:HasActions() and knob:GetValue() == original, "a slider can detect a stale draft mid-drag")
+        -- A fresh press also recovers if the previous release was lost.
+        startGesture()
+        knob:SetValue(lateValue)
+        mouse("OnMouseUp")
+        button("undo")
+        assert(not route:IsDirty() and knob:GetValue() == original)
+
+        startGesture()
+        env.__fireEvent("PLAYER_REGEN_DISABLED")
+        env.__fireEvent("PLAYER_REGEN_ENABLED")
+        knob:SetValue(lateValue)
+        mouse("OnMouseUp")
+        assert(math.abs(knob:GetValue() - firstValue) < 1e-6, "cancel ends the gesture at the last accepted value")
+        button("undo")
+        combat = true
+        mouse("OnMouseDown")
+        combat = false
+        knob:SetValue(lateValue)
+        mouse("OnMouseUp")
+        assert(not route:IsDirty() and knob:GetValue() == original, "a rejected press cannot resume outside combat")
+
+        startGesture()
+        context.frame:Hide()
+        knob:SetValue(lateValue)
+        mouse("OnMouseUp")
+        if key then assert(test.getDB(key) == original, "hidden sliders must not write through to saved settings") end
+        context.frame:Show()
+        context.switchToTab(2)
+        assert(not route:HasActions() and knob:GetValue() == original)
+    end
+
     local scale = env.StatsProScaleSlider
     for _, hook in ipairs(scale.hooks.OnMouseDown) do hook(scale, "LeftButton") end
     for step = 11, 16 do scale:SetValue(step / 10) end

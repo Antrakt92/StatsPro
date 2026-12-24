@@ -8650,200 +8650,60 @@ function addon.profileOps.ResolveCandidateAssignedProfileID(transaction, fallbac
         fallbackProfileID, true)
 end
 
--- Both transaction coordinators must release lifecycle gates and refresh the
--- profile UI in the same order on every success and failure exit.
-function addon.profileOps.FinishOperation(ok, result)
-    addon.profileOps.inProgress = false
-    addon.profileRuntime.transitioning = false
-    addon.profileUI.RefreshSafe()
-    return ok, result
-end
-
--- Successful builders return only transaction, result. The coordinator derives the
--- active payload from the candidate mapping and settings identity so a parallel intent
--- cannot silently disagree with the state that will actually be committed.
-function addon.profileOps.Execute(expected, builder, allowCapacityCleanup)
-    local root, gateReason = addon.profileOps.Gate(expected, false, allowCapacityCleanup)
-    if not root then return false, gateReason end
-    addon.profileOps.inProgress = true
-    local finish = addon.profileOps.FinishOperation
-
-    if not addon.profileRuntime.CloseOwnedSettingsModals() then
-        return finish(false, "close-failed")
-    end
-    root, gateReason = addon.profileOps.Gate(expected, true, allowCapacityCleanup)
-    if not root then return finish(false, gateReason) end
-
-    local oldAssignedProfileID = addon.dbRuntime.assignedProfileID
-    local oldProfileID = addon.dbRuntime.activeProfileID
-    local oldSettings = addon.dbRuntime.activeSettings
-    local positionSnapshot = addon.profileOps.CapturePositionFields(oldSettings)
-    if type(addon.profileRuntime.saveActivePositions) == "function"
-        and not pcall(addon.profileRuntime.saveActivePositions, oldSettings) then
-        addon.profileOps.RestorePositionFields(oldSettings, positionSnapshot)
-        return finish(false, "position-failed")
+do
+    -- Both transaction coordinators must release lifecycle gates and refresh the
+    -- profile UI in the same order on every success and failure exit.
+    local function finish(ok, result)
+        addon.profileOps.inProgress = false
+        addon.profileRuntime.transitioning = false
+        addon.profileUI.RefreshSafe()
+        return ok, result
     end
 
-    local built, transaction, result = pcall(builder, root)
-    if not built or not transaction then
-        addon.profileOps.RestorePositionFields(oldSettings, positionSnapshot)
-        return finish(false, built and result or "prepare-failed")
-    end
-    local candidate = addon.profileOps.BuildCandidate(transaction)
-    local desiredAssignedProfileID = addon.profileOps.ResolveCandidateAssignedProfileID(
-        transaction, oldAssignedProfileID)
-    local desiredProfileID = desiredAssignedProfileID
-        and addon.dbRuntime.ResolveEffectiveProfileID(candidate, desiredAssignedProfileID) or nil
-    if not desiredAssignedProfileID or not desiredProfileID then
-        addon.profileOps.RestorePositionFields(oldSettings, positionSnapshot)
-        return finish(false, "active-orphan")
-    end
-    local desiredProfile = transaction.profiles[desiredProfileID]
-    local reapply = desiredProfileID ~= oldProfileID
-        or not rawequal(desiredProfile.settings, oldSettings)
-    local validationBudget = addon.dbRuntime.NewGraphBudget()
-    if not addon.dbRuntime.ValidateRegistry(candidate, validationBudget)
-        or addon.profileOps.ShouldFail("validate") then
-        addon.profileOps.RestorePositionFields(oldSettings, positionSnapshot)
-        return finish(false, validationBudget.failure == "node-limit" and "profile-capacity" or "validate-failed")
-    end
-
-    addon.profileRuntime.transitioning = true
-    if addon.profileOps.ShouldFail("commit") then
-        transaction.root.account = transaction.account
-        transaction.root.profiles = transaction.profiles
-        if transaction.roleTemplates then
-            transaction.root.roleTemplates = transaction.roleTemplates
+    -- Closing a dialog can run callbacks. Recheck the root and context before
+    -- snapshotting anything, and never write positions into a corrupt root.
+    local function beginOperation(expected, allowCapacityCleanup, corruptRecovery)
+        local gate = corruptRecovery and addon.profileOps.GateCorruptRecovery or addon.profileOps.Gate
+        local root, reason = gate(expected, false, allowCapacityCleanup)
+        if not root then return nil, reason end
+        addon.profileOps.inProgress = true
+        if not addon.profileRuntime.CloseOwnedSettingsModals() then
+            return finish(false, "close-failed")
         end
-        transaction.root.characters = transaction.characters
-        addon.profileRuntime.RollbackTransaction(transaction)
-        addon.profileOps.RestorePositionFields(oldSettings, positionSnapshot)
-        addon.dbRuntime.ActivateProfile(oldAssignedProfileID)
-        return finish(false, "commit-failed")
-    end
+        root, reason = gate(expected, true, allowCapacityCleanup)
+        if not root then return finish(false, reason) end
 
-    addon.profileRuntime.CommitTransaction(transaction)
-    if reapply then
-        local activated = addon.dbRuntime.ActivateProfile(desiredAssignedProfileID)
-        if not activated then
-            addon.profileRuntime.RollbackTransaction(transaction)
-            addon.profileOps.RestorePositionFields(oldSettings, positionSnapshot)
-            addon.dbRuntime.ActivateProfile(oldAssignedProfileID)
-            return finish(false, "activate-failed")
-        end
-        local targetSettings = addon.dbRuntime.activeSettings
-        local targetJournal = addon.profileOps.CaptureMutationJournal(targetSettings)
-        local applied = not addon.profileOps.ShouldFail("apply")
-            and type(addon.profileRuntime.applyActiveSettings) == "function"
-            and pcall(addon.profileRuntime.applyActiveSettings)
-        if not applied then
-            addon.profileOps.RestoreMutationJournal(targetJournal)
-            addon.profileRuntime.RollbackTransaction(transaction)
-            addon.profileOps.RestorePositionFields(oldSettings, positionSnapshot)
-            addon.dbRuntime.ActivateProfile(oldAssignedProfileID)
-            local rollbackJournal = addon.profileOps.CaptureMutationJournal(oldSettings)
-            local rollbackApplied = false
-            if type(addon.profileRuntime.applyActiveSettings) == "function" then
-                rollbackApplied = pcall(addon.profileRuntime.applyActiveSettings)
+        local previous = {
+            root = root, settings = addon.dbRuntime.activeSettings,
+            assignedID = addon.dbRuntime.assignedProfileID, activeID = addon.dbRuntime.activeProfileID,
+        }
+        if not corruptRecovery then
+            previous.positions = addon.profileOps.CapturePositionFields(previous.settings)
+            local save = addon.profileRuntime.saveActivePositions
+            if type(save) == "function" and not pcall(save, previous.settings) then
+                addon.profileOps.RestorePositionFields(previous.settings, previous.positions)
+                return finish(false, "position-failed")
             end
-            if not rollbackApplied then
-                addon.profileOps.RestoreMutationJournal(rollbackJournal)
-                addon.profileRuntime.forceReapply = true
-                addon.profileRuntime.forceReapplyRetryCount = 0
-                addon.profileRuntime.pendingResolution = true
-                addon.profileRuntime.transitioning = false
-                addon.profileRuntime.RequestResolution(false)
-                return finish(false, "rollback-apply-failed")
-            end
-            return finish(false, "apply-failed")
         end
-    else
-        addon.dbRuntime.Refresh()
+        return previous
     end
 
-    addon.profileOps.operationCount = addon.profileOps.operationCount + 1
-    return finish(true, result)
-end
-
--- Full wipe is intentionally a root-pointer transaction rather than a component
--- swap. Replacing only account/profiles/characters would leave the v9 flat downgrade
--- shadow and any unknown root fields behind, so it would not actually erase all
--- StatsPro data. The old root stays untouched and can be restored by identity if
--- activation or runtime application fails.
-function addon.profileOps.ExecuteRootReplacement(expected, builder, corruptRecovery)
-    local gate = corruptRecovery and addon.profileOps.GateCorruptRecovery
-        or addon.profileOps.Gate
-    local root, gateReason = gate(expected, false)
-    if not root then return false, gateReason end
-    addon.profileOps.inProgress = true
-    local finish = addon.profileOps.FinishOperation
-
-    if not addon.profileRuntime.CloseOwnedSettingsModals() then
-        return finish(false, "close-failed")
-    end
-    root, gateReason = gate(expected, true)
-    if not root then return finish(false, gateReason) end
-
-    local oldRoot = root
-    local oldAssignedProfileID = addon.dbRuntime.assignedProfileID
-    local oldSettings = addon.dbRuntime.activeSettings
-    local positionSnapshot = not corruptRecovery
-        and addon.profileOps.CapturePositionFields(oldSettings) or nil
-    if not corruptRecovery and type(addon.profileRuntime.saveActivePositions) == "function"
-        and not pcall(addon.profileRuntime.saveActivePositions, oldSettings) then
-        addon.profileOps.RestorePositionFields(oldSettings, positionSnapshot)
-        return finish(false, "position-failed")
+    local function rejectCandidate(previous, reason)
+        addon.profileOps.RestorePositionFields(previous.settings, previous.positions)
+        return finish(false, reason)
     end
 
-    local built, freshRoot, buildStatus, result = pcall(builder, oldRoot)
-    if not built or not freshRoot then
-        addon.profileOps.RestorePositionFields(oldSettings, positionSnapshot)
-        return finish(false, built and buildStatus or "prepare-failed")
-    end
-    local valid, _, desiredProfileID = addon.dbRuntime.ValidateRegistry(freshRoot)
-    if valid and not corruptRecovery then
-        local guid, specID = addon.profileOps.ReadCleanActiveContext()
-        desiredProfileID = addon.dbRuntime.ResolveAssignedProfileID(freshRoot, guid, specID, desiredProfileID, true)
-    end
-    if not valid or not desiredProfileID or addon.profileOps.ShouldFail("validate") then
-        addon.profileOps.RestorePositionFields(oldSettings, positionSnapshot)
-        return finish(false, "validate-failed")
+    local function applyActive()
+        local apply = addon.profileRuntime.applyActiveSettings
+        return type(apply) == "function" and pcall(apply)
     end
 
-    local function publishFreshRoot()
-        _G.StatsProDB = freshRoot
-        addon.dbRuntime.Invalidate()
-        addon.dbRuntime.Refresh()
-    end
-
-    local function restoreOldRoot(reapply)
-        _G.StatsProDB = oldRoot
-        addon.dbRuntime.Invalidate()
-        addon.dbRuntime.Refresh()
-        addon.profileOps.RestorePositionFields(oldSettings, positionSnapshot)
-        if corruptRecovery then
-            if not reapply then return true end
-            local rollbackApplied = type(addon.profileRuntime.applyActiveSettings) == "function"
-                and pcall(addon.profileRuntime.applyActiveSettings)
-            if rollbackApplied then
-                addon.profileRuntime.forceReapply = false
-                addon.profileRuntime.ClearCorruptRollbackRetry()
-                return true
-            end
-            addon.profileRuntime.forceReapply = true
-            addon.profileRuntime.forceReapplyRetryCount = 0
-            addon.profileRuntime.pendingResolution = true
-            addon.profileRuntime.transitioning = false
-            addon.profileRuntime.ScheduleCorruptRollbackApply(oldRoot)
-            return false
-        end
-        if not addon.dbRuntime.ActivateProfile(oldAssignedProfileID) then return false end
-        if not reapply then return true end
-        local rollbackJournal = addon.profileOps.CaptureMutationJournal(oldSettings)
-        local rollbackApplied = type(addon.profileRuntime.applyActiveSettings) == "function"
-            and pcall(addon.profileRuntime.applyActiveSettings)
-        if rollbackApplied then return true end
-        addon.profileOps.RestoreMutationJournal(rollbackJournal)
+    -- Retry regular rollbacks through context resolution. Corrupt roots have
+    -- their own recovery path and must never enter this mutation journal.
+    local function reapplyPrevious(settings)
+        local journal = addon.profileOps.CaptureMutationJournal(settings)
+        if applyActive() then return true end
+        addon.profileOps.RestoreMutationJournal(journal)
         addon.profileRuntime.forceReapply = true
         addon.profileRuntime.forceReapplyRetryCount = 0
         addon.profileRuntime.pendingResolution = true
@@ -8852,44 +8712,160 @@ function addon.profileOps.ExecuteRootReplacement(expected, builder, corruptRecov
         return false
     end
 
-    addon.profileRuntime.transitioning = true
-    if addon.profileOps.ShouldFail("commit") then
-        publishFreshRoot()
-        restoreOldRoot(false)
-        return finish(false, "commit-failed")
-    end
-
-    publishFreshRoot()
-    addon.profileRuntime.structuralCommitCount =
-        addon.profileRuntime.structuralCommitCount + 1
-    if not addon.dbRuntime.ActivateProfile(desiredProfileID) then
-        restoreOldRoot(false)
-        return finish(false, "activate-failed")
-    end
-    local applied = not addon.profileOps.ShouldFail("apply")
-        and type(addon.profileRuntime.applyActiveSettings) == "function"
-        and pcall(addon.profileRuntime.applyActiveSettings)
-    if not applied then
-        if not restoreOldRoot(true) then
-            return finish(false, "rollback-apply-failed")
+    -- Successful builders return only transaction, result. The coordinator derives the
+    -- active payload from the candidate mapping and settings identity so a parallel intent
+    -- cannot silently disagree with the state that will actually be committed.
+    function addon.profileOps.Execute(expected, builder, allowCapacityCleanup)
+        local previous, reason = beginOperation(expected, allowCapacityCleanup)
+        if not previous then return false, reason end
+        local built, transaction, result = pcall(builder, previous.root)
+        if not built or not transaction then
+            return rejectCandidate(previous, built and result or "prepare-failed")
         end
-        return finish(false, "apply-failed")
+        local candidate = addon.profileOps.BuildCandidate(transaction)
+        local desiredAssignedProfileID = addon.profileOps.ResolveCandidateAssignedProfileID(
+            transaction, previous.assignedID)
+        local desiredProfileID = desiredAssignedProfileID
+            and addon.dbRuntime.ResolveEffectiveProfileID(candidate, desiredAssignedProfileID) or nil
+        if not desiredAssignedProfileID or not desiredProfileID then
+            return rejectCandidate(previous, "active-orphan")
+        end
+        local desiredProfile = transaction.profiles[desiredProfileID]
+        local reapply = desiredProfileID ~= previous.activeID
+            or not rawequal(desiredProfile.settings, previous.settings)
+        local validationBudget = addon.dbRuntime.NewGraphBudget()
+        if not addon.dbRuntime.ValidateRegistry(candidate, validationBudget)
+            or addon.profileOps.ShouldFail("validate") then
+            return rejectCandidate(previous, validationBudget.failure == "node-limit" and "profile-capacity" or "validate-failed")
+        end
+
+        local function rollback(failure, reapplyOld)
+            addon.profileRuntime.RollbackTransaction(transaction)
+            addon.profileOps.RestorePositionFields(previous.settings, previous.positions)
+            addon.dbRuntime.ActivateProfile(previous.assignedID)
+            if reapplyOld and not reapplyPrevious(previous.settings) then
+                return finish(false, "rollback-apply-failed")
+            end
+            return finish(false, failure)
+        end
+
+        addon.profileRuntime.transitioning = true
+        if addon.profileOps.ShouldFail("commit") then
+            transaction.root.account = transaction.account
+            transaction.root.profiles = transaction.profiles
+            if transaction.roleTemplates then
+                transaction.root.roleTemplates = transaction.roleTemplates
+            end
+            transaction.root.characters = transaction.characters
+            return rollback("commit-failed")
+        end
+
+        addon.profileRuntime.CommitTransaction(transaction)
+        if reapply then
+            if not addon.dbRuntime.ActivateProfile(desiredAssignedProfileID) then
+                return rollback("activate-failed")
+            end
+            local targetJournal = addon.profileOps.CaptureMutationJournal(addon.dbRuntime.activeSettings)
+            if addon.profileOps.ShouldFail("apply") or not applyActive() then
+                addon.profileOps.RestoreMutationJournal(targetJournal)
+                return rollback("apply-failed", true)
+            end
+        else
+            addon.dbRuntime.Refresh()
+        end
+
+        addon.profileOps.operationCount = addon.profileOps.operationCount + 1
+        return finish(true, result)
     end
 
-    addon.profileRuntime.forceReapply = false
-    addon.profileRuntime.forceReapplyRetryCount = 0
-    addon.profileRuntime.ClearCorruptRollbackRetry()
-    if corruptRecovery then
-        -- The rejected root must remain the corruption marker until the replacement
-        -- has validated, published, activated, and applied successfully.
-        addon.dbRuntime.migrationFailedRoot = nil
-        addon.profileRuntime.ClearContextRetryPositions()
-        addon.profileRuntime.RequestResolution(false)
-    else
-        addon.profileRuntime.pendingResolution = false
+    -- Full wipe is intentionally a root-pointer transaction rather than a component
+    -- swap. Replacing only account/profiles/characters would leave the v9 flat downgrade
+    -- shadow and any unknown root fields behind, so it would not actually erase all
+    -- StatsPro data. The old root stays untouched and can be restored by identity if
+    -- activation or runtime application fails.
+    function addon.profileOps.ExecuteRootReplacement(expected, builder, corruptRecovery)
+        local previous, reason = beginOperation(expected, false, corruptRecovery)
+        if not previous then return false, reason end
+        local oldRoot = previous.root
+        local built, freshRoot, buildStatus, result = pcall(builder, oldRoot)
+        if not built or not freshRoot then
+            return rejectCandidate(previous, built and buildStatus or "prepare-failed")
+        end
+        local valid, _, desiredProfileID = addon.dbRuntime.ValidateRegistry(freshRoot)
+        if valid and not corruptRecovery then
+            local guid, specID = addon.profileOps.ReadCleanActiveContext()
+            desiredProfileID = addon.dbRuntime.ResolveAssignedProfileID(freshRoot, guid, specID, desiredProfileID, true)
+        end
+        if not valid or not desiredProfileID or addon.profileOps.ShouldFail("validate") then
+            return rejectCandidate(previous, "validate-failed")
+        end
+
+        local function publishFreshRoot()
+            _G.StatsProDB = freshRoot
+            addon.dbRuntime.Invalidate()
+            addon.dbRuntime.Refresh()
+        end
+
+        local function restoreOldRoot(reapply)
+            _G.StatsProDB = oldRoot
+            addon.dbRuntime.Invalidate()
+            addon.dbRuntime.Refresh()
+            addon.profileOps.RestorePositionFields(previous.settings, previous.positions)
+            if corruptRecovery then
+                if not reapply then return true end
+                if applyActive() then
+                    addon.profileRuntime.forceReapply = false
+                    addon.profileRuntime.ClearCorruptRollbackRetry()
+                    return true
+                end
+                addon.profileRuntime.forceReapply = true
+                addon.profileRuntime.forceReapplyRetryCount = 0
+                addon.profileRuntime.pendingResolution = true
+                addon.profileRuntime.transitioning = false
+                addon.profileRuntime.ScheduleCorruptRollbackApply(oldRoot)
+                return false
+            end
+            if not addon.dbRuntime.ActivateProfile(previous.assignedID) then return false end
+            if not reapply then return true end
+            return reapplyPrevious(previous.settings)
+        end
+
+        addon.profileRuntime.transitioning = true
+        if addon.profileOps.ShouldFail("commit") then
+            publishFreshRoot()
+            restoreOldRoot(false)
+            return finish(false, "commit-failed")
+        end
+
+        publishFreshRoot()
+        addon.profileRuntime.structuralCommitCount =
+            addon.profileRuntime.structuralCommitCount + 1
+        if not addon.dbRuntime.ActivateProfile(desiredProfileID) then
+            restoreOldRoot(false)
+            return finish(false, "activate-failed")
+        end
+        if addon.profileOps.ShouldFail("apply") or not applyActive() then
+            if not restoreOldRoot(true) then
+                return finish(false, "rollback-apply-failed")
+            end
+            return finish(false, "apply-failed")
+        end
+
+        addon.profileRuntime.forceReapply = false
+        addon.profileRuntime.forceReapplyRetryCount = 0
+        addon.profileRuntime.ClearCorruptRollbackRetry()
+        if corruptRecovery then
+            -- The rejected root must remain the corruption marker until the replacement
+            -- has validated, published, activated, and applied successfully.
+            addon.dbRuntime.migrationFailedRoot = nil
+            addon.profileRuntime.ClearContextRetryPositions()
+            addon.profileRuntime.RequestResolution(false)
+        else
+            addon.profileRuntime.pendingResolution = false
+        end
+        addon.profileOps.operationCount = addon.profileOps.operationCount + 1
+        return finish(true, result)
     end
-    addon.profileOps.operationCount = addon.profileOps.operationCount + 1
-    return finish(true, result)
 end
 
 function addon.profileOps.UniqueProfileName(baseName, profiles, fallbackName)

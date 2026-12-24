@@ -666,4 +666,89 @@ do
     rating, switch = hidden, false
     assert(not example("showHaste"))
 end
+-- A resistance buff inserts five rows. A stat below them changes at the
+-- same time. Match measurements by identity across both wraps and inserts.
+for _, mode in ipairs({ "flat", "sectioned", "split", "grid", "horizontal" }) do
+    local hidden = setmetatable({}, { __add = error, __lt = error, __tostring = error })
+    local schools = { Fire = 2, Nature = 3, Frost = 4, Shadow = 5, Arcane = 6 }
+    local value, armor, condition = 0, 100, 91
+    local e, a, t = fixtures.loadStatsPro("enUS", {
+        forever = true, unitClassToken = "HUNTER",
+        getInventoryItemDurability = function(slot) if slot == 1 then return condition, 100 end end,
+        issecretvalue = function(n) return rawequal(n, hidden) end,
+        foreverAPIs = {
+            UnitArmor = function() return 20, armor end,
+            Enum = { Damageclass = schools },
+            UnitResistance = function() return 0, 0, value end,
+        },
+    })
+    e.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = t.profileState().settings
+    for id in pairs(a.hudLayout.ids) do db[id] = false end
+    db.showDefensive, db.hideZeroDefensive, db.showArmor = true, true, true
+    for name in pairs(schools) do db["show" .. name .. "Resistance"] = true end
+    db.showDurability, db.splitDefensive, db.splitDurability = true, true, true
+    db.displayMode, db.isVisible = mode, true
+    e.StatsProDB.account.showStatChanges = true
+    t.cacheSettings()
+    local panel = a.profileRuntime.positionPanels[mode == "split" and 2 or 1]
+    local ticker
+    for _, frame in ipairs(e.__frames) do
+        if frame:GetScript("OnUpdate") then ticker = frame; break end
+    end
+    local function step()
+        fire(ticker, "OnUpdate", 1)
+        assert(a.selfTest.ReadErrorCount() == 0)
+        local found = {}
+        for index, badge in pairs(panel.flashes or {}) do
+            if badge:IsShown() then
+                local row = assert(panel.readings[index], "a badge was left on an empty row")
+                found[row.id] = badge.text:GetText()
+                assert(badge.edge and badge.edge:IsShown())
+                assert(badge.edge:GetPoint() == (found[row.id]:sub(1,1) == "+" and "TOPLEFT" or "BOTTOMLEFT"))
+            end
+        end
+        return found
+    end
+    assert(not next(step()) and not next(step()))
+    for _ = 1, 2 do
+        value, armor, condition = 40, armor + 5, condition - 1
+        e.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+        local found = step()
+        for name in pairs(schools) do
+            assert(found["show" .. name .. "Resistance"] == "+40", mode .. " lost the zero-to-buff transition for " .. name)
+        end
+        assert(found.showArmor == "+5" and found.showDurability == "-1.0%", mode .. " lost a shifted row")
+        for _, badge in pairs(panel.flashes) do badge:GetScript("OnUpdate")(badge, 2) end
+        value = 0
+        step()
+        assert(not next(step()), "a confirmed zero removes the row and its badge")
+    end
+    value = hidden
+    assert(not next(step()) and not next(step()))
+    value = 80
+    assert(not next(step()), "a secret invalidates a prior clean zero")
+    value = 90
+    assert(step().showFireResistance == "+10", "recover on two consecutive clean samples")
+    e.StatsProDB.account.showStatChanges = false
+    t.cacheSettings()
+    assert(not next(step()) and not panel.readings)
+
+    -- The single-row Delta style works even with the global option off.
+    local layout = a.hudLayout.Default()
+    layout.visuals = { showFireResistance = "delta" }
+    db.hudLayout = a.hudLayout.Encode(layout)
+    t.cacheSettings()
+    value = 0
+    assert(not next(step()) and not next(step()))
+    value = 10
+    local delta = step()
+    assert(delta.showFireResistance == "+10" and not delta.showArcaneResistance, mode .. " lost a row-only flash")
+    value = 0
+    step()
+    step()
+    t.cacheSettings()
+    value = 30
+    assert(not next(step()), "a new profile generation must never reuse a hidden reading")
+end
 print("Retail and Forever row styles, goals, synchronized spacing, restricted samples and brush checks passed")

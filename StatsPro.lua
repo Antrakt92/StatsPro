@@ -13873,7 +13873,8 @@ do
     -- Only label a missing reading as zero when every displayed column
     -- actually supplied a clean zero. Never inspect formatted HUD text.
     local function filteredZero(labels, id, first, second)
-        if not (addon.settingsUI and addon.settingsUI.searching)
+        local visuals = cached.hudLayout and cached.hudLayout.visuals
+        if not (cached.showStatChanges or (visuals and visuals[id] == "delta") or (addon.settingsUI and addon.settingsUI.searching))
             or not SAFE_NUM.IsCleanFiniteNumber(first) or first ~= 0
             or not SAFE_NUM.IsCleanFiniteNumber(second) or second ~= 0 then return end
         labels.zeroRows = labels.zeroRows or {}
@@ -15141,6 +15142,7 @@ do
             badge:EnableMouse(false)
             badge.tint = badge:CreateTexture(nil, "BACKGROUND")
             badge.tint:SetAllPoints()
+            badge.edge = badge:CreateTexture(nil, "BORDER")
             badge.text = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             badge.text:SetPoint("CENTER")
             badge.text:SetWordWrap(false)
@@ -15174,6 +15176,14 @@ do
             badge.tint:SetColorTexture(r, g, b, .16)
             text:Hide()
         end
+        -- Keep a direction cue even in a tight grid where there is no
+        -- room for signed text. The accent never changes the row geometry.
+        local side = delta > 0 and "TOP" or "BOTTOM"
+        badge.edge:ClearAllPoints()
+        badge.edge:SetPoint(side .. "LEFT", badge, side .. "LEFT")
+        badge.edge:SetPoint(side .. "RIGHT", badge, side .. "RIGHT")
+        badge.edge:SetHeight(math.min(1.5, height))
+        badge.edge:SetColorTexture(r, g, b, point and .68 or .88)
         badge.life = 1.65
         badge:SetAlpha(1)
         badge:Show()
@@ -15224,23 +15234,47 @@ do
         hideAfter(panel, count)
     end
 
+    -- Only a real, confirmed zero on the immediately preceding HUD sample
+    -- allows a newly visible row to announce a gain. Nothing is inferred
+    -- from a missing row, a previous profile, an editor or a blocked reading.
+    local previousZeros
+    local function recording()
+        return not addon.hudPresets.session and not styles.session and not addon.hudLayout.comparing
+            and not addon.profileRuntime.transitioning and not addon.profileRuntime.forceReapply
+    end
+    function styles.RouteZeroSignals(blocks, main, side, tick)
+        local old = previousZeros
+        previousZeros = nil
+        if not (cached.showStatChanges or (cached.hudLayout and cached.hudLayout.visuals))
+            or not recording() or mainPanel.draftSuppressed or defensivePanel.draftSuppressed then return end
+        local generation, context = cached.readingGeneration, cached.activeHUDContext
+        if old and old.tick + 1 == tick and old.generation == generation and old.context == context then
+            main.previousZeros, side.previousZeros = old, old
+        end
+        for _, block in ipairs(blocks) do
+            local zeros = block.labels.zeroRows
+            if zeros then
+                previousZeros = previousZeros or { tick = tick, generation = generation, context = context }
+                for id in pairs(zeros) do previousZeros[id] = true end
+            end
+        end
+    end
+
     function styles.RenderTiles(panel, bucket, cells)
         local skin = panel.statsProSkinID
         panel.hasRowStyles = bucket.prepared
         local paint = skin == "tiles" or skin == "tactical" or bucket.prepared
         local track = (cached.showStatChanges or bucket.trackChanges) and (panel == mainPanel or panel == defensivePanel)
-            and not panel.draftSuppressed and not addon.hudPresets.session and not styles.session
-            and not addon.profileRuntime.transitioning and not addon.profileRuntime.forceReapply
+            and not panel.draftSuppressed and recording()
         if not track and not paint then
             if panel.statTiles or panel.readings then styles.ClearTiles(panel) end
             return
         end
         local count = cells and #cells or #bucket.labels
         if not cells and not bucket.repairIndex and bucket.repairStr ~= "" then count = count + 1 end
-        local previous = panel.readings
         local current = track and {} or nil
-        local stable = previous and panel.readingGeneration == cached.readingGeneration
-            and panel.readingContext == cached.activeHUDContext
+        local previous = panel.readingGeneration == cached.readingGeneration
+            and panel.readingContext == cached.activeHUDContext and panel.readings
         panel.readingGeneration, panel.readingContext = cached.readingGeneration, cached.activeHUDContext
         for i = 1, count do
             local cell = cells and cells[i]
@@ -15262,18 +15296,23 @@ do
                     layout and layout.styles and layout.styles[id], id, bucket.insets and bucket.insets[i] and bucket.inset)
             end
             local badge = panel.flashes and panel.flashes[i]
-            local last = stable and previous and previous[i]
+            local last = previous and previous[id]
             local quiet = id == "showMovementSpeed" or id == "showSpeed" or id == "showItemLevel"
             if current and sample and ((cached.showStatChanges and not quiet) or code == "delta") then
                 local value = RoundReading(sample.value, sample.unit)
-                current[i] = { id = id, unit = sample.unit, value = value, x = cell and cell.hitX, y = y }
-                if last and last.id == id and last.unit == sample.unit and last.x == current[i].x
-                    and last.y == y and clean(value) and clean(last.value) then
-                    local delta = value - last.value
+                local item = { id = id, unit = sample.unit, value = value, x = cell and cell.hitX, y = y }
+                current[i], current[id] = item, item
+                if badge and (not previous or not last or last ~= previous[i] or last.unit ~= sample.unit
+                    or last.x ~= item.x or last.y ~= y) then badge:Hide() end
+                local before
+                if last and last.unit == sample.unit then before = last.value
+                elseif bucket.previousZeros and bucket.previousZeros[id] then before = 0 end
+                if clean(value) and clean(before) then
+                    local delta = value - before
                     if clean(delta) and delta ~= 0 and math.abs(delta) < 1e9 then
                         signal(panel, i, delta, sample.unit, cell, y, h)
                     end
-                elseif badge then badge:Hide() end
+                end
             elseif badge then badge:Hide() end
         end
         panel.readings = current
@@ -15548,6 +15587,7 @@ local function UpdateStats()
         local mode = cached.displayMode or "flat"
         local mainBucket, sideBucket = RouteRenderBlocks(
             blocks, mode, cached, cached.labelStyle, cached.hudLayout, cached.sideHUDLayout)
+        addon.appearancePresets.RouteZeroSignals(blocks, mainBucket, sideBucket, updateCount)
         RenderBucket(mainPanel, mainBucket)
         if mode == "split" then
             RenderBucket(defensivePanel, sideBucket)
@@ -24699,6 +24739,21 @@ do
 end
 do
     local messages = {
+        enUS = { "Briefly highlights changes. A line above a value means it rose, below means it fell. Gear swaps also show a summary." },
+        ruRU = { "На короткое время подсвечивает изменения. Полоска сверху означает рост, снизу — снижение. При смене экипировки появится и сводка." },
+        deDE = { "Hebt Änderungen kurz hervor. Ein Strich oben zeigt einen Anstieg, unten einen Rückgang. Beim Ausrüstungswechsel erscheint auch eine Übersicht." },
+        frFR = { "Signale brièvement les changements. Le trait est en haut si la valeur augmente, en bas si elle baisse. Un résumé apparaît aussi après un changement d’équipement." },
+        esES = { "Resalta los cambios un instante. Una línea arriba indica un aumento y abajo, una bajada. Al cambiar de equipo también aparece un resumen." },
+        itIT = { "Evidenzia brevemente le variazioni. La linea in alto indica un aumento, in basso una diminuzione. Al cambio di equipaggiamento appare anche un riepilogo." },
+        ptBR = { "Destaca as mudanças por um instante. A linha em cima indica aumento e embaixo, redução. Ao trocar de equipamento, aparece também um resumo." },
+        koKR = { "수치 변화를 잠시 강조합니다. 위쪽 선은 증가, 아래쪽 선은 감소를 나타냅니다. 장비를 바꾸면 요약도 표시됩니다." },
+        zhCN = { "短暂高亮属性变化。上方的线表示数值提高，下方的线表示降低。更换装备后还会显示变化摘要。" },
+        zhTW = { "短暫標示屬性變化。上方的線代表數值提高，下方的線代表降低。更換裝備後也會顯示變化摘要。" },
+    }
+    RegisterLabels(messages, messages.enUS)
+end
+do
+    local messages = {
         enUS = { "Before", "Hold to see your saved HUD. Release to return to your edits." },
         ruRU = { "Было", "Удерживай, чтобы увидеть сохранённый HUD. Отпусти, чтобы вернуться к правкам." },
         deDE = { "Vorher", "Gedrückt halten, um das gespeicherte HUD zu sehen. Loslassen, um wieder den Entwurf zu sehen." },
@@ -25644,8 +25699,10 @@ function addon.settingsUI.BuildLayoutTab(self, context)
     CreateCheckbox(layoutTab, "StatsProReduceMotionCheck",
         "Reduce motion", "reduceMotion", cd.padX, cd.y, nil, 320, route)
     CursorAdvance(cd, 22)
-    CreateCheckbox(layoutTab, "StatsProChangesCheck",
+    local changes = CreateCheckbox(layoutTab, "StatsProChangesCheck",
         "Show stat changes", "showStatChanges", cd.padX, cd.y, nil, 245, route)
+    addon.settingsDesign.AttachStatDescription(changes, "Show stat changes",
+        "Briefly highlights changes. A line above a value means it rose, below means it fell. Gear swaps also show a summary.")
     addon.smartCompare.AddButton(layoutTab, cd)
     CursorAdvance(cd, 32)
     local focusDropdown, _, refreshFocus

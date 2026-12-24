@@ -267,10 +267,20 @@ for _, forever in ipairs({ false, true }) do
         open()
         press()
         window.SwitchToTab(2)
+        assert(game.StatsProLayoutEditorundo:IsVisible(), name .. " lost Undo after switching tabs")
         rejectLate(first)
         assert(styles.session.candidate[key] == first)
         open()
         local undo = game.StatsProLayoutEditorundo
+        undo:GetScript("OnClick")(undo)
+        assert(not styles.session and slider:GetValue() == saved)
+        -- Hiding just the active control can also lose the mouse-up.
+        -- Its last accepted value must be undoable before the next gesture.
+        press()
+        slider:Hide()
+        slider:Show()
+        assert(undo:IsVisible() and undo:IsEnabled(), name .. " lost Undo when hidden")
+        rejectLate(first)
         undo:GetScript("OnClick")(undo)
         assert(not styles.session and slider:GetValue() == saved)
         press()

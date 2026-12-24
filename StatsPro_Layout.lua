@@ -3903,10 +3903,17 @@ function addon.InstallLayoutEditor(runtime)
             bind(slider, "OnMouseDown", function()
                 held = true
                 if board.IsDragging() or not slider:IsVisible() or not beginEdit() then return end
-                sliderGesture = { key = key, kind = kind, before = snapshot() }
+                sliderGesture = { control = slider, key = key, kind = kind, before = snapshot() }
             end)
             local function stop()
-                if sliderGesture and sliderGesture.key == key and not syncOwner() then finishSlider() end
+                if not sliderGesture or sliderGesture.control ~= slider or syncOwner() then return false end
+                finishSlider()
+                return true
+            end
+            local function interrupt()
+                -- A hidden control may never see a mouse-up. Expose Undo
+                -- immediately, but still reject late values from this press.
+                if stop() then refresh() end
             end
             bind(slider, "OnMouseUp", function()
                 if not held then return end
@@ -3916,13 +3923,13 @@ function addon.InstallLayoutEditor(runtime)
                 -- controls even when the last value has already been accepted.
                 refresh()
             end)
-            slider:HookScript("OnHide", stop)
+            slider:HookScript("OnHide", interrupt)
             return function()
                 if not held then return false end
-                if not sliderGesture or sliderGesture.key ~= key then return true end
+                if not sliderGesture or sliderGesture.control ~= slider then return true end
                 if not slider:IsVisible() or not writable() or board.IsDragging()
                     or (kind ~= "style" and not self.active()) then
-                    stop()
+                    interrupt()
                     return true
                 end
                 return syncOwner()
@@ -4509,6 +4516,9 @@ function addon.InstallLayoutEditor(runtime)
             if route.publishing then return end
             if not context.frame:IsVisible() and not model.canvasActive then return end
             syncOwner()
+            -- A tab can hide the entire parent before its controls receive OnHide.
+            local control = sliderGesture and sliderGesture.control
+            if control and not control:IsVisible() then finishSlider() end
             local dirty = route:HasPending()
             updateActions(dirty)
             local editing = editor:IsVisible() or model.canvasActive

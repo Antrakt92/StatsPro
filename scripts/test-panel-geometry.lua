@@ -1722,6 +1722,82 @@ do
         and select(4, main:GetPoint()) == 75 and select(5, main:GetPoint()) == -40 and not main.moving, true)
 end
 
+-- A resize must project the position currently being edited. The saved
+-- layout may have come from a different monitor, with different valid axes.
+do
+    local game, product, api = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitGUID = function() return "Player-Resize" end,
+        specIndex = 1, specID = 64,
+        statsProDB = { isVisible = true, isLocked = false, scale = 1, displayMode = "split",
+            point = "TOPLEFT", relativePoint = "TOPLEFT", xOfs = 4500, yOfs = -40,
+            defensive_point = "TOPLEFT", defensive_relativePoint = "TOPLEFT",
+            defensive_xOfs = 600, defensive_yOfs = -3400, showDurability = true, splitDurability = true },
+        getInventoryItemDurability = function(slot) if slot == 1 then return 75, 100 end end,
+    })
+    local root, main, side = game.UIParent, game.StatsProFrame, game.StatsProDefensiveFrame
+    root:SetSize(1250, 960)
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    product:OpenConfigMenu()
+    local saved = api.profileState().settings
+    local function resize(w, h, event)
+        root:SetSize(w, h)
+        game.__fireEvent(event or "DISPLAY_SIZE_CHANGED")
+        game.__flushTimers(0)
+        game.__flushTimers(.1)
+        game.__flushTimers(.2)
+    end
+    local function drop(which, panel, x, y)
+        api.firePanelEditHandleForSmoke(which, "OnDragStart")
+        assert(panel.moving)
+        panel:ClearAllPoints()
+        panel:SetPoint("TOPLEFT", root, "TOPLEFT", x, y)
+        api.firePanelEditHandleForSmoke(which, "OnDragStop")
+    end
+    local function at(panel, x, y)
+        local _, _, _, px, py = panel:GetPoint()
+        return x == px and y == py
+    end
+    local function draft()
+        return at(main, 115, -75) and at(side, 710, -240)
+    end
+    drop("main", main, 115, -75)
+    drop("side", side, 710, -240)
+    assert(draft())
+    resize(1400, 860)
+    equal("draft positions survive a resize over two saved fallbacks", draft(), true)
+    equal("resizing leaves both stored offsets alone", saved.xOfs == 4500 and saved.defensive_yOfs == -3400, true)
+    clickLayout(game, "undo")
+    resize(5000, 4000)
+    equal("Undo restores just the saved side position on the larger screen",
+        at(main, 115, -75) and at(side, 600, -3400), true)
+    clickLayout(game, "redo")
+    assert(draft())
+    clickLayout(game, "apply")
+    equal("Apply saves the two visible drops", saved.xOfs == 115 and saved.defensive_yOfs == -240 and draft(), true)
+
+    drop("main", main, 4450, -180)
+    drop("side", side, 600, -3500)
+    resize(1250, 960)
+    local _, _, _, x, y = main:GetPoint()
+    local _, _, _, sx, sy = side:GetPoint()
+    equal("only unavailable axes use temporary offsets", x ~= 4450 and y == -180 and sx == 600 and sy ~= -3500, true)
+    resize(5000, 4000)
+    equal("a larger screen restores the entire draft",
+        at(main, 4450, -180) and at(side, 600, -3500), true)
+    clickLayout(game, "cancel")
+    equal("Discard restores the applied anchors after a resize", draft(), true)
+
+    drop("main", main, 4450, -180)
+    drop("side", side, 600, -3500)
+    resize(1250, 960, "UI_SCALE_CHANGED")
+    clickLayout(game, "apply")
+    equal("Apply does not persist the smaller viewport's fallback",
+        saved.xOfs == 4450 and saved.defensive_yOfs == -3500 and at(main, x, y) and at(side, sx, sy), true)
+    resize(5000, 4000, "UI_SCALE_CHANGED")
+    equal("the applied positions return when both axes fit",
+        at(main, 4450, -180) and at(side, 600, -3500), true)
+end
+
 -- Draft zoom changes the size about the on-screen anchor. Apply must
 -- convert pending drops from the old coordinates exactly once.
 do

@@ -11035,7 +11035,7 @@ end
 function Panel:SavePositionTo(db, fromDrag, logout)
     -- Neither a logout nor a profile transition commits a pending gesture.
     local draft = addon.hudLayout.CurrentDraft()
-    if draft and draft.MovedPanel and draft:MovedPanel(self, db) then return end
+    if draft and draft.PendingPosition and draft:PendingPosition(self, db) then return end
     -- A viewport fallback is only for display. An explicit move replaces it.
     if (self.positionUsesViewportFallbackX or self.positionUsesViewportFallbackY) and not fromDrag then return end
     local point, _, relativePoint, xOfs, yOfs = self.frame:GetPoint()
@@ -11128,7 +11128,7 @@ function Panel:FinishMouseDrag(savePosition, releasedHandle)
     end
     local host = addon.settingsUI.frame
     if draft and (savePosition == false or not (addon.hudLayout.canvasActive or (host and host:IsVisible()))) then
-        draft:RestorePanel(self, settings)
+        self:LoadPosition(draft:PendingPosition(self, settings))
         settings = nil
     elseif savePosition ~= false and settings then
         self:SavePosition(settings)
@@ -11320,14 +11320,20 @@ function Panel:PreserveLayoutOrigin(before, settings, zoomRatio)
     end
 end
 
-function Panel:NeedsViewportPositionRefresh(settings)
-    if self.dragActive then return false end
-    local x = settings[self:DBKey("xOfs")]
-    local y = settings[self:DBKey("yOfs")]
+function Panel:RefreshViewportPosition(settings, draft)
+    if self.dragActive then return true end
+    -- Decide and restore from the same coordinates. A pending drop may be
+    -- valid on this monitor even if the saved position needs a fallback.
+    local position = draft and draft:PendingPosition(self, settings) or settings
+    local x = position[self:DBKey("xOfs")]
+    local y = position[self:DBKey("yOfs")]
     local needsFallbackX = addon.positionRuntime.IsPortableOffset(x) and not addon.positionRuntime.IsValidOffset(x, "x")
     local needsFallbackY = addon.positionRuntime.IsPortableOffset(y) and not addon.positionRuntime.IsValidOffset(y, "y")
-    return needsFallbackX ~= (self.positionUsesViewportFallbackX == true)
-        or needsFallbackY ~= (self.positionUsesViewportFallbackY == true)
+    if needsFallbackX ~= (self.positionUsesViewportFallbackX == true)
+        or needsFallbackY ~= (self.positionUsesViewportFallbackY == true) then
+        return pcall(self.LoadPosition, self, position)
+    end
+    return true
 end
 
 function Panel:Hide()
@@ -18739,13 +18745,9 @@ function addon.settingsDesign.RequestResponsiveFrameResize()
         local retryPositions = false
         if isLoaded then
             local active = addon.dbRuntime.GetActiveSettings()
-            local mainOK, defensiveOK = true, true
-            if mainPanel:NeedsViewportPositionRefresh(active) then
-                mainOK = pcall(mainPanel.LoadPosition, mainPanel)
-            end
-            if defensivePanel:NeedsViewportPositionRefresh(active) then
-                defensiveOK = pcall(defensivePanel.LoadPosition, defensivePanel)
-            end
+            local draft = addon.hudLayout.CurrentDraft(true)
+            local mainOK = mainPanel:RefreshViewportPosition(active, draft)
+            local defensiveOK = defensivePanel:RefreshViewportPosition(active, draft)
             -- UIParent can settle after the first callback. Retry a failed native
             -- apply once more, always projecting the latest settings and viewport.
             retryPositions = attempt == 1

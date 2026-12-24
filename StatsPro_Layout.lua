@@ -3293,11 +3293,8 @@ function addon.InstallLayoutEditor(runtime)
             refresh()
         end
 
-        function route:RestorePanel(panel, settings)
-            panel:LoadPosition(rawequal(owner, settings) and moves[panel] or nil)
-        end
-        function route:MovedPanel(panel, settings)
-            return rawequal(owner, settings) and moves[panel] ~= nil
+        function route:PendingPosition(panel, settings)
+            if owner and rawequal(owner, settings) then return moves[panel] end
         end
         -- A draft drag temporarily replaces the live top anchor. Keep the
         -- original projection through repeated moves, Undo and Redo.

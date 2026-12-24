@@ -12699,27 +12699,7 @@ function Panel:WriteColumn(region, text, spacing)
     return probe
 end
 
-function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, repairLabelStr, targetRows, repairIndex, cellBucket)
-    local hasRows = lineCount and lineCount > 0
-    local hasRepair = repairStr and repairStr ~= ""
-    local labelStyle = NormalizeLabelStyle(cached.labelStyle)
-    local labelsHidden = labelStyle == "hidden"
-    if not labelStr or (not hasRows and not hasRepair) then
-        self:Hide()
-        return
-    end
-    if not self:IsShown() then
-        self.frame:Show()
-    end
-    local layout = self.previewLayout
-        or (self.dbKeyPrefix == "defensive_" and cached.sideHUDLayout or cached.hudLayout)
-    local rowGap = layout and layout.rowGap or 0
-    local multiplier = cellBucket and cellBucket.maxScale or 1
-    if multiplier > 1 then rowGap = rowGap + math.ceil((self.appliedSize or cached.fontSize) * (multiplier - 1)) + 1 end
-    local model = addon.hudLayout
-    local align = model.ColumnAlignment(layout, "l")
-    local ratingKey = model.RatingPayloadColumn()
-    local ratingAlign, valueAlign = model.ColumnAlignment(layout, ratingKey), model.ColumnAlignment(layout, "v")
+function Panel:ApplyColumnStyle(align, ratingAlign, valueAlign, rowGap)
     local lastAlign = self.lastLayoutAlign
     if lastAlign == nil then lastAlign = "RIGHT" end
     if align ~= lastAlign then
@@ -12746,6 +12726,142 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         self.valueText:SetSpacing(rowGap)
         self.lastLayoutRowGap = rowGap
     end
+end
+
+-- Preserve the last clean width independently for each numeric column.
+function Panel:MeasureNumericColumn(metrics, text, previous, unbounded, fontSize)
+    -- An empty Forever column can report protected geometry after a combat update.
+    local present = not addon.forever.enabled or issecretvalue(text) or (text and text ~= "")
+    if not present then return 0, previous, present end
+    local width, nextWidth = MeasuredOrCached(metrics, previous,
+        unbounded and "GetUnboundedStringWidth" or "GetStringWidth",
+        fontSize * Panel.SECRET_NUMERIC_WIDTH_UNITS, addon.forever.enabled,
+        self.sampleWidths and not issecretvalue(text))
+    return width, nextWidth, present
+end
+
+-- The two repair regions have their own intrinsic measurements. They must
+-- never stretch the stat columns, even when the coin string is wider.
+function Panel:WriteRepairRow(repairStr, repairLabelStr, repairAliasWidth, labelFallback, effectiveFontSize)
+    local repairLabelW = 0
+    local repairLabelVisible = repairLabelStr and repairLabelStr ~= ""
+    -- Measure the entire label before alignment: its previous width may truncate
+    -- a longer translation. Keep the intrinsic cache separate from the stat width.
+    local captionMetrics = self:WriteColumn(self.repairLabelText, repairLabelStr or "")
+    if repairLabelVisible then
+        repairLabelW, self.cachedRepairLabelW = MeasuredOrCached(
+            captionMetrics, self.cachedRepairLabelW, "GetUnboundedStringWidth",
+            labelFallback,
+            false, self.sampleWidths and not issecretvalue(repairLabelStr))
+        -- Only the independent repair row widens for a long label; ordinary
+        -- stat columns retain their natural spacing above it.
+        if repairAliasWidth then
+            repairLabelW = repairAliasWidth
+            self.repairLabelText:SetText("")
+        end
+        repairLabelW = math.max(self.lastRenderedLabelW, repairLabelW)
+    else
+        self.cachedRepairLabelW = 0
+    end
+    self:ApplyWidth(self.repairLabelText, "lastRepairLabelWidth", repairLabelW)
+    if repairLabelVisible then
+        if not self.repairLabelText:IsShown() then self.repairLabelText:Show() end
+    elseif self.repairLabelText:IsShown() then
+        self.repairLabelText:Hide()
+    end
+
+    local coinMetrics = self:WriteColumn(self.repairText, repairStr)
+    if not self.repairText:IsShown() then self.repairText:Show() end
+
+    -- WHY measure here (not in width math below): coin width depends on Text just set.
+    self.lastRenderedRepairW, self.cachedRepairW = MeasuredOrCached(
+        coinMetrics, self.cachedRepairW, "GetStringWidth",
+        effectiveFontSize * Panel.SECRET_REPAIR_WIDTH_UNITS, false, self.sampleWidths and not issecretvalue(repairStr))
+    -- Coin textures and the repair label can be taller than one stat line.
+    -- The frame's screen clamp only accounts for its measured bounds.
+    local coinH, captionH
+    coinH, self.cachedRepairH = MeasuredOrCached(
+        coinMetrics, self.cachedRepairH, "GetStringHeight", self.lastLineH)
+    if repairLabelVisible then
+        captionH, self.cachedRepairLabelH = MeasuredOrCached(
+            captionMetrics, self.cachedRepairLabelH, "GetStringHeight", self.lastLineH)
+    else
+        self.cachedRepairLabelH = nil
+    end
+    return repairLabelW, math.max(coinH, captionH or 0)
+end
+
+function Panel:ClearRepairRow()
+    if self.repairLabelText:IsShown() then self.repairLabelText:Hide() end
+    if self.repairText:IsShown() then self.repairText:Hide() end
+    -- Reset so a previously-wide coin doesn't keep the panel inflated after the user
+    -- disables Show Repair Cost or repair drops to 0g (coin string becomes "").
+    self.cachedRepairW = 0
+    self.lastRenderedRepairW = 0
+    self.cachedRepairH = nil
+    self.cachedRepairLabelH = nil
+end
+
+function Panel:PositionRepairRow(repairPositions, cellLeft, cellRight, repairRowY)
+    local caption, coin = repairPositions and repairPositions.l, repairPositions and repairPositions.v
+    local captionX = cellLeft + (caption and caption.dx or 0)
+    local captionY = repairRowY - (caption and caption.dy or 0)
+    local coinX = (coin and coin.dx or 0) - cellRight
+    local coinY = repairRowY - (coin and coin.dy or 0)
+    if self.lastRepairRowY ~= captionY or self.lastRepairCaptionX ~= captionX
+        or self.lastRepairCoinX ~= coinX or self.lastRepairCoinY ~= coinY then
+        self.lastRepairRowY = nil
+        self.repairLabelText:ClearAllPoints()
+        self.repairLabelText:SetPoint("TOPLEFT", self.frame, "TOPLEFT", captionX, captionY)
+        self.repairText:ClearAllPoints()
+        self.repairText:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", coinX, coinY)
+        self.lastRepairRowY, self.lastRepairCaptionX = captionY, captionX
+        self.lastRepairCoinX, self.lastRepairCoinY = coinX, coinY
+    end
+end
+
+function Panel:SizeToContent(totalW, height, lineCount, hasRepair)
+    if self.welcomeSample and not hasRepair then
+        -- A fractional line advance rounds per row. With no separate repair
+        -- row the final baseline has no spare room in the sample.
+        height = height + 2 + math.ceil(lineCount / 2)
+    end
+    self:PrepareHeight(height, self:FittedScale(totalW, height))
+    self:ApplyWidth(self.frame, "lastFrameWidth", totalW)
+    if lineCount ~= self.lastLineCount or hasRepair ~= self.lastHasRepair
+        or self.heightDirty or height ~= self.lastFrameHeight then
+        self.lastFrameHeight = nil
+        self.frame:SetHeight(height)
+        self.lastFrameHeight = height
+        self.lastLineCount = lineCount
+        self.lastHasRepair = hasRepair
+        self.heightDirty = false
+    end
+    self:ApplyViewportFit()
+end
+
+function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, repairLabelStr, targetRows, repairIndex, cellBucket)
+    local hasRows = lineCount and lineCount > 0
+    local hasRepair = repairStr and repairStr ~= ""
+    local labelStyle = NormalizeLabelStyle(cached.labelStyle)
+    local labelsHidden = labelStyle == "hidden"
+    if not labelStr or (not hasRows and not hasRepair) then
+        self:Hide()
+        return
+    end
+    if not self:IsShown() then
+        self.frame:Show()
+    end
+    local layout = self.previewLayout
+        or (self.dbKeyPrefix == "defensive_" and cached.sideHUDLayout or cached.hudLayout)
+    local rowGap = layout and layout.rowGap or 0
+    local multiplier = cellBucket and cellBucket.maxScale or 1
+    if multiplier > 1 then rowGap = rowGap + math.ceil((self.appliedSize or cached.fontSize) * (multiplier - 1)) + 1 end
+    local model = addon.hudLayout
+    local align = model.ColumnAlignment(layout, "l")
+    local ratingKey = model.RatingPayloadColumn()
+    local ratingAlign, valueAlign = model.ColumnAlignment(layout, ratingKey), model.ColumnAlignment(layout, "v")
+    self:ApplyColumnStyle(align, ratingAlign, valueAlign, rowGap)
     local labelMetrics = self:WriteColumn(self.labelText, hasRows and labelStr or "", rowGap)
     local ratingMetrics = self:WriteColumn(self.ratingText, hasRows and (ratingStr or "") or "", rowGap)
     local valueMetrics = self:WriteColumn(self.valueText, hasRows and (valueStr or "") or "", rowGap)
@@ -12758,34 +12874,24 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     -- return a clean zero, so rating-only / percentage-only routing gets no phantom value
     -- column. Height fallbacks are aggregate (lineCount * size), matching cached semantics.
     local effectiveFontSize = self.appliedSize or cached.fontSize or GetNumberDB("fontSize")
+    local labelFallback = effectiveFontSize * (labelStyle == "short"
+        and Panel.SECRET_SHORT_LABEL_WIDTH_UNITS or Panel.SECRET_FULL_LABEL_WIDTH_UNITS)
     local aliases, aliasWidth, repairAliasWidth = self:MeasureAliases(not labelsHidden and cellBucket, effectiveFontSize)
     local labelW, ratingW, valueW = 0, 0, 0
     local labelH, ratingH, valueH, minTextH
     local hasRatingText, hasValueText
     if hasRows then
         minTextH = lineCount * effectiveFontSize + (lineCount - 1) * rowGap
-        -- An empty Forever column can report protected geometry after a combat update.
-        hasRatingText = not addon.forever.enabled or issecretvalue(ratingStr) or (ratingStr and ratingStr ~= "")
-        hasValueText = not addon.forever.enabled or issecretvalue(valueStr) or (valueStr and valueStr ~= "")
-        if hasRatingText then
-            ratingW, self.cachedRatingW = MeasuredOrCached(
-                ratingMetrics, self.cachedRatingW, (ratingAlign ~= "RIGHT" or (self.lastRatingWidth or 0) > 0) and "GetUnboundedStringWidth" or "GetStringWidth",
-                effectiveFontSize * Panel.SECRET_NUMERIC_WIDTH_UNITS, addon.forever.enabled,
-                self.sampleWidths and not issecretvalue(ratingStr))
-        end
-        if hasValueText then
-            valueW, self.cachedValueW = MeasuredOrCached(
-                valueMetrics, self.cachedValueW, (valueAlign ~= "LEFT" or (self.lastValueWidth or 0) > 0) and "GetUnboundedStringWidth" or "GetStringWidth",
-                effectiveFontSize * Panel.SECRET_NUMERIC_WIDTH_UNITS, addon.forever.enabled,
-                self.sampleWidths and not issecretvalue(valueStr))
-        end
+        ratingW, self.cachedRatingW, hasRatingText = self:MeasureNumericColumn(
+            ratingMetrics, ratingStr, self.cachedRatingW,
+            ratingAlign ~= "RIGHT" or (self.lastRatingWidth or 0) > 0, effectiveFontSize)
+        valueW, self.cachedValueW, hasValueText = self:MeasureNumericColumn(
+            valueMetrics, valueStr, self.cachedValueW,
+            valueAlign ~= "LEFT" or (self.lastValueWidth or 0) > 0, effectiveFontSize)
         if not labelsHidden then
-            local labelWidthUnits = labelStyle == "short"
-                and Panel.SECRET_SHORT_LABEL_WIDTH_UNITS
-                or Panel.SECRET_FULL_LABEL_WIDTH_UNITS
             labelW, self.cachedLabelW = MeasuredOrCached(
                 labelMetrics, self.cachedLabelW, "GetUnboundedStringWidth",
-                effectiveFontSize * labelWidthUnits, false, self.sampleWidths and not issecretvalue(labelStr))
+                labelFallback, false, self.sampleWidths and not issecretvalue(labelStr))
             -- The welcome sample scales down after text is measured. Leave
             -- room for the fractional glyph advance on the scaled frame.
             if aliasWidth then labelW = math.max(labelW, aliasWidth) end
@@ -12847,12 +12953,6 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     -- Leave room for outlines on both glyphs at the label-to-number boundary.
     local lGap = (labelW > 0 and (hasRating or hasValue)) and (layout and layout.columnGap or 6) or 0
 
-    -- Repair row: rendered on a DEDICATED row below the stat rows (NOT as part of the
-    -- multi-line labelText). Two FontStrings: repairLabelText for "Repair:" at frame.left
-    -- (right-justified to align with stat labels), repairText for the coin at frame.right.
-    -- WHY dedicated row: visual separation from stats + the coin width can exceed stat-
-    -- column space without overlapping stat content rows.
-    local repairLabelW = 0
     local lineH = effectiveFontSize
     if hasRows then
         if labelsHidden then
@@ -12869,10 +12969,9 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
     self.lastRenderedRatingW = ratingW
     self.lastRenderedValueW = valueW
 
-    local repairH, repairRowY = 0, 0
+    local repairLabelW, repairH, repairRowY = 0, 0, 0
     local sectionGaps = cellBucket and cellBucket.sectionGaps
     if hasRepair then
-        local repairLabelVisible = repairLabelStr and repairLabelStr ~= ""
         repairRowY = repairIndex and -((repairIndex - 1) * lineH)
             or (hasRows and -(lineCount * lineH + 1) or 0)
         if sectionGaps then
@@ -12880,62 +12979,14 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
             repairRowY = repairRowY - model.RowY(row, 0, sectionGaps)
         end
 
-        -- Measure the entire label before alignment: its previous width may truncate
-        -- a longer translation. Keep the intrinsic cache separate from the stat width.
-        local captionMetrics = self:WriteColumn(self.repairLabelText, repairLabelStr or "")
-        if repairLabelVisible then
-            repairLabelW, self.cachedRepairLabelW = MeasuredOrCached(
-                captionMetrics, self.cachedRepairLabelW, "GetUnboundedStringWidth",
-                effectiveFontSize * (labelStyle == "short"
-                    and Panel.SECRET_SHORT_LABEL_WIDTH_UNITS or Panel.SECRET_FULL_LABEL_WIDTH_UNITS),
-                false, self.sampleWidths and not issecretvalue(repairLabelStr))
-            -- Only the independent repair row widens for a long label; ordinary
-            -- stat columns retain their natural spacing above it.
-            if repairAliasWidth then
-                repairLabelW = repairAliasWidth
-                self.repairLabelText:SetText("")
-            end
-            if hasRows then repairLabelW = math.max(labelW, repairLabelW) end
-        else
-            self.cachedRepairLabelW = 0
-        end
-        self:ApplyWidth(self.repairLabelText, "lastRepairLabelWidth", repairLabelW)
-        if repairLabelVisible then
-            if not self.repairLabelText:IsShown() then self.repairLabelText:Show() end
-        elseif self.repairLabelText:IsShown() then
-            self.repairLabelText:Hide()
-        end
-
-        local coinMetrics = self:WriteColumn(self.repairText, repairStr)
-        if not self.repairText:IsShown() then self.repairText:Show() end
-
-        -- WHY measure here (not in width math below): coin width depends on Text just set.
-        self.lastRenderedRepairW, self.cachedRepairW = MeasuredOrCached(
-            coinMetrics, self.cachedRepairW, "GetStringWidth",
-            effectiveFontSize * Panel.SECRET_REPAIR_WIDTH_UNITS, false, self.sampleWidths and not issecretvalue(repairStr))
-        -- Coin textures and the repair label can be taller than one stat line.
-        -- The frame's screen clamp only accounts for its measured bounds.
-        local coinH, captionH
-        coinH, self.cachedRepairH = MeasuredOrCached(
-            coinMetrics, self.cachedRepairH, "GetStringHeight", lineH)
-        if repairLabelVisible then
-            captionH, self.cachedRepairLabelH = MeasuredOrCached(
-                captionMetrics, self.cachedRepairLabelH, "GetStringHeight", lineH)
-        else
-            self.cachedRepairLabelH = nil
-        end
-        local intrinsicRepairH = math.max(lineH - (hasRows and rowGap or 0), coinH, captionH or 0)
+        local measuredH
+        repairLabelW, measuredH = self:WriteRepairRow(
+            repairStr, repairLabelStr, repairAliasWidth, labelFallback, effectiveFontSize)
+        local intrinsicRepairH = math.max(lineH - (hasRows and rowGap or 0), measuredH)
         repairH = repairIndex and math.max(0, intrinsicRepairH - (lineH - rowGap))
             or intrinsicRepairH + (hasRows and rowGap + 1 or 0)
     else
-        if self.repairLabelText:IsShown() then self.repairLabelText:Hide() end
-        if self.repairText:IsShown() then self.repairText:Hide() end
-        -- Reset so a previously-wide coin doesn't keep the panel inflated after the user
-        -- disables Show Repair Cost or repair drops to 0g (coin string becomes "").
-        self.cachedRepairW = 0
-        self.lastRenderedRepairW = 0
-        self.cachedRepairH = nil
-        self.cachedRepairLabelH = nil
+        self:ClearRepairRow()
     end
     self.lastRepairText = repairStr or ""
     self.lastRepairIndex = repairIndex
@@ -13028,40 +13079,8 @@ function Panel:SetTextSafe(labelStr, ratingStr, valueStr, lineCount, repairStr, 
         valueLeft - origin + (anchorValueLeft and 0 or valueW - totalW), anchorValueLeft,
         (self.lastValueWidth or 0) > valueW and valueAlign)
 
-    if hasRepair then
-        local caption, coin = repairPositions and repairPositions.l, repairPositions and repairPositions.v
-        local captionX = cellLeft + (caption and caption.dx or 0)
-        local captionY = repairRowY - (caption and caption.dy or 0)
-        local coinX = (coin and coin.dx or 0) - cellRight
-        local coinY = repairRowY - (coin and coin.dy or 0)
-        if self.lastRepairRowY ~= captionY or self.lastRepairCaptionX ~= captionX
-            or self.lastRepairCoinX ~= coinX or self.lastRepairCoinY ~= coinY then
-            self.lastRepairRowY = nil
-            self.repairLabelText:ClearAllPoints()
-            self.repairLabelText:SetPoint("TOPLEFT", self.frame, "TOPLEFT", captionX, captionY)
-            self.repairText:ClearAllPoints()
-            self.repairText:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", coinX, coinY)
-            self.lastRepairRowY, self.lastRepairCaptionX = captionY, captionX
-            self.lastRepairCoinX, self.lastRepairCoinY = coinX, coinY
-        end
-    end
-    if self.welcomeSample and hasRows and not hasRepair then
-        -- A fractional line advance rounds per row. With no separate repair
-        -- row the final baseline has no spare room in the sample.
-        height = height + 2 + math.ceil(lineCount / 2)
-    end
-    self:PrepareHeight(height, self:FittedScale(totalW, height))
-    self:ApplyWidth(self.frame, "lastFrameWidth", totalW)
-    if lineCount ~= self.lastLineCount or hasRepair ~= self.lastHasRepair
-        or self.heightDirty or height ~= self.lastFrameHeight then
-        self.lastFrameHeight = nil
-        self.frame:SetHeight(height)
-        self.lastFrameHeight = height
-        self.lastLineCount = lineCount
-        self.lastHasRepair = hasRepair
-        self.heightDirty = false
-    end
-    self:ApplyViewportFit()
+    if hasRepair then self:PositionRepairRow(repairPositions, cellLeft, cellRight, repairRowY) end
+    self:SizeToContent(totalW, height, lineCount, hasRepair)
     self:ApplySectionDividers(sectionGaps, lineH, hasRepair and repairRow or nil, -repairRowY)
     self:ApplyTooltipRows(targetRows, lineCount, movedTargets, sectionGaps)
 end

@@ -782,12 +782,7 @@ for _, forever in ipairs({ false, true }) do
 
     -- OnValueChanged can outlive the draft that received MouseDown. A late
     -- value must not become a fresh edit or write through to saved settings.
-    for _, case in ipairs({
-        { env.StatsProLayoutEditorrowGap, 5, 6 },
-        { env.StatsProScaleSlider, 1.5, 1.7, "scale" },
-        { env.StatsProRefreshSlider, .7, .8, "updateInterval" },
-    }) do
-        local knob, firstValue, lateValue, key = unpack(case)
+    local function checkInterruptedSlider(knob, firstValue, lateValue, key)
         local original = knob:GetValue()
         local function mouse(event)
             if not key then return fire(knob, event, "LeftButton") end
@@ -840,6 +835,10 @@ for _, forever in ipairs({ false, true }) do
         context.switchToTab(2)
         assert(not route:HasActions() and knob:GetValue() == original)
     end
+
+    checkInterruptedSlider(env.StatsProLayoutEditorrowGap, 5, 6)
+    checkInterruptedSlider(env.StatsProScaleSlider, 1.5, 1.7, "scale")
+    checkInterruptedSlider(env.StatsProRefreshSlider, .7, .8, "updateInterval")
 
     local scale = env.StatsProScaleSlider
     for _, hook in ipairs(scale.hooks.OnMouseDown) do hook(scale, "LeftButton") end

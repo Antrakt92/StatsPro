@@ -56,6 +56,41 @@ for _, forever in ipairs({ false, true }) do
     local empty = env.StatsProStatsNoMatches
     local crit = forever and env.StatsProForeverMeleeCrit or env.StatsProCritCheck
     local stamina = forever and env.StatsProForeverStamina or env.StatsProStaminaCheck
+    do
+        -- A search result owns one full row. An unusually long translated
+        -- name may need more space than the normal two-column layout.
+        local text = crit.statsProText
+        local getWidth, column = text.GetStringWidth, text:GetWidth()
+        local measured = 224
+        text.GetStringWidth = function() return measured end
+        query(input, "crit")
+        assert(crit:IsShown() and text:GetWidth() >= 224, "a search result has room to read a long stat name")
+        query(input, "")
+        measured = 800
+        query(input, "crit")
+        local g = addon.settingsDesign.tokens.geometry
+        local occupied = crit:GetWidth() + g.checkboxLabelGap + text:GetWidth() + 6 + g.swatchSize
+        assert(occupied < addon.settingsUI.context.scrollChildWidth - 136,
+            "even the longest label leaves a separate area for a reason")
+        text.GetStringWidth = getWidth
+        query(input, "")
+        assert(text:GetWidth() == column, "clearing search restores both swatch columns")
+        if forever then
+            local short = env.StatsProForeverManaRegen.statsProText
+            local long = env.StatsProForeverCastingManaRegenMP5.statsProText
+            local oldShort, oldLong = short:GetWidth(), long:GetWidth()
+            local measure = long.GetStringWidth
+            long.GetStringWidth = function() return 224 end
+            query(input, "mana")
+            assert(short:GetWidth() == long:GetWidth() and short:GetWidth() >= 224,
+                "results from both columns share the same swatch position")
+            query(input, "absolutely no matches")
+            long.GetStringWidth = measure
+            query(input, "")
+            assert(short:GetWidth() == oldShort and long:GetWidth() == oldLong,
+                "a no-match search does not leave any widened labels")
+        end
+    end
     local master = forever and env.StatsProForeveroffensiveMaster or env.StatsProOffensiveCheck
     local hideZero = forever and env.StatsProForeveroffensiveHideZero or env.StatsProHideZeroOffCheck
     local durability, autoColor, worst = env.StatsProDurabilityCheck, env.StatsProAutoColorCheck, env.StatsProWorstDurCheck

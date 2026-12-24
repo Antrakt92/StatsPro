@@ -27992,6 +27992,33 @@ do
     function addon.settingsUI.BuildRowReasons(context, body, pad)
         local style, hud, route = addon.settingsDesign, addon.contextHUD, context.layoutDraft
         local results = {}
+        local column, searchingBefore
+        local geometry = style.tokens.geometry
+        local available = context.scrollChildWidth - 2 * pad
+        local minimumReasonWidth, reasonGap = 120, style.tokens.spacing.md
+        local labelWidth = available - minimumReasonWidth - geometry.controlHitTarget - geometry.checkboxLabelGap
+            - CONFIG_SWATCH_GAP - geometry.swatchSize - reasonGap
+
+        -- Register this column after the regular pairs, so a locale change
+        -- remeasures the visible search results last. Leave the normal width
+        -- limits untouched, including the wide health regeneration rows.
+        local function alignResults(searching)
+            if not searching and not searchingBefore then return end
+            searchingBefore = searching
+            if not column then
+                column = {}
+                AlignSwatchColumn(column)
+            end
+            wipe(column)
+            if searching then return end
+            for _, group in ipairs(alignmentGroups) do
+                local first = group.rows[1]
+                if first and first.swatch and first.swatch:GetParent() == body then
+                    ReAlignGroupImpl(group.rows, group.gap, group.fixedTextWidth)
+                end
+            end
+        end
+
         local function jump(button)
             local target = button.target
             if not target or not button:IsVisible() or not route.active()
@@ -28015,8 +28042,9 @@ do
         local function badge(row, group)
             local button = CreateFrame("Button", nil, body)
             button:SetHeight(22)
-            button:SetWidth(row.fullWidth and 104 or 238)
-            button:SetPoint("TOPRIGHT", row.control, "TOPLEFT", context.scrollChildWidth - 2 * pad, 0)
+            local edge = row.control.statsProSwatch or row.control.statsProText
+            button:SetPoint("LEFT", edge, "RIGHT", reasonGap, 0)
+            button:SetPoint("RIGHT", row.control, "LEFT", available, 0)
             local text = button:CreateFontString(nil, "OVERLAY")
             style.ApplyTextRole(text, "controlMetadata")
             text:SetAllPoints(button)
@@ -28085,10 +28113,16 @@ do
         context.refreshReadings = refresh
         return function(query, groups)
             local searching = query ~= ""
+            alignResults(searching)
             addon.settingsUI.searching = searching and body:IsVisible() or nil
             results = {}
             for _, group in ipairs(groups) do
                 for _, row in ipairs(group.rows) do
+                    if searching and row.control.statsProSwatch and row.control:IsShown() then
+                        row.searchSwatch = row.searchSwatch or { text = row.control.statsProText,
+                            swatch = row.control.statsProSwatch, maxTextWidth = labelWidth }
+                        column[#column + 1] = row.searchSwatch
+                    end
                     if searching and not row.follows and row.control:IsShown()
                         and addon.settingsUI.ReadToggle(row.key) then
                         row.group = group
@@ -28096,6 +28130,7 @@ do
                     elseif row.control.statsProReason then row.control.statsProReason:Hide() end
                 end
             end
+            if searching then ReAlignGroupImpl(column, CONFIG_SWATCH_GAP) end
             refresh()
         end
     end

@@ -142,6 +142,36 @@ for _, forever in ipairs({ false, true }) do
     assert(route:Set("displayMode", "split"))
     assert(main.pitch == side.pitch, "returning to Split reuses the changed main spacing when only rules differed")
     button("cancel")
+    -- Both panels can look identical whether or not they share geometry.
+    -- Restoring an edit with unequal gaps must preserve that distinction.
+    for _, independent in ipairs({ true, false }) do
+        local saved = independent and ";" or nil
+        db.displayMode, db.hudLayout = "split", saved
+        test.cacheSettings()
+        assert(addon:RunUpdateStatsSafe())
+        local gap = env.StatsProLayoutEditorrowGap
+        for _, action in ipairs({ "Undo", "Redo", "Rollback" }) do
+            gap:SetValue(5)
+            if action == "Undo" then
+                gap:SetValue(6)
+                button("undo")
+            elseif action == "Redo" then
+                button("undo")
+                button("redo")
+            else
+                local cap = model.maxPanelBytes
+                model.maxPanelBytes = #"R:5:6:"
+                assert(not route:SetRule(stamina, "combat"))
+                model.maxPanelBytes = cap
+            end
+            assert(gap:GetValue() == 5 and not route:Rule(stamina))
+            gap:SetValue(0)
+            assert(not route:IsDirty(), action .. " must preserve Split inheritance")
+        end
+        assert(route:Set("displayMode", "flat"))
+        button("apply")
+        assert(db.displayMode == "flat" and db.hudLayout == saved)
+    end
     local first, second, third = main.pool[1], main.pool[2], main.pool[3]
     do
         -- Put a valid draft exactly at the byte limit with a Redo pending.

@@ -3398,7 +3398,8 @@ function addon.InstallLayoutEditor(runtime)
                 visiblePins = visiblePins or addon.profileOps.CaptureTopPins()
                 transaction.topPins = {}
                 for _, panel in ipairs(addon.profileRuntime.positionPanels) do
-                    transaction.topPins[panel] = panel:ScaleStoredPosition(settings, ratio, visiblePins[panel])
+                    panel:ScaleStoredAxis("x", settings, ratio)
+                    transaction.topPins[panel] = panel:ScaleStoredAxis("y", settings, ratio, visiblePins[panel])
                 end
             end
             return true

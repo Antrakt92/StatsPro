@@ -2096,20 +2096,26 @@ do
         and t.getDB("defensive_yOfs") == 56, true)
 end
 
--- Compare the visible HUD at Apply with both saved positions. Changing the
--- theme before or after a drop can anchor the preview at a different edge.
-for _, scenario in ipairs({ "wide", "sparse", "dropFirst", "dropLast" }) do
-    local fallback = scenario == "wide" or scenario == "sparse"
+local function bootZoom(settings)
     local game, product, api = fixtures.loadStatsPro("enUS", {
-        forever = forever, unitGUID = function() return "Player-PinZoom" end, specIndex = 1, specID = 64,
-        statsProDB = { isVisible = true, scale = 1, displayMode = "split",
-            point = "BOTTOMRIGHT", relativePoint = "CENTER", xOfs = fallback and 4500 or 185, yOfs = -160,
-            defensive_point = "CENTER", defensive_relativePoint = "CENTER",
-            defensive_xOfs = -4300, defensive_yOfs = -120, showDurability = true, splitDurability = true },
+        forever = forever, unitGUID = function() return "Player-ModeZoom" end, specIndex = 1, specID = 64,
+        statsProDB = settings,
         getInventoryItemDurability = function(slot) if slot == 1 then return 75, 100 end end,
     })
     game.UIParent:SetSize(1250, 960)
     game.__fireEvent("PLAYER_ENTERING_WORLD")
+    assert(product:RunUpdateStatsSafe())
+    return game, product, api
+end
+
+-- Compare the visible HUD at Apply with both saved positions. Changing the
+-- theme before or after a drop can anchor the preview at a different edge.
+for _, scenario in ipairs({ "wide", "sparse", "dropFirst", "dropLast" }) do
+    local fallback = scenario == "wide" or scenario == "sparse"
+    local game, product, api = bootZoom({ isVisible = true, scale = 1, displayMode = "split",
+        point = "BOTTOMRIGHT", relativePoint = "CENTER", xOfs = fallback and 4500 or 185, yOfs = -160,
+        defensive_point = "CENTER", defensive_relativePoint = "CENTER",
+        defensive_xOfs = -4300, defensive_yOfs = -120, showDurability = true, splitDurability = true })
     local initial = api.profileState().settings
     if scenario == "sparse" then
         initial.defensive_yOfs, initial.defensive_point, initial.defensive_relativePoint = nil, nil, nil
@@ -2178,6 +2184,48 @@ for _, scenario in ipairs({ "wide", "sparse", "dropFirst", "dropLast" }) do
             equal("a larger screen recovers both axes of the main panel",
                 recovered(main, "BOTTOMRIGHT", 4500, -160), true)
         end
+    end
+end
+
+-- A mode change can resize the panel during an ordinary zoom. The visible
+-- top may be zero, so a positional delta alone cannot identify a new pin.
+for _, fallback in ipairs({ false, true }) do
+    local game, product, api = bootZoom({ isVisible = true, scale = 1, displayMode = "split",
+        point = "BOTTOMRIGHT", relativePoint = "CENTER", xOfs = fallback and 4500 or 185, yOfs = -160,
+        showDurability = true, splitDurability = true })
+    local main, saved = game.StatsProFrame, api.profileState().settings
+    if not fallback then
+        saved.yOfs = -main:GetHeight()
+        product.profileRuntime.restoreActivePositions()
+        assert(product:RunUpdateStatsSafe())
+    end
+    local top = saved.yOfs + main:GetHeight()
+    product:OpenConfigMenu()
+    local route = product.settingsUI.context.layoutDraft
+    assert(route:SetMany({ displayMode = "sectioned", scale = 1.5 }))
+    clickLayout(game, "apply")
+    local function atTop(f)
+        local p, _, _, _, y = f:GetPoint()
+        return p == "TOPRIGHT" and math.abs(y * f:GetScale() - top) < .001
+    end
+    equal("a mode zoom holds the top edge", atTop(main), true)
+    if fallback then
+        product.profileRuntime.restoreActivePositions()
+        equal("a mode zoom retains the projected corner", atTop(main), true)
+        assert(route:SetMany({ displayMode = "split", scale = 1.3 }))
+        clickLayout(game, "apply")
+        equal("returning to split holds the same corner", atTop(main), true)
+        game.UIParent:SetSize(7200, 1800)
+        game.__fireEvent("DISPLAY_SIZE_CHANGED")
+        game.__flushTimers(0)
+        game.__flushTimers(.1)
+        local p, _, _, x, y = main:GetPoint()
+        equal("a mode zoom preserves the corner for larger screens",
+            p == "BOTTOMRIGHT" and x == 4500 and math.abs(y * 1.3 + 160) < .001, true)
+    else
+        assert(top == 0 and api.profileOps.importAndAssign(api.copyDefaults()))
+        local reloaded = bootZoom(saved)
+        equal("the outgoing profile remembers a zero top after a fresh load", atTop(reloaded.StatsProFrame), true)
     end
 end
 

@@ -11340,48 +11340,49 @@ function Panel:PreserveLayoutOrigin(before, settings, zoomRatio)
         and addon.positionRuntime.IsValidOffset(nextX / factor, "x")
     local changeY = not self.positionUsesViewportFallbackY and math.abs(nextY - y) > 0.01
         and addon.positionRuntime.IsValidOffset(nextY / factor, "y")
+    local pinned = zoomRatio and not self.positionUsesViewportFallbackY and self.topPin
+    if pinned then self.topPin = self:ScaleStoredAxis("y", settings, zoomRatio, pinned) end
     if not changeX and not changeY then return end
     self.frame:ClearAllPoints()
     self.frame:SetPoint(point, relativeTo, relativePoint, changeX and nextX or x, changeY and nextY or y)
     self.frame:SetUserPlaced(true)
     if changeX then settings[self:DBKey("xOfs")] = nextX / factor end
-    if changeY then
+    if changeY and not pinned then
         if self.topPin then settings[self:DBKey("point")] = point end
         settings[self:DBKey("yOfs")] = nextY / factor
     end
 end
 
--- A theme commits through a detached profile before the resized HUD can
--- be measured. Scale the two available axes independently. While X is off
--- this screen, keep the visible top in memory and the original corner in
--- the profile so a larger screen can recover it.
-function Panel:ScaleStoredPosition(settings, ratio, visiblePin)
+-- Theme activation works on a detached profile. An ordinary layout zoom
+-- already has live coordinates, except when the HUD was pinned to its top.
+-- Both paths must convert the same saved corner, even at a zero offset.
+function Panel:ScaleStoredAxis(axis, settings, ratio, visiblePin)
     local function stored(key)
         local value = settings[key]
         if addon.dbRuntime.IsCleanType(value, "nil") then return defaults[key] end
         return value
     end
-    local function scaleOffset(axis)
-        local key = self:DBKey(axis .. "Ofs")
-        local value = stored(key)
-        if not addon.positionRuntime.IsValidOffset(value, axis) then return end
-        local target = value * ratio
-        if not addon.positionRuntime.IsValidOffset(target, axis) then return value end
-        if value ~= 0 then settings[key] = target end
-        return value, target
-    end
-    scaleOffset("x")
-    local y, scaledY = scaleOffset("y")
-    if not y or self.positionUsesViewportFallbackY then return end
+    local key = self:DBKey(axis .. "Ofs")
+    local value = stored(key)
+    if not addon.positionRuntime.IsValidOffset(value, axis) then return end
     local pointKey = self:DBKey("point")
-    local pin = addon.positionRuntime.MatchingTopPin(visiblePin, stored(pointKey),
-        stored(self:DBKey("relativePoint")), y)
-    if not pin or not addon.positionRuntime.IsValidOffset(pin.top * ratio, "y") then return end
-    if not self.positionUsesViewportFallbackX then
-        settings[pointKey], settings[self:DBKey("yOfs")] = pin.anchor, pin.top * ratio
-    elseif scaledY then
+    local pin = axis == "y" and visiblePin and not self.positionUsesViewportFallbackY
+        and addon.positionRuntime.MatchingTopPin(visiblePin, stored(pointKey),
+            stored(self:DBKey("relativePoint")), value)
+    local top = pin and pin.top * ratio
+    if top and not addon.positionRuntime.IsValidOffset(top, "y") then top = nil end
+    if top and not self.positionUsesViewportFallbackX then
+        settings[pointKey], settings[key] = pin.anchor, top
+        return
+    end
+    local target = value * ratio
+    if not addon.positionRuntime.IsValidOffset(target, axis) then return end
+    if value ~= 0 then settings[key] = target end
+    if top then
+        -- While X is off screen, keep the visible top in memory. A larger
+        -- screen can recover the original corner and both saved offsets.
         local projected = addon.profileRuntime.ShallowCopy(pin)
-        projected.y, projected.top, projected.viewportOnly = scaledY, pin.top * ratio, true
+        projected.y, projected.top, projected.viewportOnly = target, top, true
         return projected
     end
 end

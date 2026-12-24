@@ -71,7 +71,17 @@ Start with [`StatsPro.lua`](../StatsPro.lua) for the runtime and profile operati
 - [`StatsPro_Layout.lua`](../StatsPro_Layout.lua) owns the HUD draft and its
   undo history. Validate an edit before recording it. A snapshot must retain
   whether the side panel shares the main layout, even if both look identical.
-  Keep slider events tied to the draft that started the gesture.
+  Use `route:BindSlider` to group changes from a single press into one undo
+  step. Hiding the control finishes the edit and blocks late values from it.
+- `InstallPanelPositions` in the same file attaches the shared placement
+  methods to the panel class. `Panel:ReadAnchor` accepts complete coordinates
+  relative to the UI root. A smaller viewport can require a temporary position
+  on one axis. Keep the saved corner for a larger screen and scale the other
+  axis independently, even when the visible top is zero.
+- Use `Panel:RestoreEditorPosition` to redraw the current draft. A failed
+  redraw retries with the latest position. Profile activation calls
+  `Panel:LoadPosition` directly so a failed placement rolls back the transaction.
+  Exercise both paths in [the geometry tests](../scripts/test-panel-geometry.lua).
 
 Retail and Forever can return restricted values from stat, unit, tooltip and
 measurement APIs. Do not assume that a Classic-style stat catalog makes combat

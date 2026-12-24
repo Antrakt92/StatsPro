@@ -1753,36 +1753,39 @@ function addon.archonTargets.BuildMeta(statKey, currentRating, ratingCR, current
     return meta
 end
 
-local function PlayerCanBlock()
-    local classToken = SafeGetPlayerClassToken()
-    return classToken == "PALADIN" or classToken == "SHAMAN" or classToken == "WARRIOR"
-end
+local DEFENSIVE_STATS
+do
+    local function PlayerCanBlock()
+        local classToken = SafeGetPlayerClassToken()
+        return classToken == "PALADIN" or classToken == "SHAMAN" or classToken == "WARRIOR"
+    end
 
-local function IsBrewmasterSpec()
-    if SafeGetPlayerClassToken() ~= "MONK" then return false end
-    local idx = SafeGetSpecIndex()
-    if not idx then return false end
-    local specID = SafeGetSpecInfo(idx)
-    return specID == 268
-end
+    local function IsBrewmasterSpec()
+        if SafeGetPlayerClassToken() ~= "MONK" then return false end
+        local idx = SafeGetSpecIndex()
+        if not idx then return false end
+        local specID = SafeGetSpecInfo(idx)
+        return specID == 268
+    end
 
-local function GetStaggerChance()
-    if not IsBrewmasterSpec() then return nil end
-    if not C_PaperDollInfo or not C_PaperDollInfo.GetStaggerPercentage then return nil end
-    local ok, stagger = pcall(C_PaperDollInfo.GetStaggerPercentage, "player")
-    if not ok then return nil end
-    if issecretvalue(stagger) then return stagger end
-    if type(stagger) ~= "number" or stagger ~= stagger or stagger < 0 or stagger == math.huge then return nil end
-    return stagger
-end
+    local function GetStaggerChance()
+        if not IsBrewmasterSpec() then return nil end
+        if not C_PaperDollInfo or not C_PaperDollInfo.GetStaggerPercentage then return nil end
+        local ok, stagger = pcall(C_PaperDollInfo.GetStaggerPercentage, "player")
+        if not ok then return nil end
+        if issecretvalue(stagger) then return stagger end
+        if type(stagger) ~= "number" or stagger ~= stagger or stagger < 0 or stagger == math.huge then return nil end
+        return stagger
+    end
 
-local DEFENSIVE_STATS = {
-    { label = "Dodge",   api = GetDodgeChance,    colorKey = "dodge",   showKey = "showDodge" },
-    { label = "Parry",   api = GetParryChance,    colorKey = "parry",   showKey = "showParry" },
-    { label = "Block",   api = GetBlockChance,    colorKey = "block",   showKey = "showBlock",   appliesFn = PlayerCanBlock },
-    { label = "Stagger", api = GetStaggerChance,  colorKey = "stagger", showKey = "showStagger", appliesFn = IsBrewmasterSpec },
-    -- Armor & DR handled specially: armor = absolute number, DR = cached arithmetic
-}
+    DEFENSIVE_STATS = {
+        { label = "Dodge",   api = GetDodgeChance,    colorKey = "dodge",   showKey = "showDodge" },
+        { label = "Parry",   api = GetParryChance,    colorKey = "parry",   showKey = "showParry" },
+        { label = "Block",   api = GetBlockChance,    colorKey = "block",   showKey = "showBlock",   appliesFn = PlayerCanBlock },
+        { label = "Stagger", api = GetStaggerChance,  colorKey = "stagger", showKey = "showStagger", appliesFn = IsBrewmasterSpec },
+        -- Armor & DR handled specially: armor = absolute number, DR = cached arithmetic
+    }
+end
 
 local TERTIARY_STATS = {
     { label = "Leech",     api = GetLifesteal, ratingCR = CR_LIFESTEAL, colorKey = "leech",     showKey = "showLeech"     },
@@ -14258,66 +14261,6 @@ function SAFE_NUM.FormatColorNumberWithFallback(colorHex, value, format, suffix,
     return text, false
 end
 
-local function FmtColorPct(colorHex, pct, lastPercent)
-    return SAFE_NUM.FormatColorNumberWithFallback(colorHex, pct, "%.1f%%", "%", lastPercent)
-end
-
--- A row may narrow the two visible columns. The global single-column modes
--- always take priority, keeping the other rows and panel geometry intact.
-function addon.hudLayout.RowFormat(id)
-    local formats = cached.hudLayout and cached.hudLayout.formats
-    if formats and IsDualColMode() then return formats[id] end
-end
-
--- Format a stat value (rating + percentage variants honoring user toggles).
--- Return the routed columns and whether the percentage came from a clean fallback.
-local function FmtRatingPct(rating, pct, statColor, forceUnknownPercent,
-        formattedValue, hasFormattedValue, lastPercent, lastRating, format)
-    local cs = cached.colorStrings
-    local rc = (cached.matchValueColorToStat and statColor) or cs.rating
-    local pc = (cached.matchValueColorToStat and statColor) or cs.percentage
-    local ratingStr = SAFE_NUM.FormatColorNumberWithFallback(rc, rating, "%d", nil, lastRating)
-        or ("|cff" .. rc .. "?|r")
-    local pctStr, usedLastPercent
-    if hasFormattedValue then
-        -- formattedValue may be secret; concatenate only, never inspect it.
-        pctStr = "|cff" .. pc .. formattedValue .. "|r"
-    elseif forceUnknownPercent and lastPercent == nil then
-        pctStr = "|cff" .. pc .. "?%|r"
-    else
-        if forceUnknownPercent then pct = nil end
-        pctStr, usedLastPercent = FmtColorPct(pc, pct, lastPercent)
-    end
-    if format == "r" then return ratingStr, "" end
-    if format == "v" or IsDualColMode() then
-        if type(pctStr) ~= "string" then pctStr = "" end
-        if format == "v" then return "", pctStr, usedLastPercent end
-        return ratingStr .. " |cff808080|||r", pctStr, usedLastPercent
-    elseif cached.showRating then
-        return ratingStr, ""
-    else
-        -- percent-only: route into rating col (single-column layout)
-        return pctStr or ("|cff" .. pc .. "?|r"), "", usedLastPercent
-    end
-end
-
--- Format a percentage-only stat (no rating dimension, e.g. defensive Dodge/Parry).
--- Returns (ratingCol, valueCol) — same routing rule as FmtRatingPct.
-local function FmtPctOnly(pct, statColor, lastPercent)
-    local cs = cached.colorStrings
-    local pc = (cached.matchValueColorToStat and statColor) or cs.percentage
-    local pctStr = FmtColorPct(pc, pct, lastPercent) or ("|cff" .. pc .. "?|r")
-    if IsDualColMode() then return "", pctStr end
-    return pctStr, ""
-end
-
--- Route a plain value (Character stat int, Item Level, Durability %) into the
--- rating col in single-column modes, into the value col in dual-column mode.
-local function RouteValueOnly(valStr)
-    if IsDualColMode() then return "", valStr end
-    return valStr, ""
-end
-
 -- Three-column rendering: every Build*() function pushes (label, rating, value) entries
 -- into the supplied tables. UpdateStats joins them with newlines and hands one string
 -- to each FontString: labelText (RIGHT), ratingText (RIGHT), valueText (LEFT).
@@ -14341,757 +14284,791 @@ local function PushRow(labels, ratings, values, label, rating, value, id, readin
     end
 end
 
--- Compose+push one Primary-section flat-value row. Shared by Main Stat and Stamina
--- branches in BuildCharacterLines — both resolve color via colorKey, optionally tint
--- value via matchValueColorToStat, render numeric value through RouteValueOnly.
-local function PushPrimaryStatRow(labels, ratings, values, colorKey, statId, labelKey)
-    local cs = cached.colorStrings
-    local statStr = cs[colorKey]
-    local valueColor = (cached.matchValueColorToStat and statStr) or cs.rating
-    local val, current = SAFE_NUM.ResolveDisplayNumber(GetEffectiveStat(statId), false)
-    local key = not addon.critRuntime.HasUnsettledSpecIdentity() and statId or nil
-    local last = SAFE_NUM.LastRetailStatValue(key, current)
-    if not SAFE_NUM.IsRenderableNumberValue(val) and last == nil then return end
-    local value = SAFE_NUM.FormatColorNumberWithFallback(valueColor, val, "%d", nil, last)
-        or ("|cff" .. valueColor .. "?|r")
-    local rCol, vCol = RouteValueOnly(value)
-    PushRow(labels, ratings, values, FormatLabel(statStr, labelKey), rCol, vCol,
-        colorKey == "stamina" and "showStamina" or "showMainStat", key and current)
-end
-
--- WHY split equipped+overall across rating/value columns: mirrors FmtRatingPct's
--- column layout so the iLvl row's "|" lands at the same X as the rated rows'
--- "|" (rating column right-edge). Equipped goes in rating col with the trailing
--- gray pipe, overall goes in value col left-justified. Each cell is short enough
--- that the multi-line FontString can't wrap (the ratings + values mid-string wrap
--- bug we hit earlier was specifically "277 / 277" in a single value-col cell —
--- splitting across columns gives 4-5 char cells with no whitespace candidates
--- between numbers).
--- WHY hidden labelStyle pushes an empty label, not no row: render buckets use
--- label/rating/value array parity for row count; JoinLabelsCol hides the whole
--- label column later while the enabled Item Level values remain visible.
-local function PushItemLevelRow(labels, ratings, values)
-    if not cached.itemLevelOverall or not cached.itemLevelEquipped then return end
-    local labelStr = GetStyledLabelText("ItemLevel", cached.labelStyle)
-    local cs = cached.colorStrings
-    local itemLevelColor = cs.itemLevel
-    local valueColor = (cached.matchValueColorToStat and itemLevelColor) or cs.rating
-    -- WHY: Blizzard's character panel floors both values; rounding can also
-    -- promote an equipped-vs-overall delta across the warning thresholds.
-    local overall = math.floor(cached.itemLevelOverall)
-    local equipped = math.floor(cached.itemLevelEquipped)
-    local equippedColor = valueColor
-    if cached.itemLevelComplete then
-        local delta = math.max(0, overall - equipped)
-        if delta >= ITEM_LEVEL_ALERT.dangerDelta then
-            equippedColor = ITEM_LEVEL_ALERT.dangerColor
-        elseif delta >= ITEM_LEVEL_ALERT.warnDelta then
-            equippedColor = ITEM_LEVEL_ALERT.warnColor
-        end
-    end
-    local numberFormat = "|cff%s%d|r"
-    local equippedText = string.format(numberFormat, equippedColor, equipped)
-    local overallText = string.format(numberFormat, valueColor, overall)
-    local label = ""
-    if labelStr ~= "" then
-        label = string.format("|cff%s%s|r", itemLevelColor, labelStr)
-    end
-    local rStr, vStr
-    if IsDualColMode() and not addon.forever.enabled then
-        -- Dual: rating col gets "EQUIPPED |" (right-justified, aligns with rated
-        -- "RATING |" rows); value col gets "OVERALL" (left-justified, aligns with
-        -- rated "PERCENT%" rows).
-        rStr = equippedText .. " |cff808080|||r"
-        vStr = overallText
-    else
-        -- Forever uses one numeric column even in dual mode. Keep the pair in
-        -- that column and omit whitespace so the numbers cannot wrap apart.
-        rStr, vStr = RouteValueOnly(equippedText .. "|cff808080|||r" .. overallText)
-    end
-    PushRow(labels, ratings, values, label, rStr, vStr, "showItemLevel", cached.itemLevelComplete and equipped)
-end
-
-function addon.forever.ReadHUDRow(definition, sample)
-    if definition.key == "ManaRegenMP5" then
-        return definition.Read(cached.showCastingManaRegenMP5, sample)
-    end
-    return definition.Read(sample)
-end
-
-addon.forever.lastCleanValues = {}
-addon.forever.pendingHUDZeros = {}
-addon.forever.hudSample = 0
-
-function addon.forever.InvalidateStatContext()
-    -- The context invalidates source parity and zero-based visibility. Keep
-    -- readable nonzero HUD samples until the new context supplies a value.
-    for key, value in pairs(addon.forever.lastCleanValues) do
-        if value == 0 then addon.forever.lastCleanValues[key] = nil end
-    end
-    addon.forever.pendingHUDZeros = {}
-    addon.forever.ResetAttackPowerParity()
-end
-
-function addon.forever.ReadCompoundForm()
-    local getForm = _G.GetShapeshiftFormID
-    if type(getForm) ~= "function" then return nil end
-    local ok, form = pcall(getForm)
-    if not ok then return nil end
-    if addon.dbRuntime.IsCleanType(form, "nil") then return 0 end
-    if addon.dbRuntime.IsCleanType(form, "number")
-        and form >= 0 and form < math.huge and form % 1 == 0 then
-        return form
-    end
-end
-
-function addon.forever.FormatHUDValue(definition, group, color, value, suffix)
-    if definition.kind == "movement" then
-        if issecretvalue(value) then
-            local _, formatted, hasFormatted = addon.movementRuntime.ResolvePercent(value)
-            if hasFormatted then return "|cff" .. color .. formatted .. "|r" end
-        else
-            return SAFE_NUM.FormatColorNumber(color, math.floor(value + 0.5), "%.0f%%")
-        end
-    elseif definition.kind == "percent" then
-        return SAFE_NUM.FormatColorNumber(color, value, "%.2f%%", "%")
-    else
-        local format = group == "utility" and "%.2f" or "%d"
-        return SAFE_NUM.FormatColorNumber(color, value, format .. suffix, suffix)
-    end
-end
-
-function addon.forever.BuildLines(group, labels, ratings, values, hideZero, tooltipRows)
-    -- One sample per pair, including pairs enabled only in the editor.
-    local shareSample = group == "offensive" or (group == "utility" and addon.contextHUD.SharingRegen())
-    local sample = shareSample and {} or nil
-    for _, definition in ipairs(addon.forever.rows[group]) do
-        if cached[definition.showKey] then
-            local value, state, visibilitySuffix, detail = addon.forever.ReadHUDRow(definition, sample)
-            local isMovement = definition.kind == "movement"
-            local rowKey = "forever:" .. definition.key .. (not isMovement and visibilitySuffix or "")
-            local lastClean = addon.forever.lastCleanValues
-            if isMovement and addon.forever.lastMovementMode ~= visibilitySuffix then
-                lastClean[rowKey] = nil
-                addon.forever.lastMovementMode = visibilitySuffix
-            end
-            if isMovement and state == "clean" then
-                -- Cache only a usable percentage. Clean raw speeds can be
-                -- negative or overflow when scaled.
-                value = addon.movementRuntime.ResolvePercent(value)
-                if not SAFE_NUM.IsCleanFiniteNumber(value) then state = "unknown" end
-            end
-            local pending = addon.forever.pendingHUDZeros
-            if (group ~= "utility" or definition.confirmHUDZero) and state == "clean" and value == 0
-                and lastClean[rowKey] ~= nil and lastClean[rowKey] ~= 0 then
-                -- A single zero between readable samples can be transitional.
-                -- Only two consecutive ticker reads can confirm it.
-                local sampleNumber = addon.forever.scheduledHUDSample
-                if not sampleNumber or pending[rowKey] ~= sampleNumber - 1 then
-                    if sampleNumber then pending[rowKey] = sampleNumber end
-                    state = "unknown"
-                end
-            else
-                pending[rowKey] = nil
-            end
-            if state == "clean" then
-                lastClean[rowKey] = value
-                pending[rowKey] = nil
-            end
-            local fallback = lastClean[rowKey]
-            -- A protected value may render live. Only a prior clean zero can hide it.
-            local visible = not hideZero or (fallback ~= nil and fallback ~= 0)
-                or (state == "secret" and fallback == nil)
-            if visible then
-                local color = cached.colorStrings[definition.colorKey] or cached.colorStrings.mainStat
-                local valueColor = cached.matchValueColorToStat and color or cached.colorStrings.percentage
-                local label = definition.label
-                local visuals = cached.hudLayout and cached.hudLayout.visuals
-                local hideLabel = cached.labelStyle == "hidden"
-                    or addon.hudLayout.HidesRowLabel(visuals and visuals[definition.showKey])
-                local suffix = hideLabel and definition.rateSeconds
-                    and addon.forever.RateSuffix(cached.activeLabelsLocale, definition.rateSeconds) or ""
-                local unknownSuffix = (isMovement or definition.kind == "percent")
-                    and "%" or suffix
-                local text, placeholder
-                local displayState = state
-                if state == "unknown" then
-                    placeholder = true
-                elseif state == "secret" and definition.rateSeconds == 5 then
-                    local formatted = addon.forever.FormatRestrictedMP5(value)
-                    if type(formatted) == "string" then
-                        text = "|cff" .. valueColor .. formatted .. suffix .. "|r"
-                    elseif definition.restrictedMP5FallbackLabel then
-                        label = definition.restrictedMP5FallbackLabel
-                        if visibilitySuffix == ":casting" then
-                            label = "Casting Mana Regen / sec"
-                        end
-                        -- A renamed row replaces the temporary per-second caption when routed.
-                        local names = cached.hudLayout and cached.hudLayout.names
-                        local rawSuffix = (hideLabel or (names and names[definition.showKey]))
-                            and addon.forever.RateSuffix(cached.activeLabelsLocale, 1) or ""
-                        text, placeholder = SAFE_NUM.FormatColorNumber(valueColor, value, "%.2f" .. rawSuffix, rawSuffix)
-                    else
-                        placeholder = true
-                    end
-                else
-                    text, placeholder = addon.forever.FormatHUDValue(definition, group, valueColor, value, suffix)
-                end
-                if (placeholder or type(text) ~= "string") and state ~= "clean" and fallback ~= nil then
-                    text, placeholder = addon.forever.FormatHUDValue(definition, group, valueColor, fallback, suffix)
-                    label = definition.label
-                    displayState = "stale"
-                elseif (placeholder or type(text) ~= "string") and definition.showDashWhenUnavailable then
-                    -- An unrenderable protected value cannot establish visibility.
-                    text = nil
-                    visible = not hideZero
-                end
-                if visible then
-                    local unavailable = definition.showDashWhenUnavailable and "—" or "?" .. unknownSuffix
-                    local formatted = type(text) == "string"
-                    local rendered = text
-                    if not formatted then rendered = "|cff" .. valueColor .. unavailable .. "|r" end
-                    local rCol, vCol = RouteValueOnly(rendered)
-                    PushRow(labels, ratings, values, FormatLabel(color, label), rCol, vCol, definition.showKey,
-                        formatted and not placeholder and displayState == "clean" and value or nil,
-                        isMovement and "pct0" or definition.kind == "percent" and "pct2" or group == "utility" and "rate" or nil)
-                    if tooltipRows and definition.key == "MovementSpeed" then
-                        tooltipRows[#labels] = false
-                    elseif tooltipRows then
-                        local hasText = formatted and not placeholder
-                        local display = hasText and not issecretvalue(text) and text or nil
-                        local tooltipState = hasText and displayState or "unknown"
-                        tooltipRows[#labels] = {
-                            statKey = "forever:" .. definition.key, key = definition.key, label = label,
-                            state = tooltipState, display = display,
-                            rate = visibilitySuffix,
-                            value = tooltipState == "clean" and value or nil,
-                            detail = tooltipState == "clean" and detail or nil,
-                        }
-                    end
-                end
-            end
-        end
-    end
-    return labels, ratings, values
-end
-
-local function BuildCharacterLines(labels, ratings, values, tooltipRows)
-    if addon.forever.enabled then
-        return addon.forever.BuildLines("character", labels, ratings, values, false, tooltipRows)
-    end
-    if not cached.showMainStat and not cached.showStamina then return labels, ratings, values end
-    if cached.showMainStat then
-        local def = PRIMARY_STATS_BY_ID[GetCurrentMainStatId()]
-        if def then -- silently skip when sub-10 alt / pre-PEW; don't blank Stamina row
-            PushPrimaryStatRow(labels, ratings, values, "mainStat", def.unitStatId, def.label)
-        end
-    end
-
-    if cached.showStamina then
-        PushPrimaryStatRow(labels, ratings, values, "stamina", STAMINA_UNIT_STAT_ID, "Stamina")
-    end
-    return labels, ratings, values
-end
-
-local function BuildItemLevelLines(labels, ratings, values, tooltipRows)
-    if cached.showItemLevel then
-        local before = #labels
-        PushItemLevelRow(labels, ratings, values)
-        if tooltipRows and #labels > before then
-            tooltipRows[#labels] = {
-                key = "ItemLevel", statKey = "forever:ItemLevel", label = "ItemLevel",
-                state = cached.itemLevelComplete and "clean" or "stale",
-                display = string.format("%d / %d", math.floor(cached.itemLevelEquipped),
-                    math.floor(cached.itemLevelOverall)),
-                detail = { equipped = cached.itemLevelEquipped, overall = cached.itemLevelOverall },
-            }
-        end
-    end
-    return labels, ratings, values
-end
-
-function addon.critRuntime.InvalidateVersatilityPercentFallback()
-    cached.versTotal = nil
-    cached.cleanRowVisibility.showVersatility = nil
-end
-
-function addon.critRuntime.InvalidateArmorFallback()
-    cached.armorDR = nil
-    cached.armorDRCurrent = nil
-    cached.cleanRowVisibility.showArmor = nil
-end
-
-function addon.critRuntime.InvalidateOffensiveFallbacks()
-    local runtime = addon.critRuntime
-    runtime.selectedSource = nil
-    runtime.selectedSpellSchool = nil
-    runtime.InvalidateVersatilityPercentFallback()
-    cached.versTotalRating = nil
-    cached.retailStatValues = {}
-    local visibility = cached.cleanRowVisibility
-    visibility.showCrit = nil
-    visibility.showCritRating = nil
-    visibility.showVersatilityRating = nil
-end
-
-function addon.critRuntime.RefreshSpecIdentity(invalidate, confirmedSpecID)
-    if addon.forever.enabled then return end
-    local runtime = addon.critRuntime
-    if not invalidate and (not runtime.specIdentityDirty or runtime.specRecheckDelay) then return end
-    local specID = confirmedSpecID
-    if specID == nil then
-        local index = SafeGetSpecIndex()
-        specID = index and SafeGetSpecInfo(index)
-    end
-    if not SAFE_NUM.IsCleanFiniteNumber(specID) or specID <= 0 or specID ~= math.floor(specID) then
-        runtime.specIdentityDirty = true
-        return nil
-    end
-    if runtime.specID == specID then
-        runtime.specIdentityDirty = runtime.specRecheckDelay ~= nil
-        return specID
-    end
-    runtime.specIdentityDirty = false
-    runtime.specRecheckDelay = nil
-    if runtime.specID then
-        runtime.InvalidateArmorFallback()
-        addon.archonTargets.InvalidateComparisonCache()
-    end
-    runtime.specID = specID
-    runtime.InvalidateOffensiveFallbacks()
-    cached.cleanRowVisibility = {}
-    return specID
-end
-
-function addon.critRuntime.OnPlayerSpecChanged()
-    if addon.forever.enabled then return end
-    local runtime = addon.critRuntime
-    local previousSpecID = runtime.specID
-    local specID = runtime.RefreshSpecIdentity(true)
-    if previousSpecID == nil or (specID ~= nil and specID ~= previousSpecID) then return end
-
-    -- An unreadable or apparently unchanged ID can outlast the first deferred profile read.
-    -- Recheck once on the existing ticker, keeping the fallback hidden until then.
-    runtime.specIdentityDirty = true
-    runtime.specRecheckDelay = 0.1
-end
-
-function addon.critRuntime.ReconcileObservedSpec(force)
-    local crit = addon.critRuntime
-    local previousSpecID = crit.specID
-    local specID = crit.RefreshSpecIdentity(force)
-    if not previousSpecID or not specID or specID == previousSpecID then return end
-    local profile = addon.profileRuntime
-    -- A fresh change can arrive after the first profile callback or its retry budget.
-    if specID ~= profile.activeSpecID and not profile.scheduledToken then
-        profile.RequestResolution(false)
-    end
-end
-
-local function BuildOffensiveLines(labels, ratings, values, targetRows)
-    if addon.forever.enabled then
-        if not cached.showOffensive then return labels, ratings, values end
-        return addon.forever.BuildLines("offensive", labels, ratings, values, cached.hideZeroOffensive, targetRows)
-    end
-    -- Master gate: hide entire section when off (cheapest check, exits whole function).
-    if not cached.showOffensive then return labels, ratings, values end
-    -- WHY guard: with both display toggles off the user wants offensive rows hidden
-    -- entirely. Without this guard the percent-only branch of FmtRatingPct would still
-    -- fire (single-column routing), producing visible percent rows and ignoring intent.
-    if not (cached.showRating or cached.showPercentage) then return labels, ratings, values end
-    local specUnsettled = addon.critRuntime.HasUnsettledSpecIdentity()
-    local cs = cached.colorStrings
-
-    -- Tooltip targets need the raw rating even when the rating column is hidden.
-    local needTargetRating = targetRows ~= nil and not specUnsettled
-    -- Share one snapshot lookup across the rows, including a missing snapshot.
-    local targetContext = needTargetRating and {} or nil
-    -- Keep recording clean percent visibility for later toggles. Only enabled
-    -- columns can keep a row visible when Hide Zero is active.
-    local percentAffectsVisibility = cached.showPercentage or not cached.hideZeroOffensive
-    for _, def in ipairs(OFFENSIVE_STATS) do
-        if cached[def.showKey] then
-            local val, currentPercent, percentState, sourceLabel
-            local ratingCR = def.ratingCR
-            if def.composite then
-                local source
-                val, currentPercent, percentState, sourceLabel, source = SAFE_NUM.SafeCompositePercent(def.api)
-                ratingCR = addon.critRuntime.RatingIndex(source)
-                if not specUnsettled and cached.critRatingCR ~= ratingCR then
-                    -- A new winner can arrive before its rating is readable.
-                    cached.critRatingCR = ratingCR
-                    cached.retailStatValues.showCritRating = nil
-                    cached.cleanRowVisibility.showCritRating = nil
-                end
-            elseif def.statKey == "mastery" and targetContext then
-                local effect, coefficient = addon.archonTargets.ReadMasteryEffect()
-                targetContext.masterySampled = true
-                targetContext.masteryCoefficient = coefficient
-                val, currentPercent = SAFE_NUM.ResolveDisplayNumber(effect, false)
-            else
-                val, currentPercent = SAFE_NUM.SafeDisplayPercent(def.api)
-            end
-            local ratingDisplay, targetRating, lastRating
-            local ratingRead = false
-            local forceUnknownPercent = percentState == "restricted"
-            local percentIsProxy = percentState == "liveProxy"
-            local visibilityKey = not specUnsettled and def.showKey or nil
-            local ratingVisibilityKey = visibilityKey and visibilityKey .. "Rating"
-            -- A single Crit source is a proxy and cannot replace the total.
-            local lastPercent = SAFE_NUM.LastRetailStatValue(visibilityKey, currentPercent)
-            local percentVisible = shouldShowUnknown(
-                    visibilityKey, forceUnknownPercent or percentIsProxy, cached.hideZeroOffensive)
-                or (not percentIsProxy and shouldShow(visibilityKey, val, cached.hideZeroOffensive,
-                    cached.showPercentage and lastPercent or nil))
-            local format = addon.hudLayout.RowFormat(def.showKey)
-            local visible = format ~= "r" and percentAffectsVisibility and percentVisible
-            if cached.showRating then
-                if ratingCR then ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR) end
-                lastRating = SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, targetRating)
-                ratingRead = true
-                local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroOffensive, lastRating)
-                visible = visible or (format ~= "v" and ratingVisible)
-            end
-            if visible then
-                if needTargetRating and not ratingRead then
-                    if ratingCR then ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR) end
-                    -- A hidden rating can refresh the next Hide Zero decision
-                    -- without affecting this render's visible columns.
-                    if ratingVisibilityKey and targetRating ~= nil then
-                        SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, targetRating)
-                        cached.cleanRowVisibility[ratingVisibilityKey] = targetRating ~= 0
-                    end
-                end
-                local rating
-                if cached.showRating then rating = ratingDisplay end
-                local statColor = cs[def.colorKey]
-                local label = def.label
-                local rStr, vStr, usedLastPercent = FmtRatingPct(rating, val, statColor, forceUnknownPercent,
-                    nil, nil, lastPercent, lastRating, format)
-                local reading, unit = targetRating, nil
-                if format ~= "r" and cached.showPercentage then
-                    reading, unit = not percentIsProxy and not usedLastPercent and currentPercent or nil, "pct1"
-                end
-                if sourceLabel and format ~= "r" and not usedLastPercent and cached.showPercentage and cached.labelStyle == "full" then
-                    label = sourceLabel
-                end
-                if targetRows then
-                    targetRows[#targetRows + 1] = needTargetRating and addon.archonTargets.BuildMeta(
-                        def.statKey, targetRating, ratingCR, currentPercent,
-                        def.colorKey, val, ratingDisplay, percentIsProxy, targetContext, sourceLabel) or false
-                end
-                PushRow(labels, ratings, values,
-                    FormatLabel(statColor, label),
-                    rStr, vStr, def.showKey, visibilityKey and reading, unit)
-            end
-        end
-    end
-
-    -- Versatility: dual-source (rating bonus + flat). Cache clean exact totals.
-    -- A restricted component can render directly only when its clean counterpart is
-    -- zero; partial or fully restricted composites retain the last complete total or
-    -- render explicit unknown without entering arithmetic.
-    if cached.showVersatility then
-        local versFromRating = safeCall(GetCombatRatingBonus, CR_VERSATILITY_DAMAGE_DONE)
-        local versFlat       = safeCall(GetVersatilityBonus,  CR_VERSATILITY_DAMAGE_DONE)
-        local versDisplay = not specUnsettled and cached.versTotal or nil
-        local versLastKnown = versDisplay ~= nil
-        local visibilityKey = not specUnsettled and "showVersatility" or nil
-        local ratingVisibilityKey = not specUnsettled and "showVersatilityRating" or nil
-        local versClean
-        local versDisplayUnknown = false
-        local versRatingDisplay
-        local targetVersRating
-        local versTooltipDisplay
-        -- WARNING: must check operands for secret state before arithmetic. Rating
-        -- may be read for either the visible rating column or target-hover metadata;
-        -- percent cache can still refresh independently.
-        local ratingIsSecret = issecretvalue(versFromRating)
-        local flatIsSecret = issecretvalue(versFlat)
-        local ratingIsClean = not ratingIsSecret and SAFE_NUM.IsCleanFiniteNumber(versFromRating)
-        local flatIsClean = not flatIsSecret and SAFE_NUM.IsCleanFiniteNumber(versFlat)
-        if ratingIsClean and flatIsClean then
-            local total = versFromRating + versFlat
-            if IsFiniteNumber(total) then versClean = total end
-        end
-        if versClean ~= nil then
-            versDisplay = versClean
-            versLastKnown = false
-            versTooltipDisplay = versClean
-            cached.hasReadVersatilityPercent = true
-            if not specUnsettled then cached.versTotal = versClean end
-        -- A secret component is still the complete total when its clean counterpart
-        -- is exactly zero, so it may use the same whitelisted display-only path as
-        -- direct stat APIs. Otherwise retain only the last complete clean total; never
-        -- present one non-zero component as full Versatility.
-        elseif ratingIsSecret and flatIsClean and versFlat == 0 then
-            versDisplay = versFromRating
-            versLastKnown = false
-            versTooltipDisplay = versFromRating
-        elseif flatIsSecret and ratingIsClean and versFromRating == 0 then
-            versDisplay = versFlat
-            versLastKnown = false
-            versTooltipDisplay = versFlat
-        else
-            -- Preserve the unavailable cell after a context reset for an API
-            -- that has supplied a full value, even if its next read fails.
-            versDisplayUnknown = versDisplay == nil
-                and (ratingIsSecret or flatIsSecret or cached.hasReadVersatilityPercent)
-        end
-        if cached.showRating or needTargetRating then
-            versRatingDisplay, targetVersRating = SAFE_NUM.ReadRatingValue(
-                GetCombatRating, CR_VERSATILITY_DAMAGE_DONE)
-            if targetVersRating and not specUnsettled then
-                cached.versTotalRating = targetVersRating
-                -- Tooltip-only reads refresh the same visibility decision as
-                -- the visible rating column, without affecting this render.
-                if not cached.showRating then
-                    cached.cleanRowVisibility.showVersatilityRating = targetVersRating ~= 0
-                end
-            end
-        end
-        local versPercentVisible = shouldShowUnknown(
-                visibilityKey, versDisplayUnknown or versLastKnown, cached.hideZeroOffensive)
-            or (not versLastKnown and shouldShow(visibilityKey, versDisplay, cached.hideZeroOffensive))
-        local format = addon.hudLayout.RowFormat("showVersatility")
-        local versVisible = format ~= "r" and percentAffectsVisibility and versPercentVisible
-        local rating
-        local ratingLastKnown
-        if cached.showRating then
-            -- A protected direct rating is live. Only a missing value uses the clean cache.
-            rating = versRatingDisplay
-            ratingLastKnown = not specUnsettled and not SAFE_NUM.IsRenderableNumberValue(rating)
-                and SAFE_NUM.IsCleanFiniteNumber(cached.versTotalRating)
-            if ratingLastKnown then rating = cached.versTotalRating end
-            local versRatingVisible = shouldShowUnknown(
-                    ratingVisibilityKey, ratingLastKnown, cached.hideZeroOffensive)
-                or (not ratingLastKnown and shouldShow(ratingVisibilityKey, rating, cached.hideZeroOffensive))
-            versVisible = versVisible or (format ~= "v" and versRatingVisible)
-        end
-        if versVisible then
-            local versStr = cs.versatility
-            local lastPercent = not specUnsettled and cached.versTotal or nil
-            local lastRating = not specUnsettled and cached.versTotalRating or nil
-            local vRatStr, vValStr = FmtRatingPct(rating, versDisplay, versStr, versDisplayUnknown,
-                nil, nil, lastPercent, lastRating, format)
-            if targetRows then
-                targetRows[#targetRows + 1] = needTargetRating and addon.archonTargets.BuildMeta(
-                    "versatility", targetVersRating, CR_VERSATILITY_DAMAGE_DONE,
-                    versClean, "versatility", versTooltipDisplay,
-                    versRatingDisplay, nil, targetContext) or false
-            end
-            local reading, unit = targetVersRating, nil
-            if format ~= "r" and cached.showPercentage then reading, unit = versClean, "pct1" end
-            PushRow(labels, ratings, values,
-                FormatLabel(versStr, "Vers"),
-                vRatStr, vValStr, "showVersatility", visibilityKey and reading, unit)
-        end
-    end
-    return labels, ratings, values
-end
-
-local function BuildTertiaryLines(labels, ratings, values, tooltipRows)
-    if addon.forever.enabled then
-        if not cached.showTertiary then return labels, ratings, values end
-        return addon.forever.BuildLines("utility", labels, ratings, values, cached.hideZeroTertiary, tooltipRows)
-    end
-    if not cached.showTertiary then return labels, ratings, values end
-    if not (cached.showRating or cached.showPercentage) then return labels, ratings, values end
-    local cs = cached.colorStrings
-
-    local needRating = cached.showRating
-    local specUnsettled = addon.critRuntime.HasUnsettledSpecIdentity()
-    local percentAffectsVisibility = cached.showPercentage or not cached.hideZeroTertiary
-    for _, def in ipairs(TERTIARY_STATS) do
-        if cached[def.showKey] then
-            local val, currentPercent
-            local forceUnknownPercent = false
-            local formattedValue
-            local hasFormattedValue = false
-            if def.valueKind == "movement" then
-                local ok, _, runSpeed = pcall(def.api, "player")
-                if ok and cached.showPercentage then
-                    local restricted
-                    val, formattedValue, hasFormattedValue, restricted =
-                        addon.movementRuntime.ResolvePercent(runSpeed)
-                    if SAFE_NUM.IsCleanFiniteNumber(val) then currentPercent = val end
-                    forceUnknownPercent = restricted
-                end
-            else
-                val, currentPercent = SAFE_NUM.SafeDisplayPercent(def.api)
-            end
-            local ratingDisplay, lastRating, cleanRating
-            local visibilityKey = not specUnsettled and def.showKey or nil
-            local lastPercent = SAFE_NUM.LastRetailStatValue(visibilityKey, currentPercent)
-            -- A directly formatted Movement percentage is visible on the first read.
-            -- After a clean zero, keep the same Hide Zero decision through restrictions.
-            local percentVisible = (hasFormattedValue and
-                    (not visibilityKey or cached.cleanRowVisibility[visibilityKey] == nil))
-                or shouldShowUnknown(visibilityKey, forceUnknownPercent, cached.hideZeroTertiary)
-                or shouldShow(visibilityKey, val, cached.hideZeroTertiary,
-                    cached.showPercentage and lastPercent or nil)
-            local format = addon.hudLayout.RowFormat(def.showKey)
-            local visible = format ~= "r" and percentAffectsVisibility and percentVisible
-            if needRating then
-                ratingDisplay, cleanRating = SAFE_NUM.ReadRatingValue(GetCombatRating, def.ratingCR)
-                local ratingVisibilityKey = visibilityKey and visibilityKey .. "Rating"
-                lastRating = SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, cleanRating)
-                local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroTertiary, lastRating)
-                visible = visible or (format ~= "v" and ratingVisible)
-            end
-            if visible then
-                local rating
-                if needRating then rating = ratingDisplay end
-                local statColor = cs[def.colorKey]
-                local rStr, vStr = FmtRatingPct(
-                    rating, val, statColor, forceUnknownPercent,
-                    formattedValue, hasFormattedValue, lastPercent, lastRating, format)
-                local reading, unit = cleanRating, nil
-                if format ~= "r" and cached.showPercentage then reading, unit = currentPercent, "pct1" end
-                PushRow(labels, ratings, values,
-                    FormatLabel(statColor, def.label),
-                    rStr, vStr, def.showKey, visibilityKey and reading, unit)
-            end
-        end
-    end
-    return labels, ratings, values
-end
-
-local function BuildDefensiveLines(labels, ratings, values, tooltipRows)
-    if addon.forever.enabled then
-        if not cached.showDefensive then return labels, ratings, values end
-        return addon.forever.BuildLines("defensive", labels, ratings, values, cached.hideZeroDefensive, tooltipRows)
-    end
-    if not cached.showDefensive then return labels, ratings, values end
-    local cs = cached.colorStrings
-    local specUnsettled = addon.critRuntime.HasUnsettledSpecIdentity()
-
-    -- Dodge / Parry / Block / Stagger (table-driven)
-    for _, def in ipairs(DEFENSIVE_STATS) do
-        if cached[def.showKey] and (not def.appliesFn or def.appliesFn()) then
-            local val, currentPercent = SAFE_NUM.SafeDisplayPercent(def.api)
-            local visibilityKey = not specUnsettled and def.showKey or nil
-            local lastPercent = SAFE_NUM.LastRetailStatValue(visibilityKey, currentPercent)
-            if shouldShow(visibilityKey, val, cached.hideZeroDefensive, lastPercent) then
-                local statColor = cs[def.colorKey]
-                local rStr, vStr = FmtPctOnly(val, statColor, lastPercent)
-                PushRow(labels, ratings, values,
-                    FormatLabel(statColor, def.label),
-                    rStr, vStr, def.showKey, visibilityKey and currentPercent, "pct1")
-            end
-        end
-    end
-
-    -- Armor: shown as % damage reduction (computed from effective armor, cached OOC).
-    -- WARNING: never call UnitArmor in combat - it returns secrets that break arithmetic.
-    if cached.showArmor then
-        local armorStr = cs.armor
-        local valueColor = (cached.matchValueColorToStat and armorStr) or cs.percentage
-        local visibilityKey = not specUnsettled and "showArmor" or nil
-        local armor = cached.armorDRCurrent
-        local armorLastKnown = armor == nil and not specUnsettled and cached.armorDR ~= nil
-        if armorLastKnown then armor = cached.armorDR end
-        if (not armorLastKnown and shouldShow(visibilityKey, armor, cached.hideZeroDefensive))
-            or shouldShowUnknown(visibilityKey, armorLastKnown, cached.hideZeroDefensive) then
-            local rCol, vCol = RouteValueOnly(FmtColorPct(valueColor, armor))
-            PushRow(labels, ratings, values,
-                FormatLabel(armorStr, "Armor"),
-                rCol, vCol, "showArmor", visibilityKey and cached.armorDRCurrent, "pct1")
-        end
-    end
-
-    return labels, ratings, values
-end
-
--- WHY: durability is independent of "Show Defensive Stats" — gear wear is not a
--- defensive stat (one is mitigation %, the other is item integrity). Kept as its own
--- builder so users can show only durability without enabling the dodge/parry/block block.
-local function BuildDurabilityLines(labels, ratings, values, tooltipRows)
-    if not cached.showDurability then return labels, ratings, values end
-    if cached.durabilityComplete and not cached.durabilityHasItems then
-        return labels, ratings, values
-    end
-    local cs = cached.colorStrings
-    local pct = addon.durabilityRuntime.DisplayValue()
-    local durStr = cs.durability
-    local statKey = addon.forever.enabled and "forever:Durability" or "gear:Durability"
-    if not SAFE_NUM.IsCleanFiniteNumber(pct) then
-        local rCol, vCol = RouteValueOnly("—")
-        PushRow(labels, ratings, values,
-            FormatLabel(durStr, "Durability"), rCol, vCol, "showDurability")
-        if tooltipRows then
-            tooltipRows[#labels] = addon.forever.enabled and { key = "Durability", statKey = statKey,
-                label = "Durability", state = "unknown", display = "—" } or false
-        end
-        return labels, ratings, values
-    end
-    if pct < 0 then pct = 0 end
-    if pct > 100 then pct = 100 end
-    local valueColor = durStr
-    if cached.useAutoColorDurability then
-        valueColor = RGBToHex(ComputeDurabilityColor(pct))
-    end
-    local display = FmtColorPct(valueColor, pct)
-    local rCol, vCol = RouteValueOnly(display)
-    PushRow(labels, ratings, values, FormatLabel(durStr, "Durability"), rCol, vCol, "showDurability",
-        cached.durabilityComplete and pct, "pct1")
-    if tooltipRows then
-        tooltipRows[#labels] = {
-            key = "Durability", statKey = statKey,
-            label = cached.useWorstDurability and "Lowest Durability" or "Average Durability",
-            state = cached.durabilityComplete and "clean" or "stale", value = pct,
-            display = display,
-            detail = { average = cached.durabilityLastCompleteAverage, worst = cached.durabilityLastCompleteWorst,
-                slot = cached.durabilityLastCompleteSlot,
-                cost = not durabilityDirty and cached.showRepairCost and cached.durabilityComplete
-                    and cached.repairCostComplete and cached.repairCost or nil,
-                showsWorst = cached.useWorstDurability },
-        }
-    end
-    return labels, ratings, values
-end
-
-local function BuildRepairCostPayload()
-    local repairText = addon.durabilityRuntime.GetRepairCostText()
-    if repairText == "" then return "", nil end
-    -- WHY no PushRow for Repair: the label + coin render on a DEDICATED row below
-    -- the stat rows (see Panel:SetTextSafe), not as part of the multi-line labelText.
-    -- Two reasons: (1) the coin string with inline gold/silver/copper icons is wider
-    -- than typical stat values, so putting it into a normal value column can overlap
-    -- stat rows. (2) Visual separation: stats render as one group, repair-cost info
-    -- as a distinct row. Don't wrap the coin string in |cff...|r — coin icons render
-    -- inline as textures and the color tag would tint them.
-    return repairText, FormatLabel(cached.colorStrings.durability, "Repair")
-end
-
--- WHY: separate header injector — sectioned mode places localized structural rows
--- between logical stat blocks. Header text spans the label column with empty rating
--- + value to preserve row alignment.
-local function PushHeader(labels, ratings, values, headerStr)
-    labels[#labels + 1] = headerStr
-    ratings[#ratings + 1] = ""
-    values[#values + 1] = ""
-end
-
--- Append (srcLabels, srcRatings, srcValues) into the destination tables row-by-row.
-local function AppendRows(dstLabels, dstRatings, dstValues, srcLabels, srcRatings, srcValues)
-    for i = 1, #srcLabels do
-        dstLabels[#dstLabels + 1] = srcLabels[i]
-        dstRatings[#dstRatings + 1] = srcRatings[i]
-        dstValues[#dstValues + 1] = srcValues[i]
-    end
-end
-
-function addon.archonTargets.AppendTargetRows(dst, src, rowCount)
-    dst = dst or {}
-    for i = 1, rowCount do
-        dst[#dst + 1] = (src and src[i]) or false
-    end
-    return dst
-end
-
 local BuildRenderBlocks
 do
+    local function FmtColorPct(colorHex, pct, lastPercent)
+        return SAFE_NUM.FormatColorNumberWithFallback(colorHex, pct, "%.1f%%", "%", lastPercent)
+    end
+
+    -- A row may narrow the two visible columns. The global single-column modes
+    -- always take priority, keeping the other rows and panel geometry intact.
+    function addon.hudLayout.RowFormat(id)
+        local formats = cached.hudLayout and cached.hudLayout.formats
+        if formats and IsDualColMode() then return formats[id] end
+    end
+
+    -- Format a stat value (rating + percentage variants honoring user toggles).
+    -- Return the routed columns and whether the percentage came from a clean fallback.
+    local function FmtRatingPct(rating, pct, statColor, forceUnknownPercent,
+            formattedValue, hasFormattedValue, lastPercent, lastRating, format)
+        local cs = cached.colorStrings
+        local rc = (cached.matchValueColorToStat and statColor) or cs.rating
+        local pc = (cached.matchValueColorToStat and statColor) or cs.percentage
+        local ratingStr = SAFE_NUM.FormatColorNumberWithFallback(rc, rating, "%d", nil, lastRating)
+            or ("|cff" .. rc .. "?|r")
+        local pctStr, usedLastPercent
+        if hasFormattedValue then
+            -- formattedValue may be secret; concatenate only, never inspect it.
+            pctStr = "|cff" .. pc .. formattedValue .. "|r"
+        elseif forceUnknownPercent and lastPercent == nil then
+            pctStr = "|cff" .. pc .. "?%|r"
+        else
+            if forceUnknownPercent then pct = nil end
+            pctStr, usedLastPercent = FmtColorPct(pc, pct, lastPercent)
+        end
+        if format == "r" then return ratingStr, "" end
+        if format == "v" or IsDualColMode() then
+            if type(pctStr) ~= "string" then pctStr = "" end
+            if format == "v" then return "", pctStr, usedLastPercent end
+            return ratingStr .. " |cff808080|||r", pctStr, usedLastPercent
+        elseif cached.showRating then
+            return ratingStr, ""
+        else
+            -- percent-only: route into rating col (single-column layout)
+            return pctStr or ("|cff" .. pc .. "?|r"), "", usedLastPercent
+        end
+    end
+
+    -- Format a percentage-only stat (no rating dimension, e.g. defensive Dodge/Parry).
+    -- Returns (ratingCol, valueCol) — same routing rule as FmtRatingPct.
+    local function FmtPctOnly(pct, statColor, lastPercent)
+        local cs = cached.colorStrings
+        local pc = (cached.matchValueColorToStat and statColor) or cs.percentage
+        local pctStr = FmtColorPct(pc, pct, lastPercent) or ("|cff" .. pc .. "?|r")
+        if IsDualColMode() then return "", pctStr end
+        return pctStr, ""
+    end
+
+    -- Route a plain value (Character stat int, Item Level, Durability %) into the
+    -- rating col in single-column modes, into the value col in dual-column mode.
+    local function RouteValueOnly(valStr)
+        if IsDualColMode() then return "", valStr end
+        return valStr, ""
+    end
+
+    -- Compose+push one Primary-section flat-value row. Shared by Main Stat and Stamina
+    -- branches in BuildCharacterLines — both resolve color via colorKey, optionally tint
+    -- value via matchValueColorToStat, render numeric value through RouteValueOnly.
+    local function PushPrimaryStatRow(labels, ratings, values, colorKey, statId, labelKey)
+        local cs = cached.colorStrings
+        local statStr = cs[colorKey]
+        local valueColor = (cached.matchValueColorToStat and statStr) or cs.rating
+        local val, current = SAFE_NUM.ResolveDisplayNumber(GetEffectiveStat(statId), false)
+        local key = not addon.critRuntime.HasUnsettledSpecIdentity() and statId or nil
+        local last = SAFE_NUM.LastRetailStatValue(key, current)
+        if not SAFE_NUM.IsRenderableNumberValue(val) and last == nil then return end
+        local value = SAFE_NUM.FormatColorNumberWithFallback(valueColor, val, "%d", nil, last)
+            or ("|cff" .. valueColor .. "?|r")
+        local rCol, vCol = RouteValueOnly(value)
+        PushRow(labels, ratings, values, FormatLabel(statStr, labelKey), rCol, vCol,
+            colorKey == "stamina" and "showStamina" or "showMainStat", key and current)
+    end
+
+    -- WHY split equipped+overall across rating/value columns: mirrors FmtRatingPct's
+    -- column layout so the iLvl row's "|" lands at the same X as the rated rows'
+    -- "|" (rating column right-edge). Equipped goes in rating col with the trailing
+    -- gray pipe, overall goes in value col left-justified. Each cell is short enough
+    -- that the multi-line FontString can't wrap (the ratings + values mid-string wrap
+    -- bug we hit earlier was specifically "277 / 277" in a single value-col cell —
+    -- splitting across columns gives 4-5 char cells with no whitespace candidates
+    -- between numbers).
+    -- WHY hidden labelStyle pushes an empty label, not no row: render buckets use
+    -- label/rating/value array parity for row count; JoinLabelsCol hides the whole
+    -- label column later while the enabled Item Level values remain visible.
+    local function PushItemLevelRow(labels, ratings, values)
+        if not cached.itemLevelOverall or not cached.itemLevelEquipped then return end
+        local labelStr = GetStyledLabelText("ItemLevel", cached.labelStyle)
+        local cs = cached.colorStrings
+        local itemLevelColor = cs.itemLevel
+        local valueColor = (cached.matchValueColorToStat and itemLevelColor) or cs.rating
+        -- WHY: Blizzard's character panel floors both values; rounding can also
+        -- promote an equipped-vs-overall delta across the warning thresholds.
+        local overall = math.floor(cached.itemLevelOverall)
+        local equipped = math.floor(cached.itemLevelEquipped)
+        local equippedColor = valueColor
+        if cached.itemLevelComplete then
+            local delta = math.max(0, overall - equipped)
+            if delta >= ITEM_LEVEL_ALERT.dangerDelta then
+                equippedColor = ITEM_LEVEL_ALERT.dangerColor
+            elseif delta >= ITEM_LEVEL_ALERT.warnDelta then
+                equippedColor = ITEM_LEVEL_ALERT.warnColor
+            end
+        end
+        local numberFormat = "|cff%s%d|r"
+        local equippedText = string.format(numberFormat, equippedColor, equipped)
+        local overallText = string.format(numberFormat, valueColor, overall)
+        local label = ""
+        if labelStr ~= "" then
+            label = string.format("|cff%s%s|r", itemLevelColor, labelStr)
+        end
+        local rStr, vStr
+        if IsDualColMode() and not addon.forever.enabled then
+            -- Dual: rating col gets "EQUIPPED |" (right-justified, aligns with rated
+            -- "RATING |" rows); value col gets "OVERALL" (left-justified, aligns with
+            -- rated "PERCENT%" rows).
+            rStr = equippedText .. " |cff808080|||r"
+            vStr = overallText
+        else
+            -- Forever uses one numeric column even in dual mode. Keep the pair in
+            -- that column and omit whitespace so the numbers cannot wrap apart.
+            rStr, vStr = RouteValueOnly(equippedText .. "|cff808080|||r" .. overallText)
+        end
+        PushRow(labels, ratings, values, label, rStr, vStr, "showItemLevel", cached.itemLevelComplete and equipped)
+    end
+
+    function addon.forever.ReadHUDRow(definition, sample)
+        if definition.key == "ManaRegenMP5" then
+            return definition.Read(cached.showCastingManaRegenMP5, sample)
+        end
+        return definition.Read(sample)
+    end
+
+    addon.forever.lastCleanValues = {}
+    addon.forever.pendingHUDZeros = {}
+    addon.forever.hudSample = 0
+
+    function addon.forever.InvalidateStatContext()
+        -- The context invalidates source parity and zero-based visibility. Keep
+        -- readable nonzero HUD samples until the new context supplies a value.
+        for key, value in pairs(addon.forever.lastCleanValues) do
+            if value == 0 then addon.forever.lastCleanValues[key] = nil end
+        end
+        addon.forever.pendingHUDZeros = {}
+        addon.forever.ResetAttackPowerParity()
+    end
+
+    function addon.forever.ReadCompoundForm()
+        local getForm = _G.GetShapeshiftFormID
+        if type(getForm) ~= "function" then return nil end
+        local ok, form = pcall(getForm)
+        if not ok then return nil end
+        if addon.dbRuntime.IsCleanType(form, "nil") then return 0 end
+        if addon.dbRuntime.IsCleanType(form, "number")
+            and form >= 0 and form < math.huge and form % 1 == 0 then
+            return form
+        end
+    end
+
+    function addon.forever.FormatHUDValue(definition, group, color, value, suffix)
+        if definition.kind == "movement" then
+            if issecretvalue(value) then
+                local _, formatted, hasFormatted = addon.movementRuntime.ResolvePercent(value)
+                if hasFormatted then return "|cff" .. color .. formatted .. "|r" end
+            else
+                return SAFE_NUM.FormatColorNumber(color, math.floor(value + 0.5), "%.0f%%")
+            end
+        elseif definition.kind == "percent" then
+            return SAFE_NUM.FormatColorNumber(color, value, "%.2f%%", "%")
+        else
+            local format = group == "utility" and "%.2f" or "%d"
+            return SAFE_NUM.FormatColorNumber(color, value, format .. suffix, suffix)
+        end
+    end
+
+    function addon.forever.BuildLines(group, labels, ratings, values, hideZero, tooltipRows)
+        -- One sample per pair, including pairs enabled only in the editor.
+        local shareSample = group == "offensive" or (group == "utility" and addon.contextHUD.SharingRegen())
+        local sample = shareSample and {} or nil
+        for _, definition in ipairs(addon.forever.rows[group]) do
+            if cached[definition.showKey] then
+                local value, state, visibilitySuffix, detail = addon.forever.ReadHUDRow(definition, sample)
+                local isMovement = definition.kind == "movement"
+                local rowKey = "forever:" .. definition.key .. (not isMovement and visibilitySuffix or "")
+                local lastClean = addon.forever.lastCleanValues
+                if isMovement and addon.forever.lastMovementMode ~= visibilitySuffix then
+                    lastClean[rowKey] = nil
+                    addon.forever.lastMovementMode = visibilitySuffix
+                end
+                if isMovement and state == "clean" then
+                    -- Cache only a usable percentage. Clean raw speeds can be
+                    -- negative or overflow when scaled.
+                    value = addon.movementRuntime.ResolvePercent(value)
+                    if not SAFE_NUM.IsCleanFiniteNumber(value) then state = "unknown" end
+                end
+                local pending = addon.forever.pendingHUDZeros
+                if (group ~= "utility" or definition.confirmHUDZero) and state == "clean" and value == 0
+                    and lastClean[rowKey] ~= nil and lastClean[rowKey] ~= 0 then
+                    -- A single zero between readable samples can be transitional.
+                    -- Only two consecutive ticker reads can confirm it.
+                    local sampleNumber = addon.forever.scheduledHUDSample
+                    if not sampleNumber or pending[rowKey] ~= sampleNumber - 1 then
+                        if sampleNumber then pending[rowKey] = sampleNumber end
+                        state = "unknown"
+                    end
+                else
+                    pending[rowKey] = nil
+                end
+                if state == "clean" then
+                    lastClean[rowKey] = value
+                    pending[rowKey] = nil
+                end
+                local fallback = lastClean[rowKey]
+                -- A protected value may render live. Only a prior clean zero can hide it.
+                local visible = not hideZero or (fallback ~= nil and fallback ~= 0)
+                    or (state == "secret" and fallback == nil)
+                if visible then
+                    local color = cached.colorStrings[definition.colorKey] or cached.colorStrings.mainStat
+                    local valueColor = cached.matchValueColorToStat and color or cached.colorStrings.percentage
+                    local label = definition.label
+                    local visuals = cached.hudLayout and cached.hudLayout.visuals
+                    local hideLabel = cached.labelStyle == "hidden"
+                        or addon.hudLayout.HidesRowLabel(visuals and visuals[definition.showKey])
+                    local suffix = hideLabel and definition.rateSeconds
+                        and addon.forever.RateSuffix(cached.activeLabelsLocale, definition.rateSeconds) or ""
+                    local unknownSuffix = (isMovement or definition.kind == "percent")
+                        and "%" or suffix
+                    local text, placeholder
+                    local displayState = state
+                    if state == "unknown" then
+                        placeholder = true
+                    elseif state == "secret" and definition.rateSeconds == 5 then
+                        local formatted = addon.forever.FormatRestrictedMP5(value)
+                        if type(formatted) == "string" then
+                            text = "|cff" .. valueColor .. formatted .. suffix .. "|r"
+                        elseif definition.restrictedMP5FallbackLabel then
+                            label = definition.restrictedMP5FallbackLabel
+                            if visibilitySuffix == ":casting" then
+                                label = "Casting Mana Regen / sec"
+                            end
+                            -- A renamed row replaces the temporary per-second caption when routed.
+                            local names = cached.hudLayout and cached.hudLayout.names
+                            local rawSuffix = (hideLabel or (names and names[definition.showKey]))
+                                and addon.forever.RateSuffix(cached.activeLabelsLocale, 1) or ""
+                            text, placeholder = SAFE_NUM.FormatColorNumber(valueColor, value, "%.2f" .. rawSuffix, rawSuffix)
+                        else
+                            placeholder = true
+                        end
+                    else
+                        text, placeholder = addon.forever.FormatHUDValue(definition, group, valueColor, value, suffix)
+                    end
+                    if (placeholder or type(text) ~= "string") and state ~= "clean" and fallback ~= nil then
+                        text, placeholder = addon.forever.FormatHUDValue(definition, group, valueColor, fallback, suffix)
+                        label = definition.label
+                        displayState = "stale"
+                    elseif (placeholder or type(text) ~= "string") and definition.showDashWhenUnavailable then
+                        -- An unrenderable protected value cannot establish visibility.
+                        text = nil
+                        visible = not hideZero
+                    end
+                    if visible then
+                        local unavailable = definition.showDashWhenUnavailable and "—" or "?" .. unknownSuffix
+                        local formatted = type(text) == "string"
+                        local rendered = text
+                        if not formatted then rendered = "|cff" .. valueColor .. unavailable .. "|r" end
+                        local rCol, vCol = RouteValueOnly(rendered)
+                        PushRow(labels, ratings, values, FormatLabel(color, label), rCol, vCol, definition.showKey,
+                            formatted and not placeholder and displayState == "clean" and value or nil,
+                            isMovement and "pct0" or definition.kind == "percent" and "pct2" or group == "utility" and "rate" or nil)
+                        if tooltipRows and definition.key == "MovementSpeed" then
+                            tooltipRows[#labels] = false
+                        elseif tooltipRows then
+                            local hasText = formatted and not placeholder
+                            local display = hasText and not issecretvalue(text) and text or nil
+                            local tooltipState = hasText and displayState or "unknown"
+                            tooltipRows[#labels] = {
+                                statKey = "forever:" .. definition.key, key = definition.key, label = label,
+                                state = tooltipState, display = display,
+                                rate = visibilitySuffix,
+                                value = tooltipState == "clean" and value or nil,
+                                detail = tooltipState == "clean" and detail or nil,
+                            }
+                        end
+                    end
+                end
+            end
+        end
+        return labels, ratings, values
+    end
+
+    local function BuildCharacterLines(labels, ratings, values, tooltipRows)
+        if addon.forever.enabled then
+            return addon.forever.BuildLines("character", labels, ratings, values, false, tooltipRows)
+        end
+        if not cached.showMainStat and not cached.showStamina then return labels, ratings, values end
+        if cached.showMainStat then
+            local def = PRIMARY_STATS_BY_ID[GetCurrentMainStatId()]
+            if def then -- silently skip when sub-10 alt / pre-PEW; don't blank Stamina row
+                PushPrimaryStatRow(labels, ratings, values, "mainStat", def.unitStatId, def.label)
+            end
+        end
+
+        if cached.showStamina then
+            PushPrimaryStatRow(labels, ratings, values, "stamina", STAMINA_UNIT_STAT_ID, "Stamina")
+        end
+        return labels, ratings, values
+    end
+
+    local function BuildItemLevelLines(labels, ratings, values, tooltipRows)
+        if cached.showItemLevel then
+            local before = #labels
+            PushItemLevelRow(labels, ratings, values)
+            if tooltipRows and #labels > before then
+                tooltipRows[#labels] = {
+                    key = "ItemLevel", statKey = "forever:ItemLevel", label = "ItemLevel",
+                    state = cached.itemLevelComplete and "clean" or "stale",
+                    display = string.format("%d / %d", math.floor(cached.itemLevelEquipped),
+                        math.floor(cached.itemLevelOverall)),
+                    detail = { equipped = cached.itemLevelEquipped, overall = cached.itemLevelOverall },
+                }
+            end
+        end
+        return labels, ratings, values
+    end
+
+    function addon.critRuntime.InvalidateVersatilityPercentFallback()
+        cached.versTotal = nil
+        cached.cleanRowVisibility.showVersatility = nil
+    end
+
+    function addon.critRuntime.InvalidateArmorFallback()
+        cached.armorDR = nil
+        cached.armorDRCurrent = nil
+        cached.cleanRowVisibility.showArmor = nil
+    end
+
+    function addon.critRuntime.InvalidateOffensiveFallbacks()
+        local runtime = addon.critRuntime
+        runtime.selectedSource = nil
+        runtime.selectedSpellSchool = nil
+        runtime.InvalidateVersatilityPercentFallback()
+        cached.versTotalRating = nil
+        cached.retailStatValues = {}
+        local visibility = cached.cleanRowVisibility
+        visibility.showCrit = nil
+        visibility.showCritRating = nil
+        visibility.showVersatilityRating = nil
+    end
+
+    function addon.critRuntime.RefreshSpecIdentity(invalidate, confirmedSpecID)
+        if addon.forever.enabled then return end
+        local runtime = addon.critRuntime
+        if not invalidate and (not runtime.specIdentityDirty or runtime.specRecheckDelay) then return end
+        local specID = confirmedSpecID
+        if specID == nil then
+            local index = SafeGetSpecIndex()
+            specID = index and SafeGetSpecInfo(index)
+        end
+        if not SAFE_NUM.IsCleanFiniteNumber(specID) or specID <= 0 or specID ~= math.floor(specID) then
+            runtime.specIdentityDirty = true
+            return nil
+        end
+        if runtime.specID == specID then
+            runtime.specIdentityDirty = runtime.specRecheckDelay ~= nil
+            return specID
+        end
+        runtime.specIdentityDirty = false
+        runtime.specRecheckDelay = nil
+        if runtime.specID then
+            runtime.InvalidateArmorFallback()
+            addon.archonTargets.InvalidateComparisonCache()
+        end
+        runtime.specID = specID
+        runtime.InvalidateOffensiveFallbacks()
+        cached.cleanRowVisibility = {}
+        return specID
+    end
+
+    function addon.critRuntime.OnPlayerSpecChanged()
+        if addon.forever.enabled then return end
+        local runtime = addon.critRuntime
+        local previousSpecID = runtime.specID
+        local specID = runtime.RefreshSpecIdentity(true)
+        if previousSpecID == nil or (specID ~= nil and specID ~= previousSpecID) then return end
+
+        -- An unreadable or apparently unchanged ID can outlast the first deferred profile read.
+        -- Recheck once on the existing ticker, keeping the fallback hidden until then.
+        runtime.specIdentityDirty = true
+        runtime.specRecheckDelay = 0.1
+    end
+
+    function addon.critRuntime.ReconcileObservedSpec(force)
+        local crit = addon.critRuntime
+        local previousSpecID = crit.specID
+        local specID = crit.RefreshSpecIdentity(force)
+        if not previousSpecID or not specID or specID == previousSpecID then return end
+        local profile = addon.profileRuntime
+        -- A fresh change can arrive after the first profile callback or its retry budget.
+        if specID ~= profile.activeSpecID and not profile.scheduledToken then
+            profile.RequestResolution(false)
+        end
+    end
+
+    local function BuildOffensiveLines(labels, ratings, values, targetRows)
+        if addon.forever.enabled then
+            if not cached.showOffensive then return labels, ratings, values end
+            return addon.forever.BuildLines("offensive", labels, ratings, values, cached.hideZeroOffensive, targetRows)
+        end
+        -- Master gate: hide entire section when off (cheapest check, exits whole function).
+        if not cached.showOffensive then return labels, ratings, values end
+        -- WHY guard: with both display toggles off the user wants offensive rows hidden
+        -- entirely. Without this guard the percent-only branch of FmtRatingPct would still
+        -- fire (single-column routing), producing visible percent rows and ignoring intent.
+        if not (cached.showRating or cached.showPercentage) then return labels, ratings, values end
+        local specUnsettled = addon.critRuntime.HasUnsettledSpecIdentity()
+        local cs = cached.colorStrings
+
+        -- Tooltip targets need the raw rating even when the rating column is hidden.
+        local needTargetRating = targetRows ~= nil and not specUnsettled
+        -- Share one snapshot lookup across the rows, including a missing snapshot.
+        local targetContext = needTargetRating and {} or nil
+        -- Keep recording clean percent visibility for later toggles. Only enabled
+        -- columns can keep a row visible when Hide Zero is active.
+        local percentAffectsVisibility = cached.showPercentage or not cached.hideZeroOffensive
+        for _, def in ipairs(OFFENSIVE_STATS) do
+            if cached[def.showKey] then
+                local val, currentPercent, percentState, sourceLabel
+                local ratingCR = def.ratingCR
+                if def.composite then
+                    local source
+                    val, currentPercent, percentState, sourceLabel, source = SAFE_NUM.SafeCompositePercent(def.api)
+                    ratingCR = addon.critRuntime.RatingIndex(source)
+                    if not specUnsettled and cached.critRatingCR ~= ratingCR then
+                        -- A new winner can arrive before its rating is readable.
+                        cached.critRatingCR = ratingCR
+                        cached.retailStatValues.showCritRating = nil
+                        cached.cleanRowVisibility.showCritRating = nil
+                    end
+                elseif def.statKey == "mastery" and targetContext then
+                    local effect, coefficient = addon.archonTargets.ReadMasteryEffect()
+                    targetContext.masterySampled = true
+                    targetContext.masteryCoefficient = coefficient
+                    val, currentPercent = SAFE_NUM.ResolveDisplayNumber(effect, false)
+                else
+                    val, currentPercent = SAFE_NUM.SafeDisplayPercent(def.api)
+                end
+                local ratingDisplay, targetRating, lastRating
+                local ratingRead = false
+                local forceUnknownPercent = percentState == "restricted"
+                local percentIsProxy = percentState == "liveProxy"
+                local visibilityKey = not specUnsettled and def.showKey or nil
+                local ratingVisibilityKey = visibilityKey and visibilityKey .. "Rating"
+                -- A single Crit source is a proxy and cannot replace the total.
+                local lastPercent = SAFE_NUM.LastRetailStatValue(visibilityKey, currentPercent)
+                local percentVisible = shouldShowUnknown(
+                        visibilityKey, forceUnknownPercent or percentIsProxy, cached.hideZeroOffensive)
+                    or (not percentIsProxy and shouldShow(visibilityKey, val, cached.hideZeroOffensive,
+                        cached.showPercentage and lastPercent or nil))
+                local format = addon.hudLayout.RowFormat(def.showKey)
+                local visible = format ~= "r" and percentAffectsVisibility and percentVisible
+                if cached.showRating then
+                    if ratingCR then ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR) end
+                    lastRating = SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, targetRating)
+                    ratingRead = true
+                    local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroOffensive, lastRating)
+                    visible = visible or (format ~= "v" and ratingVisible)
+                end
+                if visible then
+                    if needTargetRating and not ratingRead then
+                        if ratingCR then ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR) end
+                        -- A hidden rating can refresh the next Hide Zero decision
+                        -- without affecting this render's visible columns.
+                        if ratingVisibilityKey and targetRating ~= nil then
+                            SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, targetRating)
+                            cached.cleanRowVisibility[ratingVisibilityKey] = targetRating ~= 0
+                        end
+                    end
+                    local rating
+                    if cached.showRating then rating = ratingDisplay end
+                    local statColor = cs[def.colorKey]
+                    local label = def.label
+                    local rStr, vStr, usedLastPercent = FmtRatingPct(rating, val, statColor, forceUnknownPercent,
+                        nil, nil, lastPercent, lastRating, format)
+                    local reading, unit = targetRating, nil
+                    if format ~= "r" and cached.showPercentage then
+                        reading, unit = not percentIsProxy and not usedLastPercent and currentPercent or nil, "pct1"
+                    end
+                    if sourceLabel and format ~= "r" and not usedLastPercent and cached.showPercentage and cached.labelStyle == "full" then
+                        label = sourceLabel
+                    end
+                    if targetRows then
+                        targetRows[#targetRows + 1] = needTargetRating and addon.archonTargets.BuildMeta(
+                            def.statKey, targetRating, ratingCR, currentPercent,
+                            def.colorKey, val, ratingDisplay, percentIsProxy, targetContext, sourceLabel) or false
+                    end
+                    PushRow(labels, ratings, values,
+                        FormatLabel(statColor, label),
+                        rStr, vStr, def.showKey, visibilityKey and reading, unit)
+                end
+            end
+        end
+
+        -- Versatility: dual-source (rating bonus + flat). Cache clean exact totals.
+        -- A restricted component can render directly only when its clean counterpart is
+        -- zero; partial or fully restricted composites retain the last complete total or
+        -- render explicit unknown without entering arithmetic.
+        if cached.showVersatility then
+            local versFromRating = safeCall(GetCombatRatingBonus, CR_VERSATILITY_DAMAGE_DONE)
+            local versFlat       = safeCall(GetVersatilityBonus,  CR_VERSATILITY_DAMAGE_DONE)
+            local versDisplay = not specUnsettled and cached.versTotal or nil
+            local versLastKnown = versDisplay ~= nil
+            local visibilityKey = not specUnsettled and "showVersatility" or nil
+            local ratingVisibilityKey = not specUnsettled and "showVersatilityRating" or nil
+            local versClean
+            local versDisplayUnknown = false
+            local versRatingDisplay
+            local targetVersRating
+            local versTooltipDisplay
+            -- WARNING: must check operands for secret state before arithmetic. Rating
+            -- may be read for either the visible rating column or target-hover metadata;
+            -- percent cache can still refresh independently.
+            local ratingIsSecret = issecretvalue(versFromRating)
+            local flatIsSecret = issecretvalue(versFlat)
+            local ratingIsClean = not ratingIsSecret and SAFE_NUM.IsCleanFiniteNumber(versFromRating)
+            local flatIsClean = not flatIsSecret and SAFE_NUM.IsCleanFiniteNumber(versFlat)
+            if ratingIsClean and flatIsClean then
+                local total = versFromRating + versFlat
+                if IsFiniteNumber(total) then versClean = total end
+            end
+            if versClean ~= nil then
+                versDisplay = versClean
+                versLastKnown = false
+                versTooltipDisplay = versClean
+                cached.hasReadVersatilityPercent = true
+                if not specUnsettled then cached.versTotal = versClean end
+            -- A secret component is still the complete total when its clean counterpart
+            -- is exactly zero, so it may use the same whitelisted display-only path as
+            -- direct stat APIs. Otherwise retain only the last complete clean total; never
+            -- present one non-zero component as full Versatility.
+            elseif ratingIsSecret and flatIsClean and versFlat == 0 then
+                versDisplay = versFromRating
+                versLastKnown = false
+                versTooltipDisplay = versFromRating
+            elseif flatIsSecret and ratingIsClean and versFromRating == 0 then
+                versDisplay = versFlat
+                versLastKnown = false
+                versTooltipDisplay = versFlat
+            else
+                -- Preserve the unavailable cell after a context reset for an API
+                -- that has supplied a full value, even if its next read fails.
+                versDisplayUnknown = versDisplay == nil
+                    and (ratingIsSecret or flatIsSecret or cached.hasReadVersatilityPercent)
+            end
+            if cached.showRating or needTargetRating then
+                versRatingDisplay, targetVersRating = SAFE_NUM.ReadRatingValue(
+                    GetCombatRating, CR_VERSATILITY_DAMAGE_DONE)
+                if targetVersRating and not specUnsettled then
+                    cached.versTotalRating = targetVersRating
+                    -- Tooltip-only reads refresh the same visibility decision as
+                    -- the visible rating column, without affecting this render.
+                    if not cached.showRating then
+                        cached.cleanRowVisibility.showVersatilityRating = targetVersRating ~= 0
+                    end
+                end
+            end
+            local versPercentVisible = shouldShowUnknown(
+                    visibilityKey, versDisplayUnknown or versLastKnown, cached.hideZeroOffensive)
+                or (not versLastKnown and shouldShow(visibilityKey, versDisplay, cached.hideZeroOffensive))
+            local format = addon.hudLayout.RowFormat("showVersatility")
+            local versVisible = format ~= "r" and percentAffectsVisibility and versPercentVisible
+            local rating
+            local ratingLastKnown
+            if cached.showRating then
+                -- A protected direct rating is live. Only a missing value uses the clean cache.
+                rating = versRatingDisplay
+                ratingLastKnown = not specUnsettled and not SAFE_NUM.IsRenderableNumberValue(rating)
+                    and SAFE_NUM.IsCleanFiniteNumber(cached.versTotalRating)
+                if ratingLastKnown then rating = cached.versTotalRating end
+                local versRatingVisible = shouldShowUnknown(
+                        ratingVisibilityKey, ratingLastKnown, cached.hideZeroOffensive)
+                    or (not ratingLastKnown and shouldShow(ratingVisibilityKey, rating, cached.hideZeroOffensive))
+                versVisible = versVisible or (format ~= "v" and versRatingVisible)
+            end
+            if versVisible then
+                local versStr = cs.versatility
+                local lastPercent = not specUnsettled and cached.versTotal or nil
+                local lastRating = not specUnsettled and cached.versTotalRating or nil
+                local vRatStr, vValStr = FmtRatingPct(rating, versDisplay, versStr, versDisplayUnknown,
+                    nil, nil, lastPercent, lastRating, format)
+                if targetRows then
+                    targetRows[#targetRows + 1] = needTargetRating and addon.archonTargets.BuildMeta(
+                        "versatility", targetVersRating, CR_VERSATILITY_DAMAGE_DONE,
+                        versClean, "versatility", versTooltipDisplay,
+                        versRatingDisplay, nil, targetContext) or false
+                end
+                local reading, unit = targetVersRating, nil
+                if format ~= "r" and cached.showPercentage then reading, unit = versClean, "pct1" end
+                PushRow(labels, ratings, values,
+                    FormatLabel(versStr, "Vers"),
+                    vRatStr, vValStr, "showVersatility", visibilityKey and reading, unit)
+            end
+        end
+        return labels, ratings, values
+    end
+
+    local function BuildTertiaryLines(labels, ratings, values, tooltipRows)
+        if addon.forever.enabled then
+            if not cached.showTertiary then return labels, ratings, values end
+            return addon.forever.BuildLines("utility", labels, ratings, values, cached.hideZeroTertiary, tooltipRows)
+        end
+        if not cached.showTertiary then return labels, ratings, values end
+        if not (cached.showRating or cached.showPercentage) then return labels, ratings, values end
+        local cs = cached.colorStrings
+
+        local needRating = cached.showRating
+        local specUnsettled = addon.critRuntime.HasUnsettledSpecIdentity()
+        local percentAffectsVisibility = cached.showPercentage or not cached.hideZeroTertiary
+        for _, def in ipairs(TERTIARY_STATS) do
+            if cached[def.showKey] then
+                local val, currentPercent
+                local forceUnknownPercent = false
+                local formattedValue
+                local hasFormattedValue = false
+                if def.valueKind == "movement" then
+                    local ok, _, runSpeed = pcall(def.api, "player")
+                    if ok and cached.showPercentage then
+                        local restricted
+                        val, formattedValue, hasFormattedValue, restricted =
+                            addon.movementRuntime.ResolvePercent(runSpeed)
+                        if SAFE_NUM.IsCleanFiniteNumber(val) then currentPercent = val end
+                        forceUnknownPercent = restricted
+                    end
+                else
+                    val, currentPercent = SAFE_NUM.SafeDisplayPercent(def.api)
+                end
+                local ratingDisplay, lastRating, cleanRating
+                local visibilityKey = not specUnsettled and def.showKey or nil
+                local lastPercent = SAFE_NUM.LastRetailStatValue(visibilityKey, currentPercent)
+                -- A directly formatted Movement percentage is visible on the first read.
+                -- After a clean zero, keep the same Hide Zero decision through restrictions.
+                local percentVisible = (hasFormattedValue and
+                        (not visibilityKey or cached.cleanRowVisibility[visibilityKey] == nil))
+                    or shouldShowUnknown(visibilityKey, forceUnknownPercent, cached.hideZeroTertiary)
+                    or shouldShow(visibilityKey, val, cached.hideZeroTertiary,
+                        cached.showPercentage and lastPercent or nil)
+                local format = addon.hudLayout.RowFormat(def.showKey)
+                local visible = format ~= "r" and percentAffectsVisibility and percentVisible
+                if needRating then
+                    ratingDisplay, cleanRating = SAFE_NUM.ReadRatingValue(GetCombatRating, def.ratingCR)
+                    local ratingVisibilityKey = visibilityKey and visibilityKey .. "Rating"
+                    lastRating = SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, cleanRating)
+                    local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroTertiary, lastRating)
+                    visible = visible or (format ~= "v" and ratingVisible)
+                end
+                if visible then
+                    local rating
+                    if needRating then rating = ratingDisplay end
+                    local statColor = cs[def.colorKey]
+                    local rStr, vStr = FmtRatingPct(
+                        rating, val, statColor, forceUnknownPercent,
+                        formattedValue, hasFormattedValue, lastPercent, lastRating, format)
+                    local reading, unit = cleanRating, nil
+                    if format ~= "r" and cached.showPercentage then reading, unit = currentPercent, "pct1" end
+                    PushRow(labels, ratings, values,
+                        FormatLabel(statColor, def.label),
+                        rStr, vStr, def.showKey, visibilityKey and reading, unit)
+                end
+            end
+        end
+        return labels, ratings, values
+    end
+
+    local function BuildDefensiveLines(labels, ratings, values, tooltipRows)
+        if addon.forever.enabled then
+            if not cached.showDefensive then return labels, ratings, values end
+            return addon.forever.BuildLines("defensive", labels, ratings, values, cached.hideZeroDefensive, tooltipRows)
+        end
+        if not cached.showDefensive then return labels, ratings, values end
+        local cs = cached.colorStrings
+        local specUnsettled = addon.critRuntime.HasUnsettledSpecIdentity()
+
+        -- Dodge / Parry / Block / Stagger (table-driven)
+        for _, def in ipairs(DEFENSIVE_STATS) do
+            if cached[def.showKey] and (not def.appliesFn or def.appliesFn()) then
+                local val, currentPercent = SAFE_NUM.SafeDisplayPercent(def.api)
+                local visibilityKey = not specUnsettled and def.showKey or nil
+                local lastPercent = SAFE_NUM.LastRetailStatValue(visibilityKey, currentPercent)
+                if shouldShow(visibilityKey, val, cached.hideZeroDefensive, lastPercent) then
+                    local statColor = cs[def.colorKey]
+                    local rStr, vStr = FmtPctOnly(val, statColor, lastPercent)
+                    PushRow(labels, ratings, values,
+                        FormatLabel(statColor, def.label),
+                        rStr, vStr, def.showKey, visibilityKey and currentPercent, "pct1")
+                end
+            end
+        end
+
+        -- Armor: shown as % damage reduction (computed from effective armor, cached OOC).
+        -- WARNING: never call UnitArmor in combat - it returns secrets that break arithmetic.
+        if cached.showArmor then
+            local armorStr = cs.armor
+            local valueColor = (cached.matchValueColorToStat and armorStr) or cs.percentage
+            local visibilityKey = not specUnsettled and "showArmor" or nil
+            local armor = cached.armorDRCurrent
+            local armorLastKnown = armor == nil and not specUnsettled and cached.armorDR ~= nil
+            if armorLastKnown then armor = cached.armorDR end
+            if (not armorLastKnown and shouldShow(visibilityKey, armor, cached.hideZeroDefensive))
+                or shouldShowUnknown(visibilityKey, armorLastKnown, cached.hideZeroDefensive) then
+                local rCol, vCol = RouteValueOnly(FmtColorPct(valueColor, armor))
+                PushRow(labels, ratings, values,
+                    FormatLabel(armorStr, "Armor"),
+                    rCol, vCol, "showArmor", visibilityKey and cached.armorDRCurrent, "pct1")
+            end
+        end
+
+        return labels, ratings, values
+    end
+
+    -- WHY: durability is independent of "Show Defensive Stats" — gear wear is not a
+    -- defensive stat (one is mitigation %, the other is item integrity). Kept as its own
+    -- builder so users can show only durability without enabling the dodge/parry/block block.
+    local function BuildDurabilityLines(labels, ratings, values, tooltipRows)
+        if not cached.showDurability then return labels, ratings, values end
+        if cached.durabilityComplete and not cached.durabilityHasItems then
+            return labels, ratings, values
+        end
+        local cs = cached.colorStrings
+        local pct = addon.durabilityRuntime.DisplayValue()
+        local durStr = cs.durability
+        local statKey = addon.forever.enabled and "forever:Durability" or "gear:Durability"
+        if not SAFE_NUM.IsCleanFiniteNumber(pct) then
+            local rCol, vCol = RouteValueOnly("—")
+            PushRow(labels, ratings, values,
+                FormatLabel(durStr, "Durability"), rCol, vCol, "showDurability")
+            if tooltipRows then
+                tooltipRows[#labels] = addon.forever.enabled and { key = "Durability", statKey = statKey,
+                    label = "Durability", state = "unknown", display = "—" } or false
+            end
+            return labels, ratings, values
+        end
+        if pct < 0 then pct = 0 end
+        if pct > 100 then pct = 100 end
+        local valueColor = durStr
+        if cached.useAutoColorDurability then
+            valueColor = RGBToHex(ComputeDurabilityColor(pct))
+        end
+        local display = FmtColorPct(valueColor, pct)
+        local rCol, vCol = RouteValueOnly(display)
+        PushRow(labels, ratings, values, FormatLabel(durStr, "Durability"), rCol, vCol, "showDurability",
+            cached.durabilityComplete and pct, "pct1")
+        if tooltipRows then
+            tooltipRows[#labels] = {
+                key = "Durability", statKey = statKey,
+                label = cached.useWorstDurability and "Lowest Durability" or "Average Durability",
+                state = cached.durabilityComplete and "clean" or "stale", value = pct,
+                display = display,
+                detail = { average = cached.durabilityLastCompleteAverage, worst = cached.durabilityLastCompleteWorst,
+                    slot = cached.durabilityLastCompleteSlot,
+                    cost = not durabilityDirty and cached.showRepairCost and cached.durabilityComplete
+                        and cached.repairCostComplete and cached.repairCost or nil,
+                    showsWorst = cached.useWorstDurability },
+            }
+        end
+        return labels, ratings, values
+    end
+
+    local function BuildRepairCostPayload()
+        local repairText = addon.durabilityRuntime.GetRepairCostText()
+        if repairText == "" then return "", nil end
+        -- WHY no PushRow for Repair: the label + coin render on a DEDICATED row below
+        -- the stat rows (see Panel:SetTextSafe), not as part of the multi-line labelText.
+        -- Two reasons: (1) the coin string with inline gold/silver/copper icons is wider
+        -- than typical stat values, so putting it into a normal value column can overlap
+        -- stat rows. (2) Visual separation: stats render as one group, repair-cost info
+        -- as a distinct row. Don't wrap the coin string in |cff...|r — coin icons render
+        -- inline as textures and the color tag would tint them.
+        return repairText, FormatLabel(cached.colorStrings.durability, "Repair")
+    end
+
     -- Build*Lines share one contract: mutate the supplied row arrays and return them.
     -- The return fallback preserves rows if a future builder accidentally stays mutate-only.
     local function BuildRowBlock(def)
@@ -15214,6 +15191,32 @@ do
         end
         return blocks
     end
+end
+
+-- WHY: separate header injector — sectioned mode places localized structural rows
+-- between logical stat blocks. Header text spans the label column with empty rating
+-- + value to preserve row alignment.
+local function PushHeader(labels, ratings, values, headerStr)
+    labels[#labels + 1] = headerStr
+    ratings[#ratings + 1] = ""
+    values[#values + 1] = ""
+end
+
+-- Append (srcLabels, srcRatings, srcValues) into the destination tables row-by-row.
+local function AppendRows(dstLabels, dstRatings, dstValues, srcLabels, srcRatings, srcValues)
+    for i = 1, #srcLabels do
+        dstLabels[#dstLabels + 1] = srcLabels[i]
+        dstRatings[#dstRatings + 1] = srcRatings[i]
+        dstValues[#dstValues + 1] = srcValues[i]
+    end
+end
+
+function addon.archonTargets.AppendTargetRows(dst, src, rowCount)
+    dst = dst or {}
+    for i = 1, rowCount do
+        dst[#dst + 1] = (src and src[i]) or false
+    end
+    return dst
 end
 
 local function NewRenderBucket()
@@ -15933,7 +15936,6 @@ end
 -- frame keeps the update loop independent of user-visible panel state.
 -- The cost of running UpdateStats during /ss hide is one early-return per tick.
 local timeSinceLastUpdate = 0
-local tickerFrame = CreateFrame("Frame")
 function addon.profileRuntime.QueueContextTickRetry(generation, delay, resolve)
     local runtime = addon.profileRuntime
     runtime.contextTickRetry = {
@@ -15942,7 +15944,7 @@ function addon.profileRuntime.QueueContextTickRetry(generation, delay, resolve)
     }
 end
 
-tickerFrame:SetScript("OnUpdate", function(self, elapsed)
+CreateFrame("Frame"):SetScript("OnUpdate", function(self, elapsed)
     local profile = addon.profileRuntime
     local retry = profile.contextTickRetry
     if retry then
@@ -16090,331 +16092,333 @@ addon.profileRuntime.CompleteBootstrap = function()
     return true
 end
 
-local function OnPlayerEnteringWorld()
-    addon.statTooltips.ReopenFont()
-    if addon.forever.enabled then
-        addon.forever.compoundForm = addon.forever.ReadCompoundForm()
-        addon.forever.InvalidateStatContext()
-    end
-    SAFE_NUM.ReopenScaledFormatterRetries()
-    if not addon.critRuntime.specRecheckDelay then addon.critRuntime.RefreshSpecIdentity(true) end
-    if not isLoaded then
-        mainPanel:Hide()
-        defensivePanel:Hide()
-        -- First-run carry-forward happens at PEW so the source SavedVariables globals
-        -- are populated regardless of addon load order. The field-driven importer only
-        -- runs against an empty StatsPro DB; established settings are never overwritten
-        -- without the explicit `/statspro import` confirmation path.
-        if not addon.profileRuntime.bootstrapStarted then
-            addon.forever.RefreshClassDefaults(true)
-            addon.legacyImport.ImportFreshIfAvailable()
-            if MigrateDB() and addon.forever.enabled then
-                addon.appearancePresets.RefreshForeverColors(EnsureStatsProDBTable().profiles)
-            end
-            addon.dbRuntime.Refresh()
-            addon.profileRuntime.bootstrapStarted = true
-        end
-        -- Resolve the character/spec profile before the first cache/style/position
-        -- pass. Combat/unknown identity keeps both frames hidden until a mapped
-        -- profile is authoritative; terminal no-spec/unavailable/read-only modes
-        -- retain the account-default compatibility fallback.
-        addon.profileRuntime.bootstrapPending = true
-        addon.profileRuntime.RequestResolution(true)
-        return
-    end
-    addon.profileRuntime.RequestResolution(false)
-    -- WHY: UpdateStats handles Show/Hide based on cached.isVisible + line content.
-    addon.durabilityRuntime.MarkDirty()
-    addon.itemLevelRuntime.MarkDirty()
-    addon:RunUpdateStatsSafe()
-end
-
--- WHY: Armor/DR refresh runs inline in UpdateStats out-of-combat (cheap), so we
--- don't need specialization/trait handlers. Level changes are handled below
--- because Archon Mastery percentages reuse a clean, level-dependent conversion.
--- PLAYER_REGEN_ENABLED remains useful for retrying repair costs that were secret.
--- WHY MERCHANT_SHOW marks dirty: repairCost can surface after the old cached scan
--- settled as unknown, and opening a vendor does not necessarily fire a durability event.
--- The handler only flips the dirty flag; the OnUpdate path still coalesces the scan.
--- WHY: PLAYER_LOGOUT fires before SavedVariables are written to disk. Re-saving
--- positions here is a belt-and-suspenders backup: OnMouseUp already saves on drop,
--- but if the user reloads/quits via a path that bypasses our drag handler (rare),
--- this guarantees the latest GetPoint() is what hits disk.
-local function OnPlayerLogout()
-    -- Cancelling an unfinished draft restores its screen projection. Leave
-    -- the saved anchor untouched, just as for a completed but unapplied move.
-    local mainDraft, sideDraft = mainPanel.dragDraft, defensivePanel.dragDraft
-    local mainDrag, defensiveDrag = addon.panelEditRuntime.FinishDrags(false)
-    -- Restore any unaccepted StatsPro-owned color preview before SavedVariables
-    -- flush. The ownership check inside Close leaves a foreign picker untouched.
-    if addon.settingsUI.CloseColorPicker then addon.settingsUI.CloseColorPicker(true) end
-    addon.dbRuntime.Refresh()
-    if addon.dbRuntime.readOnly or not addon.dbRuntime.registryReady then return end
-    if addon.profileRuntime.capacityFallback then return end
-    if addon.profileRuntime.pendingResolution and addon.profileRuntime.activeGUID == nil then return end
-    local settings = addon.dbRuntime.activeSettings
-    if addon.dbRuntime.IsCleanTable(settings) then
-        if not mainDraft then mainPanel:SavePositionTo(settings, rawequal(mainDrag, settings), true) end
-        if not sideDraft then defensivePanel:SavePositionTo(settings, rawequal(defensiveDrag, settings), true) end
-    end
-end
-
-function addon.durabilityRuntime.SetAuctionOpen(isOpen)
-    local runtime = addon.durabilityRuntime
-    if runtime.auctionOpen == isOpen then return end
-    local wasOpen = runtime.auctionOpen
-    runtime.auctionOpen = isOpen
-    runtime.postAuctionRecovery = nil
-    -- Repair can be the only row in the Gear section. Let the normal renderer
-    -- update the section on the next frame without scanning in this callback.
-    local wantsRepair = addon.hudLayout.WantsGearRow("showRepairCost")
-    if wantsRepair then timeSinceLastUpdate = cached.updateInterval or 0.5 end
-    -- Closing the auction can leave a previously incomplete price without
-    -- another inventory event. Give it one fresh, coalesced retry budget.
-    if wasOpen and not isOpen and wantsRepair and not cached.repairCostComplete then
-        runtime.postAuctionRecovery = true
-        runtime.MarkDirty()
-    end
-end
-
-function addon.durabilityRuntime.IsAuctioneerInteraction(interactionType)
-    if not addon.dbRuntime.IsCleanType(interactionType, "number") then return false end
-    local enum = _G.Enum
-    local auctioneer = enum and enum.PlayerInteractionType and enum.PlayerInteractionType.Auctioneer
-    return interactionType == auctioneer
-end
-
-local EVENT_HANDLERS = {
-    ADDON_LOADED = function(name)
-        if not addon.dbRuntime.IsCleanType(name, "string") or name ~= "AntraktFonts" then return end
-        addon.fontRuntime.providerRefreshPending = true
-        timeSinceLastUpdate = cached.updateInterval or 0.5
-    end,
-    PLAYER_ENTERING_WORLD       = function(...)
-        addon.durabilityRuntime.auctionOpen = false
-        addon.durabilityRuntime.postCombatRecovery = nil
-        addon.durabilityRuntime.postAuctionRecovery = nil
-        OnPlayerEnteringWorld(...)
-    end,
-    PLAYER_LOGOUT               = OnPlayerLogout,
-    PLAYER_SPECIALIZATION_CHANGED = function(unit)
-        if not addon.dbRuntime.IsCleanType(unit, "string") or unit ~= "player" then return end
-        addon.critRuntime.OnPlayerSpecChanged()
-        local tooltip = addon.archonTargets.tooltip
-        if tooltip then tooltip:Hide() end
-        addon.profileRuntime.RequestResolution(false)
-    end,
-    -- Rating conversion is player-level dependent. PLAYER_LEVEL_CHANGED covers
-    -- both real and effective-level transitions in current Retail FrameXML.
-    PLAYER_LEVEL_CHANGED         = function(oldLevel, newLevel)
-        if SAFE_NUM.IsCleanFiniteNumber(oldLevel) and SAFE_NUM.IsCleanFiniteNumber(newLevel)
-            and oldLevel == newLevel then return end
-        addon.archonTargets.InvalidateComparisonCache()
-        if not addon.forever.enabled then
-            addon.critRuntime.InvalidateVersatilityPercentFallback()
-            cached.retailStatValues = {}
-            addon.critRuntime.InvalidateArmorFallback()
-        end
-    end,
-    -- UnitFullName may be unavailable during the initial cache warmup; retry the
-    -- existing same-context metadata path when Blizzard reports the player name ready.
-    UNIT_NAME_UPDATE             = function(unit)
-        if not addon.dbRuntime.IsCleanType(unit, "string") or unit ~= "player" then return end
-        addon.profileRuntime.RequestResolution(false)
-    end,
-    UPDATE_INVENTORY_DURABILITY = function() addon.durabilityRuntime.MarkDirty() end,
-    GET_ITEM_INFO_RECEIVED      = addon.durabilityRuntime.OnItemDataReady,
-    ITEM_DATA_LOAD_RESULT       = addon.durabilityRuntime.OnItemDataReady,
-    PLAYER_EQUIPMENT_CHANGED    = function(slot, hasCurrent)
-        local gear = addon.durabilityRuntime
-        if addon.IsCleanFiniteNumber(slot) and not DURABILITY_SCAN.skipSlots[slot] then
-            if DURABILITY_SCAN.potentiallyDurableSlots[slot] then
-                local sample = gear.durabilitySamples[slot]
-                gear.pendingItemSlots[slot] = nil
-                gear.pendingEquips[slot] = not issecretvalue(hasCurrent) and hasCurrent == true and {
-                    itemID = DURABILITY_SCAN.unresolvedItem, staleID = gear.knownDurableItemIDs[slot],
-                    current = sample and sample.current, maximum = sample and sample.maximum, poll = true,
-                } or nil
-            end
-            if gear.knownDurableItemIDs[slot] and gear.durabilitySamples[slot] then
-                gear.durabilitySamples[slot].changed = true
-                gear.durabilitySamples[slot].awaitCost = nil
-            end
-        end
-        addon.smartCompare.Changed()
+do
+    local function OnPlayerEnteringWorld()
+        addon.statTooltips.ReopenFont()
         if addon.forever.enabled then
+            addon.forever.compoundForm = addon.forever.ReadCompoundForm()
             addon.forever.InvalidateStatContext()
-            timeSinceLastUpdate = cached.updateInterval or 0.5
-        else
-            addon.archonTargets.InvalidateComparisonCache()
-            local tooltip = addon.archonTargets.tooltip
-            if tooltip then tooltip:Hide() end
-            addon.critRuntime.InvalidateOffensiveFallbacks()
-            addon.critRuntime.InvalidateArmorFallback()
-        end
-        addon.durabilityRuntime.MarkDirty()
-        addon.itemLevelRuntime.MarkDirty()
-    end,
-    BAG_UPDATE_DELAYED          = function() addon.itemLevelRuntime.MarkDirty() end,
-    DISPLAY_SIZE_CHANGED        = function()
-        addon.archonTargets.InvalidateTooltipLayout()
-        if type(addon.settingsDesign.RequestResponsiveFrameResize) == "function" then
-            addon.settingsDesign.RequestResponsiveFrameResize()
-        end
-    end,
-    -- WHY: bag/equipment events can precede Blizzard's asynchronous average-iLvl
-    -- recompute. This authoritative follow-up reopens the cache for the coalesced ticker.
-    PLAYER_AVG_ITEM_LEVEL_UPDATE = function() addon.itemLevelRuntime.MarkDirty() end,
-    -- WHY: combat ratings change on procs/gear with no other refresh trigger. Only
-    -- accelerate the coalesced OnUpdate ticker; never recompute stats in the callback.
-    COMBAT_RATING_UPDATE = function()
-        timeSinceLastUpdate = cached.updateInterval or 0.5
-    end,
-    MERCHANT_SHOW               = function() addon.durabilityRuntime.MarkDirty() end,
-    AUCTION_HOUSE_SHOW          = function()
-        addon.durabilityRuntime.SetAuctionOpen(true)
-    end,
-    AUCTION_HOUSE_CLOSED        = function()
-        addon.durabilityRuntime.SetAuctionOpen(false)
-    end,
-    PLAYER_INTERACTION_MANAGER_FRAME_SHOW = function(interactionType)
-        if addon.durabilityRuntime.IsAuctioneerInteraction(interactionType) then
-            addon.durabilityRuntime.SetAuctionOpen(true)
-        end
-    end,
-    PLAYER_INTERACTION_MANAGER_FRAME_HIDE = function(interactionType)
-        if addon.durabilityRuntime.IsAuctioneerInteraction(interactionType) then
-            addon.durabilityRuntime.SetAuctionOpen(false)
-        end
-    end,
-    -- WHY: lock state is stored in cached.isLocked and read by OnDragStart. Mouse stays
-    -- enabled permanently so right-click Settings works even while locked.
-    PLAYER_REGEN_ENABLED        = function()
-        if addon.forever.enabled then
-            addon.forever.NoteRegenCombatTransition(false)
-            addon.forever.pendingHUDZeros = {}
-        end
-        if addon.forever.enabled or cached.contextChoices or (cached.contextOpacity or 100) < 100 then
-            timeSinceLastUpdate = cached.updateInterval or 0.5
         end
         SAFE_NUM.ReopenScaledFormatterRetries()
-        SAFE_NUM.RecoverSecretFormatter()
-        cached.repairCostCombat = nil
-        local gear = addon.durabilityRuntime
-        local wantsWear = addon.hudLayout.WantsGearRow("showDurability")
-        local wantsRepair = addon.hudLayout.WantsGearRow("showRepairCost")
-        if not gear.postCombatRecovery and (wantsWear or wantsRepair)
-                and (durabilityDirty or gear.hasIdentityConflict or (wantsWear and not cached.durabilityComplete)
-                    or (wantsRepair and not cached.repairCostComplete)) then
-            -- The event can precede the first readable gear sample. Let the
-            -- normal retry budget span that handoff until the snapshot settles.
-            gear.postCombatRecovery = true
-            gear.MarkDirty()
-        end
-        addon.hudPresets.combatState = false
-        if addon.hudLayout.canvasActive and cached.activeHUDContext then addon.contextHUD.Refresh() end
-        addon.profileRuntime.ResumeCorruptRollbackApply()
-        local wasLoaded = isLoaded
-        addon.profileRuntime.ResolvePending(true)
-        if (addon.profileRuntime.bootstrapStarted and not isLoaded)
-            or (not wasLoaded and isLoaded) then
-            addon.profileUI.RefreshSafe()
+        if not addon.critRuntime.specRecheckDelay then addon.critRuntime.RefreshSpecIdentity(true) end
+        if not isLoaded then
+            mainPanel:Hide()
+            defensivePanel:Hide()
+            -- First-run carry-forward happens at PEW so the source SavedVariables globals
+            -- are populated regardless of addon load order. The field-driven importer only
+            -- runs against an empty StatsPro DB; established settings are never overwritten
+            -- without the explicit `/statspro import` confirmation path.
+            if not addon.profileRuntime.bootstrapStarted then
+                addon.forever.RefreshClassDefaults(true)
+                addon.legacyImport.ImportFreshIfAvailable()
+                if MigrateDB() and addon.forever.enabled then
+                    addon.appearancePresets.RefreshForeverColors(EnsureStatsProDBTable().profiles)
+                end
+                addon.dbRuntime.Refresh()
+                addon.profileRuntime.bootstrapStarted = true
+            end
+            -- Resolve the character/spec profile before the first cache/style/position
+            -- pass. Combat/unknown identity keeps both frames hidden until a mapped
+            -- profile is authoritative; terminal no-spec/unavailable/read-only modes
+            -- retain the account-default compatibility fallback.
+            addon.profileRuntime.bootstrapPending = true
+            addon.profileRuntime.RequestResolution(true)
             return
         end
-        -- The event is authoritative even if InCombatLockdown() lags by one frame.
-        addon.panelEditRuntime.Refresh(false)
-        local context = addon.settingsUI.context
-        if context and context.layoutDraft and context.layoutDraft.pausedStyle then context.layoutDraft:ResumeStyle() end
-        if addon.hudLayout.canvasActive then addon.hudLayout.RefreshPreview() end
-        if addon.hudLayout.WantsGearRow("showItemLevel") and cached.itemLevelComplete == false then
+        addon.profileRuntime.RequestResolution(false)
+        -- WHY: UpdateStats handles Show/Hide based on cached.isVisible + line content.
+        addon.durabilityRuntime.MarkDirty()
+        addon.itemLevelRuntime.MarkDirty()
+        addon:RunUpdateStatsSafe()
+    end
+
+    -- WHY: Armor/DR refresh runs inline in UpdateStats out-of-combat (cheap), so we
+    -- don't need specialization/trait handlers. Level changes are handled below
+    -- because Archon Mastery percentages reuse a clean, level-dependent conversion.
+    -- PLAYER_REGEN_ENABLED remains useful for retrying repair costs that were secret.
+    -- WHY MERCHANT_SHOW marks dirty: repairCost can surface after the old cached scan
+    -- settled as unknown, and opening a vendor does not necessarily fire a durability event.
+    -- The handler only flips the dirty flag; the OnUpdate path still coalesces the scan.
+    -- WHY: PLAYER_LOGOUT fires before SavedVariables are written to disk. Re-saving
+    -- positions here is a belt-and-suspenders backup: OnMouseUp already saves on drop,
+    -- but if the user reloads/quits via a path that bypasses our drag handler (rare),
+    -- this guarantees the latest GetPoint() is what hits disk.
+    local function OnPlayerLogout()
+        -- Cancelling an unfinished draft restores its screen projection. Leave
+        -- the saved anchor untouched, just as for a completed but unapplied move.
+        local mainDraft, sideDraft = mainPanel.dragDraft, defensivePanel.dragDraft
+        local mainDrag, defensiveDrag = addon.panelEditRuntime.FinishDrags(false)
+        -- Restore any unaccepted StatsPro-owned color preview before SavedVariables
+        -- flush. The ownership check inside Close leaves a foreign picker untouched.
+        if addon.settingsUI.CloseColorPicker then addon.settingsUI.CloseColorPicker(true) end
+        addon.dbRuntime.Refresh()
+        if addon.dbRuntime.readOnly or not addon.dbRuntime.registryReady then return end
+        if addon.profileRuntime.capacityFallback then return end
+        if addon.profileRuntime.pendingResolution and addon.profileRuntime.activeGUID == nil then return end
+        local settings = addon.dbRuntime.activeSettings
+        if addon.dbRuntime.IsCleanTable(settings) then
+            if not mainDraft then mainPanel:SavePositionTo(settings, rawequal(mainDrag, settings), true) end
+            if not sideDraft then defensivePanel:SavePositionTo(settings, rawequal(defensiveDrag, settings), true) end
+        end
+    end
+
+    function addon.durabilityRuntime.SetAuctionOpen(isOpen)
+        local runtime = addon.durabilityRuntime
+        if runtime.auctionOpen == isOpen then return end
+        local wasOpen = runtime.auctionOpen
+        runtime.auctionOpen = isOpen
+        runtime.postAuctionRecovery = nil
+        -- Repair can be the only row in the Gear section. Let the normal renderer
+        -- update the section on the next frame without scanning in this callback.
+        local wantsRepair = addon.hudLayout.WantsGearRow("showRepairCost")
+        if wantsRepair then timeSinceLastUpdate = cached.updateInterval or 0.5 end
+        -- Closing the auction can leave a previously incomplete price without
+        -- another inventory event. Give it one fresh, coalesced retry budget.
+        if wasOpen and not isOpen and wantsRepair and not cached.repairCostComplete then
+            runtime.postAuctionRecovery = true
+            runtime.MarkDirty()
+        end
+    end
+
+    function addon.durabilityRuntime.IsAuctioneerInteraction(interactionType)
+        if not addon.dbRuntime.IsCleanType(interactionType, "number") then return false end
+        local enum = _G.Enum
+        local auctioneer = enum and enum.PlayerInteractionType and enum.PlayerInteractionType.Auctioneer
+        return interactionType == auctioneer
+    end
+
+    local EVENT_HANDLERS = {
+        ADDON_LOADED = function(name)
+            if not addon.dbRuntime.IsCleanType(name, "string") or name ~= "AntraktFonts" then return end
+            addon.fontRuntime.providerRefreshPending = true
+            timeSinceLastUpdate = cached.updateInterval or 0.5
+        end,
+        PLAYER_ENTERING_WORLD       = function(...)
+            addon.durabilityRuntime.auctionOpen = false
+            addon.durabilityRuntime.postCombatRecovery = nil
+            addon.durabilityRuntime.postAuctionRecovery = nil
+            OnPlayerEnteringWorld(...)
+        end,
+        PLAYER_LOGOUT               = OnPlayerLogout,
+        PLAYER_SPECIALIZATION_CHANGED = function(unit)
+            if not addon.dbRuntime.IsCleanType(unit, "string") or unit ~= "player" then return end
+            addon.critRuntime.OnPlayerSpecChanged()
+            local tooltip = addon.archonTargets.tooltip
+            if tooltip then tooltip:Hide() end
+            addon.profileRuntime.RequestResolution(false)
+        end,
+        -- Rating conversion is player-level dependent. PLAYER_LEVEL_CHANGED covers
+        -- both real and effective-level transitions in current Retail FrameXML.
+        PLAYER_LEVEL_CHANGED         = function(oldLevel, newLevel)
+            if SAFE_NUM.IsCleanFiniteNumber(oldLevel) and SAFE_NUM.IsCleanFiniteNumber(newLevel)
+                and oldLevel == newLevel then return end
+            addon.archonTargets.InvalidateComparisonCache()
+            if not addon.forever.enabled then
+                addon.critRuntime.InvalidateVersatilityPercentFallback()
+                cached.retailStatValues = {}
+                addon.critRuntime.InvalidateArmorFallback()
+            end
+        end,
+        -- UnitFullName may be unavailable during the initial cache warmup; retry the
+        -- existing same-context metadata path when Blizzard reports the player name ready.
+        UNIT_NAME_UPDATE             = function(unit)
+            if not addon.dbRuntime.IsCleanType(unit, "string") or unit ~= "player" then return end
+            addon.profileRuntime.RequestResolution(false)
+        end,
+        UPDATE_INVENTORY_DURABILITY = function() addon.durabilityRuntime.MarkDirty() end,
+        GET_ITEM_INFO_RECEIVED      = addon.durabilityRuntime.OnItemDataReady,
+        ITEM_DATA_LOAD_RESULT       = addon.durabilityRuntime.OnItemDataReady,
+        PLAYER_EQUIPMENT_CHANGED    = function(slot, hasCurrent)
+            local gear = addon.durabilityRuntime
+            if addon.IsCleanFiniteNumber(slot) and not DURABILITY_SCAN.skipSlots[slot] then
+                if DURABILITY_SCAN.potentiallyDurableSlots[slot] then
+                    local sample = gear.durabilitySamples[slot]
+                    gear.pendingItemSlots[slot] = nil
+                    gear.pendingEquips[slot] = not issecretvalue(hasCurrent) and hasCurrent == true and {
+                        itemID = DURABILITY_SCAN.unresolvedItem, staleID = gear.knownDurableItemIDs[slot],
+                        current = sample and sample.current, maximum = sample and sample.maximum, poll = true,
+                    } or nil
+                end
+                if gear.knownDurableItemIDs[slot] and gear.durabilitySamples[slot] then
+                    gear.durabilitySamples[slot].changed = true
+                    gear.durabilitySamples[slot].awaitCost = nil
+                end
+            end
+            addon.smartCompare.Changed()
+            if addon.forever.enabled then
+                addon.forever.InvalidateStatContext()
+                timeSinceLastUpdate = cached.updateInterval or 0.5
+            else
+                addon.archonTargets.InvalidateComparisonCache()
+                local tooltip = addon.archonTargets.tooltip
+                if tooltip then tooltip:Hide() end
+                addon.critRuntime.InvalidateOffensiveFallbacks()
+                addon.critRuntime.InvalidateArmorFallback()
+            end
+            addon.durabilityRuntime.MarkDirty()
             addon.itemLevelRuntime.MarkDirty()
-        end
-        addon.profileUI.RefreshSafe()
-        addon.hudPresets.MaybeShowWelcome()
-        addon.sharedFonts.RequestNotice()
-        if type(addon.selfTest) == "table" and type(addon.selfTest.OnCombatEnd) == "function" then
-            addon.selfTest.OnCombatEnd()
-        end
-    end,
-    PLAYER_REGEN_DISABLED       = function()
-        addon.smartCompare.Reset()
-        addon.focus.Stop()
-        if addon.forever.enabled then
-            addon.forever.NoteRegenCombatTransition(true)
-            addon.forever.pendingHUDZeros = {}
-        end
-        if addon.forever.enabled or cached.contextChoices or (cached.contextOpacity or 100) < 100 then
+        end,
+        BAG_UPDATE_DELAYED          = function() addon.itemLevelRuntime.MarkDirty() end,
+        DISPLAY_SIZE_CHANGED        = function()
+            addon.archonTargets.InvalidateTooltipLayout()
+            if type(addon.settingsDesign.RequestResponsiveFrameResize) == "function" then
+                addon.settingsDesign.RequestResponsiveFrameResize()
+            end
+        end,
+        -- WHY: bag/equipment events can precede Blizzard's asynchronous average-iLvl
+        -- recompute. This authoritative follow-up reopens the cache for the coalesced ticker.
+        PLAYER_AVG_ITEM_LEVEL_UPDATE = function() addon.itemLevelRuntime.MarkDirty() end,
+        -- WHY: combat ratings change on procs/gear with no other refresh trigger. Only
+        -- accelerate the coalesced OnUpdate ticker; never recompute stats in the callback.
+        COMBAT_RATING_UPDATE = function()
             timeSinceLastUpdate = cached.updateInterval or 0.5
-        end
-        cached.repairCostCombat = nil
-        addon.durabilityRuntime.postCombatRecovery = nil
-        addon.durabilityRuntime.postAuctionRecovery = nil
-        addon.panelEditRuntime.CancelDrags()
-        addon.hudPresets.combatState = true
-        if addon.hudLayout.canvasActive then addon.hudLayout.PauseCanvas() end
-        if addon.hudLayout.CancelEditorInput then addon.hudLayout.CancelEditorInput() end
-        addon.hudLayout.HideCompanion()
-        addon.profileRuntime.CancelOwnedMutationPopups()
-        addon.settingsUI.CloseTransientPickers()
-        local context = addon.settingsUI.context
-        if context and context.layoutDraft and context.layoutDraft.PauseStyle then context.layoutDraft:PauseStyle() end
-        addon.presetRuntime.ForceCancelAllPreviews()
-        addon.hudPresets.SuspendWelcomeForCombat()
-        addon.sharedFonts.HideNotice()
-        addon.panelEditRuntime.Refresh(true)
-        addon.profileUI.RefreshSafe()
-        if type(addon.selfTest) == "table" and type(addon.selfTest.OnCombatStart) == "function" then
-            addon.selfTest.OnCombatStart()
-        end
-    end,
-}
+        end,
+        MERCHANT_SHOW               = function() addon.durabilityRuntime.MarkDirty() end,
+        AUCTION_HOUSE_SHOW          = function()
+            addon.durabilityRuntime.SetAuctionOpen(true)
+        end,
+        AUCTION_HOUSE_CLOSED        = function()
+            addon.durabilityRuntime.SetAuctionOpen(false)
+        end,
+        PLAYER_INTERACTION_MANAGER_FRAME_SHOW = function(interactionType)
+            if addon.durabilityRuntime.IsAuctioneerInteraction(interactionType) then
+                addon.durabilityRuntime.SetAuctionOpen(true)
+            end
+        end,
+        PLAYER_INTERACTION_MANAGER_FRAME_HIDE = function(interactionType)
+            if addon.durabilityRuntime.IsAuctioneerInteraction(interactionType) then
+                addon.durabilityRuntime.SetAuctionOpen(false)
+            end
+        end,
+        -- WHY: lock state is stored in cached.isLocked and read by OnDragStart. Mouse stays
+        -- enabled permanently so right-click Settings works even while locked.
+        PLAYER_REGEN_ENABLED        = function()
+            if addon.forever.enabled then
+                addon.forever.NoteRegenCombatTransition(false)
+                addon.forever.pendingHUDZeros = {}
+            end
+            if addon.forever.enabled or cached.contextChoices or (cached.contextOpacity or 100) < 100 then
+                timeSinceLastUpdate = cached.updateInterval or 0.5
+            end
+            SAFE_NUM.ReopenScaledFormatterRetries()
+            SAFE_NUM.RecoverSecretFormatter()
+            cached.repairCostCombat = nil
+            local gear = addon.durabilityRuntime
+            local wantsWear = addon.hudLayout.WantsGearRow("showDurability")
+            local wantsRepair = addon.hudLayout.WantsGearRow("showRepairCost")
+            if not gear.postCombatRecovery and (wantsWear or wantsRepair)
+                    and (durabilityDirty or gear.hasIdentityConflict or (wantsWear and not cached.durabilityComplete)
+                        or (wantsRepair and not cached.repairCostComplete)) then
+                -- The event can precede the first readable gear sample. Let the
+                -- normal retry budget span that handoff until the snapshot settles.
+                gear.postCombatRecovery = true
+                gear.MarkDirty()
+            end
+            addon.hudPresets.combatState = false
+            if addon.hudLayout.canvasActive and cached.activeHUDContext then addon.contextHUD.Refresh() end
+            addon.profileRuntime.ResumeCorruptRollbackApply()
+            local wasLoaded = isLoaded
+            addon.profileRuntime.ResolvePending(true)
+            if (addon.profileRuntime.bootstrapStarted and not isLoaded)
+                or (not wasLoaded and isLoaded) then
+                addon.profileUI.RefreshSafe()
+                return
+            end
+            -- The event is authoritative even if InCombatLockdown() lags by one frame.
+            addon.panelEditRuntime.Refresh(false)
+            local context = addon.settingsUI.context
+            if context and context.layoutDraft and context.layoutDraft.pausedStyle then context.layoutDraft:ResumeStyle() end
+            if addon.hudLayout.canvasActive then addon.hudLayout.RefreshPreview() end
+            if addon.hudLayout.WantsGearRow("showItemLevel") and cached.itemLevelComplete == false then
+                addon.itemLevelRuntime.MarkDirty()
+            end
+            addon.profileUI.RefreshSafe()
+            addon.hudPresets.MaybeShowWelcome()
+            addon.sharedFonts.RequestNotice()
+            if type(addon.selfTest) == "table" and type(addon.selfTest.OnCombatEnd) == "function" then
+                addon.selfTest.OnCombatEnd()
+            end
+        end,
+        PLAYER_REGEN_DISABLED       = function()
+            addon.smartCompare.Reset()
+            addon.focus.Stop()
+            if addon.forever.enabled then
+                addon.forever.NoteRegenCombatTransition(true)
+                addon.forever.pendingHUDZeros = {}
+            end
+            if addon.forever.enabled or cached.contextChoices or (cached.contextOpacity or 100) < 100 then
+                timeSinceLastUpdate = cached.updateInterval or 0.5
+            end
+            cached.repairCostCombat = nil
+            addon.durabilityRuntime.postCombatRecovery = nil
+            addon.durabilityRuntime.postAuctionRecovery = nil
+            addon.panelEditRuntime.CancelDrags()
+            addon.hudPresets.combatState = true
+            if addon.hudLayout.canvasActive then addon.hudLayout.PauseCanvas() end
+            if addon.hudLayout.CancelEditorInput then addon.hudLayout.CancelEditorInput() end
+            addon.hudLayout.HideCompanion()
+            addon.profileRuntime.CancelOwnedMutationPopups()
+            addon.settingsUI.CloseTransientPickers()
+            local context = addon.settingsUI.context
+            if context and context.layoutDraft and context.layoutDraft.PauseStyle then context.layoutDraft:PauseStyle() end
+            addon.presetRuntime.ForceCancelAllPreviews()
+            addon.hudPresets.SuspendWelcomeForCombat()
+            addon.sharedFonts.HideNotice()
+            addon.panelEditRuntime.Refresh(true)
+            addon.profileUI.RefreshSafe()
+            if type(addon.selfTest) == "table" and type(addon.selfTest.OnCombatStart) == "function" then
+                addon.selfTest.OnCombatStart()
+            end
+        end,
+    }
 
-EVENT_HANDLERS.UI_SCALE_CHANGED = EVENT_HANDLERS.DISPLAY_SIZE_CHANGED
+    EVENT_HANDLERS.UI_SCALE_CHANGED = EVENT_HANDLERS.DISPLAY_SIZE_CHANGED
 
-if addon.forever.enabled then
-    -- These are the talent changes consumed by the Forever character sheet.
-    local function onForeverStatContextChanged()
-        addon.forever.InvalidateStatContext()
-        timeSinceLastUpdate = cached.updateInterval or 0.5
-    end
-    EVENT_HANDLERS.PLAYER_TALENT_UPDATE = onForeverStatContextChanged
-    EVENT_HANDLERS.ACTIVE_TALENT_GROUP_CHANGED = onForeverStatContextChanged
-    EVENT_HANDLERS.PLAYER_LEVEL_UP = onForeverStatContextChanged
-    EVENT_HANDLERS.UPDATE_SHAPESHIFT_FORM = function()
-        local form = addon.forever.ReadCompoundForm()
-        if form ~= nil and form == addon.forever.compoundForm then return end
-        -- The event can signal a transition even when its new form is unreadable.
-        addon.forever.compoundForm = form
-        onForeverStatContextChanged()
-    end
-end
-
-do
-    EVENT_HANDLERS.MODIFIER_STATE_CHANGED = function(key)
-        if cached.focusKey and cached.focusKey ~= "" then addon.focus.Refresh() end
-        if addon.forever.enabled then return end
-        local tooltip = addon.archonTargets.tooltip
-        if not tooltip or not tooltip:IsShown() or not addon.dbRuntime.IsCleanType(key, "string") then return end
-        local owner = tooltip:GetOwner()
-        local meta = owner and owner.statsProTargetMeta
-        if (key == "LSHIFT" or key == "RSHIFT") and meta and meta.overviewTargets then
-            timeSinceLastUpdate = cached.updateInterval or 0.5
-        end
-    end
-end
-
-local eventFrame = CreateFrame("Frame")
-for event in pairs(EVENT_HANDLERS) do
     if addon.forever.enabled then
-        pcall(eventFrame.RegisterEvent, eventFrame, event)
-    else
-        eventFrame:RegisterEvent(event)
+        -- These are the talent changes consumed by the Forever character sheet.
+        local function onForeverStatContextChanged()
+            addon.forever.InvalidateStatContext()
+            timeSinceLastUpdate = cached.updateInterval or 0.5
+        end
+        EVENT_HANDLERS.PLAYER_TALENT_UPDATE = onForeverStatContextChanged
+        EVENT_HANDLERS.ACTIVE_TALENT_GROUP_CHANGED = onForeverStatContextChanged
+        EVENT_HANDLERS.PLAYER_LEVEL_UP = onForeverStatContextChanged
+        EVENT_HANDLERS.UPDATE_SHAPESHIFT_FORM = function()
+            local form = addon.forever.ReadCompoundForm()
+            if form ~= nil and form == addon.forever.compoundForm then return end
+            -- The event can signal a transition even when its new form is unreadable.
+            addon.forever.compoundForm = form
+            onForeverStatContextChanged()
+        end
     end
+
+    do
+        EVENT_HANDLERS.MODIFIER_STATE_CHANGED = function(key)
+            if cached.focusKey and cached.focusKey ~= "" then addon.focus.Refresh() end
+            if addon.forever.enabled then return end
+            local tooltip = addon.archonTargets.tooltip
+            if not tooltip or not tooltip:IsShown() or not addon.dbRuntime.IsCleanType(key, "string") then return end
+            local owner = tooltip:GetOwner()
+            local meta = owner and owner.statsProTargetMeta
+            if (key == "LSHIFT" or key == "RSHIFT") and meta and meta.overviewTargets then
+                timeSinceLastUpdate = cached.updateInterval or 0.5
+            end
+        end
+    end
+
+    local eventFrame = CreateFrame("Frame")
+    for event in pairs(EVENT_HANDLERS) do
+        if addon.forever.enabled then
+            pcall(eventFrame.RegisterEvent, eventFrame, event)
+        else
+            eventFrame:RegisterEvent(event)
+        end
+    end
+    eventFrame:SetScript("OnEvent", function(self, event, ...)
+        local handler = EVENT_HANDLERS[event]
+        if handler then handler(...) end
+    end)
 end
-eventFrame:SetScript("OnEvent", function(self, event, ...)
-    local handler = EVENT_HANDLERS[event]
-    if handler then handler(...) end
-end)
 
 --[[ ============================================================
     14. SETTINGS UI HELPERS
@@ -16513,496 +16517,499 @@ function addon.fontRuntime.RecordConfigFontFailure(stage, role, status, object, 
         .. " owner=" .. inherited
 end
 
-local function ConfigFontGroupKey(roleKey, size, flags)
-    local semanticRole = type(roleKey) == "string" and roleKey ~= ""
-        and roleKey or "custom"
-    return semanticRole .. "\031" .. size .. "\031" .. (flags or "")
-end
-
-local function ConfigFontGroupRegions(group)
-    local regions = {}
-    for _, entry in ipairs(group.entries) do tinsert(regions, entry.fs) end
-    return regions
-end
-
-local function RemoveConfigFontEntry(group, entry)
-    if not group then return end
-    for index = #group.entries, 1, -1 do
-        if rawequal(group.entries[index], entry) then
-            tremove(group.entries, index)
-            break
-        end
+local RegisterConfigFont
+do
+    local function ConfigFontGroupKey(roleKey, size, flags)
+        local semanticRole = type(roleKey) == "string" and roleKey ~= ""
+            and roleKey or "custom"
+        return semanticRole .. "\031" .. size .. "\031" .. (flags or "")
     end
-    if #group.entries == 0 then
-        local groups = localizedConfigFonts.groups or {}
-        local groupOrder = localizedConfigFonts.groupOrder or {}
-        groups[group.key] = nil
-        for index = #groupOrder, 1, -1 do
-            if rawequal(groupOrder[index], group) then
-                tremove(groupOrder, index)
+
+    local function ConfigFontGroupRegions(group)
+        local regions = {}
+        for _, entry in ipairs(group.entries) do tinsert(regions, entry.fs) end
+        return regions
+    end
+
+    local function RemoveConfigFontEntry(group, entry)
+        if not group then return end
+        for index = #group.entries, 1, -1 do
+            if rawequal(group.entries[index], entry) then
+                tremove(group.entries, index)
                 break
             end
         end
-    end
-end
-
-local function GetConfigFontGroup(groupKey, size, flags)
-    local groups = localizedConfigFonts.groups
-    local groupOrder = localizedConfigFonts.groupOrder
-    if not groups then
-        groups = {}
-        groupOrder = {}
-        localizedConfigFonts.groups = groups
-        localizedConfigFonts.groupOrder = groupOrder
-    end
-    local group = groups[groupKey]
-    if group then return group end
-
-    local fontObject = addon.fontRuntime.getOwnedFontObject("settings:" .. groupKey)
-    if not fontObject then return nil end
-    group = {
-        key = groupKey,
-        size = size,
-        flags = flags,
-        object = fontObject,
-        entries = {},
-    }
-    groups[groupKey] = group
-    tinsert(groupOrder, group)
-    return group
-end
-
--- Pure resolver mirroring ResolveActiveLocale → MaybeAutoSwitchFont's FindCompatibleFont
--- pattern, but with CONFIG_FONT as baseline (settings UI default) instead of db.font.
--- Returns CONFIG_FONT unchanged when current locale's glyphs are already covered
--- (e.g. enUS-back-switch from ruRU). Returns nil-via-`or` fallback only when no font
--- in the 3-tier chain supports the locale (Korean on enUS without LSM K_Damage) —
--- visible glyph gap is acceptable, langWarn already surfaces the problem.
--- WHY no `local`: assigning the forward-decl'd upvalue declared earlier in this section.
-ResolveConfigFont = function(activeLocale)
-    local req = LOCALE_GLYPH_REQ[activeLocale] or GLYPH_LATIN
-    if req == GLYPH_CYR and (FontSupports(CONFIG_FONT, GLYPH_HANS)
-        or FontSupports(CONFIG_FONT, GLYPH_HANT) or FontSupports(CONFIG_FONT, GLYPH_HANGUL)) then
-        return FindCompatibleFont("Fonts\\ARIALN.TTF", req, activeLocale) or CONFIG_FONT
-    end
-    return FindCompatibleFont(CONFIG_FONT, req, activeLocale) or CONFIG_FONT
-end
-
-function addon.fontRuntime.MarkConfigNameFontPending()
-    local runtime = addon.fontRuntime
-    if not runtime.configNameFontPending then
-        runtime.configNameFontPending = true
-        runtime.MarkCatalogLocaleDirty()
-    end
-end
-
-function addon.fontRuntime.ResolveConfigNameFont()
-    -- Names may contain scripts unrelated to the language of the Settings UI.
-    local runtime = addon.fontRuntime
-    local font, status = runtime.usableCatalogPath(addon.sharedFonts.baseline.path)
-    if status == "pending" then runtime.MarkConfigNameFontPending() end
-    return font, status
-end
-
-function addon.fontRuntime.ConfigFontForEntry(entry, baseFont, displayFont, nameFont)
-    if entry.nameText then
-        local face = baseFont or displayFont
-        if nameFont then return nameFont end
-        local locale = entry.roleKey and entry.roleKey:match("^alias:(%a+):")
-        if entry.roleKey == "statName" and not FontSupports(face, GLYPH_HANGUL)
-            and not FontSupports(face, GLYPH_HANS) and not FontSupports(face, GLYPH_HANT) then locale = "ruRU" end
-        return addon.hudLayout.AliasFont(face, locale) or face
-    end
-    return entry.previewIndependent and baseFont or displayFont
-end
-
--- Settings FontStrings inherit from stable addon-owned FontObjects before their
--- first localized SetText. Direct SetFont remains only a compatibility fallback:
--- on a cold client it can leave a newly created region without any font at all.
----@param nameText? boolean
-local function RegisterConfigFont(fs, size, flags, roleKey, nameText)
-    local entry = localizedConfigFonts[fs]
-    if not entry then
-        entry = { fs = fs }
-        localizedConfigFonts[fs] = entry
-        tinsert(localizedConfigFonts, entry)
-    end
-    if entry.group then
-        local ok, object = pcall(fs.GetFontObject, fs)
-        if not ok or not rawequal(object, entry.group.object) then
-            RemoveConfigFontEntry(entry.group, entry)
-            entry.group = nil
-        end
-    end
-    local groupKey = ConfigFontGroupKey(roleKey, size, flags)
-    if nameText then groupKey = "name\031" .. groupKey end
-    if entry.group and entry.group.key ~= groupKey then
-        RemoveConfigFontEntry(entry.group, entry)
-        entry.group = nil
-    end
-    entry.roleKey = roleKey
-    entry.nameText = nameText == true
-    if nameText then addon.fontRuntime.configHasNameRegions = true end
-    entry.previewIndependent = fs.statsProFontPreviewIndependent == true
-    entry.size = size
-    entry.flags = flags
-    -- Updating the face inside OnTextChanged must not replace the input,
-    -- move its caret, or dispatch another text change.
-    local previousText
-    if not fs.statsProAliasInput then previousText = fs:GetText() end
-    local registryRollbackFailed = false
-
-    local function TryInherit(group, font, effectiveFlags)
-        if not group or not font then return false end
-        local oldFont, oldSize, oldFlags =
-            group.appliedFont, group.appliedSize, group.appliedFlags
-        local objectReady = addon.fontRuntime.matchesAppliedFont(
-            group.object, font, size, effectiveFlags)
-        if not objectReady then
-            objectReady = addon.fontRuntime.setOwnedFont(
-                group.object, ConfigFontGroupRegions(group), font, size, effectiveFlags)
-            if not objectReady and oldFont then
-                local restored = addon.fontRuntime.restoreOwned(
-                    group.object, ConfigFontGroupRegions(group), oldFont, oldSize, oldFlags)
-                if not restored then
-                    registryRollbackFailed = true
-                    group.appliedFont = nil
-                    group.appliedSize = nil
-                    group.appliedFlags = nil
-                    for _, groupEntry in ipairs(group.entries) do
-                        groupEntry.appliedFont = nil
-                        groupEntry.appliedSize = nil
-                        groupEntry.appliedFlags = nil
-                    end
-                    currentConfigFont = nil
-                    addon.fontRuntime.configFontValidated = false
+        if #group.entries == 0 then
+            local groups = localizedConfigFonts.groups or {}
+            local groupOrder = localizedConfigFonts.groupOrder or {}
+            groups[group.key] = nil
+            for index = #groupOrder, 1, -1 do
+                if rawequal(groupOrder[index], group) then
+                    tremove(groupOrder, index)
+                    break
                 end
             end
         end
-        if not objectReady then return false end
-        if oldFont ~= font or oldSize ~= size or oldFlags ~= effectiveFlags then
-            group.appliedFont = font
-            group.appliedSize = size
-            group.appliedFlags = effectiveFlags
-            for _, groupEntry in ipairs(group.entries) do
-                groupEntry.appliedFont = font
-                groupEntry.appliedSize = size
-                groupEntry.appliedFlags = effectiveFlags
-            end
-        end
-        local inherited = addon.fontRuntime.ownedRegionsMatch(
-            { fs }, group.object, font, size, effectiveFlags)
-            or addon.fontRuntime.attachOwnedFontObject(fs, group.object)
-        return inherited and addon.fontRuntime.ownedRegionsMatch(
-            { fs }, group.object, font, size, effectiveFlags)
     end
 
-    local function CommitGroup(group, font, effectiveFlags)
-        if entry.group ~= group then
-            entry.group = group
-            tinsert(group.entries, entry)
+    local function GetConfigFontGroup(groupKey, size, flags)
+        local groups = localizedConfigFonts.groups
+        local groupOrder = localizedConfigFonts.groupOrder
+        if not groups then
+            groups = {}
+            groupOrder = {}
+            localizedConfigFonts.groups = groups
+            localizedConfigFonts.groupOrder = groupOrder
         end
-        if previousText ~= nil then fs:SetText(previousText) end
-        if not entry.nameText then
-            if not entry.previewIndependent or not addon.fontRuntime.configPreviewBaseFont then currentConfigFont = font end
-            addon.fontRuntime.configFontValidated = true
-        end
-        entry.appliedFont = font
-        entry.appliedSize = size
-        entry.appliedFlags = effectiveFlags
-        return true, font
+        local group = groups[groupKey]
+        if group then return group end
+
+        local fontObject = addon.fontRuntime.getOwnedFontObject("settings:" .. groupKey)
+        if not fontObject then return nil end
+        group = {
+            key = groupKey,
+            size = size,
+            flags = flags,
+            object = fontObject,
+            entries = {},
+        }
+        groups[groupKey] = group
+        tinsert(groupOrder, group)
+        return group
     end
 
-    local resolvedFont, effectiveFlags
-    local nameFont = entry.nameText and addon.fontRuntime.ResolveConfigNameFont() or nil
-    local registrationFont = addon.fontRuntime.ConfigFontForEntry(
-        entry, addon.fontRuntime.configPreviewBaseFont, currentConfigFont, nameFont)
-    if addon.fontRuntime.configFontValidated then
-        resolvedFont, effectiveFlags = addon.fontRuntime.resolveUsableFlags(
-            registrationFont, size, flags)
-    else
-        resolvedFont, effectiveFlags = addon.fontRuntime.resolveFlags(
-            registrationFont, size, flags)
-    end
-    local group = resolvedFont and GetConfigFontGroup(groupKey, size, flags) or nil
-    if TryInherit(group, resolvedFont, effectiveFlags) then
-        return CommitGroup(group, resolvedFont, effectiveFlags)
+    -- Pure resolver mirroring ResolveActiveLocale → MaybeAutoSwitchFont's FindCompatibleFont
+    -- pattern, but with CONFIG_FONT as baseline (settings UI default) instead of db.font.
+    -- Returns CONFIG_FONT unchanged when current locale's glyphs are already covered
+    -- (e.g. enUS-back-switch from ruRU). Returns nil-via-`or` fallback only when no font
+    -- in the 3-tier chain supports the locale (Korean on enUS without LSM K_Damage) —
+    -- visible glyph gap is acceptable, langWarn already surfaces the problem.
+    -- WHY no `local`: assigning the forward-decl'd upvalue declared earlier in this section.
+    ResolveConfigFont = function(activeLocale)
+        local req = LOCALE_GLYPH_REQ[activeLocale] or GLYPH_LATIN
+        if req == GLYPH_CYR and (FontSupports(CONFIG_FONT, GLYPH_HANS)
+            or FontSupports(CONFIG_FONT, GLYPH_HANT) or FontSupports(CONFIG_FONT, GLYPH_HANGUL)) then
+            return FindCompatibleFont("Fonts\\ARIALN.TTF", req, activeLocale) or CONFIG_FONT
+        end
+        return FindCompatibleFont(CONFIG_FONT, req, activeLocale) or CONFIG_FONT
     end
 
-    -- Compatibility path for clients where CreateFont/SetFontObject is unavailable.
-    if entry.group then RemoveConfigFontEntry(entry.group, entry) end
-    entry.group = nil
-    if resolvedFont and addon.fontRuntime.setRegionFont(fs, resolvedFont, size, effectiveFlags) then
-        if previousText ~= nil then fs:SetText(previousText) end
-        if not entry.nameText then
-            if not entry.previewIndependent or not addon.fontRuntime.configPreviewBaseFont then currentConfigFont = resolvedFont end
-            addon.fontRuntime.configFontValidated = true
+    function addon.fontRuntime.MarkConfigNameFontPending()
+        local runtime = addon.fontRuntime
+        if not runtime.configNameFontPending then
+            runtime.configNameFontPending = true
+            runtime.MarkCatalogLocaleDirty()
         end
-        entry.appliedFont = resolvedFont
-        entry.appliedSize = size
-        entry.appliedFlags = effectiveFlags
-        if registryRollbackFailed then
-            return ApplyConfigFont(entry.nameText and ResolveConfigFont(ResolveActiveLocale()) or resolvedFont, true)
-        end
-        return true, resolvedFont
     end
 
-    -- A failed direct SetFont may clear the region. Attach a separate owned
-    -- Blizzard fallback before any caller is allowed to set text.
-    if nameFont then addon.fontRuntime.MarkConfigNameFontPending() end
-    local active = ResolveActiveLocale()
-    local req = LOCALE_GLYPH_REQ[active] or GLYPH_LATIN
-    local fallback = FindCompatibleFont(addon.fontRuntime.safeDefaultPath(), req)
-        or addon.fontRuntime.safeDefaultPath()
-    local fallbackFont, fallbackFlags = addon.fontRuntime.resolveFlags(
-        fallback, size, flags)
-    local fallbackGroup = fallbackFont and GetConfigFontGroup(
-        "fallback\031" .. groupKey, size, flags) or nil
-    if TryInherit(fallbackGroup, fallbackFont, fallbackFlags) then
-        local applied, effective = CommitGroup(
-            fallbackGroup, fallbackFont, fallbackFlags)
-        if registryRollbackFailed then
-            ApplyConfigFont(entry.nameText and ResolveConfigFont(active) or fallbackFont, true)
-        end
-        return applied, effective
-    end
-    addon.fontRuntime.RecordConfigFontFailure("register", roleKey, "font-unavailable",
-        fallbackGroup and fallbackGroup.object, { entry },
-        fallbackFont or resolvedFont or currentConfigFont, size, fallbackFlags)
-    return false, nil, "font-unavailable"
-end
-
--- Called from MaybeAutoSwitchFont and the Settings language preview. Idempotent
--- fast-path skips work when currentConfigFont already matches (covers PEW + back-to-
--- default-locale scenarios). WHY no `local`: assigns the forward-decl'd upvalue.
-ApplyConfigFont = function(font, force, previewFont)
-    local runtime = addon.fontRuntime
-    local nameFont, nameStatus
-    if runtime.configHasNameRegions then nameFont, nameStatus = runtime.ResolveConfigNameFont() end
-    local displayFont = previewFont or font
-    if not force and addon.fontRuntime.configFontValidated
-        and SameFontPath(displayFont, currentConfigFont)
-        and SameFontPath(font, addon.fontRuntime.configPreviewBaseFont or font) then
-        local matches = true
-        for _, entry in ipairs(localizedConfigFonts) do
-            if not addon.fontRuntime.matchesAppliedFont(
-                entry.fs, runtime.ConfigFontForEntry(entry, font, displayFont, nameFont),
-                entry.size, entry.appliedFlags) then matches = false; break end
-        end
-        if matches then
-            addon.fontRuntime.configPreviewBaseFont = previewFont and font or nil
-            runtime.configNameFontPending = nameStatus == "pending"
-            return true, currentConfigFont
-        end
-    end
-    local usable = addon.fontRuntime.usablePath(font)
-    local previewUsable = previewFont and addon.fontRuntime.usablePath(previewFont)
-    if not usable or (previewFont and not previewUsable) then return false end
-    displayFont = previewUsable or usable
-    if #localizedConfigFonts == 0 then
-        currentConfigFont = displayFont
-        addon.fontRuntime.configPreviewBaseFont = previewUsable and usable or nil
-        addon.fontRuntime.configFontValidated = true
-        return true, displayFont
+    function addon.fontRuntime.ResolveConfigNameFont()
+        -- Names may contain scripts unrelated to the language of the Settings UI.
+        local runtime = addon.fontRuntime
+        local font, status = runtime.usableCatalogPath(addon.sharedFonts.baseline.path)
+        if status == "pending" then runtime.MarkConfigNameFontPending() end
+        return font, status
     end
 
-    -- Styling a region can give it a private FontObject. Registry membership is
-    -- not proof of native inheritance. Keep that region's local styling and use
-    -- the direct path rather than letting one detached member abort every group.
-    for _, entry in ipairs(localizedConfigFonts) do
+    function addon.fontRuntime.ConfigFontForEntry(entry, baseFont, displayFont, nameFont)
+        if entry.nameText then
+            local face = baseFont or displayFont
+            if nameFont then return nameFont end
+            local locale = entry.roleKey and entry.roleKey:match("^alias:(%a+):")
+            if entry.roleKey == "statName" and not FontSupports(face, GLYPH_HANGUL)
+                and not FontSupports(face, GLYPH_HANS) and not FontSupports(face, GLYPH_HANT) then locale = "ruRU" end
+            return addon.hudLayout.AliasFont(face, locale) or face
+        end
+        return entry.previewIndependent and baseFont or displayFont
+    end
+
+    -- Settings FontStrings inherit from stable addon-owned FontObjects before their
+    -- first localized SetText. Direct SetFont remains only a compatibility fallback:
+    -- on a cold client it can leave a newly created region without any font at all.
+    ---@param nameText? boolean
+    RegisterConfigFont = function(fs, size, flags, roleKey, nameText)
+        local entry = localizedConfigFonts[fs]
+        if not entry then
+            entry = { fs = fs }
+            localizedConfigFonts[fs] = entry
+            tinsert(localizedConfigFonts, entry)
+        end
         if entry.group then
-            local ok, object = pcall(entry.fs.GetFontObject, entry.fs)
+            local ok, object = pcall(fs.GetFontObject, fs)
             if not ok or not rawequal(object, entry.group.object) then
                 RemoveConfigFontEntry(entry.group, entry)
                 entry.group = nil
             end
         end
-    end
-    local groupPlans, directPlans, previousText, previousFonts = {}, {}, {}, {}
-    local groupOrder = localizedConfigFonts.groupOrder or {}
-    for _, group in ipairs(groupOrder) do
-        if #group.entries > 0 then
-            local oldFont, oldSize, oldFlags = addon.fontRuntime.ConfigFontSnapshot(group.object)
-            local resolvedFont, effectiveFlags = addon.fontRuntime.resolveUsableFlags(
-                runtime.ConfigFontForEntry(group.entries[1], usable, displayFont, nameFont),
-                group.size, group.flags)
-            if not resolvedFont then return false end
-            tinsert(groupPlans, {
-                group = group,
-                font = resolvedFont,
-                flags = effectiveFlags,
-                oldFont = oldFont,
-                oldSize = oldSize,
-                oldFlags = oldFlags,
-            })
+        local groupKey = ConfigFontGroupKey(roleKey, size, flags)
+        if nameText then groupKey = "name\031" .. groupKey end
+        if entry.group and entry.group.key ~= groupKey then
+            RemoveConfigFontEntry(entry.group, entry)
+            entry.group = nil
         end
-    end
-    for i, entry in ipairs(localizedConfigFonts) do
-        previousText[i] = entry.fs:GetText()
-        local oldFont, oldSize, oldFlags = addon.fontRuntime.ConfigFontSnapshot(entry.fs)
-        previousFonts[entry] = { font = oldFont, size = oldSize, flags = oldFlags }
-        if not entry.group then
-            local resolvedFont, effectiveFlags = addon.fontRuntime.resolveUsableFlags(
-                runtime.ConfigFontForEntry(entry, usable, displayFont, nameFont), entry.size, entry.flags)
-            if not resolvedFont then return false end
-            tinsert(directPlans, {
-                entry = entry,
-                font = resolvedFont,
-                flags = effectiveFlags,
-                oldFont = oldFont,
-                oldSize = oldSize,
-                oldFlags = oldFlags,
-            })
-        end
-    end
+        entry.roleKey = roleKey
+        entry.nameText = nameText == true
+        if nameText then addon.fontRuntime.configHasNameRegions = true end
+        entry.previewIndependent = fs.statsProFontPreviewIndependent == true
+        entry.size = size
+        entry.flags = flags
+        -- Updating the face inside OnTextChanged must not replace the input,
+        -- move its caret, or dispatch another text change.
+        local previousText
+        if not fs.statsProAliasInput then previousText = fs:GetText() end
+        local registryRollbackFailed = false
 
-    local changedGroups, changedDirect = {}, {}
-    local function RestoreConfigFonts()
-        local restored = true
-        for index = #changedDirect, 1, -1 do
-            local plan = changedDirect[index]
-            if not plan.oldFont or not addon.fontRuntime.restore(
-                    { plan.entry.fs }, plan.oldFont, plan.oldSize, plan.oldFlags) then
-                restored = false
-            else
-                plan.entry.appliedFont = plan.oldFont
-                plan.entry.appliedSize = plan.oldSize
-                plan.entry.appliedFlags = plan.oldFlags
-            end
-        end
-        for index = #changedGroups, 1, -1 do
-            local plan = changedGroups[index]
-            if not plan.oldFont or not addon.fontRuntime.restoreOwned(
-                    plan.group.object, ConfigFontGroupRegions(plan.group),
-                    plan.oldFont, plan.oldSize, plan.oldFlags) then
-                restored = false
-            else
-                plan.group.appliedFont = plan.oldFont
-                plan.group.appliedSize = plan.oldSize
-                plan.group.appliedFlags = plan.oldFlags
-                for _, entry in ipairs(plan.group.entries) do
-                    entry.appliedFont = plan.oldFont
-                    entry.appliedSize = plan.oldSize
-                    entry.appliedFlags = plan.oldFlags
+        local function TryInherit(group, font, effectiveFlags)
+            if not group or not font then return false end
+            local oldFont, oldSize, oldFlags =
+                group.appliedFont, group.appliedSize, group.appliedFlags
+            local objectReady = addon.fontRuntime.matchesAppliedFont(
+                group.object, font, size, effectiveFlags)
+            if not objectReady then
+                objectReady = addon.fontRuntime.setOwnedFont(
+                    group.object, ConfigFontGroupRegions(group), font, size, effectiveFlags)
+                if not objectReady and oldFont then
+                    local restored = addon.fontRuntime.restoreOwned(
+                        group.object, ConfigFontGroupRegions(group), oldFont, oldSize, oldFlags)
+                    if not restored then
+                        registryRollbackFailed = true
+                        group.appliedFont = nil
+                        group.appliedSize = nil
+                        group.appliedFlags = nil
+                        for _, groupEntry in ipairs(group.entries) do
+                            groupEntry.appliedFont = nil
+                            groupEntry.appliedSize = nil
+                            groupEntry.appliedFlags = nil
+                        end
+                        currentConfigFont = nil
+                        addon.fontRuntime.configFontValidated = false
+                    end
                 end
             end
-        end
-        -- Never restore text onto a region whose font rollback failed. Retail
-        -- raises FontString:SetText(): Font not set and masks the real failure.
-        for index, entry in ipairs(localizedConfigFonts) do
-            if previousText[index] ~= nil then
-                local fontReady = entry.appliedFont
-                    and addon.fontRuntime.matchesAppliedFont(
-                        entry.fs, entry.appliedFont,
-                        entry.appliedSize, entry.appliedFlags)
-                if fontReady then
-                    entry.fs:SetText(previousText[index])
-                else
-                    restored = false
+            if not objectReady then return false end
+            if oldFont ~= font or oldSize ~= size or oldFlags ~= effectiveFlags then
+                group.appliedFont = font
+                group.appliedSize = size
+                group.appliedFlags = effectiveFlags
+                for _, groupEntry in ipairs(group.entries) do
+                    groupEntry.appliedFont = font
+                    groupEntry.appliedSize = size
+                    groupEntry.appliedFlags = effectiveFlags
                 end
             end
+            local inherited = addon.fontRuntime.ownedRegionsMatch(
+                { fs }, group.object, font, size, effectiveFlags)
+                or addon.fontRuntime.attachOwnedFontObject(fs, group.object)
+            return inherited and addon.fontRuntime.ownedRegionsMatch(
+                { fs }, group.object, font, size, effectiveFlags)
         end
-        return restored
-    end
-    local function ClearConfigFontMetadata()
-        currentConfigFont = nil
-        addon.fontRuntime.configFontValidated = false
-        for _, group in ipairs(groupOrder) do
-            group.appliedFont = nil
-            group.appliedSize = nil
-            group.appliedFlags = nil
+
+        local function CommitGroup(group, font, effectiveFlags)
+            if entry.group ~= group then
+                entry.group = group
+                tinsert(group.entries, entry)
+            end
+            if previousText ~= nil then fs:SetText(previousText) end
+            if not entry.nameText then
+                if not entry.previewIndependent or not addon.fontRuntime.configPreviewBaseFont then currentConfigFont = font end
+                addon.fontRuntime.configFontValidated = true
+            end
+            entry.appliedFont = font
+            entry.appliedSize = size
+            entry.appliedFlags = effectiveFlags
+            return true, font
         end
-        for _, entry in ipairs(localizedConfigFonts) do
-            entry.appliedFont = nil
-            entry.appliedSize = nil
-            entry.appliedFlags = nil
+
+        local resolvedFont, effectiveFlags
+        local nameFont = entry.nameText and addon.fontRuntime.ResolveConfigNameFont() or nil
+        local registrationFont = addon.fontRuntime.ConfigFontForEntry(
+            entry, addon.fontRuntime.configPreviewBaseFont, currentConfigFont, nameFont)
+        if addon.fontRuntime.configFontValidated then
+            resolvedFont, effectiveFlags = addon.fontRuntime.resolveUsableFlags(
+                registrationFont, size, flags)
+        else
+            resolvedFont, effectiveFlags = addon.fontRuntime.resolveFlags(
+                registrationFont, size, flags)
         end
+        local group = resolvedFont and GetConfigFontGroup(groupKey, size, flags) or nil
+        if TryInherit(group, resolvedFont, effectiveFlags) then
+            return CommitGroup(group, resolvedFont, effectiveFlags)
+        end
+
+        -- Compatibility path for clients where CreateFont/SetFontObject is unavailable.
+        if entry.group then RemoveConfigFontEntry(entry.group, entry) end
+        entry.group = nil
+        if resolvedFont and addon.fontRuntime.setRegionFont(fs, resolvedFont, size, effectiveFlags) then
+            if previousText ~= nil then fs:SetText(previousText) end
+            if not entry.nameText then
+                if not entry.previewIndependent or not addon.fontRuntime.configPreviewBaseFont then currentConfigFont = resolvedFont end
+                addon.fontRuntime.configFontValidated = true
+            end
+            entry.appliedFont = resolvedFont
+            entry.appliedSize = size
+            entry.appliedFlags = effectiveFlags
+            if registryRollbackFailed then
+                return ApplyConfigFont(entry.nameText and ResolveConfigFont(ResolveActiveLocale()) or resolvedFont, true)
+            end
+            return true, resolvedFont
+        end
+
+        -- A failed direct SetFont may clear the region. Attach a separate owned
+        -- Blizzard fallback before any caller is allowed to set text.
+        if nameFont then addon.fontRuntime.MarkConfigNameFontPending() end
+        local active = ResolveActiveLocale()
+        local req = LOCALE_GLYPH_REQ[active] or GLYPH_LATIN
+        local fallback = FindCompatibleFont(addon.fontRuntime.safeDefaultPath(), req)
+            or addon.fontRuntime.safeDefaultPath()
+        local fallbackFont, fallbackFlags = addon.fontRuntime.resolveFlags(
+            fallback, size, flags)
+        local fallbackGroup = fallbackFont and GetConfigFontGroup(
+            "fallback\031" .. groupKey, size, flags) or nil
+        if TryInherit(fallbackGroup, fallbackFont, fallbackFlags) then
+            local applied, effective = CommitGroup(
+                fallbackGroup, fallbackFont, fallbackFlags)
+            if registryRollbackFailed then
+                ApplyConfigFont(entry.nameText and ResolveConfigFont(active) or fallbackFont, true)
+            end
+            return applied, effective
+        end
+        addon.fontRuntime.RecordConfigFontFailure("register", roleKey, "font-unavailable",
+            fallbackGroup and fallbackGroup.object, { entry },
+            fallbackFont or resolvedFont or currentConfigFont, size, fallbackFlags)
+        return false, nil, "font-unavailable"
     end
 
-    for _, plan in ipairs(groupPlans) do
-        tinsert(changedGroups, plan)
-        local groupApplied, groupStatus = addon.fontRuntime.setOwnedFont(
-            plan.group.object, ConfigFontGroupRegions(plan.group),
-            plan.font, plan.group.size, plan.flags)
-        if not groupApplied and addon.fontRuntime.matchesAppliedFont(
-                plan.group.object, plan.font, plan.group.size, plan.flags) then
-            -- Native regions can keep local font overrides while still reporting
-            -- the same parent. Only the effective child font proves inheritance.
-            -- Preserve the pre-change snapshots and use the direct transaction
-            -- for those regions; a failed parent mutation never enters this path.
-            local overridden, canRestore = {}, true
-            for _, entry in ipairs(plan.group.entries) do
+    -- Called from MaybeAutoSwitchFont and the Settings language preview. Idempotent
+    -- fast-path skips work when currentConfigFont already matches (covers PEW + back-to-
+    -- default-locale scenarios). WHY no `local`: assigns the forward-decl'd upvalue.
+    ApplyConfigFont = function(font, force, previewFont)
+        local runtime = addon.fontRuntime
+        local nameFont, nameStatus
+        if runtime.configHasNameRegions then nameFont, nameStatus = runtime.ResolveConfigNameFont() end
+        local displayFont = previewFont or font
+        if not force and addon.fontRuntime.configFontValidated
+            and SameFontPath(displayFont, currentConfigFont)
+            and SameFontPath(font, addon.fontRuntime.configPreviewBaseFont or font) then
+            local matches = true
+            for _, entry in ipairs(localizedConfigFonts) do
                 if not addon.fontRuntime.matchesAppliedFont(
-                        entry.fs, plan.font, entry.size, plan.flags) then
-                    overridden[#overridden + 1] = entry
-                    if not previousFonts[entry].font then canRestore = false end
-                end
+                    entry.fs, runtime.ConfigFontForEntry(entry, font, displayFont, nameFont),
+                    entry.size, entry.appliedFlags) then matches = false; break end
             end
-            if canRestore then
-                for _, entry in ipairs(overridden) do
-                    local old = previousFonts[entry]
-                    tinsert(directPlans, {
-                        entry = entry, font = plan.font, flags = plan.flags,
-                        oldFont = old.font, oldSize = old.size, oldFlags = old.flags,
-                    })
-                    RemoveConfigFontEntry(plan.group, entry)
+            if matches then
+                addon.fontRuntime.configPreviewBaseFont = previewFont and font or nil
+                runtime.configNameFontPending = nameStatus == "pending"
+                return true, currentConfigFont
+            end
+        end
+        local usable = addon.fontRuntime.usablePath(font)
+        local previewUsable = previewFont and addon.fontRuntime.usablePath(previewFont)
+        if not usable or (previewFont and not previewUsable) then return false end
+        displayFont = previewUsable or usable
+        if #localizedConfigFonts == 0 then
+            currentConfigFont = displayFont
+            addon.fontRuntime.configPreviewBaseFont = previewUsable and usable or nil
+            addon.fontRuntime.configFontValidated = true
+            return true, displayFont
+        end
+
+        -- Styling a region can give it a private FontObject. Registry membership is
+        -- not proof of native inheritance. Keep that region's local styling and use
+        -- the direct path rather than letting one detached member abort every group.
+        for _, entry in ipairs(localizedConfigFonts) do
+            if entry.group then
+                local ok, object = pcall(entry.fs.GetFontObject, entry.fs)
+                if not ok or not rawequal(object, entry.group.object) then
+                    RemoveConfigFontEntry(entry.group, entry)
                     entry.group = nil
                 end
-                groupApplied = addon.fontRuntime.ownedRegionsMatch(
-                    ConfigFontGroupRegions(plan.group), plan.group.object,
-                    plan.font, plan.group.size, plan.flags)
             end
         end
-        if not groupApplied then
-            addon.fontRuntime.RecordConfigFontFailure("group", plan.group.entries[1].roleKey,
-                groupStatus, plan.group.object, plan.group.entries, plan.font, plan.group.size, plan.flags)
-            if not RestoreConfigFonts() then
-                ClearConfigFontMetadata()
-                groupStatus = "rollback-failed"
+        local groupPlans, directPlans, previousText, previousFonts = {}, {}, {}, {}
+        local groupOrder = localizedConfigFonts.groupOrder or {}
+        for _, group in ipairs(groupOrder) do
+            if #group.entries > 0 then
+                local oldFont, oldSize, oldFlags = addon.fontRuntime.ConfigFontSnapshot(group.object)
+                local resolvedFont, effectiveFlags = addon.fontRuntime.resolveUsableFlags(
+                    runtime.ConfigFontForEntry(group.entries[1], usable, displayFont, nameFont),
+                    group.size, group.flags)
+                if not resolvedFont then return false end
+                tinsert(groupPlans, {
+                    group = group,
+                    font = resolvedFont,
+                    flags = effectiveFlags,
+                    oldFont = oldFont,
+                    oldSize = oldSize,
+                    oldFlags = oldFlags,
+                })
             end
-            return false, groupStatus
         end
-    end
-    for _, plan in ipairs(directPlans) do
-        tinsert(changedDirect, plan)
-        local directApplied, directStatus = addon.fontRuntime.setRegionFont(
-            plan.entry.fs, plan.font, plan.entry.size, plan.flags)
-        if not directApplied then
-            addon.fontRuntime.RecordConfigFontFailure("direct", plan.entry.roleKey,
-                directStatus, nil, { plan.entry }, plan.font, plan.entry.size, plan.flags)
-            if not RestoreConfigFonts() then
-                ClearConfigFontMetadata()
-                directStatus = "rollback-failed"
+        for i, entry in ipairs(localizedConfigFonts) do
+            previousText[i] = entry.fs:GetText()
+            local oldFont, oldSize, oldFlags = addon.fontRuntime.ConfigFontSnapshot(entry.fs)
+            previousFonts[entry] = { font = oldFont, size = oldSize, flags = oldFlags }
+            if not entry.group then
+                local resolvedFont, effectiveFlags = addon.fontRuntime.resolveUsableFlags(
+                    runtime.ConfigFontForEntry(entry, usable, displayFont, nameFont), entry.size, entry.flags)
+                if not resolvedFont then return false end
+                tinsert(directPlans, {
+                    entry = entry,
+                    font = resolvedFont,
+                    flags = effectiveFlags,
+                    oldFont = oldFont,
+                    oldSize = oldSize,
+                    oldFlags = oldFlags,
+                })
             end
-            return false, directStatus
         end
-    end
-    for index, entry in ipairs(localizedConfigFonts) do
-        if previousText[index] ~= nil then entry.fs:SetText(previousText[index]) end
-    end
 
-    currentConfigFont = displayFont
-    addon.fontRuntime.configPreviewBaseFont = previewUsable and usable or nil
-    addon.fontRuntime.configFontValidated = true
-    runtime.configNameFontPending = nameStatus == "pending"
-    for _, plan in ipairs(groupPlans) do
-        local group = plan.group
-        group.appliedFont = plan.font
-        group.appliedSize = group.size
-        group.appliedFlags = plan.flags
-        for _, entry in ipairs(group.entries) do
+        local changedGroups, changedDirect = {}, {}
+        local function RestoreConfigFonts()
+            local restored = true
+            for index = #changedDirect, 1, -1 do
+                local plan = changedDirect[index]
+                if not plan.oldFont or not addon.fontRuntime.restore(
+                        { plan.entry.fs }, plan.oldFont, plan.oldSize, plan.oldFlags) then
+                    restored = false
+                else
+                    plan.entry.appliedFont = plan.oldFont
+                    plan.entry.appliedSize = plan.oldSize
+                    plan.entry.appliedFlags = plan.oldFlags
+                end
+            end
+            for index = #changedGroups, 1, -1 do
+                local plan = changedGroups[index]
+                if not plan.oldFont or not addon.fontRuntime.restoreOwned(
+                        plan.group.object, ConfigFontGroupRegions(plan.group),
+                        plan.oldFont, plan.oldSize, plan.oldFlags) then
+                    restored = false
+                else
+                    plan.group.appliedFont = plan.oldFont
+                    plan.group.appliedSize = plan.oldSize
+                    plan.group.appliedFlags = plan.oldFlags
+                    for _, entry in ipairs(plan.group.entries) do
+                        entry.appliedFont = plan.oldFont
+                        entry.appliedSize = plan.oldSize
+                        entry.appliedFlags = plan.oldFlags
+                    end
+                end
+            end
+            -- Never restore text onto a region whose font rollback failed. Retail
+            -- raises FontString:SetText(): Font not set and masks the real failure.
+            for index, entry in ipairs(localizedConfigFonts) do
+                if previousText[index] ~= nil then
+                    local fontReady = entry.appliedFont
+                        and addon.fontRuntime.matchesAppliedFont(
+                            entry.fs, entry.appliedFont,
+                            entry.appliedSize, entry.appliedFlags)
+                    if fontReady then
+                        entry.fs:SetText(previousText[index])
+                    else
+                        restored = false
+                    end
+                end
+            end
+            return restored
+        end
+        local function ClearConfigFontMetadata()
+            currentConfigFont = nil
+            addon.fontRuntime.configFontValidated = false
+            for _, group in ipairs(groupOrder) do
+                group.appliedFont = nil
+                group.appliedSize = nil
+                group.appliedFlags = nil
+            end
+            for _, entry in ipairs(localizedConfigFonts) do
+                entry.appliedFont = nil
+                entry.appliedSize = nil
+                entry.appliedFlags = nil
+            end
+        end
+
+        for _, plan in ipairs(groupPlans) do
+            tinsert(changedGroups, plan)
+            local groupApplied, groupStatus = addon.fontRuntime.setOwnedFont(
+                plan.group.object, ConfigFontGroupRegions(plan.group),
+                plan.font, plan.group.size, plan.flags)
+            if not groupApplied and addon.fontRuntime.matchesAppliedFont(
+                    plan.group.object, plan.font, plan.group.size, plan.flags) then
+                -- Native regions can keep local font overrides while still reporting
+                -- the same parent. Only the effective child font proves inheritance.
+                -- Preserve the pre-change snapshots and use the direct transaction
+                -- for those regions; a failed parent mutation never enters this path.
+                local overridden, canRestore = {}, true
+                for _, entry in ipairs(plan.group.entries) do
+                    if not addon.fontRuntime.matchesAppliedFont(
+                            entry.fs, plan.font, entry.size, plan.flags) then
+                        overridden[#overridden + 1] = entry
+                        if not previousFonts[entry].font then canRestore = false end
+                    end
+                end
+                if canRestore then
+                    for _, entry in ipairs(overridden) do
+                        local old = previousFonts[entry]
+                        tinsert(directPlans, {
+                            entry = entry, font = plan.font, flags = plan.flags,
+                            oldFont = old.font, oldSize = old.size, oldFlags = old.flags,
+                        })
+                        RemoveConfigFontEntry(plan.group, entry)
+                        entry.group = nil
+                    end
+                    groupApplied = addon.fontRuntime.ownedRegionsMatch(
+                        ConfigFontGroupRegions(plan.group), plan.group.object,
+                        plan.font, plan.group.size, plan.flags)
+                end
+            end
+            if not groupApplied then
+                addon.fontRuntime.RecordConfigFontFailure("group", plan.group.entries[1].roleKey,
+                    groupStatus, plan.group.object, plan.group.entries, plan.font, plan.group.size, plan.flags)
+                if not RestoreConfigFonts() then
+                    ClearConfigFontMetadata()
+                    groupStatus = "rollback-failed"
+                end
+                return false, groupStatus
+            end
+        end
+        for _, plan in ipairs(directPlans) do
+            tinsert(changedDirect, plan)
+            local directApplied, directStatus = addon.fontRuntime.setRegionFont(
+                plan.entry.fs, plan.font, plan.entry.size, plan.flags)
+            if not directApplied then
+                addon.fontRuntime.RecordConfigFontFailure("direct", plan.entry.roleKey,
+                    directStatus, nil, { plan.entry }, plan.font, plan.entry.size, plan.flags)
+                if not RestoreConfigFonts() then
+                    ClearConfigFontMetadata()
+                    directStatus = "rollback-failed"
+                end
+                return false, directStatus
+            end
+        end
+        for index, entry in ipairs(localizedConfigFonts) do
+            if previousText[index] ~= nil then entry.fs:SetText(previousText[index]) end
+        end
+
+        currentConfigFont = displayFont
+        addon.fontRuntime.configPreviewBaseFont = previewUsable and usable or nil
+        addon.fontRuntime.configFontValidated = true
+        runtime.configNameFontPending = nameStatus == "pending"
+        for _, plan in ipairs(groupPlans) do
+            local group = plan.group
+            group.appliedFont = plan.font
+            group.appliedSize = group.size
+            group.appliedFlags = plan.flags
+            for _, entry in ipairs(group.entries) do
+                entry.appliedFont = plan.font
+                entry.appliedSize = entry.size
+                entry.appliedFlags = plan.flags
+            end
+        end
+        for _, plan in ipairs(directPlans) do
+            local entry = plan.entry
             entry.appliedFont = plan.font
             entry.appliedSize = entry.size
             entry.appliedFlags = plan.flags
         end
+        return true, currentConfigFont
     end
-    for _, plan in ipairs(directPlans) do
-        local entry = plan.entry
-        entry.appliedFont = plan.font
-        entry.appliedSize = entry.size
-        entry.appliedFlags = plan.flags
-    end
-    return true, currentConfigFont
 end
 
 function addon.fontRuntime.MarkCatalogLocaleDirty()
@@ -30214,54 +30221,56 @@ end
 --[[ ============================================================
     16. BLIZZARD SETTINGS PANEL LAUNCHER
 ============================================================ ]]
-local launcher = CreateFrame("Frame")
-launcher.name = "StatsPro"
+do
+    local launcher = CreateFrame("Frame")
+    launcher.name = "StatsPro"
 
-local launcherTitle = launcher:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-launcherTitle:SetPoint("TOPLEFT", 16, -16)
-PushPersistentLocalizedLabel(function()
-    launcherTitle:SetText("StatsPro" .. (addon.forever.enabled and " — Forever" or "")
-        .. " v" .. ADDON_VERSION)
-end)
+    local launcherTitle = launcher:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    launcherTitle:SetPoint("TOPLEFT", 16, -16)
+    PushPersistentLocalizedLabel(function()
+        launcherTitle:SetText("StatsPro" .. (addon.forever.enabled and " — Forever" or "")
+            .. " v" .. ADDON_VERSION)
+    end)
 
-local launcherDesc = launcher:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
--- Dual-anchor instead of SetWidth: launcher is canvas-resized by Settings panel,
--- so deriving width from anchor span avoids right-edge clipping on narrow / low-res
--- windows. launcherBtn anchors to launcherDesc BOTTOMLEFT — picks up the dynamic
--- height from word-wrap automatically.
-launcherDesc:SetPoint("TOPLEFT", launcherTitle, "BOTTOMLEFT", 0, -8)
-launcherDesc:SetPoint("RIGHT", launcher, "RIGHT", -16, 0)
-launcherDesc:SetJustifyH("LEFT")
-PushPersistentLocalizedLabel(function()
-    if addon.forever.enabled then
-        launcherDesc:SetText(L("Character stats and gear HUD for WoW Forever. Open Settings to choose a layout and visible stats."))
-    else
-        launcherDesc:SetText(L("Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."))
+    local launcherDesc = launcher:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    -- Dual-anchor instead of SetWidth: launcher is canvas-resized by Settings panel,
+    -- so deriving width from anchor span avoids right-edge clipping on narrow / low-res
+    -- windows. launcherBtn anchors to launcherDesc BOTTOMLEFT — picks up the dynamic
+    -- height from word-wrap automatically.
+    launcherDesc:SetPoint("TOPLEFT", launcherTitle, "BOTTOMLEFT", 0, -8)
+    launcherDesc:SetPoint("RIGHT", launcher, "RIGHT", -16, 0)
+    launcherDesc:SetJustifyH("LEFT")
+    PushPersistentLocalizedLabel(function()
+        if addon.forever.enabled then
+            launcherDesc:SetText(L("Character stats and gear HUD for WoW Forever. Open Settings to choose a layout and visible stats."))
+        else
+            launcherDesc:SetText(L("Stats and gear HUD: item level, durability, repair cost and Archon stat targets. Click below to open the full settings window."))
+        end
+    end)
+
+    if addon.__test then
+        addon.__test.launcherTitleText = function() return launcherTitle:GetText() end
+        addon.__test.launcherDescriptionText = function() return launcherDesc:GetText() end
     end
-end)
 
-if addon.__test then
-    addon.__test.launcherTitleText = function() return launcherTitle:GetText() end
-    addon.__test.launcherDescriptionText = function() return launcherDesc:GetText() end
-end
+    local launcherBtn = CreateFrame("Button", nil, launcher, "UIPanelButtonTemplate")
+    launcherBtn:SetSize(180, 28)
+    launcherBtn:SetPoint("TOPLEFT", launcherDesc, "BOTTOMLEFT", 0, -16)
+    PushPersistentLocalizedLabel(function() launcherBtn:SetText(L("Open Settings")) end)
+    launcherBtn:SetScript("OnClick", function()
+        if SettingsPanel and SettingsPanel:IsShown() then
+            HideUIPanel(SettingsPanel)
+        end
+        addon:ShowConfigMenu()
+    end)
 
-local launcherBtn = CreateFrame("Button", nil, launcher, "UIPanelButtonTemplate")
-launcherBtn:SetSize(180, 28)
-launcherBtn:SetPoint("TOPLEFT", launcherDesc, "BOTTOMLEFT", 0, -16)
-PushPersistentLocalizedLabel(function() launcherBtn:SetText(L("Open Settings")) end)
-launcherBtn:SetScript("OnClick", function()
-    if SettingsPanel and SettingsPanel:IsShown() then
-        HideUIPanel(SettingsPanel)
+    if addon.__test then
+        addon.__test.launcherButton = function() return launcherBtn end
     end
-    addon:ShowConfigMenu()
-end)
 
-if addon.__test then
-    addon.__test.launcherButton = function() return launcherBtn end
+    local launcherCategory = Settings.RegisterCanvasLayoutCategory(launcher, launcher.name)
+    Settings.RegisterAddOnCategory(launcherCategory)
 end
-
-local launcherCategory = Settings.RegisterCanvasLayoutCategory(launcher, launcher.name)
-Settings.RegisterAddOnCategory(launcherCategory)
 
 --[[ ============================================================
     16B. SELF-TEST DIAGNOSTIC (guided OOC + combat sampler)

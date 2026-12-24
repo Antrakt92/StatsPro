@@ -11369,20 +11369,19 @@ function Panel:ScaleStoredAxis(axis, settings, ratio, visiblePin)
     local pin = axis == "y" and visiblePin and not self.positionUsesViewportFallbackY
         and addon.positionRuntime.MatchingTopPin(visiblePin, stored(pointKey),
             stored(self:DBKey("relativePoint")), value)
-    local top = pin and pin.top * ratio
-    if top and not addon.positionRuntime.IsValidOffset(top, "y") then top = nil end
-    if top and not self.positionUsesViewportFallbackX then
-        settings[pointKey], settings[key] = pin.anchor, top
+    if pin and not addon.positionRuntime.IsValidOffset(pin.top * ratio, "y") then pin = nil end
+    if pin and not self.positionUsesViewportFallbackX then
+        settings[pointKey], settings[key] = pin.anchor, pin.top * ratio
         return
     end
     local target = value * ratio
     if not addon.positionRuntime.IsValidOffset(target, axis) then return end
     if value ~= 0 then settings[key] = target end
-    if top then
+    if pin then
         -- While X is off screen, keep the visible top in memory. A larger
         -- screen can recover the original corner and both saved offsets.
         local projected = addon.profileRuntime.ShallowCopy(pin)
-        projected.y, projected.top, projected.viewportOnly = target, top, true
+        projected.y, projected.top, projected.viewportOnly = target, pin.top * ratio, true
         return projected
     end
 end

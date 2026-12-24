@@ -206,6 +206,31 @@ for _, forever in ipairs({ false, true }) do
         env.__fireEvent("UI_SCALE_CHANGED")
         assert(not edge:GetScript("OnUpdate") and route:Get("scale") == 1, "viewport change cancels a held size")
         assert(route:Set("displayMode", "horizontal"))
+        local source, draft = env.StatsProFrame, env.StatsProHUDMainDraft
+        local initial, relative, rp, px, py = source:GetPoint()
+        assert(initial == "TOP" and draft:GetPoint() == initial)
+        local widthGrip = env.StatsProHUDMainDraftResizeWidth
+        start(widthGrip)
+        x = x - 2
+        fire(widthGrip, "OnUpdate", .03)
+        assert(draft:GetPoint() == initial, "the first two pixels must not snap the draft to the old panel's left edge")
+        fire(widthGrip, "OnMouseUp", "LeftButton")
+        click(undo)
+        for _, corner in ipairs({ "TOPLEFT", "TOPRIGHT" }) do
+            source:ClearAllPoints()
+            source:SetPoint(corner, relative, rp, px, py)
+            assert(addon:RunUpdateStatsSafe())
+            local direction = corner == "TOPLEFT" and 1 or -1
+            assert(draft:GetPoint() == corner and widthGrip.sx == direction, "the free edge offers the width control")
+            start(widthGrip)
+            x = x + 120 * direction
+            fire(widthGrip, "OnMouseUp", "LeftButton")
+            assert(draft:GetPoint() == corner and widthGrip.sx == direction, "resizing preserves the opposite edge")
+            click(undo)
+        end
+        source:ClearAllPoints()
+        source:SetPoint(initial, relative, rp, px, py)
+        assert(addon:RunUpdateStatsSafe())
         for _, name in ipairs({ "Width", "Height" }) do
             local handle = env["StatsProHUDMainDraftResize" .. name]
             assert(handle.key == "horizontal" .. name)
@@ -213,6 +238,7 @@ for _, forever in ipairs({ false, true }) do
             x, y = x + 250, y - 100
             fire(handle, "OnUpdate", .03)
             assert(route:Get("scale") == 1 and route.sizeCaption:find("Max "))
+            assert(draft:GetPoint() == initial, "a wrapped panel keeps its saved horizontal anchor")
             fire(handle, "OnMouseUp", "LeftButton")
         end
         click(env.StatsProCanvasBack)

@@ -1671,11 +1671,13 @@ for _, overshoot in ipairs({ 0, 40 }) do
     clickLayout(e, "apply")
     ui.frame:Hide()
     assert(main:IsClampedToScreen() and db.displayMode == "horizontal")
+    assert(math.abs(db.xOfs) < .001, "switching to a wider strip and redoing a drop keeps the horizontal center")
     assert(db.point == "TOP" and math.abs(db.yOfs - newH) < .001,
         "the saved profile itself must preserve the top without a temporary anchor")
     a.profileRuntime.restoreActivePositions()
     assert(a:RunUpdateStatsSafe())
-    local anchor, _, relative, _, y = main:GetPoint()
+    local anchor, _, relative, offset, y = main:GetPoint()
+    assert(math.abs(offset) < .001, "the centered strip stays centered after reloading the saved position")
     local _, vertical = a.positionRuntime.AnchorFractions(anchor)
     assert(relative == "BOTTOM" and math.abs(y - (1 - vertical) * main:GetHeight()) < .001,
         "the visible bottom survives Apply and reloading the saved position")

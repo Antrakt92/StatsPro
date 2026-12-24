@@ -2653,11 +2653,16 @@ function addon.InstallLayoutEditor(runtime)
             if button == "RightButton" then change(key == "scale" and 1 or 0); close(); return end
             local fx, fy = addon.positionRuntime.AnchorFractions(panel.projectAnchor)
             local w, h = width * scale, height * scale
-            if key == "scale" then
+            local sx = grip.sx
+            if key == "horizontalWidth" and fx == .5 then
+                -- Both sides move when a strip is centered. Only half the
+                -- width follows the cursor, even when whole stats rewrap.
+                sx = sx * 2
+            elseif key == "scale" then
                 w, h = w * math.max(fx, 1 - fx), h * math.max(fy, 1 - fy)
             end
             active = { grip = grip, key = key, x = x, y = y, root = root, factor = root * route:Get("scale"),
-                w = grip.sx ~= 0 and w or 0, h = grip.sy ~= 0 and h or 0, sx = grip.sx, sy = grip.sy,
+                w = grip.sx ~= 0 and w or 0, h = grip.sy ~= 0 and h or 0, sx = sx, sy = grip.sy,
                 change = change, close = close, original = original, last = original }
             grip:SetScript("OnUpdate", track)
         end
@@ -2730,7 +2735,7 @@ function addon.InstallLayoutEditor(runtime)
             local horizontal = routing.displayMode == "horizontal"
             local sx, sy = fx == 1 and -1 or 1, fy == 1 and -1 or 1
             local zoom = root / scale
-            grips[1]:Place(horizontal and "horizontalWidth" or "scale", horizontal and 1 or sx, 0, zoom)
+            grips[1]:Place(horizontal and "horizontalWidth" or "scale", sx, 0, zoom)
             grips[2]:Place(horizontal and "horizontalHeight" or "scale", 0, horizontal and 1 or sy, zoom)
             grips[3]:Place("scale", sx, sy, zoom)
             for _, grip in ipairs(grips) do grip:Show() end
@@ -3236,12 +3241,15 @@ function addon.InstallLayoutEditor(runtime)
             -- A cell edit keeps the content origin. A taller or shorter
             -- routed draft follows the same top edge as the live panel.
             local anchor = "TOPLEFT"
-            panel.trackSourceAnchor = not source:IsShown() or not board.geometryChanged
+            panel.trackSourceAnchor = not source:IsShown() or not board.pinContentOrigin
             if source.editDragging and panel.projectAnchor then
                 anchor = panel.projectAnchor
             elseif panel.trackSourceAnchor then
                 local point = source.frame:GetPoint()
-                panel.pinTop = not empty and source:IsShown() and source.anchorHeight and (source.anchorHeight ~= h
+                -- Undo restores the position before the next height tick.
+                -- The last measured, still visible frame remains the reference.
+                local height = source.anchorHeight or source.lastFrameHeight
+                panel.pinTop = not empty and source:IsShown() and height and (height ~= h
                     or (source.requestedScale == routing.scale and (source.effectiveScale or 1) ~= scale))
                 if addon.dbRuntime.IsCleanType(point, "string") then
                     anchor = panel.pinTop and addon.positionRuntime.TopAnchor(point) or point
@@ -3783,6 +3791,14 @@ function addon.InstallLayoutEditor(runtime)
         local function encode()
             if not keepSide and routing.displayMode ~= "split" then return model.Encode(layouts[1]) end
             return model.EncodePanels(layouts[1], layouts[2], keepSide)
+        end
+
+        -- A cell edit in the current layout keeps its top-left origin. A
+        -- different mode can be much wider than the live panel. Keep its
+        -- projected anchor when editing, and when applying the same draft.
+        -- Horizontal wraps about that anchor on every resize.
+        local function pinContentOrigin(changed)
+            return changed and routing.displayMode == committed.displayMode and routing.displayMode ~= "horizontal"
         end
 
         local function routingDiffers(previous)
@@ -5018,8 +5034,9 @@ function addon.InstallLayoutEditor(runtime)
             local previousRouting, oldCommitted = {}, committed
             local positionsBefore = addon.profileOps.CapturePositionFields(db)
             local zoomRatio = committed.scale ~= routing.scale and committed.scale / routing.scale
-            local mainOrigin = geometryChanged and mainPanel:CaptureLayoutOrigin()
-            local sideOrigin = geometryChanged and defensivePanel:CaptureLayoutOrigin()
+            local pin = pinContentOrigin(geometryChanged)
+            local mainOrigin = pin and mainPanel:CaptureLayoutOrigin()
+            local sideOrigin = pin and defensivePanel:CaptureLayoutOrigin()
             local account = addon.dbRuntime.GetAccount()
             local oldLanguage = account.forceLocale
             for _, key in ipairs(model.routingKeys) do
@@ -5371,7 +5388,7 @@ function addon.InstallLayoutEditor(runtime)
                 if not remaining[selectedCell.anchor] then selectedCell.anchor = selectedCell.id end
                 if not remaining[selectedCell.id] then selectedCell = nil end
             end
-            board.geometryChanged = encode() ~= baseline
+            board.pinContentOrigin = pinContentOrigin(encode() ~= baseline)
             routing.previewCustomStyle = next(colors) ~= nil or routing.matchValueColorToStat ~= committed.matchValueColorToStat
             if model.PreviewDraft then model.PreviewDraft(previewSample, routing, layouts, not editing) end
             if not editing then return end

@@ -269,6 +269,24 @@ function addon.InstallConfigFonts(registry)
     local localizedConfigFonts = registry.entries
     local ApplyConfigFont
 
+    local function RecordFont(target, font, size, flags)
+        target.appliedFont = font
+        target.appliedSize = size
+        target.appliedFlags = flags
+    end
+
+    local function RecordGroup(group, font, size, flags)
+        RecordFont(group, font, size, flags)
+        for _, entry in ipairs(group.entries) do
+            RecordFont(entry, font, size, flags)
+        end
+    end
+
+    local function FontPlan(object)
+        local font, size, flags = addon.fontRuntime.ConfigFontSnapshot(object)
+        return { oldFont = font, oldSize = size, oldFlags = flags }
+    end
+
     local function ConfigFontGroupKey(roleKey, size, flags)
         local semanticRole = type(roleKey) == "string" and roleKey ~= ""
             and roleKey or "custom"
@@ -378,14 +396,7 @@ function addon.InstallConfigFonts(registry)
                         group.object, ConfigFontGroupRegions(group), oldFont, oldSize, oldFlags)
                     if not restored then
                         registryRollbackFailed = true
-                        group.appliedFont = nil
-                        group.appliedSize = nil
-                        group.appliedFlags = nil
-                        for _, groupEntry in ipairs(group.entries) do
-                            groupEntry.appliedFont = nil
-                            groupEntry.appliedSize = nil
-                            groupEntry.appliedFlags = nil
-                        end
+                        RecordGroup(group, nil, nil, nil)
                         registry.current = nil
                         addon.fontRuntime.configFontValidated = false
                     end
@@ -393,14 +404,7 @@ function addon.InstallConfigFonts(registry)
             end
             if not objectReady then return false end
             if oldFont ~= font or oldSize ~= size or oldFlags ~= effectiveFlags then
-                group.appliedFont = font
-                group.appliedSize = size
-                group.appliedFlags = effectiveFlags
-                for _, groupEntry in ipairs(group.entries) do
-                    groupEntry.appliedFont = font
-                    groupEntry.appliedSize = size
-                    groupEntry.appliedFlags = effectiveFlags
-                end
+                RecordGroup(group, font, size, effectiveFlags)
             end
             local inherited = addon.fontRuntime.ownedRegionsMatch(
                 { fs }, group.object, font, size, effectiveFlags)
@@ -419,9 +423,7 @@ function addon.InstallConfigFonts(registry)
                 if not entry.previewIndependent or not addon.fontRuntime.configPreviewBaseFont then registry.current = font end
                 addon.fontRuntime.configFontValidated = true
             end
-            entry.appliedFont = font
-            entry.appliedSize = size
-            entry.appliedFlags = effectiveFlags
+            RecordFont(entry, font, size, effectiveFlags)
             return true, font
         end
 
@@ -450,9 +452,7 @@ function addon.InstallConfigFonts(registry)
                 if not entry.previewIndependent or not addon.fontRuntime.configPreviewBaseFont then registry.current = resolvedFont end
                 addon.fontRuntime.configFontValidated = true
             end
-            entry.appliedFont = resolvedFont
-            entry.appliedSize = size
-            entry.appliedFlags = effectiveFlags
+            RecordFont(entry, resolvedFont, size, effectiveFlags)
             if registryRollbackFailed then
                 return ApplyConfigFont(entry.nameText and registry.resolve(registry.locale()) or resolvedFont, true)
             end
@@ -528,41 +528,32 @@ function addon.InstallConfigFonts(registry)
                 end
             end
         end
-        local groupPlans, directPlans, previousText, previousFonts = {}, {}, {}, {}
+        local groupPlans, directPlans, previousText, inheritedPlans = {}, {}, {}, {}
         local groupOrder = localizedConfigFonts.groupOrder or {}
         for _, group in ipairs(groupOrder) do
             if #group.entries > 0 then
-                local oldFont, oldSize, oldFlags = addon.fontRuntime.ConfigFontSnapshot(group.object)
-                local resolvedFont, effectiveFlags = addon.fontRuntime.resolveUsableFlags(
+                local plan = FontPlan(group.object)
+                plan.group = group
+                plan.font, plan.flags = runtime.resolveUsableFlags(
                     runtime.ConfigFontForEntry(group.entries[1], usable, displayFont, nameFont),
                     group.size, group.flags)
-                if not resolvedFont then return false end
-                tinsert(groupPlans, {
-                    group = group,
-                    font = resolvedFont,
-                    flags = effectiveFlags,
-                    oldFont = oldFont,
-                    oldSize = oldSize,
-                    oldFlags = oldFlags,
-                })
+                if not plan.font then return false end
+                tinsert(groupPlans, plan)
             end
         end
         for i, entry in ipairs(localizedConfigFonts) do
             previousText[i] = entry.fs:GetText()
-            local oldFont, oldSize, oldFlags = addon.fontRuntime.ConfigFontSnapshot(entry.fs)
-            previousFonts[entry] = { font = oldFont, size = oldSize, flags = oldFlags }
-            if not entry.group then
-                local resolvedFont, effectiveFlags = addon.fontRuntime.resolveUsableFlags(
+            local plan = FontPlan(entry.fs)
+            plan.entry = entry
+            if entry.group then
+                -- A child may need a direct update after its parent changes.
+                -- Snapshot its effective font before touching any group.
+                inheritedPlans[entry] = plan
+            else
+                plan.font, plan.flags = runtime.resolveUsableFlags(
                     runtime.ConfigFontForEntry(entry, usable, displayFont, nameFont), entry.size, entry.flags)
-                if not resolvedFont then return false end
-                tinsert(directPlans, {
-                    entry = entry,
-                    font = resolvedFont,
-                    flags = effectiveFlags,
-                    oldFont = oldFont,
-                    oldSize = oldSize,
-                    oldFlags = oldFlags,
-                })
+                if not plan.font then return false end
+                tinsert(directPlans, plan)
             end
         end
 
@@ -575,9 +566,7 @@ function addon.InstallConfigFonts(registry)
                         { plan.entry.fs }, plan.oldFont, plan.oldSize, plan.oldFlags) then
                     restored = false
                 else
-                    plan.entry.appliedFont = plan.oldFont
-                    plan.entry.appliedSize = plan.oldSize
-                    plan.entry.appliedFlags = plan.oldFlags
+                    RecordFont(plan.entry, plan.oldFont, plan.oldSize, plan.oldFlags)
                 end
             end
             for index = #changedGroups, 1, -1 do
@@ -587,14 +576,7 @@ function addon.InstallConfigFonts(registry)
                         plan.oldFont, plan.oldSize, plan.oldFlags) then
                     restored = false
                 else
-                    plan.group.appliedFont = plan.oldFont
-                    plan.group.appliedSize = plan.oldSize
-                    plan.group.appliedFlags = plan.oldFlags
-                    for _, entry in ipairs(plan.group.entries) do
-                        entry.appliedFont = plan.oldFont
-                        entry.appliedSize = plan.oldSize
-                        entry.appliedFlags = plan.oldFlags
-                    end
+                    RecordGroup(plan.group, plan.oldFont, plan.oldSize, plan.oldFlags)
                 end
             end
             -- Never restore text onto a region whose font rollback failed. Retail
@@ -618,14 +600,10 @@ function addon.InstallConfigFonts(registry)
             registry.current = nil
             addon.fontRuntime.configFontValidated = false
             for _, group in ipairs(groupOrder) do
-                group.appliedFont = nil
-                group.appliedSize = nil
-                group.appliedFlags = nil
+                RecordFont(group, nil, nil, nil)
             end
             for _, entry in ipairs(localizedConfigFonts) do
-                entry.appliedFont = nil
-                entry.appliedSize = nil
-                entry.appliedFlags = nil
+                RecordFont(entry, nil, nil, nil)
             end
         end
 
@@ -645,16 +623,14 @@ function addon.InstallConfigFonts(registry)
                     if not addon.fontRuntime.matchesAppliedFont(
                             entry.fs, plan.font, entry.size, plan.flags) then
                         overridden[#overridden + 1] = entry
-                        if not previousFonts[entry].font then canRestore = false end
+                        if not inheritedPlans[entry].oldFont then canRestore = false end
                     end
                 end
                 if canRestore then
                     for _, entry in ipairs(overridden) do
-                        local old = previousFonts[entry]
-                        tinsert(directPlans, {
-                            entry = entry, font = plan.font, flags = plan.flags,
-                            oldFont = old.font, oldSize = old.size, oldFlags = old.flags,
-                        })
+                        local direct = inheritedPlans[entry]
+                        direct.font, direct.flags = plan.font, plan.flags
+                        tinsert(directPlans, direct)
                         RemoveConfigFontEntry(plan.group, entry)
                         entry.group = nil
                     end
@@ -697,20 +673,14 @@ function addon.InstallConfigFonts(registry)
         runtime.configNameFontPending = nameStatus == "pending"
         for _, plan in ipairs(groupPlans) do
             local group = plan.group
-            group.appliedFont = plan.font
-            group.appliedSize = group.size
-            group.appliedFlags = plan.flags
+            RecordFont(group, plan.font, group.size, plan.flags)
             for _, entry in ipairs(group.entries) do
-                entry.appliedFont = plan.font
-                entry.appliedSize = entry.size
-                entry.appliedFlags = plan.flags
+                RecordFont(entry, plan.font, entry.size, plan.flags)
             end
         end
         for _, plan in ipairs(directPlans) do
             local entry = plan.entry
-            entry.appliedFont = plan.font
-            entry.appliedSize = entry.size
-            entry.appliedFlags = plan.flags
+            RecordFont(entry, plan.font, entry.size, plan.flags)
         end
         return true, registry.current
     end

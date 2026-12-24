@@ -3479,6 +3479,20 @@ do
     end
 end
 
+-- Overlay entries are independent of the base regional dictionary. A block
+-- without Mexican Spanish shares only its own Spanish entries.
+local function RegisterLabels(translations, keys)
+    translations.esMX = translations.esMX or translations.esES
+    for locale, entries in pairs(translations) do
+        local target = LABELS_BY_LOCALE[locale]
+        if keys then
+            for index, key in ipairs(keys) do target[key] = entries[index] end
+        else
+            for key, text in pairs(entries) do target[key] = text end
+        end
+    end
+end
+
 -- Profile-transfer copy is kept as a compact overlay so the versioned exchange
 -- vocabulary stays reviewable as one unit across all shipped locales.
 do
@@ -3684,10 +3698,7 @@ do
         ["Imported profile \"%s\" was created."] = "已建立匯入的設定檔「%s」。",
     },
 }
-    profileTransferLabels.esMX = profileTransferLabels.esES
-    for locale, transferLabels in pairs(profileTransferLabels) do
-        for key, value in pairs(transferLabels) do LABELS_BY_LOCALE[locale][key] = value end
-    end
+    RegisterLabels(profileTransferLabels)
 end
 
 -- Account-wide scope and the clarified sharing vocabulary are kept together so
@@ -3925,10 +3936,7 @@ do
         ["Use \"%s\" as the starting settings for new Damage specializations? Existing specializations will not change; each new specialization receives its own copy."] = "要將「%s」用作新傷害專精的初始設定嗎？現有專精不會改變；每個新專精都會取得獨立副本。",
     },
     }
-    accountWideLabels.esMX = accountWideLabels.esES
-    for locale, labels in pairs(accountWideLabels) do
-        for key, value in pairs(labels) do LABELS_BY_LOCALE[locale][key] = value end
-    end
+    RegisterLabels(accountWideLabels)
 end
 
 do
@@ -4074,12 +4082,7 @@ do
         zhCN = { "近战暴击", "远程暴击", "法术暴击" },
         zhTW = { "近戰致命", "遠程致命", "法術致命" },
     }
-    critSourceLabels.esMX = critSourceLabels.esES
-    for locale, labels in pairs(critSourceLabels) do
-        for index, key in ipairs(critSourceLabels.enUS) do
-            LABELS_BY_LOCALE[locale][key] = labels[index]
-        end
-    end
+    RegisterLabels(critSourceLabels, critSourceLabels.enUS)
 end
 
 -- A disabled copy/share action needs to explain the normal first-use state: the
@@ -4135,10 +4138,7 @@ do
         zhTW = { "依專精", "依角色", "整個帳號", "複製或共用", "隱藏複製與共用" },
     }
     translations.enUS = keys
-    translations.esMX = translations.esES
-    for locale, labels in pairs(translations) do
-        for index, key in ipairs(keys) do LABELS_BY_LOCALE[locale][key] = labels[index] end
-    end
+    RegisterLabels(translations, keys)
 end
 
 -- Keep the small Quick Setup vocabulary together so every shipped locale gets
@@ -4276,10 +4276,7 @@ do
         ["Choose what to change in your current profile."] = "選擇要在目前設定檔中變更的項目。",
     },
 }
-    quickSetupLabels.esMX = quickSetupLabels.esES
-    for locale, setupLabels in pairs(quickSetupLabels) do
-        for key, value in pairs(setupLabels) do LABELS_BY_LOCALE[locale][key] = value end
-    end
+    RegisterLabels(quickSetupLabels)
 end
 
 -- WARNING: must precede ResolveActiveLocale — forward-ref to GetDB resolves as _G.GetDB at parse time.
@@ -20333,10 +20330,7 @@ do
         zhTW = { "精選組合", "保留我的屬性", "鬥士", "傳奇", "極光條",
             "移入游標即可預覽，點擊固定。", "將新版面和樣式套用至已儲存的屬性。" },
     }
-    words.esMX = words.esES
-    for locale, values in pairs(words) do
-        for i, key in ipairs(keys) do LABELS_BY_LOCALE[locale][key] = values[i] end
-    end
+    RegisterLabels(words, keys)
 
     local setup = {
         enUS = { "Layout and style", "Suggested", "For your class",
@@ -20360,10 +20354,7 @@ do
         zhTW = { "自訂版面和樣式", "推薦", "適合你的職業",
             "屬性、版面和樣式", "僅版面和樣式", "僅變更樣式" },
     }
-    setup.esMX = setup.esES
-    for locale, values in pairs(setup) do
-        for i, key in ipairs(setup.enUS) do LABELS_BY_LOCALE[locale][key] = values[i] end
-    end
+    RegisterLabels(setup, setup.enUS)
 
     local function defaultRole(recipe)
         if not addon.forever.enabled or recipe.rows == "compact" then return recipe.rows end
@@ -21736,10 +21727,7 @@ do
         zhCN = { "我的方案...", "另存为...", "方案名称（最多 %d 个字符）", "更新已存方案", "删除方案", "将“%s”应用到 %s？", "将“%s”替换为 %s 的当前设置？", "删除“%s”？已应用的设置将保持不变。" },
         zhTW = { "我的配置...", "另存為...", "配置名稱（最多 %d 個字元）", "更新已儲存的配置", "刪除配置", "將「%s」套用到 %s？", "將「%s」替換為 %s 的目前設定？", "刪除「%s」？已套用的設定將維持不變。" },
     }
-    labels.esMX = labels.esES
-    for locale, values in pairs(labels) do
-        for index, key in ipairs(labels.enUS) do LABELS_BY_LOCALE[locale][key] = values[index] end
-    end
+    RegisterLabels(labels, labels.enUS)
     for locale, words in pairs({
         enUS = { "Characters", "Selected" }, deDE = { "Charaktere", "Ausgewählt" },
         esES = { "Personajes", "Selección" }, esMX = { "Personajes", "Selección" },
@@ -24476,10 +24464,7 @@ do
         zhCN = { "我的面板", "全部属性", "职责预设" },
         zhTW = { "我的面板", "全部屬性", "角色預設" },
     }
-    tabs.esMX = tabs.esES
-    for locale, entries in pairs(tabs) do
-        for i, key in ipairs(tabs.enUS) do LABELS_BY_LOCALE[locale][key] = entries[i] end
-    end
+    RegisterLabels(tabs, tabs.enUS)
 end
 
 function addon.settingsUI.BuildShell(self)
@@ -25177,10 +25162,7 @@ do
         zhCN = { "对齐：%s", "单面板", "单面板，按类别分组", "双面板", "按类别分组", "锁定 HUD 位置", "没有可见属性", "请输入有效的名称。" },
         zhTW = { "對齊：%s", "單面板", "單面板，依類別分組", "雙面板", "依類別分組", "鎖定 HUD 位置", "沒有顯示的屬性", "請輸入有效的名稱。" },
     }
-    strings.esMX = strings.esES
-    for locale, entries in pairs(strings) do
-        for index, key in ipairs(strings.enUS) do LABELS_BY_LOCALE[locale][key] = entries[index] end
-    end
+    RegisterLabels(strings, strings.enUS)
 end
 
 do
@@ -25196,10 +25178,7 @@ do
         zhCN = { "拖动面板，点击应用保存位置。", "编辑 HUD", "点击属性进行编辑，拖动可移动整个面板。", "完成", "按住 Shift 可自由移动，不自动吸附。", "应用并编辑 HUD", "按回车键确认，按 Esc 键取消。" },
         zhTW = { "拖曳面板，按套用儲存位置。", "編輯 HUD", "點選屬性進行編輯，拖曳可移動整個面板。", "完成", "按住 Shift 可自由移動，不自動吸附。", "套用並編輯 HUD", "按 Enter 確認，按 Esc 取消。" },
     }
-    for locale, entries in pairs(canvas) do
-        for index, key in ipairs(canvas.enUS) do LABELS_BY_LOCALE[locale][key] = entries[index] end
-    end
-    for _, key in ipairs(canvas.enUS) do LABELS_BY_LOCALE.esMX[key] = LABELS_BY_LOCALE.esES[key] end
+    RegisterLabels(canvas, canvas.enUS)
 end
 
 do
@@ -25215,10 +25194,7 @@ do
         zhCN = { "符文", "战术", "仪表盘", "职业徽记", "显示属性变化", "保存样式", "替换？", "为此账号保存当前样式。", "在面板上预览 %s，点击应用以保存。" },
         zhTW = { "符文", "戰術", "儀表板", "職業徽記", "顯示屬性變化", "儲存樣式", "取代？", "為此帳號儲存目前樣式。", "在面板上預覽 %s，按下套用以儲存。" },
     }
-    gallery.esMX = gallery.esES
-    for locale, entries in pairs(gallery) do
-        for index, key in ipairs(gallery.enUS) do LABELS_BY_LOCALE[locale][key] = entries[index] end
-    end
+    RegisterLabels(gallery, gallery.enUS)
 end
 
 function addon.hudLayout.IsDruid() return SafeGetPlayerClassToken() == "DRUID" end
@@ -25270,10 +25246,7 @@ do
         zhCN = { "按区域自动切换属性行", "开放世界", "地下城", "团队副本", "战场和竞技场", "休息区", "脱战时不透明度", "配置中的属性行", "复制当前属性行", "已保存的属性行", "设置中显示当前配置。应用并关闭后，属性行将随区域自动切换。" },
         zhTW = { "依區域自動切換屬性列", "開放世界", "地城", "團隊副本", "戰場與競技場", "休息區", "脫戰時不透明度", "設定檔中的屬性列", "複製目前屬性列", "已儲存的屬性列", "設定中顯示目前設定檔。套用並關閉後，屬性列會隨區域自動切換。" },
     }
-    text.esMX = text.esES
-    for locale, entries in pairs(text) do
-        for index, key in ipairs(text.enUS) do LABELS_BY_LOCALE[locale][key] = entries[index] end
-    end
+    RegisterLabels(text, text.enUS)
 end
 
 do
@@ -25289,10 +25262,7 @@ do
         zhCN = { "聚焦按键", "仅悬停", "分享样式", "适用于 Retail 和 Forever 的配色和样式", "非战斗时按住以显示属性详情。" },
         zhTW = { "聚焦按鍵", "僅滑鼠停留", "分享樣式", "適用於 Retail 和 Forever 的配色與樣式", "非戰鬥時按住以顯示屬性詳情。" },
     }
-    extras.esMX = extras.esES
-    for locale, entries in pairs(extras) do
-        for index, key in ipairs(extras.enUS) do LABELS_BY_LOCALE[locale][key] = entries[index] end
-    end
+    RegisterLabels(extras, extras.enUS)
 end
 
 do
@@ -25309,10 +25279,7 @@ do
         zhCN = { "属性行预览", "野外", "休息区", "区域设置", "面板已隐藏", "使用当前形态和装备。数值为零或不可用时，属性行仍可能隐藏。" },
         zhTW = { "屬性列預覽", "野外", "休息區", "區域設定", "面板已隱藏", "依目前形態與裝備預覽。數值為零或無法取得時，屬性列仍可能隱藏。" },
     }
-    labels.esMX = labels.esES
-    for locale, entries in pairs(labels) do
-        for index, key in ipairs(labels.enUS) do LABELS_BY_LOCALE[locale][key] = entries[index] end
-    end
+    RegisterLabels(labels, labels.enUS)
     local zones = { contextWorld = "none", contextDungeon = "party", contextRaid = "raid",
         contextPvP = "pvp", contextRest = "none" }
     local requirements = { combat = "In combat", rest = "Out of combat", dungeon = "Dungeon",
@@ -26993,10 +26960,7 @@ do
         zhCN = { "文字大小：", "语言设置适用于所有角色。", "选择兼容字体" },
         zhTW = { "文字大小：", "語言設定適用於所有角色。", "選擇相容字型" },
     }
-    labels.esMX = labels.esES
-    for locale, values in pairs(labels) do
-        for index, key in ipairs(labels.enUS) do LABELS_BY_LOCALE[locale][key] = values[index] end
-    end
+    RegisterLabels(labels, labels.enUS)
 end
 
 do
@@ -27012,10 +26976,7 @@ do
         zhCN = { "现代", "极简", "玻璃", "职业色", "恢复默认文字样式和颜色。", "工作室", "霓虹", "雅致", "赛博朋克", "暴雪", "黑曜石", "奥术", "黄金传承", "余烬", "边框与点缀", "基础样式", "极光", "日晷" },
         zhTW = { "現代", "極簡", "玻璃", "職業色", "恢復預設文字樣式和顏色。", "工作室", "霓虹", "典雅", "賽博龐克", "暴雪", "黑曜石", "秘法", "黃金傳承", "餘燼", "邊框與點綴", "基本樣式", "極光", "日晷" },
     }
-    labels.esMX = labels.esES
-    for locale, values in pairs(labels) do
-        for index, key in ipairs(labels.enUS) do LABELS_BY_LOCALE[locale][key] = values[index] end
-    end
+    RegisterLabels(labels, labels.enUS)
 end
 
 do
@@ -27031,10 +26992,7 @@ do
         zhCN = { "全部样式", "推荐样式", "文字不透明度与背景", "文字和语言" },
         zhTW = { "所有樣式", "推薦樣式", "文字不透明度與背景", "文字與語言" },
     }
-    styleControls.esMX = styleControls.esES
-    for locale, values in pairs(styleControls) do
-        for i, key in ipairs(styleControls.enUS) do LABELS_BY_LOCALE[locale][key] = values[i] end
-    end
+    RegisterLabels(styleControls, styleControls.enUS)
 
     local hint = {
         enUS = { "Hover to try a style on your HUD. Click to pin it.", "Click another style to compare. Apply to save." },
@@ -27048,10 +27006,7 @@ do
         zhCN = { "悬停可在面板上预览样式，点击可固定预览。", "点击其他样式进行比较，点击“应用”保存。" },
         zhTW = { "移入游標即可在面板上預覽樣式，點擊可固定預覽。", "點擊其他樣式進行比較，點擊「套用」儲存。" },
     }
-    hint.esMX = hint.esES
-    for locale, texts in pairs(hint) do
-        for i, key in ipairs(hint.enUS) do LABELS_BY_LOCALE[locale][key] = texts[i] end
-    end
+    RegisterLabels(hint, hint.enUS)
 
     local presets = addon.appearancePresets
     local hud = addon.hudPresets
@@ -28310,12 +28265,7 @@ do
         zhCN = { "搜索属性", "仅已启用", "没有匹配的属性", "清除筛选" },
         zhTW = { "搜尋屬性", "僅已啟用", "沒有符合的屬性", "清除篩選" },
     }
-    translations.esMX = translations.esES
-    for locale, entries in pairs(translations) do
-        for index, key in ipairs(translations.enUS) do
-            LABELS_BY_LOCALE[locale][key] = entries[index]
-        end
-    end
+    RegisterLabels(translations, translations.enUS)
 end
 
 do

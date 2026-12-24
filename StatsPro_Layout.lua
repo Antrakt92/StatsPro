@@ -3313,17 +3313,30 @@ function addon.InstallLayoutEditor(runtime)
                 end
             end
         end
+        local function samePosition(fields, previous)
+            for key, value in pairs(fields) do
+                local expected = previous and previous[key] or GetDB(key)
+                if value ~= expected then return false end
+            end
+            return true
+        end
         function route:MovePanel(panel, settings)
             if not (model.canvasActive or context.frame:IsVisible()) then return false end
             syncOwner()
             if not rawequal(settings, owner) then panel:LoadPosition(); return true end
-            local fields = {}
-            panel:SavePositionTo(fields, true)
-            if not next(fields) then panel:LoadPosition(moves[panel]); return true end
+            local fields, previous = {}, moves[panel]
+            if not panel:SavePositionTo(fields, true) then panel:LoadPosition(previous); return true end
+            -- Snapping back to the same anchor must not consume Undo or clear
+            -- Redo. A live top pin can project different coordinates, however.
+            if not panel.topPin and samePosition(fields, previous) then return true end
             local before = snapshot()
-            beginMove(panel, moves[panel])
+            beginMove(panel, previous)
             moves = addon.profileRuntime.ShallowCopy(moves)
-            moves[panel] = fields
+            if previous and not originalPins[panel] and samePosition(fields) then
+                moves[panel] = nil
+            else
+                moves[panel] = fields
+            end
             remember(before)
             refresh()
             return true

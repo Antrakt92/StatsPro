@@ -3898,10 +3898,10 @@ function addon.InstallLayoutEditor(runtime)
         -- profile switch, Hide or combat has already ended its logical edit.
         -- Programmatic refreshes outside a press still use the normal path.
         function route:BindSlider(slider, key, kind)
-            local held = false
+            local pressed = false
             local bind = kind == "spacing" and slider.SetScript or slider.HookScript
             bind(slider, "OnMouseDown", function()
-                held = true
+                pressed = true
                 if board.IsDragging() or not slider:IsVisible() or not beginEdit() then return end
                 sliderGesture = { control = slider, key = key, kind = kind, before = snapshot() }
             end)
@@ -3916,8 +3916,8 @@ function addon.InstallLayoutEditor(runtime)
                 if stop() then refresh() end
             end
             bind(slider, "OnMouseUp", function()
-                if not held then return end
-                held = false
+                if not pressed then return end
+                pressed = false
                 stop()
                 -- Combat can end the edit before release. Refresh the history
                 -- controls even when the last value has already been accepted.
@@ -3925,7 +3925,7 @@ function addon.InstallLayoutEditor(runtime)
             end)
             slider:HookScript("OnHide", interrupt)
             return function()
-                if not held then return false end
+                if not pressed then return false end
                 if not sliderGesture or sliderGesture.control ~= slider then return true end
                 if not slider:IsVisible() or not writable() or board.IsDragging()
                     or (kind ~= "style" and not self.active()) then

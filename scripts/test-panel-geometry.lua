@@ -1818,21 +1818,42 @@ do
         saved.point == "TOP" and saved.relativePoint == "TOP" and saved.xOfs == 18 and saved.yOfs == -95, true)
 end
 
--- A resize must project the position currently being edited. The saved
--- layout may have come from a different monitor, with different valid axes.
-do
+local function loadPanelPair(x, y)
     local game, product, api = fixtures.loadStatsPro("enUS", {
         forever = forever, unitGUID = function() return "Player-Resize" end,
         specIndex = 1, specID = 64,
         statsProDB = { isVisible = true, isLocked = false, scale = 1, displayMode = "split",
-            point = "TOPLEFT", relativePoint = "TOPLEFT", xOfs = 4500, yOfs = -40,
+            point = "TOPLEFT", relativePoint = "TOPLEFT", xOfs = x, yOfs = -40,
             defensive_point = "TOPLEFT", defensive_relativePoint = "TOPLEFT",
-            defensive_xOfs = 600, defensive_yOfs = -3400, showDurability = true, splitDurability = true },
+            defensive_xOfs = 600, defensive_yOfs = y, showDurability = true, splitDurability = true },
         getInventoryItemDurability = function(slot) if slot == 1 then return 75, 100 end end,
     })
     local root, main, side = game.UIParent, game.StatsProFrame, game.StatsProDefensiveFrame
     root:SetSize(1250, 960)
     game.__fireEvent("PLAYER_ENTERING_WORLD")
+    return game, product, api, root, main, side
+end
+
+-- A direct (non-editor) drag is committed on logout even when an earlier
+-- move came from a larger display. The sibling's fallback remains temporary.
+do
+    local game, _, api, root, main, side = loadPanelPair(4500, -3400)
+    local saved = api.profileState().settings
+    assert(main:IsShown() and side:IsShown())
+    side.scripts.OnDragStart(side)
+    assert(side.moving)
+    side:ClearAllPoints()
+    side:SetPoint("TOPLEFT", root, "TOPLEFT", 720, -228)
+    game.__fireEvent("PLAYER_LOGOUT")
+    equal("logout saves a direct side drag over a viewport fallback",
+        saved.defensive_xOfs == 720 and saved.defensive_yOfs == -228, true)
+    equal("logout preserves the untouched main fallback", saved.xOfs, 4500)
+end
+
+-- A resize must project the position currently being edited. The saved
+-- layout may have come from a different monitor, with different valid axes.
+do
+    local game, product, api, root, main, side = loadPanelPair(4500, -3400)
     product:OpenConfigMenu()
     local saved = api.profileState().settings
     local function resize(w, h, event)

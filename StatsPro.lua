@@ -16155,7 +16155,7 @@ do
         -- Cancelling an unfinished draft restores its screen projection. Leave
         -- the saved anchor untouched, just as for a completed but unapplied move.
         local mainDraft, sideDraft = mainPanel.dragDraft, defensivePanel.dragDraft
-        local mainDrag, defensiveDrag = addon.panelEditRuntime.FinishDrags(false)
+        local mainDrag, sideDrag = addon.panelEditRuntime.FinishDrags(false)
         -- Restore any unaccepted StatsPro-owned color preview before SavedVariables
         -- flush. The ownership check inside Close leaves a foreign picker untouched.
         if addon.settingsUI.CloseColorPicker then addon.settingsUI.CloseColorPicker(true) end

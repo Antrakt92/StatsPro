@@ -10990,6 +10990,18 @@ function Panel:FittedScale(width, height)
     return effective
 end
 
+-- Offsets are meaningful only in UIParent coordinates. Never transfer an
+-- incomplete, restricted or foreign anchor into a profile or projection.
+-- Let GetPoint errors propagate to the caller's transaction boundary.
+function Panel:ReadAnchor()
+    local point, relative, rp, x, y = self.frame:GetPoint()
+    if not addon.dbRuntime.IsCleanType(point, "string") or not VALID_ANCHOR_POINTS[point]
+        or not addon.dbRuntime.IsCleanType(rp, "string") or not VALID_ANCHOR_POINTS[rp]
+        or issecretvalue(relative) or (relative ~= nil and not rawequal(relative, UIParent))
+        or not SAFE_NUM.IsCleanFiniteNumber(x) or not SAFE_NUM.IsCleanFiniteNumber(y) then return end
+    return point, relative, rp, x, y
+end
+
 function Panel:ApplyViewportFit()
     if self.dragActive then return true end
     local scale = self.requestedScale or 1
@@ -11004,10 +11016,8 @@ function Panel:ApplyViewportFit()
     local reanchor = oldFactor ~= factor and self.positionLoaded
     if reanchor then
         local readOK
-        readOK, point, relativeTo, relativePoint, x, y = pcall(frame.GetPoint, frame)
-        if not readOK or not addon.dbRuntime.IsCleanType(point, "string") or not VALID_ANCHOR_POINTS[point]
-            or not addon.dbRuntime.IsCleanType(relativePoint, "string") or not VALID_ANCHOR_POINTS[relativePoint]
-            or not SAFE_NUM.IsCleanFiniteNumber(x) or not SAFE_NUM.IsCleanFiniteNumber(y) then return false end
+        readOK, point, relativeTo, relativePoint, x, y = pcall(self.ReadAnchor, self)
+        if not readOK or not point then return false end
     end
     local ok = pcall(function()
         if previous ~= effective then frame:SetScale(effective) end
@@ -11038,12 +11048,8 @@ function Panel:SavePositionTo(db, fromDrag, logout)
     if draft and draft.PendingPosition and draft:PendingPosition(self, db) then return end
     -- A viewport fallback is only for display. An explicit move replaces it.
     if (self.positionUsesViewportFallbackX or self.positionUsesViewportFallbackY) and not fromDrag then return end
-    local point, _, relativePoint, xOfs, yOfs = self.frame:GetPoint()
-    -- GetPoint can return an incomplete or protected tuple. Commit it atomically.
-    if not addon.dbRuntime.IsCleanTable(db)
-        or not addon.dbRuntime.IsCleanType(point, "string") or not VALID_ANCHOR_POINTS[point]
-        or not addon.dbRuntime.IsCleanType(relativePoint, "string") or not VALID_ANCHOR_POINTS[relativePoint]
-        or not SAFE_NUM.IsCleanFiniteNumber(xOfs) or not SAFE_NUM.IsCleanFiniteNumber(yOfs) then return end
+    local point, _, relativePoint, xOfs, yOfs = self:ReadAnchor()
+    if not point or not addon.dbRuntime.IsCleanTable(db) then return end
     local factor = self.viewportOffsetFactor or 1
     xOfs, yOfs = xOfs / factor, yOfs / factor
     -- A style/profile transaction must not copy a temporary projection into
@@ -11195,7 +11201,7 @@ function Panel:LoadPosition(override)
     if pin then
         point, yOfs = pin.anchor, pin.top
     end
-    local oldPoint, oldRelativeTo, oldRelativePoint, oldX, oldY = self.frame:GetPoint()
+    local oldPoint, oldRelativeTo, oldRelativePoint, oldX, oldY = self:ReadAnchor()
     local factor = self.viewportOffsetFactor or 1
     self.frame:ClearAllPoints()
     local positioned = pcall(
@@ -11256,11 +11262,8 @@ function Panel:PrepareHeight(height, fittedScale)
         return
     end
     local frame = self.frame
-    local ok, point, relative, rp, x, y = pcall(frame.GetPoint, frame)
-    if not ok or not addon.dbRuntime.IsCleanType(point, "string") or not VALID_ANCHOR_POINTS[point]
-        or not addon.dbRuntime.IsCleanType(rp, "string") or not VALID_ANCHOR_POINTS[rp]
-        or issecretvalue(relative) or (relative and relative ~= UIParent)
-        or not SAFE_NUM.IsCleanFiniteNumber(x) or not SAFE_NUM.IsCleanFiniteNumber(y) then return end
+    local ok, point, relative, rp, x, y = pcall(self.ReadAnchor, self)
+    if not ok or not point then return end
     local _, vertical = addon.positionRuntime.AnchorFractions(point)
     if vertical > 0 then
         local anchor = addon.positionRuntime.TopAnchor(point)
@@ -11287,10 +11290,8 @@ function Panel:PreserveLayoutOrigin(before, settings, zoomRatio)
     if not self.positionLoaded or self.dragActive then return end
     local after = before and self:CaptureLayoutOrigin()
     if not after and not zoomRatio then return end
-    local point, relativeTo, relativePoint, x, y = self.frame:GetPoint()
-    if not addon.dbRuntime.IsCleanType(point, "string") or not VALID_ANCHOR_POINTS[point]
-        or not addon.dbRuntime.IsCleanType(relativePoint, "string") or not VALID_ANCHOR_POINTS[relativePoint]
-        or issecretvalue(relativeTo) or not SAFE_NUM.IsCleanFiniteNumber(x) or not SAFE_NUM.IsCleanFiniteNumber(y) then
+    local point, relativeTo, relativePoint, x, y = self:ReadAnchor()
+    if not point then
         if zoomRatio then error("panel zoom anchor unavailable") end
         return
     end
@@ -13482,12 +13483,10 @@ do
     local function move(panel, mode, dx, dy, dropped)
         if not canAlign(panel, mode) then return end
         local frame = panel.frame
-        local p, relative, rp, x, y = frame:GetPoint()
+        local p, relative, rp, x, y = panel:ReadAnchor()
+        if not p then return end
         local s, rootScale = frame:GetEffectiveScale(), UIParent:GetEffectiveScale()
-        if not addon.dbRuntime.IsCleanType(p, "string") or not VALID_ANCHOR_POINTS[p]
-            or not addon.dbRuntime.IsCleanType(rp, "string") or not VALID_ANCHOR_POINTS[rp]
-            or issecretvalue(relative) or (relative and relative ~= UIParent)
-            or not clean(x) or not clean(y) or not clean(s) or s <= 0 or not clean(rootScale) or rootScale <= 0 then return end
+        if not clean(s) or s <= 0 or not clean(rootScale) or rootScale <= 0 then return end
         -- StopMovingOrSizing can pick a different corner. Preserve the visible
         -- draft's origin even when the underlying panel is hidden or narrower.
         local draft = addon.hudLayout.screenPanels[panel == mainPanel and 1 or 2]
@@ -16162,8 +16161,12 @@ do
         if addon.profileRuntime.pendingResolution and addon.profileRuntime.activeGUID == nil then return end
         local settings = addon.dbRuntime.activeSettings
         if addon.dbRuntime.IsCleanTable(settings) then
-            if not mainDraft then mainPanel:SavePositionTo(settings, rawequal(mainDrag, settings), true) end
-            if not sideDraft then defensivePanel:SavePositionTo(settings, rawequal(defensiveDrag, settings), true) end
+            -- Logout is a best-effort save, independent for each panel. A
+            -- profile switch still propagates a read error for atomic rollback.
+            if not mainDraft then pcall(mainPanel.SavePositionTo, mainPanel, settings, rawequal(mainDrag, settings), true) end
+            if not sideDraft then
+                pcall(defensivePanel.SavePositionTo, defensivePanel, settings, rawequal(sideDrag, settings), true)
+            end
         end
     end
 

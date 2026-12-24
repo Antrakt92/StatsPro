@@ -1722,6 +1722,49 @@ do
         and select(4, main:GetPoint()) == 75 and select(5, main:GetPoint()) == -40 and not main.moving, true)
 end
 
+-- Stored offsets are relative to the UI root. A temporary anchor on another
+-- widget cannot be replayed as a screen position. A bad read from one panel
+-- must not eat the other panel's last valid move on logout.
+do
+    local restricted = {}
+    local game, _, api = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitGUID = function() return "Player-Anchor" end,
+        specIndex = 1, specID = 64,
+        issecretvalue = function(value) return rawequal(value, restricted) end,
+        statsProDB = { isVisible = true, displayMode = "split", point = "TOPLEFT",
+            relativePoint = "TOPLEFT", xOfs = 87, yOfs = -180,
+            defensive_point = "TOPLEFT", defensive_relativePoint = "TOPLEFT",
+            defensive_xOfs = 120, defensive_yOfs = -20 },
+    })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    local saved = api.profileState().settings
+    local main, side = game.StatsProFrame, game.StatsProDefensiveFrame
+    local read = main.GetPoint
+    local function invalid(reason, getPoint)
+        local p, rp, x, y = saved.point, saved.relativePoint, saved.xOfs, saved.yOfs
+        main.GetPoint = getPoint
+        local ok = pcall(game.__fireEvent, "PLAYER_LOGOUT")
+        equal(reason .. " is safe during logout", ok, true)
+        equal(reason .. " preserves the entire saved position",
+            saved.point == p and saved.relativePoint == rp and saved.xOfs == x and saved.yOfs == y, true)
+    end
+    invalid("foreign anchor", function() return "LEFT", side, "RIGHT", 45, -32 end)
+    invalid("restricted target", function() return "RIGHT", restricted, "LEFT", -51, 22 end)
+    invalid("restricted coordinate", function() return "TOP", game.UIParent, "CENTER", 14, restricted end)
+    invalid("incomplete tuple", function() return "TOP", game.UIParent, "CENTER", 14 end)
+    side:ClearAllPoints()
+    side:SetPoint("BOTTOM", game.UIParent, "BOTTOM", 341, 83)
+    invalid("native anchor error", function() error("unavailable anchor") end)
+    equal("the unaffected side is saved", saved.defensive_point == "BOTTOM"
+        and saved.defensive_xOfs == 341 and saved.defensive_yOfs == 83, true)
+    main.GetPoint = read
+    main:ClearAllPoints()
+    main:SetPoint("TOP", game.UIParent, "TOP", 18, -95)
+    game.__fireEvent("PLAYER_LOGOUT")
+    equal("a clean anchor can be saved after a failed read",
+        saved.point == "TOP" and saved.relativePoint == "TOP" and saved.xOfs == 18 and saved.yOfs == -95, true)
+end
+
 -- A resize must project the position currently being edited. The saved
 -- layout may have come from a different monitor, with different valid axes.
 do

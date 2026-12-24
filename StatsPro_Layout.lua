@@ -572,6 +572,528 @@ function addon.InstallLayoutModel(issecretvalue)
 
 end
 
+-- Transfer, import, profile activation and live layout use the same anchors.
+-- An offset can be portable without fitting on the current screen.
+local VALID_ANCHOR_POINTS = {
+    CENTER = true,
+    TOP = true,
+    BOTTOM = true,
+    LEFT = true,
+    RIGHT = true,
+    TOPLEFT = true,
+    TOPRIGHT = true,
+    BOTTOMLEFT = true,
+    BOTTOMRIGHT = true,
+}
+
+local anchors = {
+    legacyOffsetFloor = 3000,
+    portableOffsetLimit = 100000,
+}
+addon.positionRuntime = anchors
+
+function anchors.IsAnchorPoint(value)
+    return addon.dbRuntime.IsCleanType(value, "string") and VALID_ANCHOR_POINTS[value] == true
+end
+
+function anchors.NormalizePoint(value, fallback)
+    if anchors.IsAnchorPoint(value) then return value end
+    if anchors.IsAnchorPoint(fallback) then return fallback end
+    return "CENTER"
+end
+
+function anchors.GetOffsetBound(axis)
+    local fallback = anchors.legacyOffsetFloor
+    if not UIParent then return fallback end
+    local getter = axis == "y" and UIParent.GetHeight or UIParent.GetWidth
+    if type(getter) ~= "function" then return fallback end
+    local readOK, extent = pcall(getter, UIParent)
+    if not readOK then return fallback end
+    local ok, valid = pcall(addon.IsCleanFiniteNumber, extent)
+    if not ok or not valid or extent <= 0 then
+        return fallback
+    end
+    -- WHY: mixed anchors can require a full-parent offset while remaining on-screen.
+    -- Retaining the legacy floor avoids invalidating existing positions on smaller UIs.
+    return math.max(fallback, extent)
+end
+
+function anchors.IsPortableOffset(value)
+    local ok, valid = pcall(addon.IsCleanFiniteNumber, value)
+    return ok and valid
+        and math.abs(value) <= anchors.portableOffsetLimit
+end
+
+function anchors.IsValidOffset(value, axis)
+    if not anchors.IsPortableOffset(value) then return false end
+    local bound = anchors.GetOffsetBound(axis)
+    return value >= -bound and value <= bound
+end
+
+function anchors.NormalizeOffset(value, fallback, axis)
+    if anchors.IsValidOffset(value, axis) then return value end
+    if anchors.IsValidOffset(fallback, axis) then return fallback end
+    return 0
+end
+
+function anchors.AnchorFractions(point)
+    return point:find("RIGHT", 1, true) and 1 or (point:find("LEFT", 1, true) and 0 or 0.5),
+        point:find("BOTTOM", 1, true) and 1 or (point:find("TOP", 1, true) and 0 or 0.5)
+end
+
+function anchors.TopAnchor(point)
+    return point:find("RIGHT", 1, true) and "TOPRIGHT" or point:find("LEFT", 1, true) and "TOPLEFT" or "TOP"
+end
+
+function anchors.MatchingTopPin(pin, point, relativePoint, yOfs)
+    if pin and pin.profileID == addon.dbRuntime.activeProfileID and addon.dbRuntime.IsCleanType(point, "string")
+        and addon.dbRuntime.IsCleanType(relativePoint, "string") and pin.point == point and pin.rp == relativePoint
+        and math.abs(pin.y - yOfs) < .001 and anchors.IsValidOffset(pin.top, "y") then
+        return pin
+    end
+end
+
+-- The panel class owns its native frame. Attach the placement methods
+-- before either the live HUD or its preview constructs a panel.
+function addon.InstallPanelPositions(Panel, cached, defaults, issecretvalue)
+    local cleanNumber = addon.IsCleanFiniteNumber
+
+    function Panel:DBKey(suffix)
+        if self.dbKeyPrefix == "" then return suffix end
+        return self.dbKeyPrefix .. suffix
+    end
+
+    function Panel:FittedScale(width, height)
+        local scale = self.requestedScale or 1
+        local viewport = addon.panelEditRuntime
+        local effective = scale * (self.flowScaleLimit or 1)
+        if viewport.viewportWidth and viewport.viewportHeight and width and height and width > 0 and height > 0 then
+            effective = math.min(effective, viewport.viewportWidth / width, viewport.viewportHeight / height)
+        end
+        return effective
+    end
+
+    -- Offsets are meaningful only in UIParent coordinates. Never transfer an
+    -- incomplete, restricted or foreign anchor into a profile or projection.
+    -- Let GetPoint errors propagate to the caller's transaction boundary.
+    function Panel:ReadAnchor()
+        local point, relative, rp, x, y = self.frame:GetPoint()
+        if not anchors.IsAnchorPoint(point) or not anchors.IsAnchorPoint(rp)
+            or issecretvalue(relative) or (relative ~= nil and not rawequal(relative, UIParent))
+            or not cleanNumber(x) or not cleanNumber(y) then return end
+        return point, relative, rp, x, y
+    end
+
+    function Panel:ApplyViewportFit()
+        if self.dragActive then return true end
+        local scale = self.requestedScale or 1
+        local effective = self:FittedScale(self.lastFrameWidth, self.lastFrameHeight)
+        local previous = self.effectiveScale or 1
+        local oldFactor = self.viewportOffsetFactor or 1
+        local factor = scale / effective
+        if previous == effective and oldFactor == factor then return true end
+
+        local frame = self.frame
+        local point, relativeTo, relativePoint, x, y
+        local reanchor = oldFactor ~= factor and self.positionLoaded
+        if reanchor then
+            local readOK
+            readOK, point, relativeTo, relativePoint, x, y = pcall(self.ReadAnchor, self)
+            if not readOK or not point then return false end
+        end
+        local ok = pcall(function()
+            if previous ~= effective then frame:SetScale(effective) end
+            -- SetPoint offsets use this frame's coordinates. Changing the effective
+            -- scale alone would move its anchor even when the saved position is stable.
+            if reanchor then
+                frame:ClearAllPoints()
+                frame:SetPoint(point, relativeTo, relativePoint, x / oldFactor * factor, y / oldFactor * factor)
+                frame:SetUserPlaced(true)
+            end
+        end)
+        if not ok then
+            pcall(frame.SetScale, frame, previous)
+            if reanchor then
+                frame:ClearAllPoints()
+                pcall(frame.SetPoint, frame, point, relativeTo, relativePoint, x, y)
+            end
+            error("panel scale apply failed")
+        end
+        self.effectiveScale = effective
+        self.viewportOffsetFactor = factor
+        return true
+    end
+
+    function Panel:TryFitViewport(rewrap)
+        -- A missing anchor defers the fit. A rejected native write rolls back
+        -- before raising. Both should use the same bounded resize retry.
+        local ok, fitted = pcall(rewrap and self.Reflow or self.ApplyViewportFit, self)
+        return ok and fitted ~= false
+    end
+
+    function Panel:SavePositionTo(db, fromDrag, logout)
+        -- Neither a logout nor a profile transition commits a pending gesture.
+        local draft = addon.hudLayout.CurrentDraft()
+        if draft and draft.PendingPosition and draft:PendingPosition(self, db) then return end
+        -- A viewport fallback is only for display. An explicit move replaces it.
+        if not fromDrag and (self.positionRestorePending or self.positionUsesViewportFallbackX
+            or self.positionUsesViewportFallbackY) then return end
+        local point, _, relativePoint, xOfs, yOfs = self:ReadAnchor()
+        if not point or not addon.dbRuntime.IsCleanTable(db) then return end
+        local factor = self.viewportOffsetFactor or 1
+        xOfs, yOfs = xOfs / factor, yOfs / factor
+        -- A style/profile transaction must not copy a temporary projection into
+        -- the profile. Logout can persist the visible top for the next login.
+        local pin = self.topPin
+        if not fromDrag and not logout and pin and point == pin.anchor and relativePoint == pin.rp
+            and math.abs(yOfs - pin.top) < .001 then
+            point, yOfs = pin.point, pin.y
+        end
+        if not anchors.IsPortableOffset(xOfs)
+            or not anchors.IsPortableOffset(yOfs) then return end
+        if rawequal(db, addon.dbRuntime.activeSettings) and (type(db[self:DBKey("point")]) == "nil"
+            or type(db[self:DBKey("relativePoint")]) == "nil" or type(db[self:DBKey("xOfs")]) == "nil"
+            or type(db[self:DBKey("yOfs")]) == "nil") then
+            local candidate = addon.profileRuntime.ShallowCopy(db)
+            candidate[self:DBKey("point")], candidate[self:DBKey("relativePoint")] = point, relativePoint
+            candidate[self:DBKey("xOfs")], candidate[self:DBKey("yOfs")] = xOfs, yOfs
+            if not addon.dbRuntime.CanStoreEdits(nil, candidate, fromDrag and not logout) then return end
+        end
+        db[self:DBKey("point")] = point
+        db[self:DBKey("relativePoint")] = relativePoint
+        db[self:DBKey("xOfs")] = xOfs
+        db[self:DBKey("yOfs")] = yOfs
+        self.positionRestorePending = nil
+        self.positionUsesViewportFallbackX = false
+        self.positionUsesViewportFallbackY = false
+        return true
+    end
+
+    -- Alpha alone leaves a WoW frame interactive. Its pooled hover regions
+    -- also need to release the mouse, including new ones allocated mid-edit.
+    function Panel:SetDraftSuppressed(suppressed)
+        self.draftSuppressed = suppressed
+        self.frame:EnableMouse(not suppressed)
+        -- While editing, only the visible draft should hit the screen edges.
+        -- The committed panel may still be a much taller list behind a strip.
+        self.frame:SetClampedToScreen(not suppressed)
+        for _, overlay in pairs(self.tooltipOverlays) do overlay:EnableMouse(not suppressed) end
+    end
+
+    function Panel:StartEditDrag(surface)
+        if not self.editAffordanceShown or cached.isLocked then return end
+        if addon.profileRuntime.ReadCombatState() ~= false then return end
+        if not addon.dbRuntime.GetWritableSettings(false) then return end
+        if self:StartMouseDrag() then
+            self.editDragging = true
+            self.editSurface = surface
+            self:StartAlignment()
+        end
+    end
+
+    function Panel:AnchorEditOutline(target)
+        if self.alignDrop then self:StopAlignment() end
+        self.editOutline:ClearAllPoints()
+        self.editOutline:SetPoint("TOPLEFT", target, "TOPLEFT", -5, 5)
+        self.editOutline:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", 5, -5)
+    end
+
+    function Panel:BeginDragGuard()
+        self.dragGuardGeneration = (self.dragGuardGeneration or 0) + 1
+        self.frame.wasDragging = true
+    end
+
+    function Panel:StartMouseDrag()
+        if self.dragActive or cached.isLocked
+            or addon.profileRuntime.ReadCombatState() ~= false then return false end
+        local settings = addon.dbRuntime.GetWritableSettings(false)
+        -- WHY: Always start from the mouse so named-frame layout state cannot create
+        -- a cursor offset on the first drag of a fresh install.
+        self.frame:StartMoving(true)
+        self.dragSettings = settings
+        local context = addon.settingsUI.context
+        self.dragDraft = context and (context.frame:IsVisible() or addon.hudLayout.canvasActive) and context.layoutDraft or nil
+        self.dragActive = true
+        self:BeginDragGuard()
+        self.dragPin = self.topPin
+        self.topPin = nil
+        return true
+    end
+
+    function Panel:ScheduleDragGuardRelease()
+        local generation = self.dragGuardGeneration or 0
+        local function release()
+            if self.dragGuardGeneration == generation then
+                self.frame.wasDragging = false
+            end
+        end
+        if not pcall(C_Timer.After, 0.1, release) then release() end
+    end
+
+    function Panel:FinishMouseDrag(savePosition, releasedHandle)
+        if not self.dragActive then return end
+        local settings, draft = self.dragSettings, self.dragDraft
+        -- An interrupted draft can leave its invisible source beyond the screen.
+        -- Only a completed gesture can replace the last valid draft position.
+        if draft and self.editDragging and self.editDragMode and (not releasedHandle or not self.alignDrop
+            or self.editDragMode ~= addon.panelEditRuntime.draftMode) then savePosition = false end
+        if savePosition == false or draft then self.topPin = self.dragPin end
+        self.dragPin = nil
+        self.editDragMode, self.editSurface = nil, nil
+        self.dragDraft = nil
+        local align = self.alignDrop
+        if align then self:StopAlignment() end
+        -- Invalidate the gesture before native callbacks; delayed stop events must not
+        -- save the incoming profile's frame after a context switch or rollback.
+        self.dragActive = false
+        self.dragSettings = nil
+        self.editDragging = false
+        self.frame:StopMovingOrSizing()
+        if releasedHandle and align and settings and rawequal(settings, addon.dbRuntime.GetWritableSettings(false)) then
+            align()
+        end
+        local host = addon.settingsUI.frame
+        if draft and (savePosition == false or not (addon.hudLayout.canvasActive or (host and host:IsVisible()))) then
+            self:RestoreEditorPosition(draft:PendingPosition(self, settings))
+            settings = nil
+        elseif savePosition ~= false and settings then
+            self:SavePosition(settings)
+        end
+        self:ScheduleDragGuardRelease()
+        if addon.panelEditRuntime.viewportPending then
+            addon.panelEditRuntime.FitViewport()
+            -- The last display timer can expire during a long drag. A failed
+            -- read on drop gets one bounded settle cycle, outside the timer.
+            if addon.panelEditRuntime.viewportPending then
+                addon.settingsDesign.RequestResponsiveFrameResize()
+            end
+        elseif savePosition ~= false then
+            pcall(self.ApplyViewportFit, self)
+        end
+        return settings
+    end
+
+    function Panel:SetEditAffordanceVisible(show)
+        show = show == true
+        if not show and self.editDragging then self:FinishMouseDrag() end
+        if self.editAffordanceShown == show then return end
+        self.editAffordanceShown = show
+        if show then
+            self.editOutline:Show()
+        else
+            self.editOutline:Hide()
+        end
+    end
+
+    -- A failed editor projection does not invalidate the logical move. Reuse
+    -- the bounded resize retry, which reads the latest draft or active profile
+    -- at delivery time. Strict profile transactions call LoadPosition directly.
+    function Panel:RestoreEditorPosition(position)
+        if pcall(self.LoadPosition, self, position) then return end
+        self.positionRestorePending = true
+        addon.settingsDesign.RequestResponsiveFrameResize()
+    end
+
+    function Panel:SaveDrop(target, previous)
+        local ok, saved = pcall(self.SavePositionTo, self, target, true)
+        if ok and saved then return true end
+        self:RestoreEditorPosition(previous)
+        return false
+    end
+
+    function Panel:SavePosition(expectedSettings)
+        local db = addon.dbRuntime.GetWritableSettings(false)
+        if not db or (expectedSettings and not rawequal(db, expectedSettings)) then return end
+        local draft = addon.hudLayout.CurrentDraft()
+        if draft and draft.MovePanel and draft:MovePanel(self, db) then return end
+        if self:SaveDrop(db) then addon.profileRuntime.CancelOwnedMutationPopups() end
+    end
+
+    function Panel:LoadPosition(override)
+        -- The active settings may already be a replacement/target payload. Settle the
+        -- old native gesture without persisting its coordinates into that payload.
+        self:FinishMouseDrag(false)
+        local db = override or addon.dbRuntime.GetActiveSettings()
+        local pointKey         = self:DBKey("point")
+        local relativePointKey = self:DBKey("relativePoint")
+        local xOfsKey          = self:DBKey("xOfs")
+        local yOfsKey          = self:DBKey("yOfs")
+        local point            = anchors.NormalizePoint(db[pointKey], defaults[pointKey] or "CENTER")
+        local relativePoint    = anchors.NormalizePoint(db[relativePointKey], defaults[relativePointKey] or "CENTER")
+        local xOfs             = anchors.NormalizeOffset(db[xOfsKey], defaults[xOfsKey] or 0, "x")
+        local yOfs             = anchors.NormalizeOffset(db[yOfsKey], defaults[yOfsKey] or 0, "y")
+
+        local fallbackX = anchors.IsPortableOffset(db[xOfsKey]) and db[xOfsKey] ~= xOfs
+        local pin = anchors.MatchingTopPin(self.topPin, point, relativePoint, yOfs)
+        if pin and pin.viewportOnly and not fallbackX then pin = nil end
+        local savedY = yOfs
+        if pin then
+            point, yOfs = pin.anchor, pin.top
+        end
+        local oldPoint, oldRelativeTo, oldRelativePoint, oldX, oldY = self:ReadAnchor()
+        local factor = self.viewportOffsetFactor or 1
+        self.frame:ClearAllPoints()
+        local positioned = pcall(
+            self.frame.SetPoint, self.frame, point, UIParent, relativePoint, xOfs * factor, yOfs * factor)
+        -- WHY: SetUserPlaced(true) AFTER SetPoint marks the frame as user-positioned at our
+        -- chosen anchor. Required in 12.x retail for StartMoving/StopMovingOrSizing to commit
+        -- the new position to the frame's internal anchor — without it, GetPoint() can return
+        -- the pre-drag anchor on some setups, so SavePosition writes the OLD position back
+        -- to SavedVariables and the move appears not to have saved. Order matters: SetPoint
+        -- first, then SetUserPlaced — otherwise WoW's layout-cache could overwrite our anchor.
+        if positioned then
+            positioned = pcall(self.frame.SetUserPlaced, self.frame, true)
+        end
+        if not positioned then
+            self.frame:ClearAllPoints()
+            if oldPoint then
+                pcall(self.frame.SetPoint, self.frame,
+                    oldPoint, oldRelativeTo, oldRelativePoint, oldX, oldY)
+            end
+            error("panel position apply failed")
+        end
+        self.positionUsesViewportFallbackX = fallbackX
+        self.positionUsesViewportFallbackY = anchors.IsPortableOffset(db[yOfsKey]) and db[yOfsKey] ~= savedY
+        self.topPin, self.anchorHeight = pin, nil
+        self.positionRestorePending = nil
+        self.positionLoaded = true
+    end
+
+    -- Applying a layout can resize a right- or center-anchored HUD in the opposite
+    -- direction from the cell being moved. Preserve the logical content origin for
+    -- the explicit edit so the requested text displacement remains visible.
+    function Panel:CaptureLayoutOrigin()
+        if not self.positionLoaded or self.dragActive or self.positionRestorePending or not self:IsShown()
+            or not cleanNumber(self.lastFrameWidth)
+            or not cleanNumber(self.lastFrameHeight) then return end
+        local scale = self.effectiveScale or 1
+        return { width = self.lastFrameWidth * scale, height = self.lastFrameHeight * scale }
+    end
+
+    -- Native dragging can choose a center or bottom anchor. Keep the first
+    -- measured layout exactly where the player put it, then grow down from its
+    -- top. Resolve this before resizing so screen clamping cannot change the
+    -- reference. Preview and measurement frames never load a saved position.
+    function Panel:PrepareHeight(height, fittedScale)
+        if not self.positionLoaded or self.positionRestorePending or (self.anchorHeight == height
+            and (not fittedScale or fittedScale == (self.effectiveScale or 1))) then return end
+        local old = self.anchorHeight
+        if not old or self.dragActive then
+            self.anchorHeight = height
+            return
+        end
+        local frame = self.frame
+        local ok, point, relative, rp, x, y = pcall(self.ReadAnchor, self)
+        if not ok or not point then return end
+        local _, vertical = anchors.AnchorFractions(point)
+        if vertical > 0 then
+            local anchor = anchors.TopAnchor(point)
+            local top = y + old * vertical
+            local factor = self.viewportOffsetFactor or 1
+            if not anchors.IsValidOffset(top / factor, "y") then return end
+            frame:ClearAllPoints()
+            if not pcall(frame.SetPoint, frame, anchor, relative, rp, x, top)
+                or not pcall(frame.SetUserPlaced, frame, true) then
+                frame:ClearAllPoints()
+                frame:SetPoint(point, relative, rp, x, y)
+                return
+            end
+            -- A same-profile style refresh reloads the position. Reuse this
+            -- projection until the normal position save, without writing the
+            -- profile from a combat update or an appearance preview.
+            self.topPin = { profileID = addon.dbRuntime.activeProfileID, point = point, rp = rp,
+                y = y / factor, anchor = anchor, top = top / factor }
+        end
+        self.anchorHeight = height
+    end
+
+    function Panel:PreserveLayoutOrigin(before, settings, zoomRatio)
+        if not self.positionLoaded or self.dragActive then return end
+        local after = before and self:CaptureLayoutOrigin()
+        if not after and not zoomRatio then return end
+        local point, relativeTo, relativePoint, x, y = self:ReadAnchor()
+        if self.positionRestorePending or not point then
+            if zoomRatio then error("panel zoom anchor unavailable") end
+            return
+        end
+        local horizontal, vertical = anchors.AnchorFractions(point)
+        local scale = self.effectiveScale or 1
+        local factor = self.viewportOffsetFactor or 1
+        -- The draft scales about its live anchor. SetPoint offsets are themselves
+        -- scaled, so convert them once on Apply, even for a temporarily hidden panel.
+        -- ApplyViewportFit already handles the separate viewport cap.
+        local nextX, nextY = x * (zoomRatio or 1), y * (zoomRatio or 1)
+        if after then
+            nextX = nextX + (after.width - before.width) * horizontal / scale
+            nextY = nextY + (before.height - after.height) * vertical / scale
+        end
+        local changeX = not self.positionUsesViewportFallbackX and math.abs(nextX - x) > 0.01
+            and anchors.IsValidOffset(nextX / factor, "x")
+        local changeY = not self.positionUsesViewportFallbackY and math.abs(nextY - y) > 0.01
+            and anchors.IsValidOffset(nextY / factor, "y")
+        local pinned = zoomRatio and not self.positionUsesViewportFallbackY and self.topPin
+        if pinned then self.topPin = self:ScaleStoredAxis("y", settings, zoomRatio, pinned) end
+        if not changeX and not changeY then return end
+        self.frame:ClearAllPoints()
+        self.frame:SetPoint(point, relativeTo, relativePoint, changeX and nextX or x, changeY and nextY or y)
+        self.frame:SetUserPlaced(true)
+        if changeX then settings[self:DBKey("xOfs")] = nextX / factor end
+        if changeY and not pinned then
+            if self.topPin then settings[self:DBKey("point")] = point end
+            settings[self:DBKey("yOfs")] = nextY / factor
+        end
+    end
+
+    -- Theme activation works on a detached profile. An ordinary layout zoom
+    -- already has live coordinates, except when the HUD was pinned to its top.
+    -- Both paths must convert the same saved corner, even at a zero offset.
+    function Panel:ScaleStoredAxis(axis, settings, ratio, visiblePin)
+        local function stored(key)
+            local value = settings[key]
+            if addon.dbRuntime.IsCleanType(value, "nil") then return defaults[key] end
+            return value
+        end
+        local key = self:DBKey(axis .. "Ofs")
+        local value = stored(key)
+        if not anchors.IsValidOffset(value, axis) then return end
+        local pointKey = self:DBKey("point")
+        local pin = axis == "y" and visiblePin and not self.positionUsesViewportFallbackY
+            and anchors.MatchingTopPin(visiblePin, stored(pointKey),
+                stored(self:DBKey("relativePoint")), value)
+        if pin and not anchors.IsValidOffset(pin.top * ratio, "y") then pin = nil end
+        if pin and not self.positionUsesViewportFallbackX then
+            settings[pointKey], settings[key] = pin.anchor, pin.top * ratio
+            return
+        end
+        local target = value * ratio
+        if not anchors.IsValidOffset(target, axis) then return end
+        if value ~= 0 then settings[key] = target end
+        if pin then
+            -- While X is off screen, keep the visible top in memory. A larger
+            -- screen can recover the original corner and both saved offsets.
+            local projected = addon.profileRuntime.ShallowCopy(pin)
+            projected.y, projected.top, projected.viewportOnly = target, pin.top * ratio, true
+            return projected
+        end
+    end
+
+    function Panel:RefreshViewportPosition(settings, draft)
+        if self.dragActive then return true end
+        -- Decide and restore from the same coordinates. A pending drop may be
+        -- valid on this monitor even if the saved position needs a fallback.
+        local position = draft and draft:PendingPosition(self, settings) or settings
+        local x = position[self:DBKey("xOfs")]
+        local y = position[self:DBKey("yOfs")]
+        local needsFallbackX = anchors.IsPortableOffset(x) and not anchors.IsValidOffset(x, "x")
+        local needsFallbackY = anchors.IsPortableOffset(y) and not anchors.IsValidOffset(y, "y")
+        if self.positionRestorePending or needsFallbackX ~= (self.positionUsesViewportFallbackX == true)
+            or needsFallbackY ~= (self.positionUsesViewportFallbackY == true) then
+            return pcall(self.LoadPosition, self, position)
+        end
+        return true
+    end
+end
+
 -- Mode and alignment strips use the same selected state. Reserve the solid
 -- action style for Apply.
 local function markChoice(button, selected, inactive)

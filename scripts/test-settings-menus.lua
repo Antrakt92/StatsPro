@@ -259,8 +259,16 @@ for _, forever in ipairs({ false, true }) do
                 locale .. " keeps the full dropdown inside the scroll child")
         end
         local captions = {}
-        for _, suffix in ipairs({ "undo", "reset", "cancel", "apply" }) do
-            local caption = env["StatsProLayoutEditor" .. suffix].statsProText:GetText()
+        for _, suffix in ipairs({ "reset", "undo", "redo", "before", "cancel", "apply" }) do
+            local control = env["StatsProLayoutEditor" .. suffix]
+            local caption = control.statsProText:GetText()
+            if suffix == "undo" or suffix == "redo" then
+                check(control.layoutIcon and #control.layoutIcon > 0 and caption == "",
+                    locale .. " shows a history icon without overlapping text")
+                caption = control.statsProTooltipProvider(control)
+                check(caption == pack[suffix == "undo" and "Undo" or "Redo"],
+                    locale .. " explains each history arrow")
+            end
             check(caption and caption ~= "" and not captions[caption], locale .. " distinguishes " .. suffix .. " in the footer")
             captions[caption] = true
         end

@@ -2585,6 +2585,158 @@ function addon.InstallLayoutEditor(runtime)
         return tools
     end
 
+    -- Size in screen pixels from a fixed press. The rendered panel can wrap,
+    -- refit or change readings during a drag, so it cannot be the ruler.
+    local function installSizing(route, actions, dismiss)
+        local model, style = addon.hudLayout, addon.settingsDesign
+        local clean = SAFE_NUM.IsCleanFiniteNumber
+        local active
+        local function scaleOf(frame)
+            local read = frame.GetEffectiveScale or frame.GetScale
+            local value = read(frame)
+            if clean(value) and value > 0 then return value end
+        end
+        local function finish(cancel)
+            if not active then return end
+            local drag = active
+            active = nil
+            drag.grip:SetScript("OnUpdate", nil)
+            route.sizeCaption = nil
+            drag.close(cancel)
+        end
+        function model.CancelSizing(redraw)
+            if not active then return end
+            finish(true)
+            if redraw and model.canvasActive and actions.allowed() then model.RefreshPreview() end
+        end
+        local function track(_, elapsed)
+            local drag = active
+            if not drag then return end
+            if elapsed and type(IsMouseButtonDown) == "function" then
+                local ok, held = pcall(IsMouseButtonDown, "LeftButton")
+                if not ok or not addon.dbRuntime.IsCleanType(held, "boolean") or not held then return model.CancelSizing(true) end
+            end
+            local x, y = GetCursorPosition()
+            if not clean(x) or not clean(y) or not actions.allowed() or not model.canvasActive
+                or scaleOf(UIParent) ~= drag.root then return model.CancelSizing(true) end
+            local dx, dy = (x - drag.x) * drag.sx, (drag.y - y) * drag.sy
+            local value = drag.original
+            if dx ~= 0 or dy ~= 0 then
+                if drag.key == "scale" then
+                    local delta = (dx * drag.w + dy * drag.h) / (drag.w * drag.w + drag.h * drag.h)
+                    value = runtime.NormalizeNumberSetting("scale", drag.original * (1 + delta))
+                else
+                    local span = drag.key == "horizontalWidth" and drag.w + dx or drag.h + dy
+                    value = math.max(1, math.floor(span / drag.factor + .5))
+                end
+            end
+            if drag.last == value then return end
+            drag.last = value
+            if not drag.change(value) then return model.CancelSizing(true) end
+        end
+        local function begin(grip, button)
+            local panel = grip.panel
+            if active or not model.canvasActive or not grip:IsVisible() or not actions.allowed()
+                or not panel.anchored or panel.moveOwner.dragActive or not route:Get("isVisible")
+                or route:Get("isLocked") or cached.isLocked or (button ~= "LeftButton" and button ~= "RightButton") then return end
+            local x, y = GetCursorPosition()
+            local frame = panel.frame
+            local scale, root = scaleOf(frame), scaleOf(UIParent)
+            local width, height = frame:GetWidth(), frame:GetHeight()
+            if not scale or not root or not clean(x) or not clean(y) or not clean(width) or not clean(height)
+                or width <= 0 or height <= 0 then return end
+            local key = grip.key
+            local change, close, original = actions.resize(grip.side, key)
+            if not change then return end
+            dismiss()
+            style.HideControlTooltip(grip)
+            if button == "RightButton" then change(key == "scale" and 1 or 0); close(); return end
+            local fx, fy = addon.positionRuntime.AnchorFractions(panel.projectAnchor)
+            local w, h = width * scale, height * scale
+            if key == "scale" then
+                w, h = w * math.max(fx, 1 - fx), h * math.max(fy, 1 - fy)
+            end
+            active = { grip = grip, key = key, x = x, y = y, root = root, factor = root * route:Get("scale"),
+                w = grip.sx ~= 0 and w or 0, h = grip.sy ~= 0 and h or 0, sx = grip.sx, sy = grip.sy,
+                change = change, close = close, original = original, last = original }
+            grip:SetScript("OnUpdate", track)
+        end
+        local function create(panel, side, name)
+            local frame = panel.frame
+            local grip = CreateFrame("Button", frame:GetName() .. "Resize" .. name, frame)
+            grip.panel, grip.side = panel, side
+            grip:SetSize(24, 24)
+            grip:SetFrameLevel(frame:GetFrameLevel() + 5)
+            grip:SetClampedToScreen(true)
+            local bg = grip:CreateTexture(nil, "BACKGROUND")
+            bg:SetSize(18, 18)
+            bg:SetPoint("CENTER")
+            style.SetTextureSurfaceColor(bg, "viewport", .92)
+            local h, v = grip:CreateTexture(nil, "ARTWORK"), grip:CreateTexture(nil, "ARTWORK")
+            h:SetSize(12, 2)
+            v:SetSize(2, 12)
+            style.SetTextureSurfaceColor(h, "accent")
+            style.SetTextureSurfaceColor(v, "accent")
+            grip:SetScript("OnMouseDown", begin)
+            grip:SetScript("OnMouseUp", function(self, button)
+                if active and active.grip == self and button == "LeftButton" then track(); finish(false) end
+            end)
+            grip:SetScript("OnHide", function(self) if active and active.grip == self then finish(true) end end)
+            grip:SetScript("OnEnter", function() style.SetTextureSurfaceColor(bg, "raised") end)
+            grip:SetScript("OnLeave", function() style.SetTextureSurfaceColor(bg, "viewport", .92) end)
+            style.AttachTooltip(grip, function()
+                if active then return end
+                local detail = "Drag to adjust the limit. Right-click for Auto."
+                if grip.key == "scale" then
+                    detail = route:Get("displayMode") == "split" and "Drag to scale both panels. Right-click for 100%."
+                        or "Drag to scale the HUD. Right-click for 100%."
+                end
+                return actions.sizeLabel(side, grip.key), L(detail)
+            end)
+            function grip:Place(key, sx, sy, zoom)
+                if self:GetScale() ~= zoom then self:SetScale(zoom) end
+                if active and active.grip == self then route.sizeCaption = actions.sizeLabel(side, key) end
+                if self.sx == sx and self.sy == sy and self.key == key then return end
+                self.key, self.sx, self.sy = key, sx, sy
+                local point = (sy == 0 and "" or sy > 0 and "BOTTOM" or "TOP")
+                    .. (sx == 0 and "" or sx > 0 and "RIGHT" or "LEFT")
+                self:ClearAllPoints()
+                self:SetPoint("CENTER", frame, point, sx * 12, -sy * 12)
+                h:ClearAllPoints()
+                v:ClearAllPoints()
+                h:SetPoint("CENTER", 0, -sy * 5 * math.abs(sx))
+                v:SetPoint("CENTER", sx * 5 * math.abs(sy), 0)
+                if sy == 0 then h:Hide() else h:Show() end
+                if sx == 0 then v:Hide() else v:Show() end
+            end
+            return grip
+        end
+        return function(panel, side, routing, empty)
+            local frame = panel.frame
+            local grips = panel.sizeGrips
+            local scale, root
+            if model.canvasActive and not empty and not routing.isLocked and not cached.isLocked and not panel.moveOwner.dragActive then
+                scale, root = scaleOf(frame), scaleOf(UIParent)
+            end
+            if not scale or not root then
+                if grips then for _, grip in ipairs(grips) do grip:Hide() end end
+                return
+            end
+            if not grips then
+                grips = { create(panel, side, "Width"), create(panel, side, "Height"), create(panel, side, "Corner") }
+                panel.sizeGrips = grips
+            end
+            local fx, fy = addon.positionRuntime.AnchorFractions(panel.projectAnchor)
+            local horizontal = routing.displayMode == "horizontal"
+            local sx, sy = fx == 1 and -1 or 1, fy == 1 and -1 or 1
+            local zoom = root / scale
+            grips[1]:Place(horizontal and "horizontalWidth" or "scale", horizontal and 1 or sx, 0, zoom)
+            grips[2]:Place(horizontal and "horizontalHeight" or "scale", 0, horizontal and 1 or sy, zoom)
+            grips[3]:Place("scale", sx, sy, zoom)
+            for _, grip in ipairs(grips) do grip:Show() end
+        end
+    end
+
     local function screenEditor(board, route, actions)
         local model, style = addon.hudLayout, addon.settingsDesign
         local sources, mirrors, zones = { mainPanel, defensivePanel }, {}, {}
@@ -2631,6 +2783,10 @@ function addon.InstallLayoutEditor(runtime)
             lastClick = nil
         end
 
+        local sizeGrips = installSizing(route, actions, function()
+            cancel()
+            if tools then tools:Hide() end
+        end)
         local function hideZone(zone)
             if not zone then return end
             if drag and drag.hit.zone == zone then stop() end
@@ -3101,6 +3257,7 @@ function addon.InstallLayoutEditor(runtime)
                 source:AnchorEditOutline(frame)
                 panel.anchored = true
             end
+            sizeGrips(panel, side, routing, empty)
         end
         model.screenPanels = mirrors
         function model.BindDockRows(buckets, dockPanels, routing)
@@ -3274,6 +3431,7 @@ function addon.InstallLayoutEditor(runtime)
         end
         function model.PauseCanvas()
             if not model.canvasActive then return end
+            model.CancelSizing()
             paused = true
             addon.profileUI.RemoveSpecialFrame(name)
             bar:Hide()
@@ -3285,6 +3443,7 @@ function addon.InstallLayoutEditor(runtime)
             style.SetControlBlocked(buttons.reset, "editInput", pending)
             style.SetControlBlocked(buttons.undo, "editInput", pending)
             style.SetControlBlocked(buttons.redo, "editInput", pending)
+            style.SetControlBlocked(buttons.before, "editInput", pending)
             if not model.canvasActive then return end
             if addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false then
                 model.PauseCanvas()
@@ -3321,7 +3480,7 @@ function addon.InstallLayoutEditor(runtime)
                 bar.multi:SetPoint("RIGHT", split and bar.mirror or bar.back, "LEFT", -8, 0)
             end
             local count = not pending and #route:SelectedIDs() or 0
-            if count > 1 then
+            if count > 1 and not route.sizeCaption then
                 bar.hint:Hide()
                 bar.multi:SetText(L("Row style") .. "  (" .. count .. ")")
                 bar.multi:Show()
@@ -3331,7 +3490,7 @@ function addon.InstallLayoutEditor(runtime)
             end
             local visible = model.screenPanels[1] and model.screenPanels[1].frame:IsShown()
                 or model.screenPanels[2] and model.screenPanels[2].frame:IsShown()
-            bar.hint:SetText(L(typing and "Enter to confirm. Esc to cancel." or pending and "Stat color"
+            bar.hint:SetText(route.sizeCaption or L(typing and "Enter to confirm. Esc to cancel." or pending and "Stat color"
                 or visible and "Click a stat to edit. Drag to move the panel." or "No visible stats"))
         end
         function model.EnterCanvas()
@@ -3694,12 +3853,12 @@ function addon.InstallLayoutEditor(runtime)
         end
 
         local function writable()
-            return (context.frame:IsVisible() or model.canvasActive) and not addon.hudPresets.session and addon.hudPresets.combatState ~= true
+            return not model.comparing and (context.frame:IsVisible() or model.canvasActive) and not addon.hudPresets.session and addon.hudPresets.combatState ~= true
                 and addon.profileRuntime.ReadCombatState() == false
         end
 
         local function syncOwner()
-            if route.publishing then return false end
+            if route.publishing or model.comparing then return false end
             local current = addon.dbRuntime.GetActiveSettings()
             local count = addon.profileRuntime.activationCount
             local main, side, independent = readLayout(GetDB("hudLayout"))
@@ -4687,6 +4846,12 @@ function addon.InstallLayoutEditor(runtime)
                 "寬度決定換行位置。空間不足時文字會縮小。拖到最左側可恢復自動設定。" },
         }
         stripLabels.esMX = stripLabels.esES
+        local function sizeLabel(side, key)
+            if key == "scale" then return L("Scale:") .. " " .. math.floor(routing.scale * 100 + .5) .. "%" end
+            local text = stripLabels[cached.activeLabelsLocale] or stripLabels.enUS
+            local value = layouts[side][key]
+            return string.format(key == "horizontalWidth" and text[1] or text[2], value == 0 and text[3] or value)
+        end
         local spacingStep = 45 + spacingPad
         ---@param key "rowGap"|"columnGap"|"horizontalWidth"|"horizontalHeight"
         local function spacingControl(key, index, max, minimum)
@@ -4721,9 +4886,7 @@ function addon.InstallLayoutEditor(runtime)
             local function updateCaption()
                 local value = layouts[activePanel][key]
                 if minimum then
-                    local text = stripLabels[cached.activeLabelsLocale] or stripLabels.enUS
-                    local title = key == "horizontalWidth" and text[1] or text[2]
-                    label:SetText(string.format(title, value == 0 and text[3] or value))
+                    label:SetText(sizeLabel(activePanel, key))
                 else
                     local title = key == "rowGap" and L("Row gap: %d") or L("Column gap: %d")
                     label:SetText(string.format(title, value))
@@ -4802,8 +4965,13 @@ function addon.InstallLayoutEditor(runtime)
             end
             blocks = nil
         end
-        action("undo", "Undo", context.layoutActions, 110, -8, 76, function() restoreSnapshot(history.Undo()) end)
-        action("redo", "Redo", context.layoutActions, 192, -8, 82, function() restoreSnapshot(history.Redo()) end)
+        local function travel(key, label, left, step)
+            local button = action(key, nil, context.layoutActions, left, -8, 34, function() restoreSnapshot(step()) end)
+            button.layoutIcon = style.DrawGlyph(button, key, button, "CENTER", -7, 6)
+            style.AttachTooltip(button, function() return L(label) end)
+        end
+        travel("undo", "Undo", 110, history.Undo)
+        travel("redo", "Redo", 150, history.Redo)
         action("reset", "Reset Layout", context.layoutActions, 0, -8, 104, function()
             local before = snapshot()
             layouts[1], layouts[2], keepSide = model.Default(), model.Default(), false
@@ -4959,31 +5127,127 @@ function addon.InstallLayoutEditor(runtime)
                 and not addon.profileRuntime.BlocksUserWrites() and owner
                 and rawequal(owner, addon.dbRuntime.GetActiveSettings()) and activation == addon.profileRuntime.activationCount
         end
+        -- The footer travels with the HUD editor. Temporarily paint the saved
+        -- projection without popping history or replacing the preview session.
+        do
+            local before = style.CreateShellButton(context.layoutActions, "StatsProLayoutEditorbefore", "field")
+            before:SetSize(84, 25)
+            before:SetPoint("BOTTOMLEFT", 190, 4)
+            before:Hide()
+            buttons.before = before
+            PushLocalizedLabel(function() before:SetText(L("Before")) end)
+            style.AttachTooltip(before, function()
+                return L("Before"), L("Hold to see your saved HUD. Release to return to your edits.")
+            end)
+            local pins
+            local function movePanels(saved)
+                for panel, fields in pairs(moves) do
+                    if saved then
+                        pins[panel] = panel.topPin
+                        panel.topPin = originalPins[panel]
+                        panel:RestoreEditorPosition()
+                    else
+                        panel.topPin = pins[panel]
+                        panel:RestoreEditorPosition(fields)
+                    end
+                end
+            end
+            local function paint(saved)
+                -- Resolve persisted fonts, colors and labels only during this
+                -- protected call. No draft text, account or profile writes.
+                model.readingSaved = saved
+                local ok = addon.presetRuntime.ApplyRuntimeSafe(themes, { hover = true })
+                model.readingSaved = nil
+                return ok
+            end
+            local function current()
+                return rawequal(owner, addon.dbRuntime.activeSettings) and activation == addon.profileRuntime.activationCount
+            end
+            local function release()
+                if not model.comparing then return end
+                model.comparing = nil
+                before:SetScript("OnUpdate", nil)
+                local valid = current()
+                if valid then movePanels(false) end
+                pins = nil
+                if valid and not paint(false) and not paint(false) then
+                    addon.profileRuntime.forceReapply = true
+                    addon.profileRuntime.RequestResolution(false)
+                end
+            end
+            model.EndComparison = release
+            local function watch()
+                if not current() or not before:IsVisible() or addon.profileRuntime.ReadCombatState() ~= false then
+                    release()
+                elseif type(IsMouseButtonDown) == "function" then
+                    local ok, down = pcall(IsMouseButtonDown, "LeftButton")
+                    if not ok or not addon.dbRuntime.IsCleanType(down, "boolean") or not down then release() end
+                end
+            end
+            before:HookScript("OnMouseDown", function(_, key)
+                if key ~= "LeftButton" or not before:IsVisible() or not style.IsControlEnabled(before)
+                    or not allowed() or board.IsDragging() or mainPanel.dragActive or defensivePanel.dragActive
+                    or sliderGesture or not beginEdit() or not route:HasPending() then return end
+                style.HideControlTooltip(before)
+                model.comparing, pins = true, {}
+                before:SetScript("OnUpdate", watch)
+                movePanels(true)
+                if not paint(true) then release() end
+            end)
+            before:HookScript("OnMouseUp", function(_, key) if key == "LeftButton" then release() end end)
+            before:HookScript("OnHide", release)
+            before:HookScript("OnDisable", release)
+        end
         local function resize(side, key)
-            if not allowed() or not beginEdit() then return end
+            if not allowed() or board.IsDragging() or not beginEdit() then return end
             local gesture = { kind = "spacing", before = snapshot() }
             sliderGesture = gesture
             local layout = layouts[side]
+            local limit = key == "horizontalWidth" or key == "horizontalHeight"
+            local size = key == "scale" or limit
+            local startValue = key == "scale" and routing.scale or limit and layout[key]
+                or layout.widths and layout.widths[key] or 0
             local function change(requested)
-                if sliderGesture ~= gesture or not writable() or syncOwner() then return false end
-                local previous = layout.widths
-                if (previous and previous[key] or 0) == requested then return true end
-                local widths = addon.profileRuntime.ShallowCopy(previous or {})
-                widths[key] = requested
-                layout.widths = widths
-                if not acceptLayoutEdit(nil) then layout.widths = previous; return false end
+                if sliderGesture ~= gesture or not writable() or syncOwner()
+                    or not SAFE_NUM.IsCleanFiniteNumber(requested) then return false end
+                if key == "scale" then
+                    local value = runtime.NormalizeNumberSetting("scale", requested)
+                    if routing.scale == value then return true end
+                    routing.scale = value
+                elseif limit then
+                    local widthLimit = key == "horizontalWidth"
+                    local min = widthLimit and model.minHorizontalWidth or model.minHorizontalHeight
+                    local max = widthLimit and model.maxHorizontalWidth or model.maxHorizontalHeight
+                    local value = requested == 0 and 0 or math.max(min, math.min(max, math.floor(requested + .5)))
+                    if layout[key] == value then return true end
+                    local old = layout[key]
+                    layout[key] = value
+                    if not acceptLayoutEdit(nil) then layout[key] = old; return false end
+                else
+                    local previous = layout.widths
+                    if (previous and previous[key] or 0) == requested then return true end
+                    local widths = addon.profileRuntime.ShallowCopy(previous or {})
+                    widths[key] = requested
+                    layout.widths = widths
+                    if not acceptLayoutEdit(nil) then layout.widths = previous; return false end
+                end
                 refresh()
                 return true
             end
             local function close(hidden)
                 if sliderGesture ~= gesture then return end
-                finishSlider()
+                if hidden and size then
+                    if key == "scale" then routing.scale = startValue else layout[key] = startValue end
+                    sliderGesture = nil
+                else
+                    finishSlider()
+                end
                 if not hidden then refresh() end
             end
-            return change, close, layout.widths and layout.widths[key] or 0
+            return change, close, startValue
         end
         screenEditor(board, route, {
-            select = selectCell, move = moveRow, rename = rename, allowed = allowed, resize = resize,
+            select = selectCell, move = moveRow, rename = rename, allowed = allowed, resize = resize, sizeLabel = sizeLabel,
             alignment = function(side, key) return model.ColumnAlignment(layouts[side], key) end,
             align = function(side, key, direction)
                 if allowed() and beginEdit() then
@@ -5039,11 +5303,16 @@ function addon.InstallLayoutEditor(runtime)
             if canRedo then buttons.redo:Show() else buttons.redo:Hide() end
             style.SetControlBlocked(buttons.apply, "dependency", not dirty, "message", "No layout changes to apply.")
             style.SetControlBlocked(buttons.cancel, "dependency", not dirty)
+            if dirty then buttons.before:Show() else buttons.before:Hide() end
             addon.settingsUI.UpdateFooter()
         end
         refresh = function(nextBlocks)
             if route.publishing then return end
             if not context.frame:IsVisible() and not model.canvasActive then return end
+            if model.comparing then
+                model.PreviewDraft(nextBlocks or BuildRenderBlocks(), cached)
+                return
+            end
             syncOwner()
             -- A tab can hide the entire parent before its controls receive OnHide.
             local control = sliderGesture and sliderGesture.control
@@ -5126,6 +5395,8 @@ function addon.InstallLayoutEditor(runtime)
         style.RegisterDraftControl(buttons.apply)
         editor:SetScript("OnShow", function() refresh(BuildRenderBlocks()) end)
         function model.CancelEditorInput()
+            model.CancelSizing()
+            model.EndComparison()
             if route.CloseStyles then route:CloseStyles() end
             board.CancelDrag()
             if route.cancelCatalogDrag then route.cancelCatalogDrag() end

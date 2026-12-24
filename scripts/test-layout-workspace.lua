@@ -594,6 +594,24 @@ for _, forever in ipairs({ false, true }) do
     env.UIParent:SetWidth(host:GetWidth() + 120)
     assert(addon:RunUpdateStatsSafe() and not dock:IsVisible() and env.StatsProLayoutProjection:IsVisible(),
         "a narrow window falls back to the inline grid")
+    do
+        -- A held comparison must also work if the live HUD is behind Settings
+        -- and the only draft projection was inline.
+        local oldHeight = ui.layoutTab.contentHeight
+        local before = env.StatsProLayoutEditorbefore
+        local function press(event)
+            for _, hook in ipairs(before.hooks[event]) do hook(before, "LeftButton") end
+        end
+        press("OnMouseDown")
+        assert(model.comparing and dock:IsVisible() and main.frame:IsVisible(),
+            "a narrow window shows the saved HUD over the editing area")
+        assert(dock:GetWidth() < host:GetWidth() and dock:GetHeight() < host:GetHeight() - 125)
+        assert(dock:GetPoint() == "TOP" and not model.useDock)
+        assert(addon:RunUpdateStatsSafe() and dock:IsVisible() and dock:GetPoint() == "TOP")
+        press("OnMouseUp")
+        assert(not model.comparing and not dock:IsVisible() and env.StatsProLayoutProjection:IsVisible()
+            and ui.layoutTab.contentHeight == oldHeight, "return to the inline draft without moving the editor")
+    end
     env.UIParent:SetWidth(1600)
     assert(addon:RunUpdateStatsSafe() and not env.StatsProLayoutProjection:IsVisible())
     attached(true)

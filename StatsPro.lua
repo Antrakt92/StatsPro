@@ -4295,6 +4295,7 @@ function addon.hudLayout.WantsGearRow(key)
 end
 
 function addon.fontRuntime.DraftText(key)
+    if addon.hudLayout.readingSaved then return end
     local draft = addon.hudLayout.CurrentDraft()
     if draft and draft.TextValue then return draft:TextValue(key) end
 end
@@ -15433,9 +15434,11 @@ local function UpdateStats()
     if not isLoaded then return end
     updateCount = updateCount + 1
     addon.contextHUD.Refresh()
-    addon.fontRuntime.ReconcileProvider()
-    addon.fontRuntime.schedulePendingSavedFontRetry()
-    addon.fontRuntime.ReconcileCatalogLocale()
+    if not addon.hudLayout.comparing then
+        addon.fontRuntime.ReconcileProvider()
+        addon.fontRuntime.schedulePendingSavedFontRetry()
+        addon.fontRuntime.ReconcileCatalogLocale()
+    end
 
     local showHUD = cached.isVisible ~= false
     if not showHUD then
@@ -15853,6 +15856,8 @@ do
         end,
         BAG_UPDATE_DELAYED          = function() addon.itemLevelRuntime.MarkDirty() end,
         DISPLAY_SIZE_CHANGED        = function()
+            if addon.hudLayout.CancelSizing then addon.hudLayout.CancelSizing(true) end
+            if addon.hudLayout.EndComparison then addon.hudLayout.EndComparison() end
             addon.archonTargets.InvalidateTooltipLayout()
             if type(addon.settingsDesign.RequestResponsiveFrameResize) == "function" then
                 addon.settingsDesign.RequestResponsiveFrameResize()
@@ -15945,6 +15950,7 @@ do
             cached.repairCostCombat = nil
             addon.durabilityRuntime.postCombatRecovery = nil
             addon.durabilityRuntime.postAuctionRecovery = nil
+            if addon.hudLayout.EndComparison then addon.hudLayout.EndComparison() end
             addon.panelEditRuntime.CancelDrags()
             addon.hudPresets.combatState = true
             if addon.hudLayout.canvasActive then addon.hudLayout.PauseCanvas() end
@@ -18018,6 +18024,9 @@ do
         compact = { {0, 1, 13, 2}, {0, 6, 13, 2}, {0, 11, 13, 2} },
         tank = { {0, 0, 13, 2}, {0, 2, 2, 6}, {11, 2, 2, 6},
             {2, 8, 2, 2}, {9, 8, 2, 2}, {4, 10, 5, 2} },
+        undo = { {0, 3, 1, 2}, {1, 2, 1, 4}, {2, 1, 1, 6}, {3, 0, 1, 8},
+            {4, 3, 7, 2}, {11, 4, 2, 2}, {12, 6, 2, 5}, {6, 11, 7, 2} },
+        redo = {},
         healer = { {5, 0, 3, 13}, {0, 5, 13, 3} },
         caster = { {7, 0, 3, 5}, {5, 2, 3, 5}, {3, 5, 8, 2}, {6, 7, 3, 3}, {4, 9, 3, 3}, {3, 11, 2, 2} },
         Stats = { {0, 7, 2, 5}, {5, 0, 2, 12}, {10, 4, 2, 8} },
@@ -18026,6 +18035,10 @@ do
         Appearance = { {0, 1, 13, 1}, {0, 6, 13, 1}, {0, 11, 13, 1},
             {3, 0, 3, 3}, {8, 5, 3, 3}, {4, 10, 3, 3} },
     }
+
+    for index, p in ipairs(patterns.undo) do
+        patterns.redo[index] = { 14 - p[1] - p[3], p[2], p[3], p[4] }
+    end
 
     function addon.settingsDesign.DrawLogo(parent, anchor, point, x, y)
         local icon = parent:CreateTexture(nil, "ARTWORK")
@@ -18545,6 +18558,7 @@ function addon.presetRuntime.CapturePayload(service, settings)
 end
 
 function addon.presetRuntime.ResolveValue(key, persisted)
+    if addon.hudLayout.readingSaved then return persisted end
     for _, service in ipairs(addon.presetRuntime.services) do
         local session = service.session
         if session and session.scope.allowlist[key]
@@ -18644,8 +18658,13 @@ function addon.appearancePresets.ApplyStyle()
         return false
     end
     CacheSettings()
-    local applied = ApplyTextStyleToAllPanels(
-        addon.fontRuntime.currentPath(), GetNumberDB("fontSize"), false)
+    local path = addon.fontRuntime.currentPath()
+    if addon.hudLayout.readingSaved then
+        local locale = cached.activeLabelsLocale
+        path = FindCompatibleFont(GetFontDB(), LOCALE_GLYPH_REQ[locale] or GLYPH_LATIN, locale)
+            or addon.fontRuntime.safeDefaultPath()
+    end
+    local applied = ApplyTextStyleToAllPanels(path, cached.fontSize, false)
     if not applied then return false end
     ApplyTextAlphaToAllPanels(cached.textAlpha)
     addon.readabilityConfig.applyPanelBackgroundAlphaToAllPanels(
@@ -23845,6 +23864,7 @@ function addon.settingsUI.BuildShell(self)
     -- orphan dropdown list above (and stale language-preview state until user clicks elsewhere
     -- to trigger DropDownList1:OnHide and restore the committed locale).
     configFrame:HookScript("OnHide", function()
+        if self.hudLayout.EndComparison then self.hudLayout.EndComparison() end
         self.settingsUI.SaveActiveScroll()
         self.hudLayout.HideCompanion()
         self.profileUI.CancelSpecialFrameRestore("StatsProConfigFrame")
@@ -24033,6 +24053,7 @@ function addon.settingsUI.BuildShell(self)
 
     local function SwitchToTab(idx, animate)
         if not tabContents[idx] then return end
+        if self.hudLayout.EndComparison then self.hudLayout.EndComparison() end
         if idx ~= 3 and not addon.appearancePresets.EndTryOn() then return end
         if idx ~= 1 and addon.hudPresets.session and not addon.hudPresets.CancelPreview(true) then return end
         self.settingsUI.SaveActiveScroll()
@@ -24276,13 +24297,15 @@ do
         dock:Hide()
         style.ApplySurface(dock, "window")
         dock:EnableMouse(false)
+        dock:SetFrameLevel(host:GetFrameLevel() + 16)
         local title = dock:CreateFontString(nil, "OVERLAY")
         style.ApplyTextRole(title, "section")
         title:SetPoint("TOPLEFT", 28, -11)
         title:SetPoint("TOPRIGHT", -10, -11)
         title:SetJustifyH("LEFT")
         title:SetWordWrap(false)
-        PushLocalizedLabel(function() title:SetText(L("HUD Preview")) end)
+        dock.caption = title
+        PushLocalizedLabel(function() dock.captionText = nil; title:SetText(L("HUD Preview")) end)
         local led = dock:CreateTexture(nil, "ARTWORK")
         led:SetSize(6, 6)
         led:SetPoint("RIGHT", title, "LEFT", -8, 0)
@@ -24328,8 +24351,10 @@ do
         if not dock then create(host) end
         local main = layouts and layouts[1] or cached.hudLayout
         local side = layouts and layouts[2] or cached.sideHUDLayout
-        local inner = width - 32
-        if buckets then
+        local inner = (width or host:GetWidth()) - 32
+        if routing.isVisible == false then
+            for _, panel in ipairs(panels) do panel:Hide() end
+        elseif buckets then
             model.DrawPreviewPanel(panels[1], mainPanel, buckets[1], main, routing, inner)
             model.DrawPreviewPanel(panels[2], defensivePanel, buckets[2], side, routing, inner)
         else
@@ -24351,9 +24376,14 @@ do
                 w, h, count = math.max(w, pw), h + ph, count + 1
             end
         end
-        if count == 0 or w <= 0 or h <= 0 then return hide() end
-        local gutter = 20 * (count - 1)
-        local scale = math.min(routing.scale or 1, inner / w, (hostHeight - 70 - gutter) / h)
+        local empty = count == 0 or w <= 0 or h <= 0
+        if empty and not model.comparing then return hide() end
+        local gutter = 20 * math.max(0, count - 1)
+        local scale = empty and 1 or math.min(routing.scale or 1, inner / w, (hostHeight - 70 - gutter) / h)
+        -- The window can cover the real HUD. Reuse the same preview over
+        -- the content (never the footer) when a side preview isn't available.
+        -- Do not let the temporary layout alter the draft's re-dock threshold.
+        local inset = model.comparing and (not width or not model.useDock or scale < .45 or empty)
         -- A long horizontal strip or many rows can be unreadable at this
         -- scale. Fall back to the inline flow preview on narrow screens.
         -- A single extra digit should not repeatedly switch previews and
@@ -24366,7 +24396,7 @@ do
             and small.font == mainPanel.appliedFont and small.size == mainPanel.appliedSize
             and small.flags == mainPanel.appliedFontFlags
             and small.wrap == main.horizontalWidth and small.rows == main.horizontalHeight
-        if scale < (retry and 0.48 or 0.45) then
+        if not model.comparing and scale < (retry and 0.48 or 0.45) then
             if not retry then
                 dock.tooSmall = { mode = routing.displayMode, label = routing.labelStyle,
                     zoom = routing.scale, width = width, height = hostHeight, font = mainPanel.appliedFont,
@@ -24375,11 +24405,18 @@ do
             end
             return hide()
         end
-        dock.tooSmall = nil
+        if not model.comparing then dock.tooSmall = nil end
+        local caption = L(model.comparing and "Before" or "HUD Preview")
+        if empty then caption = caption .. "  ·  " .. L(routing.isVisible == false and "Panel off" or "No visible stats") end
+        if dock.captionText ~= caption then dock.caption:SetText(caption); dock.captionText = caption end
         local size = math.max(206, math.ceil(w * scale + 32))
         local height = math.ceil(66 + h * scale + gutter)
         local hud = layouts and addon.panelEditRuntime.draftMode and model.screenPanels or livePanels
-        if coversHUD(host, right, size, height, hud) then
+        if inset then
+            size, height = host:GetWidth() - 24, hostHeight - 172
+            if size < 65 or height <= 70 + gutter then return hide() end
+            if not empty then scale = math.min(routing.scale or 1, (size - 32) / w, (height - 70 - gutter) / h) end
+        elseif coversHUD(host, right, size, height, hud) then
             local available = right and host:GetLeft() or style.ReadUIParentWidth() / host:GetScale() - host:GetRight()
             if available >= size + 24 and not coversHUD(host, not right, size, height, hud) then
                 right = not right
@@ -24392,13 +24429,15 @@ do
             dock:SetSize(size, height)
             dock.previewWidth, dock.previewHeight = size, height
         end
-        if dock.attachRight ~= right then
-            dock.attachRight = nil
+        local anchor = inset and "TOP" or right and "LEFT" or "RIGHT"
+        if dock.anchor ~= anchor then
+            dock.anchor = nil
             dock:ClearAllPoints()
-            dock:SetPoint(right and "LEFT" or "RIGHT", host, right and "RIGHT" or "LEFT", right and 12 or -12, 0)
-            dock.attachRight = right
+            if inset then dock:SetPoint("TOP", host, "TOP", 0, -124)
+            else dock:SetPoint(anchor, host, right and "RIGHT" or "LEFT", right and 12 or -12, 0) end
+            dock.anchor = anchor
         end
-        local y = 50
+        local y = inset and 50 + (height - 66 - h * scale - gutter) / 2 or 50
         for _, panel in ipairs(panels) do
             if panel:IsShown() then
                 panel:PlacePreview(scale, "TOP", dock, 0, -y)
@@ -24406,7 +24445,7 @@ do
             end
         end
         if not dock:IsShown() then dock:Show() end
-        model.useDock = true
+        model.useDock = not inset
     end
 
     local function show(blocks, routing, layouts, readOnly)
@@ -24416,14 +24455,15 @@ do
             or (addon.profileUI.manager and addon.profileUI.manager:IsShown()) then
             return model.HideCompanion()
         end
-        if routing.isVisible == false then
+        local comparing = model.comparing and not model.canvasActive
+        if routing.isVisible == false and not comparing then
             hide()
             if layouts and not readOnly and model.DrawScreenDraft then return model.DrawScreenDraft(nil, layouts, routing) end
             return model.HideCompanion()
         end
         local width, right
         if not model.canvasActive then width, right = room(host) end
-        if not layouts and not width then model.useDock = false; return model.HideCompanion() end
+        if not layouts and not width and not comparing then model.useDock = false; return model.HideCompanion() end
         local function project()
             if not blocks then
                 if width then preview(nil, routing, layouts, host, width, right) end
@@ -24435,7 +24475,7 @@ do
             if layouts and not readOnly and model.DrawScreenDraft then
                 model.DrawScreenDraft(buckets, layouts, routing)
             elseif model.HideScreenDraft then model.HideScreenDraft() end
-            if width then preview(buckets, routing, layouts, host, width, right) else hide() end
+            if width or comparing then preview(buckets, routing, layouts, host, width, right) else hide() end
             if width and host.activeTabIndex == 3 then fontRoute, fontLayouts = routing, layouts end
             if layouts and not readOnly and model.BindDockRows then
                 model.BindDockRows(buckets, model.useDock and panels or nil, routing)
@@ -24461,6 +24501,7 @@ do
     end
 
     function model.ReflowCompanion()
+        if model.comparing then return end
         local host = addon.settingsUI.frame
         if fontRoute and host and host:IsVisible() and host.activeTabIndex == 3 then
             model.PreviewDraft(nil, fontRoute, fontLayouts, true)
@@ -24543,6 +24584,38 @@ addon.InstallCatalogue({ L = L, labels = LABELS_BY_LOCALE, font = RegisterConfig
     locale = function() return cached.activeLabelsLocale or GetLocale() end,
     yOffset = CONFIG_DROPDOWN_Y_OFFSET })
 addon.InstallCatalogue = nil
+
+do
+    local messages = {
+        enUS = { "Before", "Hold to see your saved HUD. Release to return to your edits." },
+        ruRU = { "Было", "Удерживай, чтобы увидеть сохранённый HUD. Отпусти, чтобы вернуться к правкам." },
+        deDE = { "Vorher", "Gedrückt halten, um das gespeicherte HUD zu sehen. Loslassen, um wieder den Entwurf zu sehen." },
+        frFR = { "Avant", "Maintenez pour voir votre ATH enregistré. Relâchez pour retrouver vos modifications." },
+        esES = { "Antes", "Mantén pulsado para ver el HUD guardado. Suelta para volver a tus cambios." },
+        itIT = { "Prima", "Tieni premuto per vedere l’HUD salvato. Rilascia per tornare alle modifiche." },
+        ptBR = { "Antes", "Segure para ver o HUD salvo. Solte para voltar às alterações." },
+        koKR = { "이전", "누르고 있으면 저장한 HUD가 표시됩니다. 놓으면 편집 중인 화면으로 돌아갑니다." },
+        zhCN = { "原版", "按住查看已保存的 HUD，松开返回正在编辑的效果。" },
+        zhTW = { "原本", "按住查看已儲存的 HUD，放開即可回到編輯中的畫面。" },
+    }
+    RegisterLabels(messages, messages.enUS)
+end
+
+do
+    local messages = {
+        enUS = { "Drag to scale the HUD. Right-click for 100%.", "Drag to adjust the limit. Right-click for Auto.", "Drag to scale both panels. Right-click for 100%." },
+        ruRU = { "Тяни, чтобы изменить масштаб HUD. ПКМ — 100%.", "Тяни, чтобы изменить предел. ПКМ — авто.", "Тяни, чтобы изменить масштаб обеих панелей. ПКМ — 100%." },
+        deDE = { "Ziehen, um das HUD zu skalieren. Rechtsklick für 100 %.", "Ziehen, um das Limit anzupassen. Rechtsklick für Automatik.", "Ziehen, um beide Panels zu skalieren. Rechtsklick für 100 %." },
+        frFR = { "Faites glisser pour redimensionner l’ATH. Clic droit pour 100 %.", "Faites glisser pour régler la limite. Clic droit pour le mode auto.", "Faites glisser pour redimensionner les deux panneaux. Clic droit pour 100 %." },
+        esES = { "Arrastra para cambiar la escala del HUD. Clic derecho para el 100 %.", "Arrastra para ajustar el límite. Clic derecho para el ajuste automático.", "Arrastra para ajustar ambos paneles. Clic derecho para el 100 %." },
+        itIT = { "Trascina per ridimensionare l’HUD. Clic destro per il 100%.", "Trascina per regolare il limite. Clic destro per la modalità automatica.", "Trascina per ridimensionare entrambi i pannelli. Clic destro per il 100%." },
+        ptBR = { "Arraste para redimensionar o HUD. Clique direito para 100%.", "Arraste para ajustar o limite. Clique direito para o modo automático.", "Arraste para redimensionar ambos os painéis. Clique direito para 100%." },
+        koKR = { "드래그하여 HUD 크기를 조절하세요. 우클릭하면 100%로 돌아갑니다.", "드래그하여 제한을 조절하세요. 우클릭하면 자동으로 설정됩니다.", "드래그하여 두 패널의 크기를 조절하세요. 우클릭하면 100%로 돌아갑니다." },
+        zhCN = { "拖动缩放 HUD。右键恢复为 100%。", "拖动调整上限。右键恢复自动设置。", "拖动缩放两个面板。右键恢复为 100%。" },
+        zhTW = { "拖曳縮放 HUD。右鍵恢復為 100%。", "拖曳調整上限。右鍵恢復自動設定。", "拖曳縮放兩個面板。右鍵恢復為 100%。" },
+    }
+    RegisterLabels(messages, messages.enUS)
+end
 
 addon.InstallLayoutEditor({
     swatch = CreateColorSwatch,

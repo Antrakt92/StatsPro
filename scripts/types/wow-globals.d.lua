@@ -73,6 +73,9 @@ IsAltKeyDown = nil
 ---@type (fun(): boolean)?
 IsShiftKeyDown = nil
 
+---@type (fun(button?: string): boolean)?
+IsMouseButtonDown = nil
+
 ---@type (fun(): number, number)?
 GetHealthRegen = nil
 

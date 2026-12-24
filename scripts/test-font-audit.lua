@@ -73,6 +73,22 @@ for _, forever in ipairs({ false, true }) do
     local languageFace = test.panelFontState().mainAppliedFont
     check(addon.settingsUI.fontPicker.Pick(addon, catalog(addon).Neucha), 'Can edit locale and font in one draft')
     local undo, discard = env.StatsProLayoutEditorundo, env.StatsProLayoutEditorcancel
+    local before = env.StatsProLayoutEditorbefore
+    local function press(event)
+        before:GetScript(event)(before, 'LeftButton')
+        for _, fn in ipairs(before.hooks[event] or {}) do fn(before, 'LeftButton') end
+    end
+    local editedFace = test.panelFontState().mainAppliedFont
+    check(before and before:IsVisible() and editedFace ~= originalFace, 'A draft font can be compared')
+    press('OnMouseDown')
+    check(addon.hudLayout.comparing and test.panelFontState().mainAppliedFont == originalFace,
+        'Holding Before restores the saved font')
+    check(addon:RunUpdateStatsSafe() and test.panelFontState().mainAppliedFont == originalFace,
+        'A new stat sample cannot put the draft font on the saved view')
+    press('OnMouseUp')
+    check(test.getDB('forceLocale') == 'ruRU' and test.panelFontState().mainAppliedFont == editedFace
+        and test.profileState().root.account.forceLocale == savedLanguage and test.profileState().settings.font == savedFont,
+        'Releasing Before restores the draft locale and face without saving')
     check(undo:IsEnabled() and undo:IsVisible(), 'Undo is available for the latest font choice')
     undo.scripts.OnClick(undo)
     check(test.getDB('forceLocale') == 'ruRU' and test.panelFontState().mainAppliedFont == languageFace

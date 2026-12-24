@@ -6,6 +6,10 @@ local function click(button)
     assert(button:IsVisible() and button:IsEnabled(), button:GetName())
     fire(button, "OnClick", "LeftButton")
 end
+local function hold(button, event, key)
+    fire(button, event, key or "LeftButton")
+    for _, hook in ipairs(button.hooks[event] or {}) do hook(button, key or "LeftButton") end
+end
 local function origin(frame, x, y)
     frame.GetLeft = function() return x end
     frame.GetTop = function() return y end
@@ -156,10 +160,88 @@ for _, forever in ipairs({ false, true }) do
         assert(db.defensive_xOfs == previous and db.defensive_yOfs == oldY, "mirror is pending until Apply")
         assert(db.xOfs == fixed and select(4, env.StatsProFrame:GetPoint()) == fixed, "mirror leaves main in place")
     end
+    -- A resize is one gesture in the shared history. It must not move either
+    -- saved anchor or make an interrupted drag persist.
+    do
+        assert(addon:RunUpdateStatsSafe())
+        local x, y = 500, 300
+        env.GetCursorPosition = function() return x, y end
+        local keyDown = true
+        env.IsMouseButtonDown = function() return keyDown end
+        local function start(grip)
+            assert(grip and grip:IsVisible(), "Edit HUD exposes the edge controls")
+            assert(grip:GetWidth() >= 24 and grip:GetHeight() >= 24, "the full handle area is draggable")
+            fire(grip, "OnMouseDown", "LeftButton")
+            assert(grip:GetScript("OnUpdate"))
+        end
+        local scale = route:Get("scale")
+        local grip = env.StatsProHUDMainDraftResizeCorner
+        local previousRoot = env.CopyTable(env.StatsProDB)
+        start(grip)
+        x, y = x + grip.sx * 25, y - grip.sy * 14
+        fire(grip, "OnUpdate", .03)
+        assert(route:Get("scale") > scale and route.sizeCaption:find("%%"))
+        x, y = x + grip.sx * 2500, y - grip.sy * 2500
+        fire(grip, "OnMouseUp", "LeftButton")
+        assert(route:Get("scale") == 2 and not route.sizeCaption and not grip:GetScript("OnUpdate"))
+        assert(addon.presetRuntime.ValuesEqual(env.StatsProDB, previousRoot))
+        click(undo)
+        assert(not route:IsDirty() and route:Get("scale") == scale, "one Undo for the whole drag")
+        click(redo)
+        assert(route:Get("scale") == 2)
+        fire(grip, "OnMouseDown", "RightButton")
+        assert(route:Get("scale") == 1, "right-click restores the default size")
+        local edge = env.StatsProHUDSideDraftResizeWidth
+        start(edge)
+        x = x - edge.sx * 500
+        fire(edge, "OnUpdate", .01)
+        assert(route:Get("scale") == .5, "Split scales both panels")
+        keyDown = false
+        fire(edge, "OnUpdate", .01)
+        assert(route:Get("scale") == 1 and not edge:GetScript("OnUpdate"), "lost release restores the press")
+        keyDown = true
+        start(edge)
+        x = x - 68
+        fire(edge, "OnUpdate", .03)
+        env.__fireEvent("UI_SCALE_CHANGED")
+        assert(not edge:GetScript("OnUpdate") and route:Get("scale") == 1, "viewport change cancels a held size")
+        assert(route:Set("displayMode", "horizontal"))
+        for _, name in ipairs({ "Width", "Height" }) do
+            local handle = env["StatsProHUDMainDraftResize" .. name]
+            assert(handle.key == "horizontal" .. name)
+            start(handle)
+            x, y = x + 250, y - 100
+            fire(handle, "OnUpdate", .03)
+            assert(route:Get("scale") == 1 and route.sizeCaption:find("Max "))
+            fire(handle, "OnMouseUp", "LeftButton")
+        end
+        click(env.StatsProCanvasBack)
+        assert(not grip:IsVisible(), "handles only belong to the HUD editor")
+        local w, h = env.StatsProLayoutEditorhorizontalWidth, env.StatsProLayoutEditorhorizontalHeight
+        assert(w:GetValue() >= 250 and h:GetValue() >= 100, "sliders track changes at each edge")
+        click(undo)
+        assert(w:GetValue() >= 250 and h:GetValue() == model.minHorizontalHeight - 1)
+        click(undo)
+        assert(w:GetValue() == model.minHorizontalWidth - 1)
+        click(env.StatsProLayoutEditorcancel)
+        assert(not route:IsDirty() and addon.presetRuntime.ValuesEqual(env.StatsProDB, previousRoot))
+        click(env.StatsProEditHUD)
+    end
     click(mirror)
     local _, _, _, movedX, movedY = env.StatsProDefensiveFrame:GetPoint()
     assert(movedX ~= previous, "mirror moves the other panel")
     checkMirror(movedX, movedY, true)
+    do
+        local compare = env.StatsProLayoutEditorbefore
+        assert(compare and compare:IsVisible(), "Edit HUD exposes the saved view for a pending move")
+        hold(compare, "OnMouseDown")
+        assert(model.comparing and not env.StatsProHUDSideDraft:IsVisible(), "hold hides both draft projections")
+        checkMirror(previous, oldY, true)
+        assert(addon:RunUpdateStatsSafe() and not env.StatsProHUDSideDraft:IsVisible(), "the next sample still shows saved positions")
+        hold(compare, "OnMouseUp")
+        checkMirror(movedX, movedY, true)
+        assert(not model.comparing and not compare:GetScript("OnUpdate") and env.StatsProHUDSideDraft:IsVisible())
+    end
     click(undo)
     checkMirror(previous, oldY, false)
     click(redo)
@@ -421,5 +503,56 @@ for _, forever in ipairs({ false, true }) do
             assert(addon.hudLayout.DecodePanels(db.hudLayout).align == "CENTER")
         end
     end
+end
+-- Compare a saved style and an unsaved layout together. A held press is
+-- read-only, including interruption by combat, a hidden tab or a failed paint.
+for _, forever in ipairs({ false, true }) do
+    local game, addon, test = fixtures.loadStatsPro("enUS", { forever = forever })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local model, route = addon.hudLayout, addon.settingsUI.context.layoutDraft
+    local button = game.StatsProLayoutEditorbefore
+    assert(button and not button:IsShown())
+    local original = game.CopyTable(game.StatsProDB)
+    local saved = test.cachedAppearanceState()
+    assert(route:Set("scale", 1.3))
+    assert(addon.appearancePresets.StartPreview("runic"))
+    local draft, session = test.cachedAppearanceState(), addon.appearancePresets.session
+    local equal = addon.presetRuntime.ValuesEqual
+    assert(not equal(draft, saved) and button:IsVisible())
+    local function verify()
+        assert(not model.comparing and not model.readingSaved and not button:GetScript("OnUpdate"))
+        assert(route:Get("scale") == 1.3 and route:HasPending())
+        assert(equal(test.cachedAppearanceState(), draft), "a comparison restores all theme values")
+        assert(equal(game.StatsProDB, original) and addon.appearancePresets.session == session)
+    end
+    local function press()
+        hold(button, "OnMouseDown")
+        assert(model.comparing and not model.readingSaved and equal(test.cachedAppearanceState(), saved))
+        assert(not route:Set("scale", 1.8), "the saved view is read-only")
+        assert(equal(game.StatsProDB, original))
+    end
+    hold(button, "OnMouseDown", "RightButton")
+    verify()
+    press()
+    hold(button, "OnMouseUp")
+    verify()
+    press()
+    game.IsMouseButtonDown = function() return false end
+    fire(button, "OnUpdate", .03)
+    verify()
+    addon.appearancePresets.testRuntimeFailureCount = 1
+    hold(button, "OnMouseDown")
+    verify()
+    press()
+    addon.settingsUI.context.switchToTab(3)
+    verify()
+    press()
+    game.__fireEvent("PLAYER_REGEN_DISABLED")
+    assert(not model.comparing and not button:GetScript("OnUpdate"))
+    game.__fireEvent("PLAYER_REGEN_ENABLED")
+    verify()
+    click(game.StatsProLayoutEditorcancel)
+    assert(not button:IsShown() and not route:HasPending() and equal(game.StatsProDB, original))
 end
 print("Retail and Forever row styles, goals, synchronized spacing, restricted samples and brush checks passed")

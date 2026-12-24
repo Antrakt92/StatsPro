@@ -15345,9 +15345,15 @@ do
         eq(prefix .. ".swatch_count", counts.swatch, 19)
         eq(prefix .. ".slider_count", counts.slider, 9)
         eq(prefix .. ".dropdown_count", counts.dropdown, 7)
-        eq(prefix .. ".button_count", counts.button, 73)
+        eq(prefix .. ".button_count", counts.button, 74)
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
-        for _, name in ipairs({ "undo", "reset", "apply", "cancel" }) do
+        for _, key in ipairs({ "undo", "redo", "before" }) do
+            local control = localeEnv["StatsProLayoutEditor" .. key]
+            local help = control.statsProTooltipProvider and control.statsProTooltipProvider(control)
+            check(prefix .. ".layout_help." .. key, type(help) == "string" and help ~= "",
+                "a compact layout action has no tooltip")
+        end
+        for _, name in ipairs({ "undo", "redo", "before", "reset", "apply", "cancel" }) do
             local control = localeEnv["StatsProLayoutEditor" .. name]
             check(prefix .. ".layout_label_fit." .. name,
                 control.statsProText:GetStringWidth() <= control:GetWidth() - 12,
@@ -15516,6 +15522,12 @@ do
                     local title, hint = frame.statsProTooltipProvider(frame)
                     check(prefix .. ".style_tooltip." .. index, type(title) == "string" and title ~= ""
                         and type(hint) == "string" and hint ~= "" and frame:GetScript("OnClick"))
+                elseif name == "StatsProLayoutEditorundo" or name == "StatsProLayoutEditorredo" then
+                    local label = name == "StatsProLayoutEditorundo" and "Undo" or "Redo"
+                    local translated = localeTest.registrySnapshot().labelsByLocale[locale]
+                    eq(prefix .. ".history_tooltip." .. index, frame.statsProTooltipProvider(frame), translated[label])
+                    check(prefix .. ".history_action." .. index, frame:GetScript("OnClick")
+                        and frame.statsProText:GetText() == "", "icon actions use a localized tooltip and no overlaid text")
                 elseif name:match("^StatsProLayoutEditoralign") or name:match("^StatsProLayoutMode%d$") then
                     local title = frame.statsProTooltipProvider(frame)
                     check(prefix .. ".alignment_tooltip." .. index, type(title) == "string" and title ~= "")

@@ -21310,8 +21310,11 @@ do
     end
 end
 
-function addon.profileUI.BuildOperationUI(manager)
-    local ui = addon.profileUI
+-- Profile controls are rebuilt with their owner. Keep widget references in
+-- each window's closures and expose only the current handlers through ui.
+local profileControls = {}
+
+function profileControls.CreatePane(ui, manager)
     local geometry = addon.settingsDesign.tokens.geometry
     local actionScroll = CreateFrame(
         "ScrollFrame", "StatsProProfileActionsScroll", manager, "UIPanelScrollFrameTemplate")
@@ -21359,41 +21362,42 @@ function addon.profileUI.BuildOperationUI(manager)
         return button
     end
 
-    local accountWideButton = createAction("StatsProProfileAccountWideButton")
-    accountWideButton:SetText(L("Use these settings everywhere..."))
-    local copyButton = createAction(
+    local buttons = {}
+    buttons.accountWide = createAction("StatsProProfileAccountWideButton")
+    buttons.accountWide:SetText(L("Use these settings everywhere..."))
+    buttons.copy = createAction(
         "StatsProProfileCopyFromButton", "Copy once from...")
-    local useSameButton = createAction(
+    buttons.useSame = createAction(
         "StatsProProfileUseSameButton", "Use the same settings as...", "primary")
-    local useForButton = createAction(
+    buttons.useFor = createAction(
         "StatsProProfileUseForButton", "Share these settings with...")
-    local stopSharingButton = createAction(
+    buttons.stopSharing = createAction(
         "StatsProProfileStopSharingButton", addon.forever.enabled and "Make this character independent..."
             or "Make this specialization independent...")
-    local transferButton = createAction(
+    buttons.transfer = createAction(
         "StatsProProfileTransferButton", "Export / import profile...")
-    local setupsButton = createAction("StatsProProfileSetupsButton", "My setups...", "primary")
-    local sharingButton = createAction("StatsProProfileSharingButton")
-    local advancedButton = createAction(
+    buttons.setups = createAction("StatsProProfileSetupsButton", "My setups...", "primary")
+    buttons.sharing = createAction("StatsProProfileSharingButton")
+    buttons.advanced = createAction(
         "StatsProProfileAdvancedButton", "Advanced...")
-    local resetButton = createAction(
+    buttons.reset = createAction(
         "StatsProProfileResetButton", "Reset these settings...", "destructive")
-    local forgetButton = createAction(
+    buttons.forget = createAction(
         "StatsProProfileForgetButton", "Forget this character...", "destructive")
-    local roleTemplateButton = createAction(
+    buttons.roleTemplate = createAction(
         "StatsProProfileRoleTemplateButton", "Starting settings for new specializations...")
-    local replaceAccountWideButton = createAction(
+    buttons.replaceAccountWide = createAction(
         "StatsProProfileReplaceAccountWideButton", "Replace saved account-wide settings...")
-    local discardAccountWideButton = createAction(
+    buttons.discardAccountWide = createAction(
         "StatsProProfileDiscardAccountWideButton", "Delete saved account-wide settings...",
         "destructive")
-    local cleanupButton = createAction(
+    buttons.cleanup = createAction(
         "StatsProProfileCleanupButton", "Delete unused settings...", "destructive")
-    local recoverButton = createAction(
+    buttons.recover = createAction(
         "StatsProProfileRecoverButton", "Recover saved settings...")
 
     ui.sharingShown, ui.advancedShown = false, false
-    sharingButton:SetScript("OnClick", function()
+    buttons.sharing:SetScript("OnClick", function()
         ui.sharingShown = not ui.sharingShown
         if ui.sharingShown then ui.SetAdvancedShown(false) end
         ui.LayoutActionButtons(ui.currentModel)
@@ -21402,7 +21406,7 @@ function addon.profileUI.BuildOperationUI(manager)
     function ui.SetAdvancedShown(shown)
         ui.advancedShown = shown == true
         if ui.advancedShown then ui.sharingShown = false end
-        advancedButton:SetText(L(ui.advancedShown and "Hide advanced" or "Advanced..."))
+        buttons.advanced:SetText(L(ui.advancedShown and "Hide advanced" or "Advanced..."))
         if type(ui.LayoutActionButtons) == "function" then
             ui.LayoutActionButtons(ui.currentModel)
             if ui.RefreshOperationStatus then ui.RefreshOperationStatus(ui.currentModel) end
@@ -21418,204 +21422,38 @@ function addon.profileUI.BuildOperationUI(manager)
     PushLocalizedLabel(function() ui.SetAdvancedShown(ui.advancedShown) end)
     ui.SetAdvancedShown(false)
 
-    local blocker = CreateFrame("Frame", "StatsProProfileOperationBlocker", UIParent)
-    blocker:SetAllPoints(UIParent)
-    blocker:EnableMouse(true)
-    blocker:SetFrameStrata("DIALOG")
-    blocker:SetFrameLevel(manager:GetFrameLevel() + 9)
-    addon.windowLayers.Attach(addon, blocker, 29)
-    blocker:Hide()
-
-    local dialog = CreateFrame(
-        "Frame", "StatsProProfileOperationDialog", manager, "BackdropTemplate")
-    dialog:SetPoint("CENTER", manager, "CENTER", 0, 0)
-    dialog:SetSize(440, 340)
-    addon.settingsDesign.ApplySurface(dialog, "window")
-    dialog:EnableMouse(true)
-    dialog:SetFrameStrata("DIALOG")
-    dialog:SetFrameLevel(manager:GetFrameLevel() + 10)
-    addon.windowLayers.Attach(addon, dialog, 30)
-    dialog:SetClampedToScreen(true)
-
-    local dialogTitle = dialog:CreateFontString(nil, "OVERLAY")
-    addon.settingsDesign.ApplyTextRole(dialogTitle, "title")
-    dialogTitle:SetPoint("TOPLEFT", 18, -16)
-    dialogTitle:SetPoint("TOPRIGHT", -42, -16)
-    dialogTitle:SetJustifyH("LEFT")
-
-    local dialogLine = dialog:CreateTexture(nil, "ARTWORK")
-    dialogLine:SetPoint("TOPLEFT", 14, -42)
-    dialogLine:SetPoint("TOPRIGHT", -14, -42)
-    dialogLine:SetHeight(1)
-    addon.settingsDesign.ApplySeparator(dialogLine)
-
-    local dialogClose = CreateFrame("Button", nil, dialog, "UIPanelCloseButton")
-    dialogClose:SetPoint("TOPRIGHT", -4, -4)
-    addon.settingsDesign.StyleCloseButton(dialogClose)
-
-    local dialogMessage = dialog:CreateFontString(nil, "OVERLAY")
-    RegisterConfigFont(dialogMessage, 12, nil, "dialogBody", true)
-    addon.settingsDesign.SetRegionColor(dialogMessage, "textPrimary")
-    dialogMessage:SetPoint("TOPLEFT", 20, -54)
-    dialogMessage:SetPoint("TOPRIGHT", -20, -54)
-    dialogMessage:SetJustifyH("LEFT")
-    dialogMessage:SetJustifyV("TOP")
-    dialogMessage:SetWordWrap(true)
-    dialogMessage:SetMaxLines(12)
-
-    local choiceScroll = CreateFrame(
-        "ScrollFrame", "StatsProProfileChoiceScroll", dialog, "UIPanelScrollFrameTemplate")
-    choiceScroll:SetPoint("TOPLEFT", 18, -52)
-    choiceScroll:SetPoint("BOTTOMRIGHT", -38, 52)
-    addon.settingsDesign.StyleScrollFrame(choiceScroll)
-    local choiceChild = CreateFrame("Frame", nil, choiceScroll)
-    choiceChild:SetSize(376, 1)
-    choiceScroll:SetScrollChild(choiceChild)
-
-    local primaryButton = addon.settingsDesign.CreateShellButton(
-        dialog, "StatsProProfileOperationConfirmButton", "primary")
-    primaryButton:SetPoint("BOTTOMRIGHT", -126, 18)
-    primaryButton:SetSize(112, 26)
-    PushLocalizedLabel(function() primaryButton:SetText(L("Confirm")) end)
-
-    local cancelButton = addon.settingsDesign.CreateShellButton(
-        dialog, "StatsProProfileOperationCancelButton", "field")
-    cancelButton:SetPoint("BOTTOMRIGHT", -16, 18)
-    cancelButton:SetSize(102, 26)
-    PushLocalizedLabel(function() cancelButton:SetText(L("Cancel")) end)
-
-    local transferSummary = dialog:CreateFontString(nil, "OVERLAY")
-    RegisterConfigFont(transferSummary, 12, nil, "transferSummary", true)
-    addon.settingsDesign.SetRegionColor(transferSummary, "textPrimary")
-    transferSummary:SetPoint("TOPLEFT", 20, -56)
-    transferSummary:SetPoint("TOPRIGHT", -20, -56)
-    transferSummary:SetHeight(64)
-    transferSummary:SetJustifyH("LEFT")
-    transferSummary:SetJustifyV("TOP")
-    transferSummary:SetWordWrap(true)
-
-    local transferChecks = {}
-    local transferCheckY = { stats = -126, layout = -154, appearance = -182 }
-    for _, section in ipairs(addon.profileTransfer.sectionOrder) do
-        local check = CreateFrame(
-            "CheckButton", "StatsProProfileTransfer" .. section .. "Check", dialog,
-            "UICheckButtonTemplate")
-        check:SetPoint("TOPLEFT", 22, transferCheckY[section])
-        check:SetSize(24, 24)
-        local label = check:CreateFontString(nil, "OVERLAY")
-        addon.settingsDesign.StyleCheckbox(check, label, true)
-        label:SetPoint("RIGHT", dialog, "RIGHT", -20, 0)
-        label:SetJustifyH("LEFT")
-        label:SetWordWrap(false)
-        label:SetMaxLines(1)
-        local transferLabelKey = addon.profileTransfer.sectionLabelKeys[section]
-        PushLocalizedLabel(function() label:SetText(L(transferLabelKey)) end)
-        check.statsProTransferLabel = label
-        check.statsProTransferSection = section
-        check:SetScript("OnClick", function(button)
-            if type(ui.OnTransferSectionChanged) == "function" then
-                ui.OnTransferSectionChanged(
-                    button.statsProTransferSection, button:GetChecked() == true)
-            end
-        end)
-        transferChecks[section] = check
-    end
-
-    local transferInputSurface = CreateFrame(
-        "Frame", "StatsProProfileTransferInputSurface", dialog, "BackdropTemplate")
-    transferInputSurface:SetSize(400, 34)
-    addon.settingsDesign.ApplySurface(transferInputSurface, "raised")
-    local transferEditBox = CreateFrame(
-        "EditBox", "StatsProProfileTransferEditBox", transferInputSurface, "InputBoxTemplate")
-    transferEditBox:SetPoint("TOPLEFT", 8, -6)
-    transferEditBox:SetPoint("BOTTOMRIGHT", -8, 6)
-    if type(transferEditBox.SetAutoFocus) == "function" then transferEditBox:SetAutoFocus(false) end
-    if type(transferEditBox.SetMaxLetters) == "function" then
-        transferEditBox:SetMaxLetters(addon.profileTransfer.maxEncodedBytes)
-    end
-    RegisterConfigFont(transferEditBox, 11, nil, "transferInput")
-
-    local setupName = CreateFrame("EditBox", "StatsProProfileSetupName", dialog)
-    setupName:SetPoint("TOPLEFT", 20, -125)
-    setupName:SetPoint("TOPRIGHT", -20, -125)
-    setupName:SetHeight(30)
-    setupName:EnableMouse(true)
-    if setupName.SetTextInsets then setupName:SetTextInsets(9, 9, 0, 0) end
-    addon.settingsDesign.CreateTextureSurface(setupName, "raised"):SetAllPoints(setupName)
-    if type(setupName.SetAutoFocus) == "function" then setupName:SetAutoFocus(false) end
-    if type(setupName.SetMaxLetters) == "function" then
-        setupName:SetMaxLetters(addon.profileOps.maxNameCodepoints)
-    end
-    RegisterConfigFont(setupName, 12, nil, "setupName", true)
-    setupName:Hide()
-    setupName:SetScript("OnEnterPressed", function()
-        if ui.pendingAction and ui.pendingAction.kind == "save-setup" then ui.RunPendingAction() end
-    end)
-    setupName:SetScript("OnEscapePressed", function() ui.CloseOperationDialog() end)
-
-    local transferHint = dialog:CreateFontString(nil, "OVERLAY")
-    RegisterConfigFont(transferHint, 10, nil, "role:controlMetadata")
-    transferHint:SetPoint("TOPLEFT", 20, -266)
-    transferHint:SetPoint("TOPRIGHT", -20, -266)
-    transferHint:SetHeight(34)
-    transferHint:SetJustifyH("LEFT")
-    transferHint:SetJustifyV("TOP")
-    transferHint:SetWordWrap(true)
-
-    ui.transferSummary = transferSummary
-    ui.transferChecks = transferChecks
-    ui.transferEditBox = transferEditBox
-    ui.transferHint = transferHint
-
     ui.operationStatus = operationStatus
     ui.operationStatusHit = operationStatusHit
-    ui.actionButtons = {
-        accountWide = accountWideButton,
-        copy = copyButton,
-        useSame = useSameButton,
-        useFor = useForButton,
-        stopSharing = stopSharingButton,
-        transfer = transferButton,
-        setups = setupsButton,
-        sharing = sharingButton,
-        advanced = advancedButton,
-        reset = resetButton,
-        forget = forgetButton,
-        roleTemplate = roleTemplateButton,
-        replaceAccountWide = replaceAccountWideButton,
-        discardAccountWide = discardAccountWideButton,
-        cleanup = cleanupButton,
-        recover = recoverButton,
-    }
+    ui.actionButtons = buttons
     function ui.LayoutActionButtons(model)
         local accountWide = model and model.accountWideEnabled == true
         local hasSavedAccountWide = model and model.accountWideProfileID ~= nil
-        accountWideButton:SetText(L(accountWide
+        buttons.accountWide:SetText(L(accountWide
             and (addon.forever.enabled and "Return to character settings..." or "Return to specialization settings...")
             or (hasSavedAccountWide and "Use account-wide settings..."
                 or "Use these settings everywhere...")))
-        sharingButton:SetText(L(ui.sharingShown and "Hide copy and share" or "Copy or share"))
-        local ordered = { setupsButton, transferButton, accountWideButton }
+        buttons.sharing:SetText(L(ui.sharingShown and "Hide copy and share" or "Copy or share"))
+        local ordered = { buttons.setups, buttons.transfer, buttons.accountWide }
         if not accountWide then
-            ordered[#ordered + 1] = sharingButton
+            ordered[#ordered + 1] = buttons.sharing
             if ui.sharingShown then
-                ordered[#ordered + 1] = copyButton
-                ordered[#ordered + 1] = useSameButton
-                ordered[#ordered + 1] = useForButton
-                ordered[#ordered + 1] = stopSharingButton
+                ordered[#ordered + 1] = buttons.copy
+                ordered[#ordered + 1] = buttons.useSame
+                ordered[#ordered + 1] = buttons.useFor
+                ordered[#ordered + 1] = buttons.stopSharing
             end
         end
-        ordered[#ordered + 1] = advancedButton
+        ordered[#ordered + 1] = buttons.advanced
         if ui.advancedShown then
-            ordered[#ordered + 1] = resetButton
-            ordered[#ordered + 1] = forgetButton
-            if not accountWide and not addon.forever.enabled then ordered[#ordered + 1] = roleTemplateButton end
+            ordered[#ordered + 1] = buttons.reset
+            ordered[#ordered + 1] = buttons.forget
+            if not accountWide and not addon.forever.enabled then ordered[#ordered + 1] = buttons.roleTemplate end
             if hasSavedAccountWide and not accountWide then
-                ordered[#ordered + 1] = replaceAccountWideButton
-                ordered[#ordered + 1] = discardAccountWideButton
+                ordered[#ordered + 1] = buttons.replaceAccountWide
+                ordered[#ordered + 1] = buttons.discardAccountWide
             end
-            ordered[#ordered + 1] = recoverButton
-            ordered[#ordered + 1] = cleanupButton
+            ordered[#ordered + 1] = buttons.recover
+            ordered[#ordered + 1] = buttons.cleanup
         end
         local visible = {}
         for _, button in ipairs(ordered) do visible[button] = true end
@@ -21642,11 +21480,6 @@ function addon.profileUI.BuildOperationUI(manager)
         for _, button in pairs(ui.actionButtons) do button:SetWidth(controlWidth) end
     end
     ui.ApplyOperationPaneWidth(ui.managerWidth)
-    ui.operationDialog = dialog
-    ui.operationBlocker = blocker
-    ui.operationDialogMessage = dialogMessage
-    ui.choiceRows = {}
-
     function ui.RefreshOperationStatus(model)
         local failed = ui.operationStatusKind == "error"
         local message
@@ -21686,6 +21519,13 @@ function addon.profileUI.BuildOperationUI(manager)
         ui.RefreshOperationStatus()
     end
 
+    return actionScroll
+end
+
+function profileControls.BindTransfer(ui, dialogTitle, choiceScroll, primaryButton, cancelButton, transferInputSurface)
+    local dialog, dialogMessage = ui.operationDialog, ui.operationDialogMessage
+    local transferSummary, transferChecks = ui.transferSummary, ui.transferChecks
+    local transferEditBox, transferHint = ui.transferEditBox, ui.transferHint
     function ui.TransferSectionSummary(sections)
         local labels = {}
         for _, section in ipairs(addon.profileTransfer.sectionOrder) do
@@ -21848,154 +21688,6 @@ function addon.profileUI.BuildOperationUI(manager)
         ui.RefreshTransferDialog()
     end
 
-    function ui.CloseOperationDialog()
-        if dialog:IsShown() then dialog:Hide() end
-        blocker:Hide()
-    end
-
-    function ui.IsSelfTestDialog()
-        return ui.pendingAction and ui.pendingAction.kind == "selftest-note"
-    end
-
-    function ui.CloseProfileOperationDialog()
-        if not ui.IsSelfTestDialog() then ui.CloseOperationDialog() end
-    end
-
-    -- The self-test report also opens outside Profiles. Only the top
-    -- visible StatsPro window should receive Escape while it owns input.
-    local reportLayers = {
-        "StatsProSettingsMenu", "StatsProFontPicker", "StatsProQuickSetupWelcome",
-        "StatsProCanvasBar", "StatsProConfigFrame",
-    }
-    function ui.ShowDialogBase(title, owner)
-        owner = owner or manager
-        if owner == UIParent then
-            _G.AntraktWindowLayers.Detach(addon.settingsUI.frame, dialog)
-            _G.AntraktWindowLayers.Detach(addon.settingsUI.frame, blocker)
-            _G.AntraktWindowLayers.Register(dialog)
-            _G.AntraktWindowLayers.Attach(dialog, blocker, -1)
-        else
-            _G.AntraktWindowLayers.Unregister(dialog)
-            addon.windowLayers.Attach(addon, blocker, 29)
-            addon.windowLayers.Attach(addon, dialog, 30)
-        end
-        dialog:SetParent(owner)
-        ui.ApplyManagerSize()
-        dialog:SetFrameLevel(blocker:GetFrameLevel() + 1)
-        dialog:ClearAllPoints()
-        dialog:SetPoint("CENTER", owner, "CENTER", 0, 0)
-        dialogTitle:SetText(title)
-        dialogMessage:SetText("")
-        dialogMessage:Show()
-        setupName:ClearFocus()
-        setupName:Hide()
-        choiceScroll:Hide()
-        ui.HideTransferControls()
-        transferEditBox:ClearFocus()
-        ui.transferState = nil
-        primaryButton:Show()
-        primaryButton:Enable()
-        primaryButton:SetText(L("Confirm"))
-        cancelButton:SetText(L("Cancel"))
-        primaryButton.statsProButtonRole = "primary"
-        addon.settingsDesign.RefreshShellButton(primaryButton)
-        ui.CancelSpecialFrameRestore("StatsProProfileManager")
-        ui.RemoveSpecialFrame("StatsProProfileManager")
-        if owner == UIParent then
-            for _, name in ipairs(reportLayers) do
-                ui.CancelSpecialFrameRestore(name)
-                ui.RemoveSpecialFrame(name)
-            end
-        end
-        ui.PushSpecialFrame("StatsProProfileOperationDialog")
-        blocker:Show()
-        dialog:Show()
-    end
-
-    function ui.ShowConfirmation(kind, title, message, payload, expected)
-        ui.pendingAction = {
-            mode = "confirm", kind = kind, payload = payload, expected = expected,
-        }
-        ui.ShowDialogBase(title)
-        primaryButton.statsProButtonRole = (kind == "reset" or kind == "cleanup"
-            or kind == "forget" or kind == "discard-account-wide"
-            or kind == "replace-account-wide" or kind == "delete-setup"
-            or kind == "replace-setup")
-            and "destructive" or "primary"
-        addon.settingsDesign.RefreshShellButton(primaryButton)
-        dialogMessage:SetText(message)
-    end
-
-    function ui.EnsureChoiceRow(index)
-        local row = ui.choiceRows[index]
-        if row then return row end
-        row = CreateFrame("Button", nil, choiceChild)
-        row:SetSize(372, 26)
-        local text = row:CreateFontString(nil, "OVERLAY")
-        text:SetPoint("LEFT", 8, 0)
-        text:SetPoint("RIGHT", -8, 0)
-        text:SetWordWrap(false)
-        row.text = text
-        text.statsProNameText = true
-        addon.settingsDesign.StyleListRow(row, text, "metadata")
-        local detail = row:CreateFontString(nil, "OVERLAY")
-        detail.statsProNameText = true
-        addon.settingsDesign.ApplyTextRole(detail, "controlMetadata")
-        detail:SetPoint("TOPLEFT", 8, -25)
-        detail:SetPoint("TOPRIGHT", -8, -25)
-        detail:SetJustifyH("LEFT")
-        detail:SetWordWrap(false)
-        detail:Hide()
-        row.detail = detail
-        addon.settingsDesign.AttachTooltip(row, function()
-            local choice = row.choiceData
-            return choice and choice.label or row.text:GetText(), choice and choice.detail
-        end)
-        text:SetJustifyH("LEFT")
-        row:SetScript("OnClick", function(button)
-            if button.choiceData then ui.HandleChoice(button.choiceData) end
-        end)
-        ui.choiceRows[index] = row
-        return row
-    end
-
-    function ui.PopulateChoices(choices)
-        local y = -2
-        for index, choice in ipairs(choices) do
-            local row = ui.EnsureChoiceRow(index)
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", 0, y)
-            row.choiceData = choice
-            row:SetHeight(choice.detail and 46 or 26)
-            row.text:ClearAllPoints()
-            row.text:SetPoint(choice.detail and "TOPLEFT" or "LEFT", 8, choice.detail and -6 or 0)
-            row.text:SetPoint(choice.detail and "TOPRIGHT" or "RIGHT", -8, choice.detail and -6 or 0)
-            row.text:SetText(choice.label)
-            if choice.detail then
-                row.detail:SetText(choice.detail)
-                row.detail:Show()
-            else
-                row.detail:Hide()
-            end
-            addon.settingsDesign.RefreshOwnedControlTooltip(row)
-            row:Show()
-            y = y - (choice.detail and 48 or 28)
-        end
-        for index = #choices + 1, #ui.choiceRows do ui.choiceRows[index]:Hide() end
-        choiceChild:SetHeight(math.max(1, -y + 2))
-        choiceScroll:SetVerticalScroll(0)
-    end
-
-    function ui.ShowChoices(kind, title, choices, payload, expected)
-        ui.pendingAction = {
-            mode = "choice", kind = kind, payload = payload, expected = expected,
-        }
-        ui.ShowDialogBase(title)
-        primaryButton:Hide()
-        choiceScroll:Show()
-        ui.PopulateChoices(choices)
-    end
-
     function ui.ShowTransferExport(payload, expected)
         local root = addon.dbRuntime.Refresh()
         local profile = payload and root.profiles and root.profiles[payload.profileID] or nil
@@ -22149,7 +21841,10 @@ function addon.profileUI.BuildOperationUI(manager)
         if ui.transferState then ui.RefreshTransferDialog()
         else ui.CloseOperationDialog() end
     end)
+end
 
+function profileControls.BindChoices(ui, actionScroll, setupName)
+    local dialogMessage = ui.operationDialogMessage
     function ui.SpecChoices(
         model, excludedGUID, excludedSpecID, excludedProfileID, uniqueProfiles)
         local choices = {}
@@ -22439,7 +22134,10 @@ function addon.profileUI.BuildOperationUI(manager)
         end
         ui.HandleOperationResult(ok, result)
     end
+end
 
+function profileControls.BindButtons(ui, actionScroll, setupName)
+    local buttons, dialog = ui.actionButtons, ui.operationDialog
     local function SetActionEnabled(button, enabled)
         if enabled then
             if not button:IsEnabled() then button:Enable() end
@@ -22488,41 +22186,41 @@ function addon.profileUI.BuildOperationUI(manager)
                 and "All known specializations already use these settings."
                 or "Visit another specialization or character before copying or sharing settings."
         end
-        copyButton.statsProDisabledMessageKey = unavailableMessage
-        useSameButton.statsProDisabledMessageKey = unavailableMessage
-        useForButton.statsProDisabledMessageKey = unavailableMessage
+        buttons.copy.statsProDisabledMessageKey = unavailableMessage
+        buttons.useSame.statsProDisabledMessageKey = unavailableMessage
+        buttons.useFor.statsProDisabledMessageKey = unavailableMessage
         local canCopyOrShare = mutable and hasContext and hasAlternative
             and not accountWide
-        SetActionEnabled(copyButton, canCopyOrShare)
-        SetActionEnabled(useSameButton, canCopyOrShare)
-        SetActionEnabled(useForButton, canCopyOrShare)
-        SetActionEnabled(stopSharingButton,
+        SetActionEnabled(buttons.copy, canCopyOrShare)
+        SetActionEnabled(buttons.useSame, canCopyOrShare)
+        SetActionEnabled(buttons.useFor, canCopyOrShare)
+        SetActionEnabled(buttons.stopSharing,
             mutable and hasContext and not accountWide and (spec.sharedCount or 0) > 1)
-        SetActionEnabled(transferButton, hasEffectiveTarget)
-        SetActionEnabled(setupsButton, mutable and hasEffectiveTarget)
-        SetActionEnabled(advancedButton, true)
-        SetActionEnabled(resetButton, mutable and hasEffectiveTarget)
-        SetActionEnabled(forgetButton,
+        SetActionEnabled(buttons.transfer, hasEffectiveTarget)
+        SetActionEnabled(buttons.setups, mutable and hasEffectiveTarget)
+        SetActionEnabled(buttons.advanced, true)
+        SetActionEnabled(buttons.reset, mutable and hasEffectiveTarget)
+        SetActionEnabled(buttons.forget,
             canClean and character ~= nil and not character.isCurrent)
         local roleChoices = hasContext
             and ui.RoleTemplateChoices(model, assignedProfileID) or {}
-        SetActionEnabled(roleTemplateButton,
+        SetActionEnabled(buttons.roleTemplate,
             mutable and hasContext and not accountWide and #roleChoices > 0)
-        SetActionEnabled(accountWideButton,
+        SetActionEnabled(buttons.accountWide,
             mutable and (accountWide or model.accountWideProfileID ~= nil
                 or assignedProfile ~= nil))
-        SetActionEnabled(replaceAccountWideButton,
+        SetActionEnabled(buttons.replaceAccountWide,
             mutable and not accountWide and assignedProfile ~= nil
                 and model.accountWideProfileID ~= nil)
-        SetActionEnabled(discardAccountWideButton,
+        SetActionEnabled(buttons.discardAccountWide,
             mutable and not accountWide and model.accountWideProfileID ~= nil)
-        SetActionEnabled(cleanupButton,
+        SetActionEnabled(buttons.cleanup,
             canClean and (model.unusedProfileCount or 0) > 0)
-        recoverButton.statsProDisabledMessageKey = not mutable and unavailableMessage
+        buttons.recover.statsProDisabledMessageKey = not mutable and unavailableMessage
             or "No saved settings are available to recover."
-        SetActionEnabled(recoverButton,
+        SetActionEnabled(buttons.recover,
             mutable and hasEffectiveTarget and (model.unusedProfileCount or 0) > 0)
-        for _, button in ipairs({ copyButton, useSameButton, useForButton }) do
+        for _, button in ipairs({ buttons.copy, buttons.useSame, buttons.useFor }) do
             addon.settingsDesign.RefreshOwnedControlTooltip(button)
         end
         ui.LayoutActionButtons(model)
@@ -22555,7 +22253,7 @@ function addon.profileUI.BuildOperationUI(manager)
         return ui.currentModel, ui.selectedCharacterModel, ui.selectedSpecModel
     end
 
-    accountWideButton:SetScript("OnClick", function()
+    buttons.accountWide:SetScript("OnClick", function()
         local model, character, spec = RefreshActionSelection(true)
         if not model then return end
         local source = ui.FindProfile(model, ui.selectedAssignedProfileID)
@@ -22592,7 +22290,7 @@ function addon.profileUI.BuildOperationUI(manager)
                 character and character.guid, spec and spec.specID, source.profileID))
     end)
 
-    copyButton:SetScript("OnClick", function()
+    buttons.copy:SetScript("OnClick", function()
         local model, character, spec = RefreshActionSelection(true)
         local target = ui.FindProfile(model, ui.selectedAssignedProfileID)
         if not character or not spec or not target then return end
@@ -22606,7 +22304,7 @@ function addon.profileUI.BuildOperationUI(manager)
             }, ui.CaptureExpected(character.guid, spec.specID, target.profileID))
     end)
 
-    useSameButton:SetScript("OnClick", function()
+    buttons.useSame:SetScript("OnClick", function()
         local model, character, spec = RefreshActionSelection(true)
         local target = ui.FindProfile(model, ui.selectedAssignedProfileID)
         if not character or not spec or not target then return end
@@ -22618,7 +22316,7 @@ function addon.profileUI.BuildOperationUI(manager)
             }, ui.CaptureExpected(character.guid, spec.specID, target.profileID))
     end)
 
-    useForButton:SetScript("OnClick", function()
+    buttons.useFor:SetScript("OnClick", function()
         local model, character, spec = RefreshActionSelection(true)
         local source = ui.FindProfile(model, ui.selectedAssignedProfileID)
         if not character or not spec or not source then return end
@@ -22631,7 +22329,7 @@ function addon.profileUI.BuildOperationUI(manager)
             }, ui.CaptureExpected(character.guid, spec.specID, source.profileID))
     end)
 
-    stopSharingButton:SetScript("OnClick", function()
+    buttons.stopSharing:SetScript("OnClick", function()
         local model, character, spec = RefreshActionSelection(true)
         local profile = ui.FindProfile(model, ui.selectedAssignedProfileID)
         if not character or not spec or not profile or (spec.sharedCount or 0) <= 1 then return end
@@ -22643,7 +22341,7 @@ function addon.profileUI.BuildOperationUI(manager)
             }, ui.CaptureExpected(character.guid, spec.specID, profile.profileID))
     end)
 
-    transferButton:SetScript("OnClick", function()
+    buttons.transfer:SetScript("OnClick", function()
         local model, character, spec = RefreshActionSelection()
         if not model then return end
         local profile = ui.FindProfile(model, ui.selectedEffectiveProfileID)
@@ -22673,12 +22371,12 @@ function addon.profileUI.BuildOperationUI(manager)
             character and character.guid, spec and spec.specID, profile.profileID))
     end)
 
-    advancedButton:SetScript("OnClick", function()
+    buttons.advanced:SetScript("OnClick", function()
         ui.SetAdvancedShown(not ui.advancedShown)
         if not ui.advancedShown then actionScroll:SetVerticalScroll(0) end
     end)
 
-    resetButton:SetScript("OnClick", function()
+    buttons.reset:SetScript("OnClick", function()
         local model, character, spec = RefreshActionSelection(true)
         if not model then return end
         local profile = ui.FindProfile(model, ui.selectedEffectiveProfileID)
@@ -22703,7 +22401,7 @@ function addon.profileUI.BuildOperationUI(manager)
             character.guid, spec.specID, profile.profileID, true))
     end)
 
-    forgetButton:SetScript("OnClick", function()
+    buttons.forget:SetScript("OnClick", function()
         local _, character = RefreshActionSelection(true)
         if not character then return end
         local message = string.format(
@@ -22714,7 +22412,7 @@ function addon.profileUI.BuildOperationUI(manager)
         }, ui.CaptureExpected(character.guid, ui.selectedSpecID))
     end)
 
-    roleTemplateButton:SetScript("OnClick", function()
+    buttons.roleTemplate:SetScript("OnClick", function()
         local model, character, spec = RefreshActionSelection(true)
         local profile = ui.FindProfile(model, ui.selectedAssignedProfileID)
         if not character or not spec or not profile then return end
@@ -22725,7 +22423,7 @@ function addon.profileUI.BuildOperationUI(manager)
             }, ui.CaptureExpected(character.guid, spec.specID, profile.profileID))
     end)
 
-    replaceAccountWideButton:SetScript("OnClick", function()
+    buttons.replaceAccountWide:SetScript("OnClick", function()
         local model, character, spec = RefreshActionSelection(true)
         if not model then return end
         local source = ui.FindProfile(model, ui.selectedAssignedProfileID)
@@ -22742,7 +22440,7 @@ function addon.profileUI.BuildOperationUI(manager)
                 character and character.guid, spec and spec.specID, source.profileID))
     end)
 
-    discardAccountWideButton:SetScript("OnClick", function()
+    buttons.discardAccountWide:SetScript("OnClick", function()
         local model = RefreshActionSelection(true)
         if not model then return end
         if model.accountWideEnabled or not model.accountWideProfileID then return end
@@ -22752,7 +22450,7 @@ function addon.profileUI.BuildOperationUI(manager)
             nil, ui.CaptureExpected(nil, nil, model.accountWideProfileID))
     end)
 
-    setupsButton:SetScript("OnClick", function()
+    buttons.setups:SetScript("OnClick", function()
         local model, character, spec = RefreshActionSelection(true)
         if not model or (not model.accountWideEnabled and not (character and spec)) then return end
         local expected = ui.CaptureExpected(
@@ -22809,7 +22507,7 @@ function addon.profileUI.BuildOperationUI(manager)
         ui.ShowConfirmation(choice.kind, choice.label, message, payload, expected)
     end
 
-    recoverButton:SetScript("OnClick", function()
+    buttons.recover:SetScript("OnClick", function()
         local model, character, spec = RefreshActionSelection(true)
         if not model or (not model.accountWideEnabled and (not character or not spec)) then return end
         local choices = {}
@@ -22846,7 +22544,7 @@ function addon.profileUI.BuildOperationUI(manager)
         }, expected)
     end)
 
-    cleanupButton:SetScript("OnClick", function()
+    buttons.cleanup:SetScript("OnClick", function()
         local model = RefreshActionSelection(true)
         if not model then return end
         local count = model.unusedProfileCount or 0
@@ -22857,6 +22555,314 @@ function addon.profileUI.BuildOperationUI(manager)
             string.format(L("Delete %d unused settings records? Settings used by a specialization, saved account-wide settings, starting settings, or fallback settings will be kept."), count),
             nil, expected)
     end)
+end
+
+function profileControls.CreateDialog(ui, manager, actionScroll)
+    local blocker = CreateFrame("Frame", "StatsProProfileOperationBlocker", UIParent)
+    blocker:SetAllPoints(UIParent)
+    blocker:EnableMouse(true)
+    blocker:SetFrameStrata("DIALOG")
+    blocker:SetFrameLevel(manager:GetFrameLevel() + 9)
+    addon.windowLayers.Attach(addon, blocker, 29)
+    blocker:Hide()
+
+    local dialog = CreateFrame(
+        "Frame", "StatsProProfileOperationDialog", manager, "BackdropTemplate")
+    dialog:SetPoint("CENTER", manager, "CENTER", 0, 0)
+    dialog:SetSize(440, 340)
+    addon.settingsDesign.ApplySurface(dialog, "window")
+    dialog:EnableMouse(true)
+    dialog:SetFrameStrata("DIALOG")
+    dialog:SetFrameLevel(manager:GetFrameLevel() + 10)
+    addon.windowLayers.Attach(addon, dialog, 30)
+    dialog:SetClampedToScreen(true)
+
+    local dialogTitle = dialog:CreateFontString(nil, "OVERLAY")
+    addon.settingsDesign.ApplyTextRole(dialogTitle, "title")
+    dialogTitle:SetPoint("TOPLEFT", 18, -16)
+    dialogTitle:SetPoint("TOPRIGHT", -42, -16)
+    dialogTitle:SetJustifyH("LEFT")
+
+    local dialogLine = dialog:CreateTexture(nil, "ARTWORK")
+    dialogLine:SetPoint("TOPLEFT", 14, -42)
+    dialogLine:SetPoint("TOPRIGHT", -14, -42)
+    dialogLine:SetHeight(1)
+    addon.settingsDesign.ApplySeparator(dialogLine)
+
+    local dialogClose = CreateFrame("Button", nil, dialog, "UIPanelCloseButton")
+    dialogClose:SetPoint("TOPRIGHT", -4, -4)
+    addon.settingsDesign.StyleCloseButton(dialogClose)
+
+    local dialogMessage = dialog:CreateFontString(nil, "OVERLAY")
+    RegisterConfigFont(dialogMessage, 12, nil, "dialogBody", true)
+    addon.settingsDesign.SetRegionColor(dialogMessage, "textPrimary")
+    dialogMessage:SetPoint("TOPLEFT", 20, -54)
+    dialogMessage:SetPoint("TOPRIGHT", -20, -54)
+    dialogMessage:SetJustifyH("LEFT")
+    dialogMessage:SetJustifyV("TOP")
+    dialogMessage:SetWordWrap(true)
+    dialogMessage:SetMaxLines(12)
+
+    local choiceScroll = CreateFrame(
+        "ScrollFrame", "StatsProProfileChoiceScroll", dialog, "UIPanelScrollFrameTemplate")
+    choiceScroll:SetPoint("TOPLEFT", 18, -52)
+    choiceScroll:SetPoint("BOTTOMRIGHT", -38, 52)
+    addon.settingsDesign.StyleScrollFrame(choiceScroll)
+    local choiceChild = CreateFrame("Frame", nil, choiceScroll)
+    choiceChild:SetSize(376, 1)
+    choiceScroll:SetScrollChild(choiceChild)
+
+    local primaryButton = addon.settingsDesign.CreateShellButton(
+        dialog, "StatsProProfileOperationConfirmButton", "primary")
+    primaryButton:SetPoint("BOTTOMRIGHT", -126, 18)
+    primaryButton:SetSize(112, 26)
+    PushLocalizedLabel(function() primaryButton:SetText(L("Confirm")) end)
+
+    local cancelButton = addon.settingsDesign.CreateShellButton(
+        dialog, "StatsProProfileOperationCancelButton", "field")
+    cancelButton:SetPoint("BOTTOMRIGHT", -16, 18)
+    cancelButton:SetSize(102, 26)
+    PushLocalizedLabel(function() cancelButton:SetText(L("Cancel")) end)
+
+    local transferSummary = dialog:CreateFontString(nil, "OVERLAY")
+    RegisterConfigFont(transferSummary, 12, nil, "transferSummary", true)
+    addon.settingsDesign.SetRegionColor(transferSummary, "textPrimary")
+    transferSummary:SetPoint("TOPLEFT", 20, -56)
+    transferSummary:SetPoint("TOPRIGHT", -20, -56)
+    transferSummary:SetHeight(64)
+    transferSummary:SetJustifyH("LEFT")
+    transferSummary:SetJustifyV("TOP")
+    transferSummary:SetWordWrap(true)
+
+    local transferChecks = {}
+    local transferCheckY = { stats = -126, layout = -154, appearance = -182 }
+    for _, section in ipairs(addon.profileTransfer.sectionOrder) do
+        local check = CreateFrame(
+            "CheckButton", "StatsProProfileTransfer" .. section .. "Check", dialog,
+            "UICheckButtonTemplate")
+        check:SetPoint("TOPLEFT", 22, transferCheckY[section])
+        check:SetSize(24, 24)
+        local label = check:CreateFontString(nil, "OVERLAY")
+        addon.settingsDesign.StyleCheckbox(check, label, true)
+        label:SetPoint("RIGHT", dialog, "RIGHT", -20, 0)
+        label:SetJustifyH("LEFT")
+        label:SetWordWrap(false)
+        label:SetMaxLines(1)
+        local transferLabelKey = addon.profileTransfer.sectionLabelKeys[section]
+        PushLocalizedLabel(function() label:SetText(L(transferLabelKey)) end)
+        check.statsProTransferLabel = label
+        check.statsProTransferSection = section
+        check:SetScript("OnClick", function(button)
+            if type(ui.OnTransferSectionChanged) == "function" then
+                ui.OnTransferSectionChanged(
+                    button.statsProTransferSection, button:GetChecked() == true)
+            end
+        end)
+        transferChecks[section] = check
+    end
+
+    local transferInputSurface = CreateFrame(
+        "Frame", "StatsProProfileTransferInputSurface", dialog, "BackdropTemplate")
+    transferInputSurface:SetSize(400, 34)
+    addon.settingsDesign.ApplySurface(transferInputSurface, "raised")
+    local transferEditBox = CreateFrame(
+        "EditBox", "StatsProProfileTransferEditBox", transferInputSurface, "InputBoxTemplate")
+    transferEditBox:SetPoint("TOPLEFT", 8, -6)
+    transferEditBox:SetPoint("BOTTOMRIGHT", -8, 6)
+    if type(transferEditBox.SetAutoFocus) == "function" then transferEditBox:SetAutoFocus(false) end
+    if type(transferEditBox.SetMaxLetters) == "function" then
+        transferEditBox:SetMaxLetters(addon.profileTransfer.maxEncodedBytes)
+    end
+    RegisterConfigFont(transferEditBox, 11, nil, "transferInput")
+
+    local setupName = CreateFrame("EditBox", "StatsProProfileSetupName", dialog)
+    setupName:SetPoint("TOPLEFT", 20, -125)
+    setupName:SetPoint("TOPRIGHT", -20, -125)
+    setupName:SetHeight(30)
+    setupName:EnableMouse(true)
+    if setupName.SetTextInsets then setupName:SetTextInsets(9, 9, 0, 0) end
+    addon.settingsDesign.CreateTextureSurface(setupName, "raised"):SetAllPoints(setupName)
+    if type(setupName.SetAutoFocus) == "function" then setupName:SetAutoFocus(false) end
+    if type(setupName.SetMaxLetters) == "function" then
+        setupName:SetMaxLetters(addon.profileOps.maxNameCodepoints)
+    end
+    RegisterConfigFont(setupName, 12, nil, "setupName", true)
+    setupName:Hide()
+    setupName:SetScript("OnEnterPressed", function()
+        if ui.pendingAction and ui.pendingAction.kind == "save-setup" then ui.RunPendingAction() end
+    end)
+    setupName:SetScript("OnEscapePressed", function() ui.CloseOperationDialog() end)
+
+    local transferHint = dialog:CreateFontString(nil, "OVERLAY")
+    RegisterConfigFont(transferHint, 10, nil, "role:controlMetadata")
+    transferHint:SetPoint("TOPLEFT", 20, -266)
+    transferHint:SetPoint("TOPRIGHT", -20, -266)
+    transferHint:SetHeight(34)
+    transferHint:SetJustifyH("LEFT")
+    transferHint:SetJustifyV("TOP")
+    transferHint:SetWordWrap(true)
+
+    ui.transferSummary = transferSummary
+    ui.transferChecks = transferChecks
+    ui.transferEditBox = transferEditBox
+    ui.transferHint = transferHint
+
+    ui.operationDialog = dialog
+    ui.operationBlocker = blocker
+    ui.operationDialogMessage = dialogMessage
+    ui.choiceRows = {}
+
+    function ui.CloseOperationDialog()
+        if dialog:IsShown() then dialog:Hide() end
+        blocker:Hide()
+    end
+
+    function ui.IsSelfTestDialog()
+        return ui.pendingAction and ui.pendingAction.kind == "selftest-note"
+    end
+
+    function ui.CloseProfileOperationDialog()
+        if not ui.IsSelfTestDialog() then ui.CloseOperationDialog() end
+    end
+
+    -- The self-test report also opens outside Profiles. Only the top
+    -- visible StatsPro window should receive Escape while it owns input.
+    local reportLayers = {
+        "StatsProSettingsMenu", "StatsProFontPicker", "StatsProQuickSetupWelcome",
+        "StatsProCanvasBar", "StatsProConfigFrame",
+    }
+    function ui.ShowDialogBase(title, owner)
+        owner = owner or manager
+        if owner == UIParent then
+            _G.AntraktWindowLayers.Detach(addon.settingsUI.frame, dialog)
+            _G.AntraktWindowLayers.Detach(addon.settingsUI.frame, blocker)
+            _G.AntraktWindowLayers.Register(dialog)
+            _G.AntraktWindowLayers.Attach(dialog, blocker, -1)
+        else
+            _G.AntraktWindowLayers.Unregister(dialog)
+            addon.windowLayers.Attach(addon, blocker, 29)
+            addon.windowLayers.Attach(addon, dialog, 30)
+        end
+        dialog:SetParent(owner)
+        ui.ApplyManagerSize()
+        dialog:SetFrameLevel(blocker:GetFrameLevel() + 1)
+        dialog:ClearAllPoints()
+        dialog:SetPoint("CENTER", owner, "CENTER", 0, 0)
+        dialogTitle:SetText(title)
+        dialogMessage:SetText("")
+        dialogMessage:Show()
+        setupName:ClearFocus()
+        setupName:Hide()
+        choiceScroll:Hide()
+        ui.HideTransferControls()
+        transferEditBox:ClearFocus()
+        ui.transferState = nil
+        primaryButton:Show()
+        primaryButton:Enable()
+        primaryButton:SetText(L("Confirm"))
+        cancelButton:SetText(L("Cancel"))
+        primaryButton.statsProButtonRole = "primary"
+        addon.settingsDesign.RefreshShellButton(primaryButton)
+        ui.CancelSpecialFrameRestore("StatsProProfileManager")
+        ui.RemoveSpecialFrame("StatsProProfileManager")
+        if owner == UIParent then
+            for _, name in ipairs(reportLayers) do
+                ui.CancelSpecialFrameRestore(name)
+                ui.RemoveSpecialFrame(name)
+            end
+        end
+        ui.PushSpecialFrame("StatsProProfileOperationDialog")
+        blocker:Show()
+        dialog:Show()
+    end
+
+    function ui.ShowConfirmation(kind, title, message, payload, expected)
+        ui.pendingAction = {
+            mode = "confirm", kind = kind, payload = payload, expected = expected,
+        }
+        ui.ShowDialogBase(title)
+        primaryButton.statsProButtonRole = (kind == "reset" or kind == "cleanup"
+            or kind == "forget" or kind == "discard-account-wide"
+            or kind == "replace-account-wide" or kind == "delete-setup"
+            or kind == "replace-setup")
+            and "destructive" or "primary"
+        addon.settingsDesign.RefreshShellButton(primaryButton)
+        dialogMessage:SetText(message)
+    end
+
+    function ui.EnsureChoiceRow(index)
+        local row = ui.choiceRows[index]
+        if row then return row end
+        row = CreateFrame("Button", nil, choiceChild)
+        row:SetSize(372, 26)
+        local text = row:CreateFontString(nil, "OVERLAY")
+        text:SetPoint("LEFT", 8, 0)
+        text:SetPoint("RIGHT", -8, 0)
+        text:SetWordWrap(false)
+        row.text = text
+        text.statsProNameText = true
+        addon.settingsDesign.StyleListRow(row, text, "metadata")
+        local detail = row:CreateFontString(nil, "OVERLAY")
+        detail.statsProNameText = true
+        addon.settingsDesign.ApplyTextRole(detail, "controlMetadata")
+        detail:SetPoint("TOPLEFT", 8, -25)
+        detail:SetPoint("TOPRIGHT", -8, -25)
+        detail:SetJustifyH("LEFT")
+        detail:SetWordWrap(false)
+        detail:Hide()
+        row.detail = detail
+        addon.settingsDesign.AttachTooltip(row, function()
+            local choice = row.choiceData
+            return choice and choice.label or row.text:GetText(), choice and choice.detail
+        end)
+        text:SetJustifyH("LEFT")
+        row:SetScript("OnClick", function(button)
+            if button.choiceData then ui.HandleChoice(button.choiceData) end
+        end)
+        ui.choiceRows[index] = row
+        return row
+    end
+
+    function ui.PopulateChoices(choices)
+        local y = -2
+        for index, choice in ipairs(choices) do
+            local row = ui.EnsureChoiceRow(index)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, y)
+            row.choiceData = choice
+            row:SetHeight(choice.detail and 46 or 26)
+            row.text:ClearAllPoints()
+            row.text:SetPoint(choice.detail and "TOPLEFT" or "LEFT", 8, choice.detail and -6 or 0)
+            row.text:SetPoint(choice.detail and "TOPRIGHT" or "RIGHT", -8, choice.detail and -6 or 0)
+            row.text:SetText(choice.label)
+            if choice.detail then
+                row.detail:SetText(choice.detail)
+                row.detail:Show()
+            else
+                row.detail:Hide()
+            end
+            addon.settingsDesign.RefreshOwnedControlTooltip(row)
+            row:Show()
+            y = y - (choice.detail and 48 or 28)
+        end
+        for index = #choices + 1, #ui.choiceRows do ui.choiceRows[index]:Hide() end
+        choiceChild:SetHeight(math.max(1, -y + 2))
+        choiceScroll:SetVerticalScroll(0)
+    end
+
+    function ui.ShowChoices(kind, title, choices, payload, expected)
+        ui.pendingAction = {
+            mode = "choice", kind = kind, payload = payload, expected = expected,
+        }
+        ui.ShowDialogBase(title)
+        primaryButton:Hide()
+        choiceScroll:Show()
+        ui.PopulateChoices(choices)
+    end
+
+    profileControls.BindTransfer(ui, dialogTitle, choiceScroll, primaryButton, cancelButton, transferInputSurface)
+    profileControls.BindChoices(ui, actionScroll, setupName)
+    profileControls.BindButtons(ui, actionScroll, setupName)
 
     primaryButton:SetScript("OnClick", ui.RunPendingAction)
     cancelButton:SetScript("OnClick", ui.CloseOperationDialog)
@@ -22896,6 +22902,12 @@ function addon.profileUI.BuildOperationUI(manager)
         addon.profileRuntime.ResumeDeferredForeverStarter()
     end)
     dialog:Hide()
+end
+
+function addon.profileUI.BuildOperationUI(manager)
+    local ui = addon.profileUI
+    local actionScroll = profileControls.CreatePane(ui, manager)
+    profileControls.CreateDialog(ui, manager, actionScroll)
 end
 
 function addon.profileUI.BuildSettingsUI(owner)

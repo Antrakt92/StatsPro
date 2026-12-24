@@ -19679,16 +19679,16 @@ do
     RegisterLabels(setup, setup.enUS)
 
     local messages = {
-        enUS = { "Rows +%d / -%d", "Same rows", "Same colors", "Position and scale stay", "Use now", "Apply this collection immediately and close Quick Setup.", "Choose Use this setup to update a shared profile." },
-        ruRU = { "Строки +%d / -%d", "Те же строки", "Те же цвета", "Позиция и масштаб сохранятся", "Сразу применить", "Сразу применить набор и закрыть быструю настройку.", "Для общего профиля подтверди выбор кнопкой применения." },
-        deDE = { "Zeilen +%d / -%d", "Gleiche Zeilen", "Gleiche Farben", "Position und Skalierung bleiben", "Anwenden", "Diese Sammlung sofort anwenden und die Schnelleinrichtung schließen.", "Ein gemeinsames Profil über die Einrichtung bestätigen." },
-        frFR = { "Lignes +%d / -%d", "Mêmes lignes", "Mêmes couleurs", "Position et échelle conservées", "Appliquer", "Appliquer cette collection et fermer la configuration rapide.", "Validez la configuration pour modifier un profil partagé." },
-        esES = { "Filas +%d / -%d", "Mismas filas", "Mismos colores", "Posición y escala sin cambios", "Usar", "Aplica esta colección y cierra la configuración rápida.", "Confirma la configuración para cambiar un perfil compartido." },
-        itIT = { "Righe +%d / -%d", "Stesse righe", "Stessi colori", "Posizione e scala invariate", "Applica", "Applica la raccolta e chiudi la configurazione rapida.", "Conferma la configurazione per modificare un profilo condiviso." },
-        ptBR = { "Linhas +%d / -%d", "Mesmas linhas", "Mesmas cores", "Posição e escala mantidas", "Usar", "Aplique esta coleção e feche a configuração rápida.", "Confirme a configuração para mudar um perfil compartilhado." },
-        koKR = { "행 +%d / -%d", "동일한 행", "색상 유지", "위치 및 크기 유지", "적용", "이 모음을 적용하고 빠른 설정을 닫습니다.", "공유 프로필 변경은 설정 적용 버튼으로 확인하세요." },
-        zhCN = { "行 +%d / -%d", "保留当前行", "保留颜色", "保留位置和缩放", "应用", "立即应用此组合并关闭快速设置。", "请用应用按钮确认共享配置的更改。" },
-        zhTW = { "列 +%d / -%d", "保留目前的列", "保留顏色", "保留位置和縮放", "套用", "立即套用此組合並關閉快速設定。", "請用套用按鈕確認共用設定檔的變更。" },
+        enUS = { "Rows %s", "Same rows", "Same colors", "Position and scale stay", "Use now", "Apply this collection immediately and close Quick Setup.", "Choose Use this setup to update a shared profile." },
+        ruRU = { "Строки %s", "Те же строки", "Те же цвета", "Позиция и масштаб сохранятся", "Сразу применить", "Сразу применить набор и закрыть быструю настройку.", "Для общего профиля подтверди выбор кнопкой применения." },
+        deDE = { "Zeilen %s", "Gleiche Zeilen", "Gleiche Farben", "Position und Skalierung bleiben", "Anwenden", "Diese Sammlung sofort anwenden und die Schnelleinrichtung schließen.", "Ein gemeinsames Profil über die Einrichtung bestätigen." },
+        frFR = { "Lignes %s", "Mêmes lignes", "Mêmes couleurs", "Position et échelle conservées", "Appliquer", "Appliquer cette collection et fermer la configuration rapide.", "Validez la configuration pour modifier un profil partagé." },
+        esES = { "Filas %s", "Mismas filas", "Mismos colores", "Posición y escala sin cambios", "Usar", "Aplica esta colección y cierra la configuración rápida.", "Confirma la configuración para cambiar un perfil compartido." },
+        itIT = { "Righe %s", "Stesse righe", "Stessi colori", "Posizione e scala invariate", "Applica", "Applica la raccolta e chiudi la configurazione rapida.", "Conferma la configurazione per modificare un profilo condiviso." },
+        ptBR = { "Linhas %s", "Mesmas linhas", "Mesmas cores", "Posição e escala mantidas", "Usar", "Aplique esta coleção e feche a configuração rápida.", "Confirme a configuração para mudar um perfil compartilhado." },
+        koKR = { "행 %s", "동일한 행", "색상 유지", "위치 및 크기 유지", "적용", "이 모음을 적용하고 빠른 설정을 닫습니다.", "공유 프로필 변경은 설정 적용 버튼으로 확인하세요." },
+        zhCN = { "行 %s", "保留当前行", "保留颜色", "保留位置和缩放", "应用", "立即应用此组合并关闭快速设置。", "请用应用按钮确认共享配置的更改。" },
+        zhTW = { "列 %s", "保留目前的列", "保留顏色", "保留位置和縮放", "套用", "立即套用此組合並關閉快速設定。", "請用套用按鈕確認共用設定檔的變更。" },
     }
     RegisterLabels(messages, messages.enUS)
 
@@ -19728,8 +19728,6 @@ do
                 list[#list + 1] = id
             end
         end
-        local counts = #added + #removed == 0 and L("Same rows")
-            or string.format(L("Rows +%d / -%d"), #added, #removed)
         local layouts = model.modeLabels
         local mode = L(layouts[addon.NormalizeDisplayMode(after.data.displayMode)])
         local appearance = addon.appearancePresets
@@ -19745,6 +19743,12 @@ do
             local headline = L(label) .. "   ·   " .. mode .. "   ·   " .. L(look and look.label or "Custom")
             if details then return headline .. "\n" .. total, total end
             return hud.FirstRunGuidance(headline), total
+        end
+        local counts = L("Same rows")
+        if #added + #removed > 0 then
+            local change = #added > 0 and "+" .. #added or "-" .. #removed
+            if #added > 0 and #removed > 0 then change = change .. " / -" .. #removed end
+            counts = string.format(L("Rows %s"), change)
         end
         if before.data.displayMode ~= after.data.displayMode then
             mode = L(layouts[addon.NormalizeDisplayMode(before.data.displayMode)]) .. " > " .. mode

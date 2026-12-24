@@ -1475,6 +1475,18 @@ do
             open()
             local card = page.collections.gladiator
             check(page.details:IsVisible() and card.statsProUse:IsVisible(), "collections command opens the gallery")
+            local function counts(before, after)
+                local _, changed = instance.hudPresets.PreviewImpact({ baseline = before, candidate = after })
+                return changed
+            end
+            local one = { displayMode = "flat", showStamina = true }
+            local two = { displayMode = "flat", showStamina = true, showItemLevel = true }
+            check(counts(one, two) == "Rows +1", "a pure addition needs no minus zero")
+            check(counts(two, one) == "Rows -1", "a pure removal needs no plus zero")
+            one.showStamina = false
+            one.showDurability = true
+            check(counts(one, two) == "Rows +2 / -1", "a swap shows both directions")
+            check(counts(two, two) == "Same rows", "a style-only change has no row count")
             local original = instance.presetRuntime.Clone(state.profileState().root)
             pointer(card, "OnEnter")
             player.__flushTimers(.25)

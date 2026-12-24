@@ -3251,7 +3251,7 @@ function addon.InstallLayoutEditor(runtime)
             return owner ~= nil and (self:HasPending() or history.CanUndo() or history.CanRedo())
         end
 
-        function route:ResumeDraft()
+        function route:ResumeDraft(visiblePins)
             if not rawequal(owner, addon.dbRuntime.GetActiveSettings()) then return end
             activation = addon.profileRuntime.activationCount
             history.Visit(function(state)
@@ -3264,7 +3264,10 @@ function addon.InstallLayoutEditor(runtime)
             -- Activation rollback repaints the saved font, which may not
             -- cover the script selected in the draft we are resuming.
             if next(textEdits) then runtime.RestoreDraftText() end
-            for panel, fields in pairs(moves) do panel:RestoreEditorPosition(fields) end
+            for panel, fields in pairs(moves) do
+                panel.topPin = visiblePins[panel]
+                panel:RestoreEditorPosition(fields)
+            end
         end
 
         function route:PauseStyle()
@@ -3380,7 +3383,7 @@ function addon.InstallLayoutEditor(runtime)
 
         -- A theme uses the existing profile transaction. Contribute all edits
         -- to its detached candidate so there is only one commit or rollback.
-        function route:WriteTo(transaction, settings, originalSettings)
+        function route:WriteTo(transaction, settings, originalSettings, visiblePins)
             if not owner then return true end
             if not rawequal(owner, originalSettings) or activation ~= addon.profileRuntime.activationCount then return false end
             local encoded = encode()
@@ -3390,22 +3393,12 @@ function addon.InstallLayoutEditor(runtime)
             writeSettings(settings, transaction.account)
             if routing.scale ~= committed.scale then
                 local ratio = committed.scale / routing.scale
-                for _, panel in ipairs({ mainPanel, defensivePanel }) do
-                    for _, axis in ipairs({ "x", "y" }) do
-                        local key = panel:DBKey(axis .. "Ofs")
-                        local offset = settings[key]
-                        local valid = addon.positionRuntime.IsValidOffset(offset, axis)
-                        -- Like SavePositionTo, never commit a temporary viewport projection.
-                        local pin = valid and axis == "y" and not moves[panel] and not panel.positionUsesViewportFallbackX
-                            and not panel.positionUsesViewportFallbackY and panel:MatchingTopPin(
-                            settings[panel:DBKey("point")], settings[panel:DBKey("relativePoint")], offset)
-                        if pin and addon.positionRuntime.IsValidOffset(pin.top * ratio, axis) then
-                            settings[panel:DBKey("point")] = pin.anchor
-                            settings[key] = pin.top * ratio
-                        elseif valid and addon.positionRuntime.IsValidOffset(offset * ratio, axis) then
-                            settings[key] = offset * ratio
-                        end
-                    end
+                -- Restoring the previous theme can create a top pin after the
+                -- user dropped the HUD. Use only pins visible at Apply.
+                visiblePins = visiblePins or addon.profileOps.CaptureTopPins()
+                transaction.topPins = {}
+                for _, panel in ipairs(addon.profileRuntime.positionPanels) do
+                    transaction.topPins[panel] = panel:ScaleStoredPosition(settings, ratio, visiblePins[panel])
                 end
             end
             return true

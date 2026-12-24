@@ -2095,6 +2095,91 @@ do
         and t.getDB("defensive_yOfs") == 56, true)
 end
 
+-- Compare the visible HUD at Apply with both saved positions. Changing the
+-- theme before or after a drop can anchor the preview at a different edge.
+for _, scenario in ipairs({ "wide", "sparse", "dropFirst", "dropLast" }) do
+    local fallback = scenario == "wide" or scenario == "sparse"
+    local game, product, api = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitGUID = function() return "Player-PinZoom" end, specIndex = 1, specID = 64,
+        statsProDB = { isVisible = true, scale = 1, displayMode = "split",
+            point = "BOTTOMRIGHT", relativePoint = "CENTER", xOfs = fallback and 4500 or 185, yOfs = -160,
+            defensive_point = "CENTER", defensive_relativePoint = "CENTER",
+            defensive_xOfs = -4300, defensive_yOfs = -120, showDurability = true, splitDurability = true },
+        getInventoryItemDurability = function(slot) if slot == 1 then return 75, 100 end end,
+    })
+    game.UIParent:SetSize(1250, 960)
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    local initial = api.profileState().settings
+    if scenario == "sparse" then
+        initial.defensive_yOfs, initial.defensive_point, initial.defensive_relativePoint = nil, nil, nil
+        product.profileRuntime.restoreActivePositions()
+    end
+    assert(product:RunUpdateStatsSafe())
+    local main, side = game.StatsProFrame, game.StatsProDefensiveFrame
+    local function top(panel)
+        local p, _, _, _, y = panel:GetPoint()
+        local fraction = p:match("^TOP") and 0 or p:match("^BOTTOM") and 1 or .5
+        return (y + fraction * panel:GetHeight()) * panel:GetScale()
+    end
+    local first, second = top(main), top(side)
+    product:OpenConfigMenu()
+    local ui = product.settingsUI.context
+    local function drop()
+        ui.switchToTab(2)
+        api.firePanelEditHandleForSmoke("main", "OnDragStart")
+        assert(main.moving)
+        main:ClearAllPoints()
+        main:SetPoint("BOTTOMRIGHT", game.UIParent, "CENTER", 225, -192)
+        api.firePanelEditHandleForSmoke("main", "OnDragStop")
+    end
+    if scenario == "dropFirst" then drop(); first = top(main) end
+    assert(ui.layoutDraft:Set("scale", 1.5))
+    ui.switchToTab(3)
+    assert(product.appearancePresets.StartPreview("compact"))
+    if scenario == "dropLast" then
+        drop()
+        local mirror = game.StatsProHUDMainDraft
+        assert(mirror:IsVisible() and mirror:GetPoint() == "BOTTOMRIGHT")
+        first = select(5, main:GetPoint()) * main:GetScale() + mirror:GetHeight() * mirror:GetScale()
+    end
+    if scenario == "sparse" or scenario == "dropFirst" then
+        rejectThemeRender(game, product)
+        equal(scenario .. " failed theme keeps the original profile", api.profileState().settings == initial
+            and initial.scale == 1 and ui.layoutDraft:IsDirty(), true)
+        equal(scenario .. " failed theme keeps the draft top", math.abs(top(main) - first) < .001, true)
+    end
+    clickLayout(game, "apply")
+    local saved = api.profileState().settings
+    equal(scenario .. " theme zoom preserves both vertical anchors", saved.scale == 1.5
+        and math.abs(first - top(main)) < .001 and math.abs(second - top(side)) < .001, true)
+    equal(scenario .. " theme zoom preserves horizontal positions",
+        saved.xOfs == (fallback and 4500 or 150) and saved.defensive_xOfs == -4300, true)
+    product.profileRuntime.restoreActivePositions()
+    equal(scenario .. " tops survive reloading positions",
+        math.abs(first - top(main)) < .001 and math.abs(second - top(side)) < .001, true)
+    local originalY = scenario == "sparse" and -100 or -120
+    if scenario == "sparse" or scenario == "dropLast" then
+        game.__fireEvent("PLAYER_LOGOUT")
+        equal(scenario .. " logout keeps the original side anchor", api.getDB("defensive_point") == "CENTER"
+            and saved.defensive_yOfs and math.abs(saved.defensive_yOfs * 1.5 - originalY) < .001, true)
+    else
+        game.UIParent:SetSize(7200, 1800)
+        game.__fireEvent("DISPLAY_SIZE_CHANGED")
+        game.__flushTimers(0)
+        game.__flushTimers(.1)
+        local function recovered(panel, point, x, y)
+            local p, _, _, px, py = panel:GetPoint()
+            return p == point and px == x and math.abs(py * 1.5 - y) < .001
+        end
+        equal(scenario .. " a larger screen recovers both axes of the side panel",
+            recovered(side, "CENTER", -4300, originalY), true)
+        if fallback then
+            equal("a larger screen recovers both axes of the main panel",
+                recovered(main, "BOTTOMRIGHT", 4500, -160), true)
+        end
+    end
+end
+
 -- A native drag may leave the panel anchored at any corner or edge. Check
 -- the visible top rather than the name of the implementation's anchor.
 do

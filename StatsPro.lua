@@ -8596,11 +8596,20 @@ function addon.profileOps.BuildCandidate(transaction)
     return candidate
 end
 
-function addon.profileOps.CapturePositionFields(settings)
+function addon.profileOps.CaptureTopPins()
     local snapshot = {}
     -- Projections belong to the live frames, never to SavedVariables. A
     -- failed activation may have cleared both before restoring this profile.
     for _, panel in ipairs(addon.profileRuntime.positionPanels) do snapshot[panel] = panel.topPin end
+    return snapshot
+end
+
+function addon.profileOps.RestoreTopPins(pins)
+    for _, panel in ipairs(addon.profileRuntime.positionPanels) do panel.topPin = pins[panel] end
+end
+
+function addon.profileOps.CapturePositionFields(settings)
+    local snapshot = addon.profileOps.CaptureTopPins()
     for _, key in ipairs(addon.profileOps.positionKeys) do
         snapshot[key] = { present = rawget(settings, key) ~= nil, value = rawget(settings, key) }
     end
@@ -8609,7 +8618,7 @@ end
 
 function addon.profileOps.RestorePositionFields(settings, snapshot)
     if not settings or not snapshot then return end
-    for _, panel in ipairs(addon.profileRuntime.positionPanels) do panel.topPin = snapshot[panel] end
+    addon.profileOps.RestoreTopPins(snapshot)
     for _, key in ipairs(addon.profileOps.positionKeys) do
         local entry = snapshot[key]
         if entry and entry.present then
@@ -8766,6 +8775,7 @@ do
                 return rollback("activate-failed")
             end
             local targetJournal = addon.profileOps.CaptureMutationJournal(addon.dbRuntime.activeSettings)
+            if transaction.topPins then addon.profileOps.RestoreTopPins(transaction.topPins) end
             if addon.profileOps.ShouldFail("apply") or not applyActive() then
                 addon.profileOps.RestoreMutationJournal(targetJournal)
                 return rollback("apply-failed", true)
@@ -11191,8 +11201,7 @@ function Panel:SavePosition(expectedSettings)
     if self:SaveDrop(db) then addon.profileRuntime.CancelOwnedMutationPopups() end
 end
 
-function Panel:MatchingTopPin(point, relativePoint, yOfs)
-    local pin = self.topPin
+function addon.positionRuntime.MatchingTopPin(pin, point, relativePoint, yOfs)
     if pin and pin.profileID == addon.dbRuntime.activeProfileID and addon.dbRuntime.IsCleanType(point, "string")
         and addon.dbRuntime.IsCleanType(relativePoint, "string") and pin.point == point and pin.rp == relativePoint
         and math.abs(pin.y - yOfs) < .001 and addon.positionRuntime.IsValidOffset(pin.top, "y") then
@@ -11214,7 +11223,9 @@ function Panel:LoadPosition(override)
     local xOfs             = NormalizePositionOffset(db[xOfsKey], defaults[xOfsKey] or 0, "x")
     local yOfs             = NormalizePositionOffset(db[yOfsKey], defaults[yOfsKey] or 0, "y")
 
-    local pin = self:MatchingTopPin(point, relativePoint, yOfs)
+    local fallbackX = addon.positionRuntime.IsPortableOffset(db[xOfsKey]) and db[xOfsKey] ~= xOfs
+    local pin = addon.positionRuntime.MatchingTopPin(self.topPin, point, relativePoint, yOfs)
+    if pin and pin.viewportOnly and not fallbackX then pin = nil end
     local savedY = yOfs
     if pin then
         point, yOfs = pin.anchor, pin.top
@@ -11241,7 +11252,7 @@ function Panel:LoadPosition(override)
         end
         error("panel position apply failed")
     end
-    self.positionUsesViewportFallbackX = addon.positionRuntime.IsPortableOffset(db[xOfsKey]) and db[xOfsKey] ~= xOfs
+    self.positionUsesViewportFallbackX = fallbackX
     self.positionUsesViewportFallbackY = addon.positionRuntime.IsPortableOffset(db[yOfsKey]) and db[yOfsKey] ~= savedY
     self.topPin, self.anchorHeight = pin, nil
     self.positionRestorePending = nil
@@ -11337,6 +11348,41 @@ function Panel:PreserveLayoutOrigin(before, settings, zoomRatio)
     if changeY then
         if self.topPin then settings[self:DBKey("point")] = point end
         settings[self:DBKey("yOfs")] = nextY / factor
+    end
+end
+
+-- A theme commits through a detached profile before the resized HUD can
+-- be measured. Scale the two available axes independently. While X is off
+-- this screen, keep the visible top in memory and the original corner in
+-- the profile so a larger screen can recover it.
+function Panel:ScaleStoredPosition(settings, ratio, visiblePin)
+    local function stored(key)
+        local value = settings[key]
+        if addon.dbRuntime.IsCleanType(value, "nil") then return defaults[key] end
+        return value
+    end
+    local function scaleOffset(axis)
+        local key = self:DBKey(axis .. "Ofs")
+        local value = stored(key)
+        if not addon.positionRuntime.IsValidOffset(value, axis) then return end
+        local target = value * ratio
+        if not addon.positionRuntime.IsValidOffset(target, axis) then return value end
+        if value ~= 0 then settings[key] = target end
+        return value, target
+    end
+    scaleOffset("x")
+    local y, scaledY = scaleOffset("y")
+    if not y or self.positionUsesViewportFallbackY then return end
+    local pointKey = self:DBKey("point")
+    local pin = addon.positionRuntime.MatchingTopPin(visiblePin, stored(pointKey),
+        stored(self:DBKey("relativePoint")), y)
+    if not pin or not addon.positionRuntime.IsValidOffset(pin.top * ratio, "y") then return end
+    if not self.positionUsesViewportFallbackX then
+        settings[pointKey], settings[self:DBKey("yOfs")] = pin.anchor, pin.top * ratio
+    elseif scaledY then
+        local projected = addon.profileRuntime.ShallowCopy(pin)
+        projected.y, projected.top, projected.viewportOnly = scaledY, pin.top * ratio, true
+        return projected
     end
 end
 
@@ -19280,6 +19326,7 @@ function addon.presetRuntime.ApplyPreview(service)
     local draft = service == addon.appearancePresets and addon.hudLayout.CurrentDraft(true)
     -- Freeze the accepted preview baseline through both the temporary rollback
     -- and the final activation. Neither intermediate render is a new editor.
+    local visiblePins = draft and addon.profileOps.CaptureTopPins()
     if draft then draft.publishing = true end
     if not addon.presetRuntime.RestoreCommittedRuntime(service) then
         if draft then draft.publishing = nil end
@@ -19309,7 +19356,7 @@ function addon.presetRuntime.ApplyPreview(service)
         profiles[profileID] = changedProfile
         local transaction = addon.profileOps.NewTransaction(root)
         transaction.profiles = profiles
-        if draft and not draft:WriteTo(transaction, settings, profile.settings) then return nil, "stale" end
+        if draft and not draft:WriteTo(transaction, settings, profile.settings, visiblePins) then return nil, "stale" end
         return transaction, profileID
     end)
     if draft then
@@ -19327,7 +19374,7 @@ function addon.presetRuntime.ApplyPreview(service)
         -- Rollback restored every identity checked above; only the DB generation
         -- changed. Do not re-read and silently adopt a different transaction graph.
         session.expected.generation = addon.dbRuntime.generation
-        if draft then draft:ResumeDraft() end
+        if draft then draft:ResumeDraft(visiblePins) end
         service.session = session
         if not addon.presetRuntime.ApplyRuntimeSafe(service) then
             service.ForceCancelPreview()

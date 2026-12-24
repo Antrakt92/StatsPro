@@ -4164,6 +4164,19 @@ function addon.InstallLayoutEditor(runtime)
             return not shift and not control
         end
 
+        function route:RevealRule(id)
+            if not editor:IsVisible() or not beginEdit() or not self:Rule(id) then return false end
+            local panel = self:Get("displayMode") == "split" and self:AssignedSide(id) and 2 or 1
+            local found = false
+            for _, row in ipairs(visibleRows[panel]) do
+                if row.id == id then found = true; break end
+            end
+            if not found then includeHidden = true end
+            setSelection(panel, id, "l")
+            refresh()
+            return self:Selected() == id
+        end
+
         function route:RenameSelected(anchor)
             if not selectedCell or board.IsDragging() or not beginEdit() or #self:SelectedIDs() ~= 1 then return end
             board.Rename(selectedCell.panel, selectedCell.id, anchor)
@@ -6001,6 +6014,7 @@ function addon.InstallCatalogue(runtime)
                 end
                 CloseDropDownMenus()
             end, nil, visibilityWidth)
+        route.ruleControl = rule
         rule:ClearAllPoints()
         -- Account for the native dropdown's 16/8 px horizontal insets.
         rule:SetWidth(visibilityWidth + 24)

@@ -911,10 +911,24 @@ do
             local env, addon = fixtures.loadStatsPro(locale, {
                 forever = forever, bundledFonts = true, isKnownFontFile = function() return true end,
                 unitClassToken = 'MAGE', specIndex = 1, specID = 64,
+                unitGUID = function() return 'Player-1-ONE' end,
+                getSpecializationInfo = function() return 64, 'Frost', '', 0, 'DAMAGER', 4 end,
             })
             env.__fireEvent('PLAYER_ENTERING_WORLD')
             addon:OpenConfigMenu()
             addon.profileUI.OpenManager(true)
+            local exchange, characters = env.StatsProProfileTransferButton, env.StatsProProfileSharingButton
+            local code, how = exchange.statsProTooltipProvider(exchange)
+            local own, linking = characters.statsProTooltipProvider(characters)
+            check(code == exchange:GetText() and own == characters:GetText() and code ~= own,
+                locale .. ' separates exchange codes and assignments')
+            check(type(how) == 'string' and type(linking) == 'string' and how ~= linking,
+                locale .. ' explains both recipients')
+            characters:GetScript('OnClick')(characters)
+            local copy = env.StatsProProfileCopyFromButton
+            check(copy:IsVisible() and not copy:IsEnabled() and addon.profileUI.operationStatus:GetText()
+                == copy.statsProTooltipProvider(copy), locale .. ' explains a missing second character up front')
+            characters:GetScript('OnClick')(characters)
             local recovery = env.StatsProProfileRecoverButton
             check(recovery:GetText() == expected, locale .. ' translates the recovery action')
             local noSettings = recovery.statsProTooltipProvider(recovery)

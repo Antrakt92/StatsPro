@@ -4,9 +4,10 @@ local function click(control)
     assert(control:GetScript("OnClick"))(control, "LeftButton")
 end
 local function start(forever)
-    local state = { combat = false, form = 1 }
+    local state = { combat = false, form = 1, dodge = 0 }
     local function stat(_, id) return 50, 50 + id end
     local env, addon, test = fixtures.loadStatsPro("enUS", {
+        getDodgeChance = function() return state.dodge end,
         unitClassToken = "DRUID", classID = 11, specIndex = 3,
         getSpecializationInfo = function() return 64, "Frost", "", 0, "DAMAGER", 4 end,
         forever = forever, unitStat = stat, foreverAPIs = { UnitStat = stat },
@@ -27,6 +28,57 @@ local function start(forever)
     ui.switchToTab(2)
     click(env.StatsProAutoRows)
     return state, env, addon, test, ui.layoutDraft, db
+end
+
+local function search(addon, env, word, id)
+    local ui = addon.settingsUI.context
+    ui.switchToTab(1)
+    local field = env.StatsProStatsSearch
+    field:SetText(word)
+    field:GetScript("OnTextChanged")(field)
+    assert(addon:RunUpdateStatsSafe())
+    for _, control in ipairs(env.__frames) do
+        if control.statsProDBKey == (id or "showStamina") and control.statsProReason and control.statsProReason:IsVisible() then
+            return control.statsProReason
+        end
+    end
+end
+for _, forever in ipairs({ false, true }) do
+    local state, env, addon, test, route, db = start(forever)
+    local ui = addon.settingsUI.context
+    assert(route:SetMany({showDefensive = true, showDodge = true, hideZeroDefensive = true}))
+    local missing = assert(search(addon, env, "Dodge", "showDodge"))
+    assert(missing.target == "zero" and missing.reason:find("Hidden zero"))
+    state.dodge = nil
+    assert(addon:RunUpdateStatsSafe())
+    assert(missing:IsVisible() and not missing.target and missing.reason == "No reading")
+    state.dodge = 5
+    assert(addon:RunUpdateStatsSafe())
+    assert(not missing:IsVisible())
+    ui.switchToTab(2)
+    assert(route:Set("showDefensive", false))
+    assert(search(addon, env, "Dodge", "showDodge") == missing and missing.target == "group")
+    click(missing)
+    assert(ui.frame.activeTabIndex == 1 and not route:Get("showDefensive"), "a reason never checks a box")
+    ui.switchToTab(2)
+    assert(route:SetRule("showStamina", "combat"))
+    local badge = assert(search(addon, env, "Stamina"))
+    assert(badge.target == "rule" and badge.reason:find("In combat"))
+    click(badge)
+    assert(ui.frame.activeTabIndex == 2 and route:Selected() == "showStamina")
+    assert(route.ruleControl:IsVisible() and route:Rule("showStamina") == "combat")
+    assert(route:SetRule("showStamina", nil))
+    assert(not search(addon, env, "Stamina"))
+    ui.switchToTab(2)
+    click(env.StatsProAutoRows)
+    assert(route:Set("contextRaid", "gear"))
+    assert(search(addon, env, "Stamina") == badge and badge.target == "contextRaid")
+    click(badge)
+    assert(ui.frame.activeTabIndex == 2 and env.StatsProcontextRaid:IsVisible())
+    assert(route:Set("isVisible", false))
+    assert(search(addon, env, "Stamina") == badge and badge.target == "isVisible")
+    assert(not search(addon, env, ""))
+    assert(db.isVisible ~= false and not db.contextRaid and db.showStamina)
 end
 
 local function list(addon, route, area, combat)

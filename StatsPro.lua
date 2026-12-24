@@ -3498,7 +3498,7 @@ end
 do
     local profileTransferLabels = {
     enUS = {
-        ["Export / import profile..."] = "Export / import profile...",
+        ["Share by code..."] = "Share by code...",
         ["Export this profile"] = "Export this profile",
         ["Import into a new profile"] = "Import into a new profile",
         ["Export profile"] = "Export profile",
@@ -3518,7 +3518,7 @@ do
         ["Imported profile \"%s\" was created."] = "Imported profile \"%s\" was created.",
     },
     ruRU = {
-        ["Export / import profile..."] = "Экспорт / импорт профиля...",
+        ["Share by code..."] = "Обмен кодом...",
         ["Export this profile"] = "Экспортировать этот профиль",
         ["Import into a new profile"] = "Импортировать в новый профиль",
         ["Export profile"] = "Экспорт профиля",
@@ -3538,7 +3538,7 @@ do
         ["Imported profile \"%s\" was created."] = "Импортированный профиль «%s» создан.",
     },
     deDE = {
-        ["Export / import profile..."] = "Profil exportieren / importieren...",
+        ["Share by code..."] = "Mit Profilcode teilen...",
         ["Export this profile"] = "Dieses Profil exportieren",
         ["Import into a new profile"] = "In ein neues Profil importieren",
         ["Export profile"] = "Profil exportieren",
@@ -3558,7 +3558,7 @@ do
         ["Imported profile \"%s\" was created."] = "Das importierte Profil „%s“ wurde erstellt.",
     },
     frFR = {
-        ["Export / import profile..."] = "Exporter / importer un profil...",
+        ["Share by code..."] = "Partager par code...",
         ["Export this profile"] = "Exporter ce profil",
         ["Import into a new profile"] = "Importer dans un nouveau profil",
         ["Export profile"] = "Exporter le profil",
@@ -3578,7 +3578,7 @@ do
         ["Imported profile \"%s\" was created."] = "Le profil importé « %s » a été créé.",
     },
     esES = {
-        ["Export / import profile..."] = "Exportar / importar perfil...",
+        ["Share by code..."] = "Compartir por código...",
         ["Export this profile"] = "Exportar este perfil",
         ["Import into a new profile"] = "Importar a un perfil nuevo",
         ["Export profile"] = "Exportar perfil",
@@ -3598,7 +3598,7 @@ do
         ["Imported profile \"%s\" was created."] = "Se ha creado el perfil importado «%s».",
     },
     itIT = {
-        ["Export / import profile..."] = "Esporta / importa profilo...",
+        ["Share by code..."] = "Condividi con codice...",
         ["Export this profile"] = "Esporta questo profilo",
         ["Import into a new profile"] = "Importa in un nuovo profilo",
         ["Export profile"] = "Esporta profilo",
@@ -3618,7 +3618,7 @@ do
         ["Imported profile \"%s\" was created."] = "Il profilo importato «%s» è stato creato.",
     },
     ptBR = {
-        ["Export / import profile..."] = "Exportar / importar perfil...",
+        ["Share by code..."] = "Compartilhar por código...",
         ["Export this profile"] = "Exportar este perfil",
         ["Import into a new profile"] = "Importar para um novo perfil",
         ["Export profile"] = "Exportar perfil",
@@ -3638,7 +3638,7 @@ do
         ["Imported profile \"%s\" was created."] = "O perfil importado “%s” foi criado.",
     },
     koKR = {
-        ["Export / import profile..."] = "프로필 내보내기 / 가져오기...",
+        ["Share by code..."] = "코드로 공유...",
         ["Export this profile"] = "이 프로필 내보내기",
         ["Import into a new profile"] = "새 프로필로 가져오기",
         ["Export profile"] = "프로필 내보내기",
@@ -3658,7 +3658,7 @@ do
         ["Imported profile \"%s\" was created."] = "가져온 프로필 “%s”을(를) 만들었습니다.",
     },
     zhCN = {
-        ["Export / import profile..."] = "导出 / 导入配置...",
+        ["Share by code..."] = "通过代码分享...",
         ["Export this profile"] = "导出此配置",
         ["Import into a new profile"] = "导入为新配置",
         ["Export profile"] = "导出配置",
@@ -3678,7 +3678,7 @@ do
         ["Imported profile \"%s\" was created."] = "已创建导入配置“%s”。",
     },
     zhTW = {
-        ["Export / import profile..."] = "匯出 / 匯入設定檔...",
+        ["Share by code..."] = "透過代碼分享...",
         ["Export this profile"] = "匯出此設定檔",
         ["Import into a new profile"] = "匯入為新設定檔",
         ["Export profile"] = "匯出設定檔",
@@ -4125,20 +4125,19 @@ do
 end
 
 do
-    local keys = { "By specialization", "By character", "Entire account", "Copy or share", "Hide copy and share" }
-    local translations = {
-        ruRU = { "По специализациям", "По персонажам", "Весь аккаунт", "Копирование и общий доступ", "Скрыть копирование и общий доступ" },
-        deDE = { "Pro Spezialisierung", "Pro Charakter", "Ganzer Account", "Kopieren oder teilen", "Kopieren und Teilen ausblenden" },
-        frFR = { "Par spécialisation", "Par personnage", "Tout le compte", "Copier ou partager", "Masquer la copie et le partage" },
-        esES = { "Por especialización", "Por personaje", "Toda la cuenta", "Copiar o compartir", "Ocultar copia y uso compartido" },
-        itIT = { "Per specializzazione", "Per personaggio", "Intero account", "Copia o condividi", "Nascondi copia e condivisione" },
-        ptBR = { "Por especialização", "Por personagem", "Toda a conta", "Copiar ou compartilhar", "Ocultar cópia e compartilhamento" },
-        koKR = { "전문화별", "캐릭터별", "계정 전체", "복사 또는 공유", "복사 및 공유 숨기기" },
-        zhCN = { "按专精", "按角色", "整个账号", "复制或共享", "隐藏复制和共享" },
-        zhTW = { "依專精", "依角色", "整個帳號", "複製或共用", "隱藏複製與共用" },
+    local messages = {
+        enUS = { "By specialization", "By character", "Entire account", "Between my characters", "My characters and specs", "Send this setup to another player or preview a code from someone on the same game client.", "Copy just the parts you want. Future edits stay separate.", "Use another setup here. Future edits affect everyone using it.", "Let another character use this setup. Future edits affect everyone using it." },
+        ruRU = { "По специализациям", "По персонажам", "Весь аккаунт", "Между моими персонажами", "Персонажи и специализации", "Передай настройки другому игроку или посмотри его код. У вас должна быть одна версия игры.", "Скопируй нужные разделы. Дальше настройки меняются независимо.", "Подключи другой профиль. Изменения будут видны всем, кто его использует.", "Подключи к этому профилю другого персонажа. Изменения будут общими." },
+        deDE = { "Pro Spezialisierung", "Pro Charakter", "Ganzer Account", "Zwischen meinen Charakteren", "Charaktere und Spezialisierungen", "Gib dein Profil an andere weiter oder prüfe einen Code aus derselben Spielversion.", "Kopiere nur die gewünschten Bereiche. Spätere Änderungen bleiben getrennt.", "Verwende hier ein anderes Profil. Änderungen gelten für alle, die es verwenden.", "Teile dieses Profil mit einem Charakter. Änderungen gelten für alle, die es verwenden." },
+        frFR = { "Par spécialisation", "Par personnage", "Tout le compte", "Entre mes personnages", "Personnages et spécialisations", "Partagez ce profil ou prévisualisez un code créé sur la même version du jeu.", "Copiez les sections voulues. Les modifications restent indépendantes.", "Utilisez un autre profil ici. Les changements s’appliqueront à tous ses utilisateurs.", "Donnez ce profil à un autre personnage. Les changements seront communs." },
+        esES = { "Por especialización", "Por personaje", "Toda la cuenta", "Entre mis personajes", "Personajes y especializaciones", "Comparte este perfil o revisa un código de otro jugador de la misma versión del juego.", "Copia las secciones que quieras. Los cambios posteriores serán independientes.", "Usa otro perfil aquí. Los cambios afectarán a quienes lo usen.", "Usa este perfil en otro personaje. Los cambios afectarán a quienes lo usen." },
+        itIT = { "Per specializzazione", "Per personaggio", "Intero account", "Tra i miei personaggi", "Personaggi e specializzazioni", "Condividi questo profilo o visualizza un codice della stessa versione del gioco.", "Copia solo le sezioni che vuoi. Le modifiche successive restano separate.", "Usa qui un altro profilo. Le modifiche varranno per tutti quelli che lo usano.", "Assegna questo profilo a un altro personaggio. Le modifiche saranno condivise." },
+        ptBR = { "Por especialização", "Por personagem", "Toda a conta", "Entre meus personagens", "Personagens e especializações", "Compartilhe este perfil ou visualize um código de outro jogador da mesma versão do jogo.", "Copie só as seções que quiser. As alterações futuras serão independentes.", "Use outro perfil aqui. As alterações afetarão todos que o utilizam.", "Compartilhe este perfil com outro personagem. As alterações serão compartilhadas." },
+        koKR = { "전문화별", "캐릭터별", "계정 전체", "내 캐릭터 간 설정", "내 캐릭터와 전문화", "같은 게임 버전을 사용하는 다른 플레이어에게 설정을 보내거나 받은 코드를 미리 봅니다.", "원하는 항목만 복사합니다. 이후 변경 사항은 서로 영향을 주지 않습니다.", "다른 프로필을 사용합니다. 이후 변경 사항은 이 프로필을 쓰는 모두에게 적용됩니다.", "다른 캐릭터에 이 프로필을 연결합니다. 이후 변경 사항은 함께 적용됩니다." },
+        zhCN = { "按专精", "按角色", "整个账号", "我的角色之间", "我的角色和专精", "将配置分享给其他玩家，或预览同一游戏版本的配置代码。", "仅复制所需部分。之后的修改互不影响。", "在这里使用其他配置。之后的修改会同步给使用此配置的所有角色。", "将此配置用于其他角色。之后的修改会同步给所有使用者。" },
+        zhTW = { "依專精", "依角色", "整個帳號", "我的角色之間", "我的角色與專精", "將設定檔分享給其他玩家，或預覽相同遊戲版本的設定碼。", "只複製需要的部分，之後的修改互不影響。", "在這裡使用其他設定檔。之後的修改會套用到所有使用者。", "將這個設定檔用於其他角色。之後的修改會套用到所有使用者。" },
     }
-    translations.enUS = keys
-    RegisterLabels(translations, keys)
+    RegisterLabels(messages, messages.enUS)
 end
 
 -- Keep the small Quick Setup vocabulary together so every shipped locale gets
@@ -9627,7 +9626,7 @@ do
         end
     end
 
-    local function areaKey()
+    function hud.CurrentArea()
         if type(IsInInstance) ~= "function" then return end
         local ok, inside, kind = pcall(IsInInstance)
         if not ok or not addon.dbRuntime.IsCleanType(inside, "boolean")
@@ -9653,7 +9652,7 @@ do
         local choices = cached.contextChoices
         if not choices then return end
         local key
-        if not editing then key = areaKey() end
+        if not editing then key = hud.CurrentArea() end
         if not choices[key] then key = nil end
         if key == cached.activeHUDContext then return end
         local rows = choices[key or "profile"]
@@ -13839,6 +13838,22 @@ end
 
 local BuildRenderBlocks
 do
+    -- Only label a missing reading as zero when every displayed column
+    -- actually supplied a clean zero. Never inspect formatted HUD text.
+    local function filteredZero(labels, id, first, second)
+        if not (addon.settingsUI and addon.settingsUI.searching)
+            or not SAFE_NUM.IsCleanFiniteNumber(first) or first ~= 0
+            or not SAFE_NUM.IsCleanFiniteNumber(second) or second ~= 0 then return end
+        labels.zeroRows = labels.zeroRows or {}
+        labels.zeroRows[id] = true
+    end
+
+    local function filteredRating(labels, id, format, percent, rating)
+        if not cached.showRating or format == "v" then rating = 0 end
+        if not cached.showPercentage or format == "r" then percent = 0 end
+        filteredZero(labels, id, percent, rating)
+    end
+
     local function FmtColorPct(colorHex, pct, lastPercent)
         return SAFE_NUM.FormatColorNumberWithFallback(colorHex, pct, "%.1f%%", "%", lastPercent)
     end
@@ -14059,6 +14074,7 @@ do
                 -- A protected value may render live. Only a prior clean zero can hide it.
                 local visible = not hideZero or (fallback ~= nil and fallback ~= 0)
                     or (state == "secret" and fallback == nil)
+                if not visible and state == "clean" then filteredZero(labels, definition.showKey, value, 0) end
                 if visible then
                     local color = cached.colorStrings[definition.colorKey] or cached.colorStrings.mainStat
                     local valueColor = cached.matchValueColorToStat and color or cached.colorStrings.percentage
@@ -14310,7 +14326,9 @@ do
                     local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroOffensive, lastRating)
                     visible = visible or (format ~= "v" and ratingVisible)
                 end
-                if visible then
+                if not visible then
+                    filteredRating(labels, def.showKey, format, currentPercent, targetRating)
+                else
                     if needTargetRating and not ratingRead then
                         if ratingCR then ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR) end
                         -- A hidden rating can refresh the next Hide Zero decision
@@ -14426,7 +14444,9 @@ do
                     or (not ratingLastKnown and shouldShow(ratingVisibilityKey, rating, cached.hideZeroOffensive))
                 versVisible = versVisible or (format ~= "v" and versRatingVisible)
             end
-            if versVisible then
+            if not versVisible then
+                filteredRating(labels, "showVersatility", format, versClean, targetVersRating)
+            else
                 local versStr = cs.versatility
                 local lastPercent = not specUnsettled and cached.versTotal or nil
                 local lastRating = not specUnsettled and cached.versTotalRating or nil
@@ -14497,7 +14517,9 @@ do
                     local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroTertiary, lastRating)
                     visible = visible or (format ~= "v" and ratingVisible)
                 end
-                if visible then
+                if not visible then
+                    filteredRating(labels, def.showKey, format, currentPercent, cleanRating)
+                else
                     local rating
                     if needRating then rating = ratingDisplay end
                     local statColor = cs[def.colorKey]
@@ -14536,6 +14558,8 @@ do
                     PushRow(labels, ratings, values,
                         FormatLabel(statColor, def.label),
                         rStr, vStr, def.showKey, visibilityKey and currentPercent, "pct1")
+                else
+                    filteredZero(labels, def.showKey, currentPercent, 0)
                 end
             end
         end
@@ -14555,6 +14579,8 @@ do
                 PushRow(labels, ratings, values,
                     FormatLabel(armorStr, "Armor"),
                     rCol, vCol, "showArmor", visibilityKey and cached.armorDRCurrent, "pct1")
+            else
+                filteredZero(labels, "showArmor", cached.armorDRCurrent, 0)
             end
         end
 
@@ -20939,7 +20965,7 @@ function profileControls.CreatePane(ui, manager)
         "StatsProProfileStopSharingButton", addon.forever.enabled and "Make this character independent..."
             or "Make this specialization independent...")
     buttons.transfer = createAction(
-        "StatsProProfileTransferButton", "Export / import profile...")
+        "StatsProProfileTransferButton", "Share by code...")
     buttons.setups = createAction("StatsProProfileSetupsButton", "My setups...", "primary")
     buttons.sharing = createAction("StatsProProfileSharingButton")
     buttons.advanced = createAction(
@@ -20959,6 +20985,19 @@ function profileControls.CreatePane(ui, manager)
         "StatsProProfileCleanupButton", "Delete unused settings...", "destructive")
     buttons.recover = createAction(
         "StatsProProfileRecoverButton", "Recover saved settings...")
+
+    local function explain(control, key)
+        addon.settingsDesign.AttachTooltip(control, function(button)
+            local reason, detail = addon.settingsDesign.DisabledControlTooltip(button)
+            if reason then return reason, detail end
+            return button.statsProText:GetText(), L(key)
+        end)
+    end
+    explain(buttons.transfer, "Send this setup to another player or preview a code from someone on the same game client.")
+    explain(buttons.sharing, "Copy makes a separate snapshot. Sharing keeps future changes linked.")
+    explain(buttons.copy, "Copy just the parts you want. Future edits stay separate.")
+    explain(buttons.useSame, "Use another setup here. Future edits affect everyone using it.")
+    explain(buttons.useFor, "Let another character use this setup. Future edits affect everyone using it.")
 
     ui.sharingShown, ui.advancedShown = false, false
     buttons.sharing:SetScript("OnClick", function()
@@ -20996,7 +21035,8 @@ function profileControls.CreatePane(ui, manager)
             and (addon.forever.enabled and "Return to character settings..." or "Return to specialization settings...")
             or (hasSavedAccountWide and "Use account-wide settings..."
                 or "Use these settings everywhere...")))
-        buttons.sharing:SetText(L(ui.sharingShown and "Hide copy and share" or "Copy or share"))
+        local destination = addon.forever.enabled and "Between my characters" or "My characters and specs"
+        buttons.sharing:SetText(L(destination) .. (ui.sharingShown and "   -" or "   +"))
         local ordered = { buttons.setups, buttons.transfer, buttons.accountWide }
         if not accountWide then
             ordered[#ordered + 1] = buttons.sharing
@@ -21068,6 +21108,8 @@ function profileControls.CreatePane(ui, manager)
         elseif model and model.accountWideEnabled then
             message = L(addon.forever.enabled and "Every existing and future character uses these settings."
                                 or "Every existing and future specialization uses these settings.")
+        elseif ui.sharingShown and buttons.copy.statsProDisabledMessageKey then
+            message = L(buttons.copy.statsProDisabledMessageKey)
         else
             message = L(ui.sharingShown and "Copy makes a separate snapshot. Sharing keeps future changes linked."
                 or "Save this HUD or load one from My setups.")
@@ -21721,7 +21763,6 @@ function profileControls.BindButtons(ui, actionScroll, setupName)
         ui.selectedEffectiveProfileID = effectiveProfileID
         ui.selectedCharacterModel = character
         ui.selectedSpecModel = spec
-        ui.RefreshOperationStatus(model)
 
         local canClean = model.canMutate == true
         local mutable = canClean and not model.capacityFallback
@@ -21745,6 +21786,8 @@ function profileControls.BindButtons(ui, actionScroll, setupName)
             else
                 unavailableMessage = "Waiting for a safe profile context."
             end
+        elseif not hasContext and not accountWide then
+            unavailableMessage = "Waiting for a safe profile context."
         elseif hasContext and not accountWide and not hasAlternative then
             unavailableMessage = (spec.sharedCount or 0) > 1
                 and "All known specializations already use these settings."
@@ -21753,6 +21796,7 @@ function profileControls.BindButtons(ui, actionScroll, setupName)
         buttons.copy.statsProDisabledMessageKey = unavailableMessage
         buttons.useSame.statsProDisabledMessageKey = unavailableMessage
         buttons.useFor.statsProDisabledMessageKey = unavailableMessage
+        ui.RefreshOperationStatus(model)
         local canCopyOrShare = mutable and hasContext and hasAlternative
             and not accountWide
         SetActionEnabled(buttons.copy, canCopyOrShare)
@@ -21923,7 +21967,7 @@ function profileControls.BindButtons(ui, actionScroll, setupName)
                     or L("Import into a new profile"),
             }
         end
-        ui.ShowChoices("transfer-direction", L("Export / import profile..."), choices, {
+        ui.ShowChoices("transfer-direction", L("Share by code..."), choices, {
             guid = character and character.guid,
             specID = spec and spec.specID,
             profileID = profile.profileID,
@@ -24256,6 +24300,10 @@ do
     end
 
     function model.PreviewDraft(blocks, routing, layouts, readOnly)
+        local context = addon.settingsUI.context
+        if context and context.refreshReadings and context.frame.activeTabIndex == 1 then
+            context.refreshReadings(blocks)
+        end
         -- Never recreate half-built named frames or interrupt a draft edit
         -- if a client rejects a measurement. A failed redraw can retry.
         if dock and not panels then return end
@@ -24437,7 +24485,7 @@ do
     -- Project the draft without touching live caches, reading stats or temporarily
     -- switching profiles. Zone selections do not replace the two rating switches.
     function hud.PreviewRows(route, area, combat)
-        local selection = hud.ResolveSelection(route:Get(area))
+        local selection = area and hud.ResolveSelection(route:Get(area))
         local columnsOff = not route:Get("showRating") and not route:Get("showPercentage")
         local projected = { Get = function(_, key)
             -- Include selected rated rows so we can explain two hidden columns.
@@ -24451,9 +24499,10 @@ do
             local enabled = model.IsStatEnabled(projected, id)
             if enabled or (selection and model.IsStatEnabled(route, id)) then
                 local row = { id = id }
-                if panelOff then row.reason = L("Panel off")
-                elseif not enabled then row.reason = L("Off in this area")
-                elseif columnsOff and model.IsRated(id) then row.reason = L("Rating") .. " / % " .. L("Hidden")
+                if panelOff then row.reason, row.target = L("Panel off"), "isVisible"
+                elseif not enabled then row.reason, row.target = L("Off in this area"), area
+                elseif columnsOff and model.IsRated(id) then
+                    row.reason, row.target = L("Rating") .. " / % " .. L("Hidden"), "showPercentage"
                 elseif applicability[id] and not applicability[id]() then row.reason = L("Unavailable") end
                 if row.reason then
                     excluded[#excluded + 1] = row
@@ -24471,6 +24520,7 @@ do
                 local rule = rules[row.id]
                 local required = requirements[rule] and L(requirements[rule]) or (L("Form") .. " " .. rule:sub(5))
                 row.reason = string.format(L("Requires %s."), '"' .. required .. '"')
+                row.target, row.caption = "rule", required
                 result[#result + 1] = row
             end
         end
@@ -24638,7 +24688,7 @@ function addon.contextHUD.Build(parent, cursor, route, resize)
         end)
         local cd = NewCursor(panel, cursor.padX, -42)
         local function add(key, title, choices)
-            local _, _, update = addon.settingsUI.CreateSimpleDropdownRow(panel, rows,
+            local control, _, update = addon.settingsUI.CreateSimpleDropdownRow(panel, rows,
                 "StatsPro" .. key, title, choices, cd, function() return route:Get(key) end,
                 function(value)
                     if route.active() and panel:IsVisible() then
@@ -24648,6 +24698,7 @@ function addon.contextHUD.Build(parent, cursor, route, resize)
                     CloseDropDownMenus()
                 end, function() return L("Saved rows") end)
             rows[#rows].update = update
+            rows[#rows].area, rows[#rows].control = key, control
         end
         for _, area in ipairs(hud.areas) do add(area[1], area[2], rowChoices) end
         add("contextOpacity", "Opacity out of combat", opacity)
@@ -24657,11 +24708,21 @@ function addon.contextHUD.Build(parent, cursor, route, resize)
         panel:SetHeight(height)
         style.RefreshMutationControls()
     end
-    header:SetScript("OnClick", function()
+    local function expand()
         if not panel then build() elseif panel:IsShown() then panel:Hide() else panel:Show() end
         resize(panel:IsShown() and height or 0)
         refresh()
-    end)
+    end
+    header:SetScript("OnClick", expand)
+    function route:RevealArea(key)
+        if not panel or not panel:IsShown() then expand() end
+        for _, row in ipairs(rows) do
+            if row.area == key then
+                addon.settingsUI.RevealControl(addon.settingsUI.context, row.control)
+                return
+            end
+        end
+    end
     PushLocalizedLabel(refresh)
     return refresh
 end
@@ -27482,10 +27543,153 @@ do
     end
 end
 
+do
+    local messages = {
+        enUS = { "Hidden zero", "No reading", "Open setting", "StatsPro has no current value for this row." },
+        ruRU = { "Нулевое значение", "Нет данных", "К настройке", "Для этой строки сейчас нет данных." },
+        deDE = { "Nullwert verborgen", "Kein Wert", "Zur Einstellung", "Für diese Zeile liegt gerade kein Wert vor." },
+        frFR = { "Zéro masqué", "Sans valeur", "Voir le réglage", "Aucune valeur disponible pour cette ligne." },
+        esES = { "Cero oculto", "Sin datos", "Abrir ajuste", "Esta fila no tiene un valor disponible en este momento." },
+        itIT = { "Zero nascosto", "Nessun dato", "Apri opzione", "Nessun valore disponibile per questa riga al momento." },
+        ptBR = { "Zero oculto", "Sem dados", "Abrir ajuste", "Nenhum valor disponível para esta linha no momento." },
+        koKR = { "0 숨김", "값 없음", "설정 열기", "현재 이 항목의 값을 불러올 수 없습니다." },
+        zhCN = { "已隐藏零值", "暂无数据", "打开设置", "当前无法获取此行的数据。" },
+        zhTW = { "已隱藏零值", "暫無資料", "開啟設定", "目前無法取得此列的數值。" },
+    }
+    RegisterLabels(messages, messages.enUS)
+
+    -- Only the result list has room for a reason. Keep the two-column
+    -- checklist in place and never change a checkbox to explain a rule.
+    function addon.settingsUI.BuildRowReasons(context, body, pad)
+        local style, hud, route = addon.settingsDesign, addon.contextHUD, context.layoutDraft
+        local results = {}
+        local function jump(button)
+            local target = button.target
+            if not target or not button:IsVisible() or not route.active()
+                or addon.profileRuntime.ReadCombatState() ~= false then return end
+            if target == "zero" or target == "group" then
+                local cb = target == "group" and button.group.master or button.group.hideZero
+                if cb then addon.settingsUI.RevealControl(context, cb) end
+                return
+            end
+            context.switchToTab(2)
+            if context.frame.activeTabIndex ~= 2 then return end
+            if target == "rule" then
+                if route:RevealRule(button.id) then addon.settingsUI.RevealControl(context, route.ruleControl) end
+            elseif route.checks[target] then
+                addon.settingsUI.RevealControl(context, route.checks[target])
+            else
+                route:RevealArea(target)
+            end
+        end
+
+        local function badge(row, group)
+            local button = CreateFrame("Button", nil, body)
+            button:SetHeight(22)
+            button:SetWidth(row.fullWidth and 104 or 238)
+            button:SetPoint("TOPRIGHT", row.control, "TOPLEFT", context.scrollChildWidth - 2 * pad, 0)
+            local text = button:CreateFontString(nil, "OVERLAY")
+            style.ApplyTextRole(text, "controlMetadata")
+            text:SetAllPoints(button)
+            text:SetJustifyH("RIGHT")
+            text:SetWordWrap(false)
+            text:SetMaxLines(1)
+            button.text, button.id, button.group = text, row.key, group
+            row.control.statsProReason = button
+            button:SetScript("OnClick", jump)
+            button:SetScript("OnEnter", function()
+                if button.target then style.SetRegionColor(text, "accent") end
+            end)
+            button:SetScript("OnLeave", function() style.SetRegionColor(text, "warning") end)
+            style.AttachTooltip(button, function()
+                return button.reason, button.target and L("Open setting") or L("StatsPro has no current value for this row.")
+            end)
+            return button
+        end
+
+        local function refresh(blocks)
+            if #results == 0 or not body:IsVisible() then return end
+            local causes, present, zeros = {}, {}, {}
+            if route.active() then
+                local area = hud.CurrentArea()
+                for _, item in ipairs(hud.PreviewRows(route, area, addon.profileRuntime.ReadCombatState())) do
+                    causes[item.id] = item
+                end
+                for _, block in ipairs(blocks or {}) do
+                    for _, id in ipairs(block.layoutIDs or {}) do present[id] = true end
+                    for id in pairs(block.labels and block.labels.zeroRows or {}) do zeros[id] = true end
+                    if addon.hudLayout.HasCellText(block.repairStr) then present.showRepairCost = true end
+                end
+            end
+            for _, row in ipairs(results) do
+                local issue = causes[row.key]
+                local reason, target, caption
+                if not issue and route.active() and row.group.master and not route:Get(row.group.masterKey) then
+                    reason, target = string.format(L("Requires %s."), L(row.group.masterLabel)), "group"
+                    caption = L(row.group.masterLabel)
+                elseif issue then
+                    reason, target, caption = issue.reason, issue.target, issue.caption
+                    if not reason and blocks and not present[row.key] then
+                        if zeros[row.key] and row.group.hideZero then
+                            reason, target = L("Hidden zero") .. " · " .. L("Hide Zero Values"), "zero"
+                            caption = L("Hidden zero")
+                        else
+                            reason = L("No reading")
+                        end
+                    end
+                end
+                local button = row.control.statsProReason
+                if reason then
+                    if not button then button = badge(row, row.group) end
+                    local message = (caption or reason) .. (target and "  >" or "")
+                    if button.reason ~= reason or button.target ~= target then
+                        button.text:SetText(message)
+                        button.reason, button.target = reason, target
+                        style.SetRegionColor(button.text, "warning")
+                        style.RefreshOwnedControlTooltip(button)
+                    end
+                    button:Show()
+                elseif button then button:Hide() end
+            end
+        end
+
+        context.refreshReadings = refresh
+        return function(query, groups)
+            local searching = query ~= ""
+            addon.settingsUI.searching = searching and body:IsVisible() or nil
+            results = {}
+            for _, group in ipairs(groups) do
+                for _, row in ipairs(group.rows) do
+                    if searching and not row.follows and row.control:IsShown()
+                        and addon.settingsUI.ReadToggle(row.key) then
+                        row.group = group
+                        results[#results + 1] = row
+                    elseif row.control.statsProReason then row.control.statsProReason:Hide() end
+                end
+            end
+            refresh()
+        end
+    end
+end
+
+function addon.settingsUI.RevealControl(context, control)
+    local index = context.frame.activeTabIndex
+    local tab = context.tabContents[index]
+    local top = tab.GetTop and tab:GetTop()
+    local y = control.GetTop and control:GetTop()
+    local offset = 0
+    if SAFE_NUM.IsCleanFiniteNumber(top) and SAFE_NUM.IsCleanFiniteNumber(y) then
+        offset = math.max(0, top - y - 54)
+    end
+    context.scrollOffsets[index] = offset
+    addon.settingsUI.RefreshActiveScroll()
+end
+
 function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
     local body, style = cursor.parent, self.settingsDesign
     local groups = {}
     local pad, top = cursor.padX, cursor.y
+    local reasons = self.settingsUI.BuildRowReasons(context, body, pad)
     local fieldWidth = math.floor((context.scrollChildWidth - 2 * pad) * 0.53)
     local surface = CreateFrame("Frame", nil, body)
     surface:SetPoint("TOPLEFT", pad, top)
@@ -27669,6 +27873,7 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
                 y = y - 8
             end
         end
+        reasons(query, groups)
         show(empty, filtered and not found)
         if not found then y = firstY - 24 end
         local height = filtered and (-y + 16) or originalHeight
@@ -27699,10 +27904,13 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
             input:SetText("")
             update(false)
         end)
-        body:SetScript("OnHide", function() input:ClearFocus() end)
+        body:SetScript("OnHide", function()
+            self.settingsUI.searching = nil
+            input:ClearFocus()
+        end)
         for _, group in ipairs(groups) do
             local function afterClick()
-                if enabled:GetChecked() then update(true) end
+                if enabled:GetChecked() or (lastKey and lastKey ~= "") then update(true) end
             end
             if group.master then group.master:HookScript("OnClick", afterClick) end
             if group.hideZero then group.hideZero:HookScript("OnClick", afterClick) end

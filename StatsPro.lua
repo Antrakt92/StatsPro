@@ -15240,6 +15240,23 @@ local function BucketHasContent(bucket)
     return #bucket.labels > 0 or (bucket.repairStr and bucket.repairStr ~= "")
 end
 
+-- Only clean readings reach the indicators and equipment snapshots. Keep
+-- their precision together, without parsing live, potentially restricted text.
+local readingUnits = {
+    number = { scale = 1,   display = "%.0f",   delta = "%+.0f" },
+    pct0   = { scale = 1,   display = "%.0f%%", delta = "%+.0f%%", percent = true },
+    pct1   = { scale = 10,  display = "%.1f%%", delta = "%+.1f%%", percent = true, round = "%.1f" },
+    pct2   = { scale = 100, display = "%.2f%%", delta = "%+.2f%%", percent = true, round = "%.2f" },
+    rate   = { scale = 100, display = "%.2f",   delta = "%+.2f",   round = "%.2f" },
+}
+
+local function RoundReading(value, unit)
+    -- Movement rounds to the nearest whole percent. Integer stats truncate.
+    if unit == "pct0" then return math.floor(value + .5) end
+    if not unit or unit == "number" then return value < 0 and math.ceil(value) or math.floor(value) end
+    return tonumber(string.format(readingUnits[unit].round, value))
+end
+
 -- Decorations never contribute to font measurement, hit areas or column width.
 -- All widths below come from clean geometry; no displayed text is inspected.
 do
@@ -15272,7 +15289,7 @@ do
     end
 
     local function percentage(unit)
-        return unit == "pct0" or unit == "pct1" or unit == "pct2"
+        return readingUnits[unit or "number"].percent
     end
 
     -- Each bucket can be projected to two different frames. Decorate once,
@@ -15479,8 +15496,7 @@ do
         end
         local r, g, b = .46, 1, .76
         if delta < 0 then r, g, b = 1, .51, .42 end
-        local fmt = unit == "pct0" and "%+.0f%%" or unit == "pct1" and "%+.1f%%" or unit == "pct2" and "%+.2f%%"
-            or unit == "rate" and "%+.2f" or "%+.0f"
+        local fmt = readingUnits[unit or "number"].delta
         local size = math.max(8, math.min(16, math.floor(height - 2)))
         local text = badge.text
         if panel.appliedFont and (badge.face ~= panel.appliedFont or badge.size ~= size)
@@ -15516,12 +15532,6 @@ do
             for _, badge in pairs(panel.flashes) do badge:Hide() end
         end
         panel.readings = nil
-    end
-
-    local function rounded(value, unit)
-        if unit == "pct0" then return math.floor(value + .5) end
-        if not unit then return value < 0 and math.ceil(value) or math.floor(value) end
-        return tonumber(string.format(unit == "pct1" and "%.1f" or "%.2f", value))
     end
 
     local function rowBounds(panel, i, lines, gaps)
@@ -15602,7 +15612,7 @@ do
             local last = stable and previous and previous[i]
             local quiet = id == "showMovementSpeed" or id == "showSpeed" or id == "showItemLevel"
             if current and sample and ((cached.showStatChanges and not quiet) or code == "delta") then
-                local value = rounded(sample.value, sample.unit)
+                local value = RoundReading(sample.value, sample.unit)
                 current[i] = { id = id, unit = sample.unit, value = value, x = cell and cell.hitX, y = y }
                 if last and last.id == id and last.unit == sample.unit and last.x == current[i].x
                     and last.y == y and clean(value) and clean(last.value) then
@@ -25546,7 +25556,6 @@ do
         end
 
         local dialog, toast, previous, pending, lastSwap
-        local formats = { pct1 = "%.1f%%", pct2 = "%.2f%%", rate = "%.2f", number = "%.0f" }
         local function read(main, side, guid, spec, now)
             local data, order = {}, {}
             local function collect(bucket)
@@ -25561,11 +25570,9 @@ do
                         if id == "showDurability" then
                             key = key .. (cached.useWorstDurability and ".worst" or ".average")
                         end
-                        local decimals = unit == "number" and 1 or unit == "pct1" and 10 or 100
-                        local quantized = tonumber(string.format(decimals == 10 and "%.1f"
-                            or decimals == 100 and "%.2f" or "%d", sample.value))
-                        data[key] = math.floor(quantized * decimals + .5)
-                        order[#order + 1] = { key = key, id = id, unit = unit, decimals = decimals }
+                        local measurement = readingUnits[unit]
+                        data[key] = math.floor(RoundReading(sample.value, unit) * measurement.scale + .5)
+                        order[#order + 1] = { key = key, id = id, unit = unit }
                     end
                 end
             end
@@ -25580,7 +25587,8 @@ do
             for _, row in ipairs(current.order) do
                 local old, value = before[row.key], current.data[row.key]
                 if clean(old) and math.abs(old) <= 1e11 and (old ~= value or not changesOnly) then
-                    local fmt, scale = formats[row.unit], row.decimals
+                    local measurement = readingUnits[row.unit]
+                    local fmt, scale = measurement.display, measurement.scale
                     local delta = value - old
                     local primary = row.id == "showMainStat" and addon.settingsUI.StatSearchMain()
                     rows[#rows + 1] = {

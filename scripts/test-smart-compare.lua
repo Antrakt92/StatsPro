@@ -13,7 +13,11 @@ local function start(forever, root, locale)
             showTertiary = false, showDefensive = false, showItemLevel = false, showDurability = false,
             showRepairCost = false },
         unitGUID = function() return "Player-1" end, getTime = function() return state.time end,
-        forever = forever, foreverAPIs = { UnitStat = stat }, unitStat = stat, specIndex = 3,
+        forever = forever, foreverAPIs = {
+            UnitStat = stat,
+            GetRangedCritChance = function() return state.crit end,
+            GetManaRegen = function() return state.mana, 0 end,
+        }, unitStat = stat, specIndex = 3,
         getSpecializationInfo = function() return 64, "Frost", "", 0, "DAMAGER", 4 end,
         getInventoryItemDurability = function(slot)
             if slot == 1 then return 90, 100 end
@@ -156,5 +160,31 @@ for _, forever in ipairs({ false, true }) do
     inspect(false)
     click(gear.StatsProCompareNext)
     assert(row[2]:GetText() == "50.0%" and row[3]:GetText() == "50.0%" and row[4]:GetText() == "0.0%")
+end
+-- A rate and a percentage can share precision without sharing a suffix.
+do
+    local env, addon, test, tick, state = start(true)
+    local settings = test.profileState().settings
+    for id in pairs(addon.hudLayout.ids) do settings[id] = false end
+    settings.showOffensive, settings.showTertiary = true, true
+    settings.showRangedCrit, settings.showManaRegen, settings.showMovementSpeed = true, true, true
+    test.cacheSettings()
+    state.crit, state.mana = 11.124, 6.126
+    tick(1, 50)
+    addon.smartCompare.Open()
+    env.StatsProCompareName:SetText("Precision")
+    click(env.StatsProCompareSave)
+    click(env.StatsProCompareClose)
+    state.crit, state.mana = 11.126, 6.124
+    tick(2, 50)
+    addon.smartCompare.Open()
+    click(env.StatsProCompareNext)
+    local rows = env.StatsProCompare.rows
+    local function expect(row, old, current, delta)
+        assert(row[2]:GetText() == old and row[3]:GetText() == current and row[4]:GetText() == delta)
+    end
+    expect(rows[1], "11.12%", "11.13%", "+0.01%")
+    expect(rows[2], "6.13", "6.12", "-0.01")
+    assert(not rows[3] or rows[3][1]:GetText() == "", "movement speed must stay out of equipment comparisons")
 end
 print("StatsPro Smart Compare: PASS")

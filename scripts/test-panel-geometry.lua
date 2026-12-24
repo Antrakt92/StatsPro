@@ -973,11 +973,12 @@ do
     -- The viewport may settle before the panel anchor. A failure during
     -- the second pass gets one last chance, not an unbounded timer chain.
     local reads = 0
-    main.GetPoint = function(frame)
+    local function delayedAnchor(panel)
         reads = reads + 1
         if reads <= 2 then return nil end
-        return oldGetPoint(frame)
+        return oldGetPoint(panel)
     end
+    main.GetPoint = delayedAnchor
     resize(210, 300)
     viewportEnv.__flushTimers(.1)
     main.GetPoint = oldGetPoint
@@ -1905,7 +1906,7 @@ for _, action in ipairs({ "undo", "redo", "cancel", "close", "combat", "rejectDr
         equal("position recovery stops retrying", count <= 8 and count == attempts, true)
         -- Even a valid-looking native tuple must not replace the saved
         -- anchor when the last screen restoration failed.
-        side.GetPoint = function() return "TOPLEFT", root, "TOPLEFT", 710, -240 end
+        side.GetPoint = function() return "TOPLEFT", game.UIParent, "TOPLEFT", 710, -240 end
         game.__fireEvent("PLAYER_LOGOUT")
         side.GetPoint = get
         side.SetPoint = set

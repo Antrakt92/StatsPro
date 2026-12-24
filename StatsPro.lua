@@ -9108,6 +9108,14 @@ function addon.profileOps.BuildAssignedProfileTransaction(
     return transaction, profileID, profile
 end
 
+function addon.profileOps.AssignedProfileName(character, specID, profiles)
+    return addon.profileRuntime.SpecProfileName({
+        displayName = character.displayName,
+        specID = specID,
+        specName = addon.profileRuntime.knownSpecNames[specID],
+    }, profiles)
+end
+
 function addon.profileOps.CopySettingsToContext(
     sourceProfileID, guid, specID, scope, expected)
     return addon.profileOps.Execute(expected, function(root)
@@ -9143,12 +9151,7 @@ function addon.profileOps.CopySettingsToContext(
             addon.profileOps.CloneContextAssignment(
                 root, character, specID, targetProfileID, cloneBudget)
         if not account then return nil, "clone-failed" end
-        local context = {
-            displayName = character.displayName,
-            specID = specID,
-            specName = addon.profileRuntime.knownSpecNames[specID],
-        }
-        local name, nameStatus = addon.profileRuntime.SpecProfileName(context, profiles)
+        local name, nameStatus = addon.profileOps.AssignedProfileName(character, specID, profiles)
         if not name then return nil, nameStatus or "name-exhausted" end
         local createdTransaction, profileID =
             addon.profileOps.BuildAssignedProfileTransaction(
@@ -9210,12 +9213,7 @@ function addon.profileOps.MakeContextIndependent(guid, specID, expected)
                 root, character, specID, sourceProfileID, cloneBudget)
         if not account then return nil, "clone-failed" end
         local profiles = addon.profileRuntime.ShallowCopy(root.profiles)
-        local context = {
-            displayName = character.displayName,
-            specID = specID,
-            specName = addon.profileRuntime.knownSpecNames[specID],
-        }
-        local name, nameStatus = addon.profileRuntime.SpecProfileName(context, profiles)
+        local name, nameStatus = addon.profileOps.AssignedProfileName(character, specID, profiles)
         if not name then return nil, nameStatus or "name-exhausted" end
         local transaction, profileID = addon.profileOps.BuildAssignedProfileTransaction(
             root, account, profiles, changedCharacter, changedSpecProfiles,
@@ -9786,6 +9784,15 @@ local function MigrateDB(dbOverride)
         end
         return false
     end
+    -- Both upgrade paths publish validated tables first and the version last.
+    local function CommitMigration()
+        destination.dbVersion = CURRENT_DB_VERSION
+        if liveDestination then
+            addon.dbRuntime.migrationFailedRoot = nil
+            addon.dbRuntime.Invalidate()
+        end
+        return true
+    end
     local nextOK, firstKey = pcall(next, destination, nil)
     if not nextOK then return FailMigration() end
     local freshInstall = type(firstKey) == "nil"
@@ -9871,12 +9878,7 @@ local function MigrateDB(dbOverride)
         end
         destination.account = account
         destination.profiles = migratedProfiles
-        destination.dbVersion = CURRENT_DB_VERSION
-        if liveDestination then
-            addon.dbRuntime.migrationFailedRoot = nil
-            addon.dbRuntime.Invalidate()
-        end
-        return true
+        return CommitMigration()
     end
 
     -- Build every legacy transformation and the complete registry off to the side.
@@ -10041,12 +10043,7 @@ local function MigrateDB(dbOverride)
     destination.profiles = registry.profiles
     destination.roleTemplates = registry.roleTemplates
     destination.characters = registry.characters
-    destination.dbVersion = CURRENT_DB_VERSION
-    if liveDestination then
-        addon.dbRuntime.migrationFailedRoot = nil
-        addon.dbRuntime.Invalidate()
-    end
-    return true
+    return CommitMigration()
 end
 
 -- SwiftStats migration is intentionally field-driven. Legacy SavedVariables are

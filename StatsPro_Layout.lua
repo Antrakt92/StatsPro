@@ -3264,7 +3264,7 @@ function addon.InstallLayoutEditor(runtime)
             -- Activation rollback repaints the saved font, which may not
             -- cover the script selected in the draft we are resuming.
             if next(textEdits) then runtime.RestoreDraftText() end
-            for panel, fields in pairs(moves) do panel:LoadPosition(fields) end
+            for panel, fields in pairs(moves) do panel:RestoreEditorPosition(fields) end
         end
 
         function route:PauseStyle()
@@ -3312,7 +3312,7 @@ function addon.InstallLayoutEditor(runtime)
             for _, panel in ipairs({ mainPanel, defensivePanel }) do
                 if previous[panel] ~= target[panel] then
                     if target[panel] then beginMove(panel, previous[panel]) else panel.topPin = originalPins[panel] end
-                    panel:LoadPosition(target[panel])
+                    panel:RestoreEditorPosition(target[panel])
                 end
             end
         end
@@ -3326,9 +3326,9 @@ function addon.InstallLayoutEditor(runtime)
         function route:MovePanel(panel, settings)
             if not (model.canvasActive or context.frame:IsVisible()) then return false end
             syncOwner()
-            if not rawequal(settings, owner) then panel:LoadPosition(); return true end
+            if not rawequal(settings, owner) then panel:RestoreEditorPosition(); return true end
             local fields, previous = {}, moves[panel]
-            if not panel:SavePositionTo(fields, true) then panel:LoadPosition(previous); return true end
+            if not panel:SaveDrop(fields, previous) then return true end
             -- Snapping back to the same anchor must not consume Undo or clear
             -- Redo. A live top pin can project different coordinates, however.
             if not panel.topPin and samePosition(fields, previous) then return true end
@@ -4361,8 +4361,8 @@ function addon.InstallLayoutEditor(runtime)
                     store[key] = previousRouting[key]
                 end
                 addon.profileOps.RestorePositionFields(db, positionsBefore)
-                if mainOrigin or zoomRatio then pcall(mainPanel.LoadPosition, mainPanel, moves[mainPanel]) end
-                if sideOrigin or zoomRatio then pcall(defensivePanel.LoadPosition, defensivePanel, moves[defensivePanel]) end
+                if mainOrigin or zoomRatio then mainPanel:RestoreEditorPosition(moves[mainPanel]) end
+                if sideOrigin or zoomRatio then defensivePanel:RestoreEditorPosition(moves[defensivePanel]) end
                 if pcall(ApplyDraftSettings) then
                     for _, key in ipairs(model.routingKeys) do committed[key] = cached[key] end
                     pcall(addon.RunUpdateStatsSafe, addon)

@@ -1831,7 +1831,19 @@ local function loadPanelPair(x, y)
     local root, main, side = game.UIParent, game.StatsProFrame, game.StatsProDefensiveFrame
     root:SetSize(1250, 960)
     game.__fireEvent("PLAYER_ENTERING_WORLD")
-    return game, product, api, root, main, side
+    local function drop(which, panel, x, y, keepMoving)
+        api.firePanelEditHandleForSmoke(which, "OnDragStart")
+        assert(panel.moving)
+        panel:ClearAllPoints()
+        panel:SetPoint("TOPLEFT", root, "TOPLEFT", x, y)
+        if not keepMoving then api.firePanelEditHandleForSmoke(which, "OnDragStop") end
+    end
+    return game, product, api, root, main, side, drop
+end
+
+local function panelAt(panel, x, y)
+    local _, _, _, px, py = panel:GetPoint()
+    return x == px and y == py
 end
 
 -- A direct (non-editor) drag is committed on logout even when an earlier
@@ -1850,10 +1862,72 @@ do
     equal("logout preserves the untouched main fallback", saved.xOfs, 4500)
 end
 
+-- If a native placement fails, a deferred repaint must follow the latest
+-- draft (or saved position). Never write the unaccepted frame on logout.
+for _, action in ipairs({ "undo", "redo", "cancel", "close", "combat", "rejectDrop", "superseded", "persistent" }) do
+    local game, product, api, _, main, side, drop = loadPanelPair(83, -397)
+    product:OpenConfigMenu()
+    local saved = api.profileState().settings
+    drop("main", main, 115, -75)
+    drop("side", side, 710, -240)
+    if action == "redo" then clickLayout(game, "undo") end
+    if action == "combat" or action == "rejectDrop" then drop("side", side, 780, -230, true) end
+    local attempts, get, set = 0, side.GetPoint, side.SetPoint
+    side.SetPoint = function(f, ...)
+        attempts = attempts + 1
+        if attempts == 1 or action == "persistent" then error("native placement unavailable") end
+        return set(f, ...)
+    end
+    local function run()
+        if action == "close" or action == "persistent" then
+            game.StatsProConfigFrame:Hide()
+        elseif action == "combat" then
+            game.__fireEvent("PLAYER_REGEN_DISABLED")
+            game.__fireEvent("PLAYER_REGEN_ENABLED")
+        elseif action == "rejectDrop" then
+            side.GetPoint = function() error("anchor unavailable during drop") end
+            api.firePanelEditHandleForSmoke("side", "OnDragStop")
+            side.GetPoint = get
+        elseif action == "superseded" then
+            clickLayout(game, "undo")
+            clickLayout(game, "redo")
+        else
+            clickLayout(game, action)
+        end
+    end
+    local ok, err = pcall(run)
+    assert(ok, action .. " stopped on a failed native placement: " .. tostring(err))
+    game.__flushTimers(.1)
+    local discarded = action == "close" or action == "cancel" or action == "persistent"
+    if action == "persistent" then
+        local count = attempts
+        game.__flushTimers(.1)
+        equal("position recovery stops retrying", count <= 8 and count == attempts, true)
+        -- Even a valid-looking native tuple must not replace the saved
+        -- anchor when the last screen restoration failed.
+        side.GetPoint = function() return "TOPLEFT", root, "TOPLEFT", 710, -240 end
+        game.__fireEvent("PLAYER_LOGOUT")
+        side.GetPoint = get
+        side.SetPoint = set
+        game.__fireEvent("DISPLAY_SIZE_CHANGED")
+        game.__flushTimers(.1)
+    end
+    side.SetPoint = set
+    equal(action .. " restores the main panel", panelAt(main, discarded and 83 or 115, discarded and -40 or -75), true)
+    local reset = action == "undo" or discarded
+    equal(action .. " restores the side panel", panelAt(side, reset and 600 or 710, reset and -397 or -240), true)
+    equal(action .. " preserves both saved positions",
+        saved.xOfs == 83 and saved.yOfs == -40 and saved.defensive_xOfs == 600 and saved.defensive_yOfs == -397, true)
+    if action == "undo" then
+        clickLayout(game, "redo")
+        equal("Redo after recovery restores the right drop", panelAt(side, 710, -240), true)
+    end
+end
+
 -- A resize must project the position currently being edited. The saved
 -- layout may have come from a different monitor, with different valid axes.
 do
-    local game, product, api, root, main, side = loadPanelPair(4500, -3400)
+    local game, product, api, root, main, side, drop = loadPanelPair(4500, -3400)
     product:OpenConfigMenu()
     local saved = api.profileState().settings
     local function resize(w, h, event)
@@ -1863,19 +1937,8 @@ do
         game.__flushTimers(.1)
         game.__flushTimers(.2)
     end
-    local function drop(which, panel, x, y)
-        api.firePanelEditHandleForSmoke(which, "OnDragStart")
-        assert(panel.moving)
-        panel:ClearAllPoints()
-        panel:SetPoint("TOPLEFT", root, "TOPLEFT", x, y)
-        api.firePanelEditHandleForSmoke(which, "OnDragStop")
-    end
-    local function at(panel, x, y)
-        local _, _, _, px, py = panel:GetPoint()
-        return x == px and y == py
-    end
     local function draft()
-        return at(main, 115, -75) and at(side, 710, -240)
+        return panelAt(main, 115, -75) and panelAt(side, 710, -240)
     end
     drop("main", main, 115, -75)
     drop("side", side, 710, -240)
@@ -1886,7 +1949,7 @@ do
     clickLayout(game, "undo")
     resize(5000, 4000)
     equal("Undo restores just the saved side position on the larger screen",
-        at(main, 115, -75) and at(side, 600, -3400), true)
+        panelAt(main, 115, -75) and panelAt(side, 600, -3400), true)
     clickLayout(game, "redo")
     assert(draft())
     clickLayout(game, "apply")
@@ -1902,14 +1965,14 @@ do
     equal("a repeated drop takes one Undo", draft() and not route:IsDirty(), true)
     drop("main", main, 115, -75)
     clickLayout(game, "redo")
-    equal("dropping in place keeps Redo available", at(main, 315, -175), true)
+    equal("dropping in place keeps Redo available", panelAt(main, 315, -175), true)
     drop("side", side, 812, -280)
     drop("main", main, 115, -75)
-    equal("returning one panel keeps the other move", at(side, 812, -280) and route:IsDirty(), true)
+    equal("returning one panel keeps the other move", panelAt(side, 812, -280) and route:IsDirty(), true)
     drop("side", side, 710, -240)
     equal("returning both panels clears pending changes", draft() and not route:IsDirty(), true)
     clickLayout(game, "undo")
-    equal("Undo can restore a move after returning to the original anchor", at(side, 812, -280) and route:IsDirty(), true)
+    equal("Undo can restore a move after returning to the original anchor", panelAt(side, 812, -280) and route:IsDirty(), true)
     clickLayout(game, "cancel")
 
     drop("main", main, 4450, -180)
@@ -1920,7 +1983,7 @@ do
     equal("only unavailable axes use temporary offsets", x ~= 4450 and y == -180 and sx == 600 and sy ~= -3500, true)
     resize(5000, 4000)
     equal("a larger screen restores the entire draft",
-        at(main, 4450, -180) and at(side, 600, -3500), true)
+        panelAt(main, 4450, -180) and panelAt(side, 600, -3500), true)
     clickLayout(game, "cancel")
     equal("Discard restores the applied anchors after a resize", draft(), true)
 
@@ -1929,10 +1992,10 @@ do
     resize(1250, 960, "UI_SCALE_CHANGED")
     clickLayout(game, "apply")
     equal("Apply does not persist the smaller viewport's fallback",
-        saved.xOfs == 4450 and saved.defensive_yOfs == -3500 and at(main, x, y) and at(side, sx, sy), true)
+        saved.xOfs == 4450 and saved.defensive_yOfs == -3500 and panelAt(main, x, y) and panelAt(side, sx, sy), true)
     resize(5000, 4000, "UI_SCALE_CHANGED")
     equal("the applied positions return when both axes fit",
-        at(main, 4450, -180) and at(side, 600, -3500), true)
+        panelAt(main, 4450, -180) and panelAt(side, 600, -3500), true)
 end
 
 -- Draft zoom changes the size about the on-screen anchor. Apply must

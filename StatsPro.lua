@@ -11047,7 +11047,8 @@ function Panel:SavePositionTo(db, fromDrag, logout)
     local draft = addon.hudLayout.CurrentDraft()
     if draft and draft.PendingPosition and draft:PendingPosition(self, db) then return end
     -- A viewport fallback is only for display. An explicit move replaces it.
-    if (self.positionUsesViewportFallbackX or self.positionUsesViewportFallbackY) and not fromDrag then return end
+    if not fromDrag and (self.positionRestorePending or self.positionUsesViewportFallbackX
+        or self.positionUsesViewportFallbackY) then return end
     local point, _, relativePoint, xOfs, yOfs = self:ReadAnchor()
     if not point or not addon.dbRuntime.IsCleanTable(db) then return end
     local factor = self.viewportOffsetFactor or 1
@@ -11073,6 +11074,7 @@ function Panel:SavePositionTo(db, fromDrag, logout)
     db[self:DBKey("relativePoint")] = relativePoint
     db[self:DBKey("xOfs")] = xOfs
     db[self:DBKey("yOfs")] = yOfs
+    self.positionRestorePending = nil
     self.positionUsesViewportFallbackX = false
     self.positionUsesViewportFallbackY = false
     return true
@@ -11134,7 +11136,7 @@ function Panel:FinishMouseDrag(savePosition, releasedHandle)
     end
     local host = addon.settingsUI.frame
     if draft and (savePosition == false or not (addon.hudLayout.canvasActive or (host and host:IsVisible()))) then
-        self:LoadPosition(draft:PendingPosition(self, settings))
+        self:RestoreEditorPosition(draft:PendingPosition(self, settings))
         settings = nil
     elseif savePosition ~= false and settings then
         self:SavePosition(settings)
@@ -11165,12 +11167,28 @@ function Panel:SetEditAffordanceVisible(show)
     end
 end
 
+-- A failed editor projection does not invalidate the logical move. Reuse
+-- the bounded resize retry, which reads the latest draft or active profile
+-- at delivery time. Strict profile transactions call LoadPosition directly.
+function Panel:RestoreEditorPosition(position)
+    if pcall(self.LoadPosition, self, position) then return end
+    self.positionRestorePending = true
+    addon.settingsDesign.RequestResponsiveFrameResize()
+end
+
+function Panel:SaveDrop(target, previous)
+    local ok, saved = pcall(self.SavePositionTo, self, target, true)
+    if ok and saved then return true end
+    self:RestoreEditorPosition(previous)
+    return false
+end
+
 function Panel:SavePosition(expectedSettings)
     local db = addon.dbRuntime.GetWritableSettings(false)
     if not db or (expectedSettings and not rawequal(db, expectedSettings)) then return end
     local draft = addon.hudLayout.CurrentDraft()
     if draft and draft.MovePanel and draft:MovePanel(self, db) then return end
-    if self:SavePositionTo(db, true) then addon.profileRuntime.CancelOwnedMutationPopups() end
+    if self:SaveDrop(db) then addon.profileRuntime.CancelOwnedMutationPopups() end
 end
 
 function Panel:MatchingTopPin(point, relativePoint, yOfs)
@@ -11226,6 +11244,7 @@ function Panel:LoadPosition(override)
     self.positionUsesViewportFallbackX = addon.positionRuntime.IsPortableOffset(db[xOfsKey]) and db[xOfsKey] ~= xOfs
     self.positionUsesViewportFallbackY = addon.positionRuntime.IsPortableOffset(db[yOfsKey]) and db[yOfsKey] ~= savedY
     self.topPin, self.anchorHeight = pin, nil
+    self.positionRestorePending = nil
     self.positionLoaded = true
 end
 
@@ -11233,7 +11252,7 @@ end
 -- direction from the cell being moved. Preserve the logical content origin for
 -- the explicit edit so the requested text displacement remains visible.
 function Panel:CaptureLayoutOrigin()
-    if not self.positionLoaded or self.dragActive or not self:IsShown()
+    if not self.positionLoaded or self.dragActive or self.positionRestorePending or not self:IsShown()
         or not SAFE_NUM.IsCleanFiniteNumber(self.lastFrameWidth)
         or not SAFE_NUM.IsCleanFiniteNumber(self.lastFrameHeight) then return end
     local scale = self.effectiveScale or 1
@@ -11254,7 +11273,7 @@ end
 -- top. Resolve this before resizing so screen clamping cannot change the
 -- reference. Preview and measurement frames never load a saved position.
 function Panel:PrepareHeight(height, fittedScale)
-    if not self.positionLoaded or (self.anchorHeight == height
+    if not self.positionLoaded or self.positionRestorePending or (self.anchorHeight == height
         and (not fittedScale or fittedScale == (self.effectiveScale or 1))) then return end
     local old = self.anchorHeight
     if not old or self.dragActive then
@@ -11291,7 +11310,7 @@ function Panel:PreserveLayoutOrigin(before, settings, zoomRatio)
     local after = before and self:CaptureLayoutOrigin()
     if not after and not zoomRatio then return end
     local point, relativeTo, relativePoint, x, y = self:ReadAnchor()
-    if not point then
+    if self.positionRestorePending or not point then
         if zoomRatio then error("panel zoom anchor unavailable") end
         return
     end
@@ -11330,7 +11349,7 @@ function Panel:RefreshViewportPosition(settings, draft)
     local y = position[self:DBKey("yOfs")]
     local needsFallbackX = addon.positionRuntime.IsPortableOffset(x) and not addon.positionRuntime.IsValidOffset(x, "x")
     local needsFallbackY = addon.positionRuntime.IsPortableOffset(y) and not addon.positionRuntime.IsValidOffset(y, "y")
-    if needsFallbackX ~= (self.positionUsesViewportFallbackX == true)
+    if self.positionRestorePending or needsFallbackX ~= (self.positionUsesViewportFallbackX == true)
         or needsFallbackY ~= (self.positionUsesViewportFallbackY == true) then
         return pcall(self.LoadPosition, self, position)
     end
@@ -13607,8 +13626,8 @@ addon.panelEditRuntime.CancelDrags = function()
     -- Draft gestures restore themselves. A direct drag has already moved
     -- the native frame, so restore its last completed drop as well.
     local main, side = addon.panelEditRuntime.FinishDrags(false)
-    if main then mainPanel:LoadPosition() end
-    if side then defensivePanel:LoadPosition() end
+    if main then mainPanel:RestoreEditorPosition() end
+    if side then defensivePanel:RestoreEditorPosition() end
 end
 
 addon.profileRuntime.restoreActivePositions = function()

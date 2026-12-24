@@ -1780,11 +1780,14 @@ end
 -- widget cannot be replayed as a screen position. A bad read from one panel
 -- must not eat the other panel's last valid move on logout.
 do
-    local restricted = {}
-    local game, _, api = fixtures.loadStatsPro("enUS", {
+    local restricted, blockPoints = {}, false
+    local game, product, api = fixtures.loadStatsPro("enUS", {
         forever = forever, unitGUID = function() return "Player-Anchor" end,
         specIndex = 1, specID = 64,
-        issecretvalue = function(value) return rawequal(value, restricted) end,
+        issecretvalue = function(value)
+            if blockPoints and value == "BOTTOMRIGHT" then error("restriction unavailable") end
+            return rawequal(value, restricted) or (blockPoints and value == "BOTTOMLEFT")
+        end,
         statsProDB = { isVisible = true, displayMode = "split", point = "TOPLEFT",
             relativePoint = "TOPLEFT", xOfs = 87, yOfs = -180,
             defensive_point = "TOPLEFT", defensive_relativePoint = "TOPLEFT",
@@ -1794,6 +1797,14 @@ do
     local saved = api.profileState().settings
     local main, side = game.StatsProFrame, game.StatsProDefensiveFrame
     local read = main.GetPoint
+    blockPoints = true
+    local panel = product.profileRuntime.positionPanels[1]
+    panel:LoadPosition({ point = "BOTTOMLEFT", relativePoint = "BOTTOMRIGHT", xOfs = 12, yOfs = -17 })
+    blockPoints = false
+    local point, _, relativePoint, x, y = main:GetPoint()
+    equal("restricted anchor names use defaults without losing clean offsets",
+        point == "CENTER" and relativePoint == "CENTER" and x == 12 and y == -17, true)
+    panel:LoadPosition()
     local function invalid(reason, getPoint)
         local p, rp, x, y = saved.point, saved.relativePoint, saved.xOfs, saved.yOfs
         main.GetPoint = getPoint

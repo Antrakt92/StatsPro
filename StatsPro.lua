@@ -4378,16 +4378,20 @@ local VALID_ANCHOR_POINTS = {
     BOTTOMRIGHT = true,
 }
 
-local function NormalizeAnchorPoint(value, fallback)
-    if type(value) == "string" and VALID_ANCHOR_POINTS[value] then return value end
-    if type(fallback) == "string" and VALID_ANCHOR_POINTS[fallback] then return fallback end
-    return "CENTER"
-end
-
 addon.positionRuntime = {
     legacyOffsetFloor = 3000,
     portableOffsetLimit = 100000,
 }
+
+function addon.positionRuntime.IsAnchorPoint(value)
+    return addon.dbRuntime.IsCleanType(value, "string") and VALID_ANCHOR_POINTS[value] == true
+end
+
+local function NormalizeAnchorPoint(value, fallback)
+    if addon.positionRuntime.IsAnchorPoint(value) then return value end
+    if addon.positionRuntime.IsAnchorPoint(fallback) then return fallback end
+    return "CENTER"
+end
 
 function addon.positionRuntime.GetOffsetBound(axis)
     local fallback = addon.positionRuntime.legacyOffsetFloor
@@ -5930,7 +5934,7 @@ function addon.profileTransfer.DecodeFieldValue(field, encoded)
         return value, true
     end
     if field.kind == "anchor" then
-        return encoded, VALID_ANCHOR_POINTS[encoded] == true
+        return encoded, addon.positionRuntime.IsAnchorPoint(encoded)
     end
     if field.kind == "enum" then
         local allowed = addon.profileTransfer.allowedStrings[field.id]
@@ -10130,11 +10134,8 @@ function addon.legacyImport.CopyPosition(source, candidate, prefix)
     local relativePoint = addon.legacyImport.SafeRawGet(source, prefix .. "relativePoint")
     local xOfs = addon.legacyImport.SafeRawGet(source, prefix .. "xOfs")
     local yOfs = addon.legacyImport.SafeRawGet(source, prefix .. "yOfs")
-    if not addon.legacyImport.IsCleanType(point, "string") or not VALID_ANCHOR_POINTS[point]
-        or not addon.legacyImport.IsCleanType(relativePoint, "string") or not VALID_ANCHOR_POINTS[relativePoint]
-        or not addon.legacyImport.IsCleanType(xOfs, "number")
+    if not addon.positionRuntime.IsAnchorPoint(point) or not addon.positionRuntime.IsAnchorPoint(relativePoint)
         or not addon.positionRuntime.IsValidOffset(xOfs, "x")
-        or not addon.legacyImport.IsCleanType(yOfs, "number")
         or not addon.positionRuntime.IsValidOffset(yOfs, "y") then
         return false
     end
@@ -11005,8 +11006,7 @@ end
 -- Let GetPoint errors propagate to the caller's transaction boundary.
 function Panel:ReadAnchor()
     local point, relative, rp, x, y = self.frame:GetPoint()
-    if not addon.dbRuntime.IsCleanType(point, "string") or not VALID_ANCHOR_POINTS[point]
-        or not addon.dbRuntime.IsCleanType(rp, "string") or not VALID_ANCHOR_POINTS[rp]
+    if not addon.positionRuntime.IsAnchorPoint(point) or not addon.positionRuntime.IsAnchorPoint(rp)
         or issecretvalue(relative) or (relative ~= nil and not rawequal(relative, UIParent))
         or not SAFE_NUM.IsCleanFiniteNumber(x) or not SAFE_NUM.IsCleanFiniteNumber(y) then return end
     return point, relative, rp, x, y

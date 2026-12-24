@@ -8,7 +8,7 @@
 |---|---|
 | Root Lua files and TOCs | Shared HUD, fonts, client adapter, Archon snapshot and loading order |
 | `scripts/` | Local checks, Lua regressions, locked tool definitions and packaging helpers |
-| `fonts/`, `textures/`, `libs/`, `LICENSES/` | Runtime assets, bundled libraries and licenses |
+| `textures/`, `libs/`, `LICENSES/` | Runtime assets, bundled libraries and licenses |
 | `screenshots/` | Images used in the player guide |
 | `.github/` | Issue templates and workflows |
 
@@ -18,16 +18,20 @@ Run the commands below from the repository root.
 
 ## Shared-font source development
 
-Retail and Forever packages include the multilingual baseline. Additional faces
-come from the shared collection when it is available in the client.
+Both clients load Antrakt UI Sans and the additional faces from
+[Antrakt Fonts](https://github.com/Antrakt92/AntraktFonts). StatsPro ships
+[a catalog snapshot](../AntraktFontCatalog.lua). The provider supplies the
+font files. The game can load StatsPro with the provider disabled, so keep
+font IDs and favorites intact while using a readable game font.
 
-The optional [Antrakt Fonts project](https://github.com/Antrakt92/AntraktFonts)
-contains the collection source, contributor instructions and an independent-addon
-integration example. Clone that repository separately when changing the provider.
-StatsPro's normal checks and builds use its own committed baseline, catalogue
-snapshot and runtime modules; they need no sibling checkout or font regeneration.
-Keep the provider optional and preserve the selected font and favorites when it
-is unavailable. The core addon must retain a readable fallback.
+[`StatsPro_Fonts.lua`](../StatsPro_Fonts.lua) resolves the catalog and legacy
+paths. [`StatsPro_FontsUI.lua`](../StatsPro_FontsUI.lua) registers settings
+text and applies font changes. Snapshot each region before changing a shared
+font object. A region can retain a private override even when it reports the
+same parent. Verify the effective font before restoring text on rollback.
+
+Clone the provider separately when working on its font collection.
+StatsPro checks and builds run without a sibling checkout.
 
 ## Updating the smoke contract
 
@@ -47,7 +51,7 @@ command before committing.
 
 ## Architecture
 
-Most runtime code lives in [`StatsPro.lua`](../StatsPro.lua). Important boundaries:
+Start with [`StatsPro.lua`](../StatsPro.lua) for the runtime and profile operations.
 
 - `Panel:SetTextSafe` renders aligned label, rating, and percentage columns,
   with dedicated repair-row strings and clean measurement caches.
@@ -58,10 +62,16 @@ Most runtime code lives in [`StatsPro.lua`](../StatsPro.lua). Important boundari
   them to panels.
 - `LABELS_BY_LOCALE`, `L`, and the label-formatting helpers provide live
   localization and UTF-8-safe label styles.
-- `MigrateDB` owns SavedVariables schema upgrades. Changes to defaults need a
-  migration that preserves explicit user choices.
-- Profile settings and account settings are intentionally separate. Language
-  and refresh rate are account-wide; HUD content and presentation are profile-scoped.
+- `MigrateDB` validates the candidate before writing the schema version.
+  Preserve explicit user choices when changing defaults.
+- `profileControls` builds the profile dialogs. Keep changes to saved data in
+  `profileOps` so failed operations can restore the original tables. Language
+  and refresh rate apply to the account. Each profile owns its HUD content
+  and presentation.
+- [`StatsPro_Layout.lua`](../StatsPro_Layout.lua) owns the HUD draft and its
+  undo history. Validate an edit before recording it. A snapshot must retain
+  whether the side panel shares the main layout, even if both look identical.
+  Keep slider events tied to the draft that started the gesture.
 
 Retail and Forever can return restricted values from stat, unit, tooltip and
 measurement APIs. Do not assume that a Classic-style stat catalog makes combat

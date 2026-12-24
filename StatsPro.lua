@@ -19165,6 +19165,14 @@ function addon.presetRuntime.StartPreview(service, presetID, choices, bookmark)
     return ok, reason
 end
 
+-- A preview can be rebuilt while dragging. Compare the selected design
+-- and edits, without traversing the profile registry in session.expected.
+function addon.presetRuntime.MatchesPreview(session, presetID, slot, choices, payload)
+    return session and session.presetID == presetID and session.slot == slot
+        and (not payload or addon.presetRuntime.ValuesEqual(session.candidate, payload))
+        and addon.presetRuntime.ValuesEqual(choices, session.choices)
+end
+
 function addon.presetRuntime.TryPreview(service, presetID, choices, bookmark)
     local definition = bookmark and bookmark.payload or service.definitions[presetID]
     if not definition and not (choices and presetID == "custom") then return false, "invalid-preset" end
@@ -19178,13 +19186,15 @@ function addon.presetRuntime.TryPreview(service, presetID, choices, bookmark)
         local cancelled, reason = service.CancelPreview(true)
         return false, cancelled and "stale" or reason
     end
-    if service.session and service.session.presetID == presetID
-        and service.session.slot == (bookmark and bookmark.slot)
-        and (not bookmark or addon.presetRuntime.ValuesEqual(service.session.candidate, bookmark.payload))
-        and addon.presetRuntime.ValuesEqual(choices, service.session.choices) then
+    if addon.presetRuntime.MatchesPreview(service.session, presetID, bookmark and bookmark.slot,
+        choices, bookmark and bookmark.payload) then
         return false, "no-change"
     end
-    if not choices and presetID ~= "custom" and service.CurrentID() == presetID then
+    -- Returning a manual edit to its baseline cancels even a custom
+    -- appearance. Do this before closing modals can unpin the preview.
+    local restoredEdit = bookmark and bookmark.manualEdit and service.session
+        and addon.presetRuntime.ValuesEqual(bookmark.payload, service.session.baseline)
+    if restoredEdit or (not choices and presetID ~= "custom" and service.CurrentID() == presetID) then
         if not service.session then return false, "no-change" end
         local cancelled, reason = service.CancelPreview()
         return cancelled, cancelled and "cancelled" or reason
@@ -19443,11 +19453,7 @@ function addon.appearancePresets.EditValue(key, value)
         context.layoutDraft:ProjectColors(payload)
         payload.appearancePresetID = nil
     end
-    if active and addon.presetRuntime.ValuesEqual(payload, active.baseline) then
-        local id = service.CurrentID(settings)
-        if id ~= "custom" then return service.StartPreview(id) end
-    end
-    return addon.presetRuntime.StartPreview(service, "custom", nil, { payload = payload })
+    return addon.presetRuntime.StartPreview(service, "custom", nil, { payload = payload, manualEdit = true })
 end
 
 function addon.appearancePresets.ApplyPreview()

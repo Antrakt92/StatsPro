@@ -309,6 +309,48 @@ for _, forever in ipairs({ false, true }) do
     interrupted("fontSize", "StatsProFontSlider", 28, 31)
     interrupted("textAlpha", "StatsProTextAlphaSlider", 60, 75)
     interrupted("panelBackgroundAlpha", "StatsProPanelBackgroundSlider", 35, 50)
+
+    local custom, styled, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, statsProDB = { appearancePresetID = "custom",
+            fontSize = 19, textAlpha = 85, panelBackgroundAlpha = 15 },
+    })
+    custom.__fireEvent("PLAYER_ENTERING_WORLD")
+    styled:OpenConfigMenu()
+    custom.StatsProConfigFrame.SwitchToTab(3)
+    local route, styles = styled.settingsUI.context.layoutDraft, styled.appearancePresets
+    local toggle = custom.StatsProAppearanceOpacity
+    toggle:GetScript("OnClick")(toggle)
+    local function returnToStart(key, slider, first, second)
+        assert(slider:IsVisible())
+        local saved = test.profileState().settings[key]
+        local function dragBack()
+            local start = slider:GetValue()
+            sliderMouse(slider, "OnMouseDown")
+            slider:SetValue(second)
+            assert(styles.session.candidate[key] == second)
+            slider:SetValue(start)
+            sliderMouse(slider, "OnMouseUp")
+        end
+        dragBack()
+        assert(not styles.session and not route:HasActions(), key .. " should leave the custom style unchanged")
+        slider:SetValue(first)
+        dragBack()
+        local undo = custom.StatsProLayoutEditorundo
+        assert(undo:IsVisible() and styles.session.candidate[key] == first)
+        undo:GetScript("OnClick")(undo)
+        assert(not styles.session and slider:GetValue() == saved, key .. " created an empty Undo step")
+        dragBack()
+        local redo = custom.StatsProLayoutEditorredo
+        assert(redo:IsVisible(), key .. " erased Redo")
+        redo:GetScript("OnClick")(redo)
+        assert(styles.session.candidate[key] == first and test.profileState().settings[key] == saved)
+        local discard = custom.StatsProLayoutEditorcancel
+        discard:GetScript("OnClick")(discard)
+        assert(not route:HasActions() and not styles.session and slider:GetValue() == saved)
+    end
+    returnToStart("fontSize", custom.StatsProFontSlider, 26, 31)
+    returnToStart("textAlpha", custom.StatsProTextAlphaSlider, 60, 75)
+    returnToStart("panelBackgroundAlpha", custom.StatsProPanelBackgroundSlider, 35, 50)
 end
 
 for _, forever in ipairs({ false, true }) do

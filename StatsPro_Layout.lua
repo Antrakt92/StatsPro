@@ -3144,8 +3144,11 @@ function addon.InstallLayoutEditor(runtime)
         end
         local history = newDraftHistory(snapshot)
         local function remember(before, encoded)
+            local theme = currentStyle()
+            local sameTheme = before.theme == theme or (theme and addon.presetRuntime.MatchesPreview(
+                before.theme, theme.presetID, theme.slot, theme.choices, theme.candidate))
             if before.layout ~= (encoded or encode()) or before.colors ~= colors or before.moves ~= moves
-                or before.theme ~= currentStyle() or before.textEdits ~= textEdits or routingDiffers(before.routing) then
+                or not sameTheme or before.textEdits ~= textEdits or routingDiffers(before.routing) then
                 history.Push(before)
             end
         end

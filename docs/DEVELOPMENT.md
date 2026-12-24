@@ -89,6 +89,48 @@ values unrestricted. Only clean finite values may drive comparisons, visibility,
 layout arithmetic, or persistent caches. Display-only paths may have narrower
 rules. Follow the guarded patterns already used by adjacent code.
 
+## Editing and previewing a HUD
+
+In Quick Setup, hovering over a collection previews it. Clicking the card
+pins the choice. Its arrow applies the collection in one step.
+All three use the same preset builder. Players with a shared profile
+confirm changes with **Use this setup**. `hudPresets.PreviewImpact` counts
+configured stats, including ones that are temporarily zero. The first visit
+describes the result. Later visits compare the selection with the saved
+profile. Check `/ss setup` and `/ss collections` in
+[the welcome tests](../scripts/test-forever-hud.lua).
+
+My HUD keeps changes in a draft. Holding **Before** displays the saved
+positions, styles and fonts with current readings. Releasing the button
+restores the draft with its undo history intact. Check focus loss and combat
+during the comparison.
+On a narrow screen, check the saved view over the editor as well as the
+separate preview on a wide screen. In `/ss edit`, a corner changes HUD
+scale. In Horizontal, drag the free edge to adjust wrapping. Keep each drag
+to one undo step. Keep the same anchor during mode changes, resizing and
+Apply. Test a bottom-anchored drop after Undo, before the next refresh.
+See [the editor tests](../scripts/test-designer.lua),
+[the preview tests](../scripts/test-layout-workspace.lua), and
+[the geometry tests](../scripts/test-panel-geometry.lua).
+
+A missing row and a zero are different states. Build search explanations
+from the current draft. Follow the link to the rule or switch without
+changing it. Check [visibility](../scripts/test-situations.lua) and the
+[search layout](../scripts/test-settings-stats-discovery.lua) after switching
+languages and clearing a query.
+
+Check profiles with two characters. Sharing a code gives the other player
+a copy. Copying settings between characters also keeps later edits separate.
+Linking characters to the same profile shares future edits. Check all three
+paths in [the transfer tests](../scripts/test-profile-transfer-portability.lua)
+and the [profile menus](../scripts/test-settings-menus.lua).
+
+For live change markers, match consecutive clean samples by stat ID and
+unit across row insertions. Only an observed zero can supply the baseline
+for a newly visible row. Discard history after a profile or context change.
+Use the same rounded reading for a personal goal and its tooltip. A Retail
+rating example needs a valid curve for the actual rating source.
+
 ## Releases
 
 Run commands from the repository root. Build a local Forever archive with

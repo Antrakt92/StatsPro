@@ -258,10 +258,17 @@ for _, forever in ipairs({ false, true }) do
             check(select(4, row.dropdown:GetPoint()) + row.dropdown:GetWidth() <= context.scrollChildWidth,
                 locale .. " keeps the full dropdown inside the scroll child")
         end
-        local captions = {}
+        local captions, right = {}, 0
         for _, suffix in ipairs({ "reset", "undo", "redo", "before", "cancel", "apply" }) do
             local control = env["StatsProLayoutEditor" .. suffix]
             local caption = control.statsProText:GetText()
+            local _, short, _, left = control:GetPoint()
+            left = left or short
+            check(left >= right, locale .. " keeps the " .. suffix .. " action clear of its neighbor")
+            right = left + control:GetWidth()
+            local width = control:GetWidth() - 2 * addon.settingsDesign.tokens.spacing.sm
+            check(control.statsProText:GetUnboundedStringWidth() <= width,
+                locale .. " leaves space for both insets on " .. suffix)
             if suffix == "undo" or suffix == "redo" then
                 check(control.layoutIcon and #control.layoutIcon > 0 and caption == "",
                     locale .. " shows a history icon without overlapping text")

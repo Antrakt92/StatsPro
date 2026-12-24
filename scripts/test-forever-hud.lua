@@ -1455,6 +1455,23 @@ do
             local frame = player.StatsProQuickSetupWelcome
             local function open() player.SlashCmdList.STATSPRO("  CoLLections  ") end
             check(page.look:GetText():find("Collections", 1, true), "collections are discoverable from the first screen")
+            check(page.note:GetText():find("Apply & edit HUD", 1, true), "first run explains how to place the HUD")
+            open()
+            local starter = page.collections.gladiator
+            pointer(starter, "OnEnter")
+            player.__flushTimers(.25)
+            local first = page.note:GetText()
+            local role = instance.hudPresets.definitions[instance.hudPresets.session.presetID]
+            check(first:find(role.label, 1, true) and first:find("Split", 1, true)
+                and first:find("Apply & edit HUD", 1, true) and not first:find("Rows +", 1, true)
+                and not first:find(" > ", 1, true), "first run describes the result, not a comparison with defaults")
+            click(starter)
+            check(page.note:GetText() == first, "first hover and pinned result match")
+            local _, detail = page.apply.statsProTooltipProvider(page.apply)
+            check(detail:find("Stats enabled: %d+") and not first:find("Stats enabled", 1, true),
+                "only the detailed tooltip counts switches that can include hidden stats")
+            click(page.revert)
+            frame:Hide()
             open()
             local card = page.collections.gladiator
             check(page.details:IsVisible() and card.statsProUse:IsVisible(), "collections command opens the gallery")
@@ -1727,8 +1744,10 @@ do
                 and page.sample.message:IsVisible(), "hiding the HUD removes the old welcome sample")
             check(page.sample.message:GetText():find("/ss show", 1, true)
                 and not page.sample.live:IsVisible(), "hidden HUD explains how to restore it")
+            check(not page.note:GetText():find("Apply & edit HUD", 1, true), "a hidden HUD does not suggest a disabled action")
             click(page.mode.split)
             click(page.theme.aurora)
+            check(not page.note:GetText():find("Apply & edit HUD", 1, true), "a hidden collection skips positioning guidance")
             check(not page.edit:IsEnabled() and page.apply:IsEnabled(), "only direct editing needs a visible HUD")
             page.edit.scripts.OnClick(page.edit)
             check(hidden.StatsProQuickSetupWelcome:IsShown() and not instance.hudLayout.canvasActive,
@@ -2020,6 +2039,9 @@ do
             check(ui.collections.aurora.statsProText:GetText() ~= ui.theme.aurora.statsProText:GetText(),
                 locale .. " a collection name is distinct from the matching theme")
             check(ui.theme.aurora and ui.theme.class and ui.theme.studio, "welcome offers contrasting style samples")
+            local step = ui.edit:GetText()
+            check(step and step ~= "" and ui.note:GetText():find(step, 1, true),
+                locale .. " first-run guidance points to the exact localized action")
             for _, card in pairs(ui.theme) do
                 local rows = card.statsProPresetPreview
                 check(rows and #rows == 3 and rows[1].value:GetText() ~= "", locale .. " visible style miniatures")

@@ -15448,8 +15448,7 @@ do
             "localized Welcome Settings label overflows")
         eq(prefix .. ".welcome.note_wrap", welcomeUI.note.wordWrap, true)
         check(prefix .. ".welcome.note_localized",
-            locale == "enUS" or welcomeUI.note:GetText()
-                ~= "Secondary stats only",
+            locale == "enUS" or not welcomeUI.note:GetText():find("Secondary stats only", 1, true),
             "Welcome note fell back to English")
         welcome:Hide()
 
@@ -27985,7 +27984,7 @@ do
     end
     eq("hud.welcome.fresh.starting_copy",
         frame.statsProView.note:GetText(),
-        "Secondary stats only")
+        "Secondary stats only\nTo move your HUD, choose “Apply & edit HUD”.")
     local assignmentsBefore = {
         roles = deepCopy(welcomeTest.profileState().root.roleTemplates),
         characters = deepCopy(welcomeTest.profileState().root.characters),

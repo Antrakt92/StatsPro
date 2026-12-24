@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "totalAssertions": 73899,
+  "totalAssertions": 73985,
   "suites": [
     {
       "name": "core-panel-persistence",
@@ -24,8 +24,8 @@
     },
     {
       "name": "settings-compatibility",
-      "assertions": 37405,
-      "fingerprint": "2b5181db"
+      "assertions": 37491,
+      "fingerprint": "31fa3287"
     },
     {
       "name": "profile-context",

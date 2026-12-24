@@ -4978,7 +4978,7 @@ function addon.InstallLayoutEditor(runtime)
             selectedCell = nil
             remember(before)
         end)
-        action("cancel", "Discard", context.layoutActions, 280, -8, 84, function()
+        action("cancel", "Discard", context.layoutActions, 266, -8, 86, function()
             if currentStyle() and not themes.CancelPreview(true) then return end
             restoreMoves({})
             layouts[1], layouts[2], keepSide = readLayout(baseline)
@@ -4988,7 +4988,7 @@ function addon.InstallLayoutEditor(runtime)
             selectedCell = nil
             history.Clear()
         end)
-        action("apply", "Apply", context.layoutActions, 370, -8, 80, function()
+        action("apply", "Apply", context.layoutActions, 358, -8, 92, function()
             if not addon.hudPresets.BeforeManualEdit("displayMode") or syncOwner() then return end
             if currentStyle() then
                 local ok, reason = themes.ApplyPreview()
@@ -5131,7 +5131,7 @@ function addon.InstallLayoutEditor(runtime)
         -- projection without popping history or replacing the preview session.
         do
             local before = style.CreateShellButton(context.layoutActions, "StatsProLayoutEditorbefore", "field")
-            before:SetSize(84, 25)
+            before:SetSize(70, 25)
             before:SetPoint("BOTTOMLEFT", 190, 4)
             before:Hide()
             buttons.before = before
@@ -5881,7 +5881,7 @@ function addon.InstallCatalogue(runtime)
         enUS = { "Rename", "Stat color", "Rating and percentage", "Percentage", "Discard" },
         deDE = { "Umbenennen", "Wertefarbe", "Wertung und Prozent", "Prozent", "Verwerfen" },
         esES = { "Renombrar", "Color del atributo", "Índice y porcentaje", "Porcentaje", "Descartar" },
-        frFR = { "Renommer", "Couleur de la caractéristique", "Score et pourcentage", "Pourcentage", "Abandonner" },
+        frFR = { "Renommer", "Couleur de la caractéristique", "Score et pourcentage", "Pourcentage", "Ignorer" },
         itIT = { "Rinomina", "Colore della statistica", "Indice e percentuale", "Percentuale", "Scarta" },
         ruRU = { "Переименовать", "Цвет характеристики", "Рейтинг и процент", "Процент", "Отмена" },
         ptBR = { "Renomear", "Cor do atributo", "Índice e porcentagem", "Porcentagem", "Descartar" },

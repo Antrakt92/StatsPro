@@ -19692,6 +19692,25 @@ do
     }
     RegisterLabels(messages, messages.enUS)
 
+    local welcomeLabels = {
+        enUS = { "Stats enabled: %d", "To move your HUD, choose “%s”." },
+        ruRU = { "Выбрано характеристик: %d", "Чтобы передвинуть HUD, нажми «%s»." },
+        deDE = { "Aktive Werte: %d", "Wähle „%s“, um das HUD zu verschieben." },
+        frFR = { "Caractéristiques activées : %d", "Pour déplacer le HUD, choisissez « %s »." },
+        esES = { "Estadísticas activas: %d", "Para mover el HUD, elige «%s»." },
+        itIT = { "Statistiche attive: %d", "Per spostare l’HUD, scegli «%s»." },
+        ptBR = { "Atributos ativos: %d", "Para mover o HUD, escolha “%s”." },
+        koKR = { "활성 능력치: %d개", "HUD 위치 조정은 ‘%s’에서 할 수 있습니다." },
+        zhCN = { "已启用属性：%d", "选择“%s”即可移动 HUD。" },
+        zhTW = { "已啟用屬性：%d", "選擇「%s」即可移動 HUD。" },
+    }
+    RegisterLabels(welcomeLabels, welcomeLabels.enUS)
+
+    function hud.FirstRunGuidance(summary)
+        if not (hud.welcome and hud.welcome.statsProFirstRun and GetBoolDB("isVisible")) then return summary end
+        return summary .. "\n" .. string.format(L("To move your HUD, choose “%s”."), L("Apply & edit HUD"))
+    end
+
     -- Count configured rows, even when a temporary reading is zero or missing.
     -- The same master and rating switches drive the catalogue and this summary.
     local function read(payload, key) return payload.data[key] end
@@ -19699,10 +19718,11 @@ do
         if not (session and session.baseline and session.candidate) then return end
         local model = addon.hudLayout
         local before, after = { data = session.baseline, Get = read }, { data = session.candidate, Get = read }
-        local added, removed = {}, {}
+        local added, removed, enabled = {}, {}, 0
         for _, id in ipairs(model.catalogIDs) do
             local old = model.IsStatEnabled(before, id) and true or false
             local new = model.IsStatEnabled(after, id) and true or false
+            if new then enabled = enabled + 1 end
             if old ~= new then
                 local list = new and added or removed
                 list[#list + 1] = id
@@ -19712,10 +19732,23 @@ do
             or string.format(L("Rows +%d / -%d"), #added, #removed)
         local layouts = model.modeLabels
         local mode = L(layouts[addon.NormalizeDisplayMode(after.data.displayMode)])
+        local appearance = addon.appearancePresets
+        local theme = session.choices and appearance.definitions[session.choices.theme]
+        if hud.welcome and hud.welcome.statsProFirstRun then
+            local total = string.format(L("Stats enabled: %d"), enabled)
+            local look = theme or appearance.definitions[appearance.CurrentID()]
+            -- A role can enable more stats than are visible right now.
+            -- Leave that count in the details, away from the live example.
+            local role = hud.definitions[session.presetID]
+            local label = session.choices and session.choices.keepStats and "Keep my stats"
+                or role and role.label or "Custom"
+            local headline = L(label) .. "   ·   " .. mode .. "   ·   " .. L(look and look.label or "Custom")
+            if details then return headline .. "\n" .. total, total end
+            return hud.FirstRunGuidance(headline), total
+        end
         if before.data.displayMode ~= after.data.displayMode then
             mode = L(layouts[addon.NormalizeDisplayMode(before.data.displayMode)]) .. " > " .. mode
         end
-        local theme = session.choices and addon.appearancePresets.definitions[session.choices.theme]
         local colors = theme and L(theme.label) or L("Same colors")
         local result = counts .. "   ·   " .. mode .. "   ·   " .. colors
         if details then
@@ -19924,7 +19957,7 @@ do
                     if candidate then
                         local impact = hud.PreviewImpact({
                             baseline = addon.presetRuntime.CapturePayload(hud, settings),
-                            choices = choices, candidate = candidate,
+                            choices = choices, candidate = candidate, presetID = role,
                         })
                         if not impact then return end
                         return { hover = button, previewLabel = recipe.label, presetID = role,
@@ -20072,7 +20105,7 @@ function addon.hudPresets.RoleSummary(role, definition, mode)
     if role == "compact" and mode == "split" and not addon.forever.enabled and GetDB("showItemLevel") then
         summary = summary .. " + " .. L("Item Level")
     end
-    return summary
+    return addon.hudPresets.FirstRunGuidance(summary)
 end
 
 function addon.hudPresets.RefreshWelcomeChoices(ui, session)
@@ -24670,8 +24703,8 @@ do
     local strings = {
         enUS = { "Align: %s", "One panel", "One panel, grouped", "Two panels", "Group categories", "Lock HUD position", "No visible stats", "Enter a valid stat name." },
         deDE = { "Ausrichten: %s", "Ein Panel", "Ein Panel, gruppiert", "Zwei Panels", "Kategorien gruppieren", "HUD-Position sperren", "Keine sichtbaren Werte", "Gib einen gültigen Namen ein." },
-        esES = { "Alinear: %s", "Un panel", "Un panel, agrupado", "Dos paneles", "Agrupar categorías", "Bloquear posición del HUD", "Sin estadísticas visibles", "Introduce un nombre válido." },
-        frFR = { "Aligner : %s", "Un panneau", "Un panneau, groupé", "Deux panneaux", "Grouper les catégories", "Verrouiller la position du HUD", "Aucune statistique visible", "Saisissez un nom valide." },
+        esES = { "Alinear: %s", "Un panel", "Un panel, agrupado", "Dos paneles", "Agrupar categorías", "Fijar posición del HUD", "Sin estadísticas visibles", "Introduce un nombre válido." },
+        frFR = { "Aligner : %s", "Un panneau", "Un panneau, groupé", "Deux panneaux", "Grouper les catégories", "Verrouiller la position", "Aucune statistique visible", "Saisissez un nom valide." },
         itIT = { "Allinea: %s", "Un pannello", "Un pannello, raggruppato", "Due pannelli", "Raggruppa categorie", "Blocca posizione HUD", "Nessuna statistica visibile", "Inserisci un nome valido." },
         koKR = { "정렬: %s", "패널 하나", "패널 하나, 유형별", "패널 두 개", "유형별로 묶기", "HUD 위치 잠금", "표시할 능력치 없음", "올바른 이름을 입력하세요." },
         ptBR = { "Alinhar: %s", "Um painel", "Um painel, agrupado", "Dois painéis", "Agrupar categorias", "Bloquear posição do HUD", "Sem atributos visíveis", "Digite um nome válido." },
@@ -24687,7 +24720,7 @@ do
         enUS = { "Drag the panel. Choose Apply to save its position.", "Edit HUD", "Click a stat to edit. Drag to move the panel.", "Done", "Hold Shift to move freely without snapping.", "Apply & edit HUD", "Enter to confirm. Esc to cancel." },
         deDE = { "Verschiebe das Fenster und bestätige mit Anwenden.", "HUD ändern", "Wert zum Bearbeiten anklicken. Zum Verschieben das Panel ziehen.", "Fertig", "Umschalttaste halten, um das Einrasten zu deaktivieren.", "Anwenden & HUD ändern", "Enter bestätigt. Esc bricht ab." },
         esES = { "Arrastra el panel y pulsa Aplicar para guardar.", "Editar HUD", "Haz clic para editar. Arrastra para mover el panel.", "Listo", "Mantén Mayús para mover el panel sin ajuste automático.", "Aplicar y editar HUD", "Intro para aceptar. Esc para cancelar." },
-        frFR = { "Déplacez le panneau, puis cliquez sur Appliquer.", "Modifier le HUD", "Cliquez pour modifier. Glissez pour déplacer le panneau.", "Terminé", "Maintenez Maj pour déplacer le panneau sans alignement automatique.", "Appliquer et modifier", "Entrée pour valider. Échap pour annuler." },
+        frFR = { "Déplacez le panneau, puis cliquez sur Appliquer.", "Éditer le HUD", "Cliquez pour modifier. Glissez pour déplacer le panneau.", "Terminé", "Maintenez Maj pour déplacer le panneau sans alignement automatique.", "Appliquer et modifier", "Entrée pour valider. Échap pour annuler." },
         itIT = { "Trascina il pannello e premi Applica.", "Modifica HUD", "Fai clic per modificare. Trascina per spostare il pannello.", "Fine", "Tieni premuto Maiusc per spostare il pannello liberamente.", "Applica e modifica HUD", "Invio per confermare. Esc per annullare." },
         koKR = { "패널을 드래그한 후 적용을 눌러 저장하세요.", "HUD 편집", "능력치를 클릭해 편집하고 드래그해 패널을 이동하세요.", "완료", "Shift 키를 누른 채로 자유롭게 이동할 수 있습니다.", "적용 후 HUD 편집", "Enter로 확인, Esc로 취소" },
         ptBR = { "Arraste o painel e clique em Aplicar.", "Editar HUD", "Clique no atributo para editar. Arraste para mover o painel.", "Pronto", "Segure Shift para mover o painel sem encaixe.", "Aplicar e editar HUD", "Enter confirma. Esc cancela." },
@@ -24757,7 +24790,7 @@ do
         enUS = { "Before", "Hold to see your saved HUD. Release to return to your edits." },
         ruRU = { "Было", "Удерживай, чтобы увидеть сохранённый HUD. Отпусти, чтобы вернуться к правкам." },
         deDE = { "Vorher", "Gedrückt halten, um das gespeicherte HUD zu sehen. Loslassen, um wieder den Entwurf zu sehen." },
-        frFR = { "Avant", "Maintenez pour voir votre ATH enregistré. Relâchez pour retrouver vos modifications." },
+        frFR = { "Avant", "Maintenez pour voir votre HUD enregistré. Relâchez pour retrouver vos modifications." },
         esES = { "Antes", "Mantén pulsado para ver el HUD guardado. Suelta para volver a tus cambios." },
         itIT = { "Prima", "Tieni premuto per vedere l’HUD salvato. Rilascia per tornare alle modifiche." },
         ptBR = { "Antes", "Segure para ver o HUD salvo. Solte para voltar às alterações." },
@@ -24773,7 +24806,7 @@ do
         enUS = { "Drag to scale the HUD. Right-click for 100%.", "Drag to adjust the limit. Right-click for Auto.", "Drag to scale both panels. Right-click for 100%." },
         ruRU = { "Тяни, чтобы изменить масштаб HUD. ПКМ — 100%.", "Тяни, чтобы изменить предел. ПКМ — авто.", "Тяни, чтобы изменить масштаб обеих панелей. ПКМ — 100%." },
         deDE = { "Ziehen, um das HUD zu skalieren. Rechtsklick für 100 %.", "Ziehen, um das Limit anzupassen. Rechtsklick für Automatik.", "Ziehen, um beide Panels zu skalieren. Rechtsklick für 100 %." },
-        frFR = { "Faites glisser pour redimensionner l’ATH. Clic droit pour 100 %.", "Faites glisser pour régler la limite. Clic droit pour le mode auto.", "Faites glisser pour redimensionner les deux panneaux. Clic droit pour 100 %." },
+        frFR = { "Faites glisser pour redimensionner le HUD. Clic droit pour 100 %.", "Faites glisser pour régler la limite. Clic droit pour le mode auto.", "Faites glisser pour redimensionner les deux panneaux. Clic droit pour 100 %." },
         esES = { "Arrastra para cambiar la escala del HUD. Clic derecho para el 100 %.", "Arrastra para ajustar el límite. Clic derecho para el ajuste automático.", "Arrastra para ajustar ambos paneles. Clic derecho para el 100 %." },
         itIT = { "Trascina per ridimensionare l’HUD. Clic destro per il 100%.", "Trascina per regolare il limite. Clic destro per la modalità automatica.", "Trascina per ridimensionare entrambi i pannelli. Clic destro per il 100%." },
         ptBR = { "Arraste para redimensionar o HUD. Clique direito para 100%.", "Arraste para ajustar o limite. Clique direito para o modo automático.", "Arraste para redimensionar ambos os painéis. Clique direito para 100%." },
@@ -30944,6 +30977,8 @@ local function SetVisible(visible)
     if preview and hud.welcome:IsVisible() and not hud.CombatIsBlocked()
         and addon.presetRuntime.SessionIsCurrent(hud, preview) then
         addon.presetRuntime.ReportStartResult(hud.StartPreview(preview.presetID, preview.choices))
+    elseif hud.welcome and hud.welcome.statsProFirstRun and not hud.CombatIsBlocked() then
+        hud.RefreshUI()
     end
     addon:RunUpdateStatsSafe()
     -- WHY: master Visible checkbox in config menu may be open; sync its state.

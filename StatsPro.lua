@@ -18856,10 +18856,12 @@ local function CreateConfigSlider(parent, name, labelText, dbKey, cd, minVal, ma
         syncingValue = false
         _G[slider:GetName() .. "Text"]:SetText(string.format(valueFmt, value))
     end
+    local route = draft or addon.hudLayout.CurrentDraft()
+    local interrupted = route:BindSlider(slider, dbKey, draft and "setting" or "style")
     slider:SetScript("OnValueChanged", function(_, value)
         if syncingValue then return end
-        if draft and draft:RejectSliderChange(dbKey) then
-            SyncValue(draft:Get(dbKey) or GetNumberDB(dbKey))
+        if interrupted() then
+            SyncValue(draft and draft:Get(dbKey) or GetNumberDB(dbKey))
             return
         end
         if draft and draft.active() then
@@ -18911,13 +18913,6 @@ local function CreateConfigSlider(parent, name, labelText, dbKey, cd, minVal, ma
 
     if draft then
         draft[dbKey == "scale" and "syncScale" or "syncInterval"] = SyncValue
-        draft:BindSlider(slider, dbKey)
-    end
-    local route = addon.hudLayout.CurrentDraft()
-    if route and addon.appearancePresets.allowlist[dbKey] then
-        slider:HookScript("OnMouseDown", function() route:StyleGesture(true) end)
-        slider:HookScript("OnMouseUp", function() route:StyleGesture(false) end)
-        slider:HookScript("OnHide", function() route:StyleGesture(false) end)
     end
     cd.y = sliderY - 50
     return slider, lbl

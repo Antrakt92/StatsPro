@@ -3069,7 +3069,6 @@ function addon.InstallLayoutEditor(runtime)
         local layouts = { model.Default(), model.Default() }
         local owner, activation, baseline, keepSide
         local blocks, selectedCell, sliderGesture
-        local pressedSliders = {}
         local activePanel, activeGroup = 1, 1
         local route, outer = context.layoutDraft, context.scrollFrame
         local includeHidden = false
@@ -3166,7 +3165,7 @@ function addon.InstallLayoutEditor(runtime)
         end
 
         local function spacingGesture()
-            return sliderGesture and sliderGesture.spacing and sliderGesture or nil
+            return sliderGesture and sliderGesture.kind == "spacing" and sliderGesture or nil
         end
 
         local function writable()
@@ -3283,17 +3282,13 @@ function addon.InstallLayoutEditor(runtime)
             themes.RefreshUI()
             refresh()
         end
-        function route:StyleGesture(start)
-            self.styleDrag = start and "start" or nil
-        end
         function route:CaptureStyle()
             syncOwner()
             return snapshot()
         end
         function route:RecordStyle(before)
             syncOwner()
-            if self.styleDrag ~= "moving" then remember(before) end
-            if self.styleDrag then self.styleDrag = "moving" end
+            if not sliderGesture or sliderGesture.kind ~= "style" then remember(before) end
             blocks = nil
             refresh()
         end
@@ -3878,7 +3873,7 @@ function addon.InstallLayoutEditor(runtime)
 
         function route:Set(key, value)
             if not addon.dbRuntime.IsCleanType(key, "string") or issecretvalue(value) or value == nil then return false end
-            if sliderGesture and not sliderGesture.spacing and sliderGesture.key == key then
+            if sliderGesture and sliderGesture.kind == "setting" and sliderGesture.key == key then
                 if not writable() or board.IsDragging() or syncOwner() or not SAFE_NUM.IsCleanFiniteNumber(value) then return false end
                 routing[key] = runtime.NormalizeNumberSetting(key, value)
                 refresh()
@@ -3886,24 +3881,39 @@ function addon.InstallLayoutEditor(runtime)
             end
             return editSettings({ [key] = value })
         end
-        -- The physical press can survive a profile switch, combat or a hidden
-        -- editor. Keep only the key until release, never the stale snapshot.
-        function route:RejectSliderChange(key)
-            return pressedSliders[key] and (not self.active() or not sliderGesture or sliderGesture.key ~= key)
-        end
-        function route:BindSlider(slider, key, spacingControl)
-            local bind = spacingControl and slider.SetScript or slider.HookScript
+        -- Each control tracks the physical press until release, even if a
+        -- profile switch, Hide or combat has already ended its logical edit.
+        -- Programmatic refreshes outside a press still use the normal path.
+        function route:BindSlider(slider, key, kind)
+            local held = false
+            local bind = kind == "spacing" and slider.SetScript or slider.HookScript
             bind(slider, "OnMouseDown", function()
-                pressedSliders[key] = true
-                if board.IsDragging() or not beginEdit() then return end
-                sliderGesture = { key = key, spacing = spacingControl, before = snapshot() }
+                held = true
+                if board.IsDragging() or not slider:IsVisible() or not beginEdit() then return end
+                sliderGesture = { key = key, kind = kind, before = snapshot() }
             end)
-            bind(slider, "OnMouseUp", function()
-                if not pressedSliders[key] then return end
-                pressedSliders[key] = nil
+            local function stop()
                 if sliderGesture and sliderGesture.key == key and not syncOwner() then finishSlider() end
+            end
+            bind(slider, "OnMouseUp", function()
+                if not held then return end
+                held = false
+                stop()
+                -- Combat can end the edit before release. Refresh the history
+                -- controls even when the last value has already been accepted.
                 refresh()
             end)
+            slider:HookScript("OnHide", stop)
+            return function()
+                if not held then return false end
+                if not sliderGesture or sliderGesture.key ~= key then return true end
+                if not slider:IsVisible() or not writable() or board.IsDragging()
+                    or (kind ~= "style" and not self.active()) then
+                    stop()
+                    return true
+                end
+                return syncOwner()
+            end
         end
         function route:SetMany(settings)
             return editSettings(settings)
@@ -4205,10 +4215,10 @@ function addon.InstallLayoutEditor(runtime)
                 updateCaption()
                 syncing = false
             end
-            route:BindSlider(slider, key, true)
+            local interrupted = route:BindSlider(slider, key, "spacing")
             slider:SetScript("OnValueChanged", function(_, value)
                 if syncing or (minimum and routing.displayMode ~= "horizontal") then return end
-                if route:RejectSliderChange(key) or not writable() or board.IsDragging() or syncOwner() then
+                if interrupted() or not writable() or board.IsDragging() or syncOwner() then
                     refresh()
                     return
                 end
@@ -4402,7 +4412,7 @@ function addon.InstallLayoutEditor(runtime)
         end
         local function resize(side, key)
             if not allowed() or not beginEdit() then return end
-            local gesture = { spacing = true, before = snapshot() }
+            local gesture = { kind = "spacing", before = snapshot() }
             sliderGesture = gesture
             local layout = layouts[side]
             local function change(requested)
@@ -4578,7 +4588,7 @@ function addon.InstallLayoutEditor(runtime)
         local function clearDraft()
             if model.canvasActive then return end
             context.frame.layoutPending:Hide()
-            route.pausedStyle = nil
+            route.pausedStyle, sliderGesture = nil, nil
             if rawequal(owner, addon.dbRuntime.GetActiveSettings()) then restoreMoves({}) end
             history.Clear()
             owner, activation, baseline, selectedCell = nil, nil, nil, nil

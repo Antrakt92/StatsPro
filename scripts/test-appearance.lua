@@ -221,6 +221,96 @@ for _, forever in ipairs({ false, true }) do
     assert(first.text == "Auto (current: Chinese (Simplified))", "Auto script fallback")
 end
 
+local function sliderMouse(slider, event)
+    local handler = slider:GetScript(event)
+    if handler then handler(slider, "LeftButton") end
+    for _, hook in ipairs(slider.hooks[event] or {}) do hook(slider, "LeftButton") end
+end
+
+-- A physical press belongs to its original draft even if the UI is hidden,
+-- rebuilt for a new profile, or briefly unavailable in combat.
+for _, forever in ipairs({ false, true }) do
+    local function interrupted(key, name, first, late)
+        local combat = false
+        local game, product, api = fixtures.loadStatsPro("enUS", {
+            forever = forever, inCombatLockdown = function() return combat end,
+        })
+        game.__fireEvent("PLAYER_ENTERING_WORLD")
+        product:OpenConfigMenu()
+        local window, slider = game.StatsProConfigFrame, game[name]
+        local function open()
+            window:Show()
+            window.SwitchToTab(3)
+            if not slider:IsVisible() then
+                local toggle = game.StatsProAppearanceOpacity
+                toggle:GetScript("OnClick")(toggle)
+            end
+            assert(slider:IsVisible())
+        end
+        open()
+        local route, styles = product.settingsUI.context.layoutDraft, product.appearancePresets
+        local saved = api.profileState().settings[key]
+        local function press()
+            sliderMouse(slider, "OnMouseDown")
+            slider:SetValue(first)
+            assert(styles.session.candidate[key] == first)
+        end
+        local function rejectLate(expected)
+            slider:SetValue(late)
+            sliderMouse(slider, "OnMouseUp")
+            assert(api.profileState().settings[key] == saved, name .. " wrote through after interruption")
+            assert(slider:GetValue() == expected, name .. " accepted a stale value")
+        end
+        press()
+        window:Hide()
+        rejectLate(saved)
+        open()
+        press()
+        window.SwitchToTab(2)
+        rejectLate(first)
+        assert(styles.session.candidate[key] == first)
+        open()
+        local undo = game.StatsProLayoutEditorundo
+        undo:GetScript("OnClick")(undo)
+        assert(not styles.session and slider:GetValue() == saved)
+        press()
+        game.__fireEvent("PLAYER_REGEN_DISABLED")
+        game.__fireEvent("PLAYER_REGEN_ENABLED")
+        rejectLate(first)
+        assert(styles.session.candidate[key] == first)
+        undo:GetScript("OnClick")(undo)
+        assert(not styles.session and slider:GetValue() == saved)
+        combat = true
+        sliderMouse(slider, "OnMouseDown")
+        combat = false
+        rejectLate(saved)
+
+        -- A gained activation can arrive before or after a repaint. An
+        -- interrupted drag must not re-open the old preview in the new draft.
+        for _, redraw in ipairs({ false, true }) do
+            sliderMouse(slider, "OnMouseDown")
+            product.profileRuntime.activationCount = product.profileRuntime.activationCount + 1
+            if redraw then assert(product:RunUpdateStatsSafe()) end
+            rejectLate(saved)
+            assert(not styles.session and not route:HasActions())
+        end
+        press()
+        window:Hide()
+        open()
+        slider:SetValue(late)
+        assert(not styles.session and slider:GetValue() == saved)
+        press() -- a new gesture recovers from a lost mouse-up
+        slider:SetValue(late)
+        sliderMouse(slider, "OnMouseUp")
+        assert(styles.session.candidate[key] == late)
+        undo:GetScript("OnClick")(undo)
+        assert(not styles.session and slider:GetValue() == saved)
+    end
+    interrupted("fontSize", "StatsProFontSlider", 28, 31)
+    interrupted("textAlpha", "StatsProTextAlphaSlider", 60, 75)
+    interrupted("panelBackgroundAlpha", "StatsProPanelBackgroundSlider", 35, 50)
+end
+
 for _, forever in ipairs({ false, true }) do
     local appearanceEnv, appearanceAddon, appearanceTest = fixtures.loadStatsPro("enUS", { forever = forever })
     appearanceEnv.__fireEvent("PLAYER_ENTERING_WORLD")
@@ -267,14 +357,9 @@ for _, forever in ipairs({ false, true }) do
     click(gallery.buttons.arcane)
     local themedSize = appearanceTest.panelFontState().mainLabelSize
     local slider = appearanceEnv.StatsProFontSlider
-    local function onSlider(event)
-        local handler = slider:GetScript(event)
-        if handler then handler(slider, "LeftButton") end
-        for _, hook in ipairs(slider.hooks[event] or {}) do hook(slider, "LeftButton") end
-    end
-    onSlider("OnMouseDown")
+    sliderMouse(slider, "OnMouseDown")
     for size = themedSize + 1, 32 do setSlider("StatsProFontSlider", size) end
-    onSlider("OnMouseUp")
+    sliderMouse(slider, "OnMouseUp")
     assert(appearanceTest.panelFontState().mainLabelSize == 32, "text size applies to the HUD")
     click(appearanceEnv.StatsProLayoutEditorundo)
     assert(appearanceTest.panelFontState().mainLabelSize == themedSize

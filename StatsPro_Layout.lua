@@ -3017,6 +3017,38 @@ function addon.InstallLayoutEditor(runtime)
         end
     end
 
+    -- Store only completed edits. Moving between stacks captures the current
+    -- draft, without treating that snapshot as a new edit that clears Redo.
+    local function newDraftHistory(snapshot)
+        local undo, redo = {}, {}
+        local stacks = { undo, redo }
+        local history = {}
+        function history.Clear()
+            wipe(undo)
+            wipe(redo)
+        end
+        function history.Push(before)
+            wipe(redo)
+            undo[#undo + 1] = before
+            if #undo > 24 then table.remove(undo, 1) end
+        end
+        function history.Visit(visit)
+            for _, stack in ipairs(stacks) do
+                for _, state in ipairs(stack) do visit(state) end
+            end
+        end
+        local function travel(from, to)
+            local state = table.remove(from)
+            if state then to[#to + 1] = snapshot() end
+            return state
+        end
+        function history.CanUndo() return #undo > 0 end
+        function history.CanRedo() return #redo > 0 end
+        function history.Undo() return travel(undo, redo) end
+        function history.Redo() return travel(redo, undo) end
+        return history
+    end
+
     function addon.hudLayout.BuildEditor(context, cursor)
         local model, style = addon.hudLayout, addon.settingsDesign
         local editor = CreateFrame("Frame", "StatsProLayoutEditor", context.layoutEditorParent)
@@ -3026,8 +3058,6 @@ function addon.InstallLayoutEditor(runtime)
         local buttons, sliders, measurements, visibleRows = {}, {}, {}, {}
         context.actions = buttons
         local routing, committed = {}, {}
-        local history, future = {}, {}
-        local stacks = { history, future }
         local colors, moves, textEdits = {}, {}, {}
         local themes = addon.appearancePresets
         local function currentStyle()
@@ -3074,12 +3104,15 @@ function addon.InstallLayoutEditor(runtime)
             return model.EncodePanels(layouts[1], layouts[2], keepSide)
         end
 
-        local function routingChanged()
-            if next(colors) or next(moves) or next(textEdits) then return true end
+        local function routingDiffers(previous)
             for _, key in ipairs(model.routingKeys) do
-                if routing[key] ~= committed[key] then return true end
+                if routing[key] ~= previous[key] then return true end
             end
             return false
+        end
+
+        local function routingChanged()
+            return next(colors) ~= nil or next(moves) ~= nil or next(textEdits) ~= nil or routingDiffers(committed)
         end
 
         local function restoreRouting(values)
@@ -3093,29 +3126,29 @@ function addon.InstallLayoutEditor(runtime)
             layouts[1], layouts[2], keepSide = main or model.Default(), side or model.Default(), independent == true
         end
 
-        local function snapshot()
+        local function copyRouting()
             local settings = {}
             for _, key in ipairs(model.routingKeys) do settings[key] = routing[key] end
-            return { layout = encode(), routing = settings, colors = colors, moves = moves, theme = currentStyle(), textEdits = textEdits }
+            return settings
+        end
+        local function snapshot()
+            return { layout = encode(), routing = copyRouting(), colors = colors, moves = moves, theme = currentStyle(), textEdits = textEdits }
+        end
+        local history = newDraftHistory(snapshot)
+        local function remember(before, encoded)
+            if before.layout ~= (encoded or encode()) or before.colors ~= colors or before.moves ~= moves
+                or before.theme ~= currentStyle() or before.textEdits ~= textEdits or routingDiffers(before.routing) then
+                history.Push(before)
+            end
         end
 
-        local function clearHistory()
-            wipe(history)
-            wipe(future)
-        end
-        local function remember(before)
-            local changed = before.layout ~= encode() or before.colors ~= colors
-                or before.moves ~= moves or before.theme ~= currentStyle() or before.textEdits ~= textEdits
-            if not changed then
-                for _, key in ipairs(model.routingKeys) do
-                    if before.routing[key] ~= routing[key] then changed = true; break end
-                end
-            end
-            if changed then
-                wipe(future)
-                history[#history + 1] = before
-                if #history > 24 then table.remove(history, 1) end
-            end
+        -- Validate exactly the candidate recorded in history. Each caller
+        -- owns its rollback. Continuous gestures record only on release.
+        local function acceptLayoutEdit(before)
+            local encoded = encode()
+            if not model.DecodePanels(encoded) then return false end
+            if before then remember(before, encoded) end
+            return true
         end
 
         local function finishSlider()
@@ -3146,12 +3179,10 @@ function addon.InstallLayoutEditor(runtime)
                     if old ~= cached[key] and not (preview and (preview.hover or addon.hudPresets.session)) then
                         committed[key] = cached[key]
                         if routing[key] == old then routing[key] = cached[key] end
-                        for _, stack in ipairs(stacks) do
-                            for _, entry in ipairs(stack) do
-                                if entry.routing[key] == old and not themes.allowlist[key] then
-                                    entry.routing[key] = cached[key]
-                                end
-                            end
+                        if not themes.allowlist[key] then
+                            history.Visit(function(entry)
+                                if entry.routing[key] == old then entry.routing[key] = cached[key] end
+                            end)
                         end
                         blocks = nil
                     end
@@ -3168,7 +3199,7 @@ function addon.InstallLayoutEditor(runtime)
             activePanel, selectedCell, blocks, activeGroup = 1, nil, nil, 1
             includeHidden = false
             spacingGesture, sliderGesture = nil, nil
-            clearHistory()
+            history.Clear()
             if board then board.CancelDrag() end
             if model.HideScreenDraft then model.HideScreenDraft() end
             if route.cancelCatalogDrag then route.cancelCatalogDrag() end
@@ -3204,21 +3235,19 @@ function addon.InstallLayoutEditor(runtime)
             return self:IsDirty() or currentStyle() ~= nil
         end
         function route:HasActions()
-            return owner ~= nil and (self:HasPending() or #history > 0 or #future > 0)
+            return owner ~= nil and (self:HasPending() or history.CanUndo() or history.CanRedo())
         end
 
         function route:ResumeDraft()
             if not rawequal(owner, addon.dbRuntime.GetActiveSettings()) then return end
             activation = addon.profileRuntime.activationCount
-            for _, stack in ipairs(stacks) do
-                for _, state in ipairs(stack) do
-                    local theme = state.theme
-                    if theme and theme.expected.generation ~= addon.dbRuntime.generation
-                        and rawequal(theme.expected.settingsRef, owner) and addon.presetRuntime.SessionIsCurrent(themes, theme, true) then
-                        theme.expected.generation = addon.dbRuntime.generation
-                    end
+            history.Visit(function(state)
+                local theme = state.theme
+                if theme and theme.expected.generation ~= addon.dbRuntime.generation
+                    and rawequal(theme.expected.settingsRef, owner) and addon.presetRuntime.SessionIsCurrent(themes, theme, true) then
+                    theme.expected.generation = addon.dbRuntime.generation
                 end
-            end
+            end)
             -- Activation rollback repaints the saved font, which may not
             -- cover the script selected in the draft we are resuming.
             if next(textEdits) then runtime.RestoreDraftText() end
@@ -3452,7 +3481,6 @@ function addon.InstallLayoutEditor(runtime)
                     local _, side = model.DecodePanels(model.Encode(layouts[1]))
                     layouts[2] = side
                 end
-                activePanel, selectedCell, activeGroup = 1, nil, 1
             elseif key:match("^split") and key ~= "splitSectionHeaders" then
                 for _, layout in ipairs(layouts) do
                     for id in pairs(layout.assigned or {}) do
@@ -3641,18 +3669,21 @@ function addon.InstallLayoutEditor(runtime)
             return self:SetSwatch(model.statColors[id], choice)
         end
 
+        local function setRowOption(field, id, value)
+            local list = layouts[1][field] or {}
+            list[id] = value
+            layouts[1][field] = next(list) and list or nil
+        end
+
         local function setOption(id, value, field, accepts)
             if not addon.dbRuntime.IsCleanType(id, "string") or not model.ids[id] or issecretvalue(value)
                 or (value ~= nil and (type(value) ~= "string" or not accepts(value, id))) then return false end
             if board.IsDragging() or not beginEdit() or not addon.dbRuntime.GetWritableSettings(false, "hudLayout") then return false end
             local existing = layouts[1][field]
             if (existing and existing[id]) == value then return true end
-            local before, main = snapshot(), layouts[1]
-            main[field] = existing or {}
-            main[field][id] = value
-            if not next(main[field]) then main[field] = nil end
-            if not model.DecodePanels(encode()) then restoreLayout(before.layout); return false end
-            remember(before)
+            local before = snapshot()
+            setRowOption(field, id, value)
+            if not acceptLayoutEdit(before) then restoreLayout(before.layout); return false end
             refresh()
             return true
         end
@@ -3688,12 +3719,7 @@ function addon.InstallLayoutEditor(runtime)
                     or (code ~= "goal" and code ~= "bar" and code ~= "ring")) then return false end
                 if code == "goal" and target == nil then return false end
             end
-            local before, main = snapshot(), layouts[1]
-            local function set(field, key, value)
-                local list = main[field] or {}
-                list[key] = value
-                main[field] = next(list) and list or nil
-            end
+            local before = snapshot()
             -- Derive the new value once from the row represented by the menu.
             -- Cycling each row separately would keep a mixed selection out of sync.
             local look = action == "scale" or action == "border" or action == "opacity"
@@ -3715,25 +3741,24 @@ function addon.InstallLayoutEditor(runtime)
                     if look then
                         local spec = addon.profileRuntime.ShallowCopy(route:Style(stat) or { scale = 100 })
                         spec[action] = nextValue
-                        set("styles", stat, model.StyleCode(spec) ~= "200" and spec or nil)
+                        setRowOption("styles", stat, model.StyleCode(spec) ~= "200" and spec or nil)
                     else
-                        set("visuals", stat, code)
-                        set("goals", stat, target)
+                        setRowOption("visuals", stat, code)
+                        setRowOption("goals", stat, target)
                     end
                     if copied then
-                        set("styles", stat, copied.style)
-                        if copied.rated and model.IsRated(stat) then set("formats", stat, copied.format) end
+                        setRowOption("styles", stat, copied.style)
+                        if copied.rated and model.IsRated(stat) then setRowOption("formats", stat, copied.format) end
                         if copied.color and model.statColors[stat] then paintColor(model.statColors[stat], copied.color) end
                     end
                 end
             end
-            if not model.DecodePanels(encode()) then
+            if not acceptLayoutEdit(before) then
                 restoreLayout(before.layout)
                 colors = before.colors
                 PrintMsg(L("Could not apply the HUD layout."))
                 return false
             end
-            remember(before)
             refresh()
             return true
         end
@@ -3762,14 +3787,12 @@ function addon.InstallLayoutEditor(runtime)
             local previous = main.names and main.names[id]
             if previous == name then return true end
             local before = snapshot()
-            main.names = main.names or {}
-            main.names[id] = name
-            if not model.DecodePanels(encode()) then
-                main.names[id] = previous
+            setRowOption("names", id, name)
+            if not acceptLayoutEdit(before) then
+                setRowOption("names", id, previous)
                 PrintMsg(L("Could not apply the HUD layout."))
                 return false
             end
-            remember(before)
             refresh()
             return true
         end
@@ -3797,9 +3820,8 @@ function addon.InstallLayoutEditor(runtime)
             if incoming then
                 for moved in pairs(plan.moved) do assignSide(moved, targetPanel) end
             end
-            if not model.DecodePanels(encode()) then restoreLayout(before.layout); refresh(); return end
+            if not acceptLayoutEdit(before) then restoreLayout(before.layout); refresh(); return end
             setSelection(targetPanel, id, "l", selected)
-            remember(before)
             refresh()
             return true
         end
@@ -3830,15 +3852,15 @@ function addon.InstallLayoutEditor(runtime)
                 local incoming = { { id = id, block = { sectionKey = model.sectionsByID[id] } } }
                 model.MoveRow(layouts[panel], visibleRows[panel], id, targetID, after,
                     model.GroupsRows(routing.displayMode, routing), nil, incoming)
-                setSelection(panel, id, "l")
             end
-            if not model.DecodePanels(encode()) then
+            if not acceptLayoutEdit(before) then
                 restoreLayout(before.layout)
                 restoreRouting(before.routing)
                 refresh()
                 return false
             end
-            remember(before)
+            if routing.displayMode ~= before.routing.displayMode then activePanel, selectedCell, activeGroup = 1, nil, 1 end
+            if id and panel then setSelection(panel, id, "l") end
             refresh()
             return true
         end
@@ -3940,9 +3962,8 @@ function addon.InstallLayoutEditor(runtime)
             if preview then return dx, nextGeometry, placed end
             local before = snapshot()
             layouts[panel] = candidate
-            if not model.DecodePanels(encode()) then layouts[panel] = layout; return false end
+            if not acceptLayoutEdit(before) then layouts[panel] = layout; return false end
             setSelection(panel, id, key)
-            remember(before)
             refresh()
             return true
         end
@@ -3975,11 +3996,13 @@ function addon.InstallLayoutEditor(runtime)
 
         local function setAlignment(side, key, direction)
             local before = snapshot()
+            local layout, field = layouts[side], model.alignmentField[key]
+            local previous = layout[field]
+            layout[field] = direction
+            if not acceptLayoutEdit(before) then layout[field] = previous; return end
             if activePanel ~= side then activePanel, selectedCell = side, nil end
             activeGroup = key == "l" and 1 or 2
             if selectedCell then selectedCell.key = key end
-            layouts[side][model.alignmentField[key]] = direction
-            remember(before)
         end
         local alignmentButtons = {}
         for side, suffix in ipairs({ "", "Side" }) do
@@ -4184,8 +4207,7 @@ function addon.InstallLayoutEditor(runtime)
                 local previous = layout[key]
                 local stop = math.min(max, math.floor(value + 0.5))
                 layout[key] = stop <= first and 0 or stop
-                if not model.DecodePanels(encode()) then layout[key] = previous end
-                if before then remember(before) end
+                if not acceptLayoutEdit(before) then layout[key] = previous end
                 refresh()
             end)
         end
@@ -4194,10 +4216,8 @@ function addon.InstallLayoutEditor(runtime)
         spacingControl("horizontalWidth", 2, model.maxHorizontalWidth, model.minHorizontalWidth)
         spacingControl("horizontalHeight", 3, model.maxHorizontalHeight, model.minHorizontalHeight)
 
-        local function travel(from, to)
-            local state = table.remove(from)
+        local function restoreSnapshot(state)
             if not state then return end
-            to[#to + 1] = snapshot()
             restoreLayout(state.layout)
             restoreRouting(state.routing)
             colors = state.colors
@@ -4212,8 +4232,8 @@ function addon.InstallLayoutEditor(runtime)
             end
             blocks = nil
         end
-        action("undo", "Undo", context.layoutActions, 110, -8, 76, function() travel(history, future) end)
-        action("redo", "Redo", context.layoutActions, 192, -8, 82, function() travel(future, history) end)
+        action("undo", "Undo", context.layoutActions, 110, -8, 76, function() restoreSnapshot(history.Undo()) end)
+        action("redo", "Redo", context.layoutActions, 192, -8, 82, function() restoreSnapshot(history.Redo()) end)
         action("reset", "Reset Layout", context.layoutActions, 0, -8, 104, function()
             local before = snapshot()
             layouts[1], layouts[2], keepSide = model.Default(), model.Default(), false
@@ -4228,7 +4248,7 @@ function addon.InstallLayoutEditor(runtime)
             restoreText({})
             colors, brush = {}, nil
             selectedCell = nil
-            clearHistory()
+            history.Clear()
         end)
         action("apply", "Apply", context.layoutActions, 370, -8, 80, function()
             if not addon.hudPresets.BeforeManualEdit("displayMode") or syncOwner() then return end
@@ -4240,7 +4260,7 @@ function addon.InstallLayoutEditor(runtime)
             local db = addon.dbRuntime.GetWritableSettings(true, "hudLayout")
             if not rawequal(db, owner) or not db then return end
             local encoded = encode()
-            local validated, _, independent = model.DecodePanels(encoded)
+            local validated, side, independent = model.DecodePanels(encoded)
             local geometryChanged = encoded ~= baseline
             if (not geometryChanged and not routingChanged()) or not validated then return end
             -- Check a detached copy first. A rejected edit must leave the
@@ -4270,8 +4290,7 @@ function addon.InstallLayoutEditor(runtime)
             local applied, reanchored = pcall(function()
                 writeSettings(db, account, true)
                 if geometryChanged then db.hudLayout = encoded ~= "" and encoded or nil end
-                committed = {}
-                for _, key in ipairs(model.routingKeys) do committed[key] = routing[key] end
+                committed = copyRouting()
                 baseline = encoded
                 ApplyDraftSettings()
                 if not addon:RunUpdateStatsSafe() then return false end
@@ -4317,12 +4336,9 @@ function addon.InstallLayoutEditor(runtime)
             else
                 keepSide = independent
                 colors, moves, textEdits = {}, {}, {}
-                if not keepSide then
-                    local _, side = model.DecodePanels(encoded)
-                    layouts[2] = side
-                end
+                if not keepSide then layouts[2] = side end
                 board.CancelDrag()
-                clearHistory()
+                history.Clear()
                 if colorChanged then addon.appearancePresets.MarkCustom(db) end
                 addon.profileRuntime.RefreshConfigControls()
                 addon.hudPresets.RefreshUI()
@@ -4385,7 +4401,7 @@ function addon.InstallLayoutEditor(runtime)
                 local widths = addon.profileRuntime.ShallowCopy(previous or {})
                 widths[key] = requested
                 layout.widths = widths
-                if not model.DecodePanels(encode()) then layout.widths = previous; return false end
+                if not acceptLayoutEdit(nil) then layout.widths = previous; return false end
                 refresh()
                 return true
             end
@@ -4443,7 +4459,7 @@ function addon.InstallLayoutEditor(runtime)
                 or board:GetHeight() + spacingPad + spacing:GetHeight()
         end
         local function updateActions(dirty)
-            local canUndo, canRedo = #history > 0, #future > 0
+            local canUndo, canRedo = history.CanUndo(), history.CanRedo()
             local dot = context.frame.layoutPending
             if route:IsDirty() then dot:Show() else dot:Hide() end
             if editor:IsVisible() or model.canvasActive then buttons.reset:Show() else buttons.reset:Hide() end
@@ -4553,7 +4569,7 @@ function addon.InstallLayoutEditor(runtime)
             context.frame.layoutPending:Hide()
             route.pausedStyle = nil
             if rawequal(owner, addon.dbRuntime.GetActiveSettings()) then restoreMoves({}) end
-            clearHistory()
+            history.Clear()
             owner, activation, baseline, selectedCell = nil, nil, nil, nil
             restoreText({})
             colors, brush = {}, nil

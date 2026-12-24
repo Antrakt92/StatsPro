@@ -143,6 +143,48 @@ for _, forever in ipairs({ false, true }) do
     assert(main.pitch == side.pitch, "returning to Split reuses the changed main spacing when only rules differed")
     button("cancel")
     local first, second, third = main.pool[1], main.pool[2], main.pool[3]
+    do
+        -- Put a valid draft exactly at the byte limit with a Redo pending.
+        -- Rejected edits must leave both the selected row and history intact.
+        assert(route:SetRule(stamina, "combat"))
+        assert(route:Set("displayMode", "split"))
+        button("undo")
+        fire(first, "OnClick")
+        assert(route:Selected() == primary and route:Get("displayMode") == "flat")
+        local cap = model.maxPanelBytes
+        model.maxPanelBytes = #"R:0:6:!showStamina.combat"
+        assert(not route:InsertStat("showRepairCost", { showRepairCost = true }, 1, stamina, true))
+        assert(not route:Get("showRepairCost") and not db.showRepairCost)
+        assert(route:Selected() == primary, "a rejected drop must not steal selection")
+        button("alignValueColumn")
+        button("alignValueCenter")
+        assert(env.StatsProLayoutEditoralignValueCenter.statsProButtonRole == "quiet",
+            "a rejected alignment must not change the numeric column")
+        model.maxPanelBytes = cap
+        button("redo")
+        assert(route:Get("displayMode") == "split" and route:Rule(stamina) == "combat")
+        button("undo")
+        button("undo")
+        assert(not route:IsDirty() and not env.StatsProLayoutEditorundo:IsVisible())
+        button("redo")
+        button("cancel")
+    end
+    do
+        local gap = env.StatsProLayoutEditorcolumnGap
+        for value = 7, 31 do gap:SetValue(value) end
+        for expected = 30, 7, -1 do
+            button("undo")
+            assert(gap:GetValue() == expected)
+        end
+        assert(not env.StatsProLayoutEditorundo:IsVisible(), "only the latest 24 edits are retained")
+        assert(route:Set("displayMode", "flat"), "a no-op must keep Redo available")
+        button("redo")
+        assert(gap:GetValue() == 8)
+        gap:SetValue(12)
+        assert(not env.StatsProLayoutEditorredo:IsVisible(), "a fresh edit must drop the old branch")
+        button("cancel")
+        assert(gap:GetValue() == 6 and not route:HasActions())
+    end
     local function idle()
         assert(not board.IsDragging() and not board:GetScript("OnUpdate"))
         assert(not board.snapCell:IsShown() and not board.snapGuide:IsShown() and not board.snapEdge:IsShown())

@@ -14161,6 +14161,13 @@ function addon.panelEditRuntime.RefreshViewport()
     end
 end
 
+function Panel:TryFitViewport(rewrap)
+    -- A missing anchor defers the fit. A rejected native write rolls back
+    -- before raising. Both should use the same bounded resize retry.
+    local ok, fitted = pcall(rewrap and self.Reflow or self.ApplyViewportFit, self)
+    return ok and fitted ~= false
+end
+
 function addon.panelEditRuntime.FitViewport()
     local runtime = addon.panelEditRuntime
     -- Keep both projections on the same viewport throughout a native drag.
@@ -14173,23 +14180,20 @@ function addon.panelEditRuntime.FitViewport()
     local changed = runtime.RefreshViewport()
     if changed == nil then
         runtime.viewportPending = true
-        return
+        return false
     end
-    local rewrap = mainPanel.flowBucket and (runtime.viewportPending or oldWidth ~= runtime.viewportWidth)
+    local pending = runtime.viewportPending
+    local rewrap = mainPanel.flowBucket and (pending or oldWidth ~= runtime.viewportWidth)
     runtime.viewportPending = nil
-    if rewrap then
-        -- Reflow also applies the scale cap. Retry a transient native failure
-        -- on the existing settle timer without starting a second timer chain.
-        if not pcall(mainPanel.Reflow, mainPanel) then runtime.viewportPending = true end
-    else
-        pcall(mainPanel.ApplyViewportFit, mainPanel)
-    end
-    pcall(defensivePanel.ApplyViewportFit, defensivePanel)
+    local mainOK = mainPanel:TryFitViewport(rewrap)
+    local sideOK = defensivePanel:TryFitViewport()
+    if not (mainOK and sideOK) then runtime.viewportPending = true end
     local model = addon.hudLayout
-    if (changed or rewrap) and model.IsEditorVisible and model.IsEditorVisible()
+    if (changed or pending) and model.IsEditorVisible and model.IsEditorVisible()
         and not (model.canvasActive and cached.activeHUDContext) then
         pcall(model.RefreshPreview)
     end
+    return mainOK and sideOK
 end
 
 local function SetAllPanelsScale(scale)
@@ -18745,16 +18749,13 @@ function addon.settingsDesign.RequestResponsiveFrameResize()
     local attempt = 0
     local function refresh()
         attempt = attempt + 1
-        local retryPositions = false
+        local retryPanel = false
         if isLoaded then
             local active = addon.dbRuntime.GetActiveSettings()
             local draft = addon.hudLayout.CurrentDraft(true)
             local mainOK = mainPanel:RefreshViewportPosition(active, draft)
             local defensiveOK = defensivePanel:RefreshViewportPosition(active, draft)
-            -- UIParent can settle after the first callback. Retry a failed native
-            -- apply once more, always projecting the latest settings and viewport.
-            retryPositions = attempt == 1
-                or (attempt == 2 and not (mainOK and defensiveOK))
+            retryPanel = not (mainOK and defensiveOK)
         end
         local settingsFrame = addon.settingsUI.frame
         local manager = addon.profileUI.manager
@@ -18778,9 +18779,13 @@ function addon.settingsDesign.RequestResponsiveFrameResize()
         if welcomeShown then pcall(addon.settingsDesign.FitRootFrame, welcome) end
         if noticeShown then pcall(addon.settingsDesign.FitRootFrame, notice) end
         if pickerShown then pcall(addon.settingsDesign.FitRootFrame, picker.frame) end
-        if isLoaded then addon.panelEditRuntime.FitViewport() end
-        local retryWindows = attempt == 1 and (settingsShown or profilesShown or welcomeShown or noticeShown or pickerShown)
-        if retryPositions or retryWindows then RunCoalesced("responsiveFrameSize", 0.1, refresh) end
+        if isLoaded and addon.panelEditRuntime.FitViewport() == false then retryPanel = true end
+        -- UIParent can settle late. Only a failed HUD projection on the
+        -- second pass warrants a third, always using the current viewport.
+        local settle = isLoaded or settingsShown or profilesShown or welcomeShown or noticeShown or pickerShown
+        if (attempt == 1 and settle) or (attempt == 2 and retryPanel) then
+            RunCoalesced("responsiveFrameSize", 0.1, refresh)
+        end
     end
     RunCoalesced("responsiveFrameSize", 0, refresh)
 end

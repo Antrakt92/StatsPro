@@ -4953,10 +4953,11 @@ function addon.InstallWorkspace(runtime)
             panel.frame:SetSize(w, h)
             panel.lastFrameWidth, panel.lastFrameHeight = w, h
         end
-        panel:ApplyViewportFit()
+        local fitted = panel:ApplyViewportFit()
         if addon.appearancePresets.RenderTiles then addon.appearancePresets.RenderTiles(panel, bucket, cells) end
         if panel.previewLayout then panel.screenTiles = cells end
         panel:ApplyTooltipRows(nil, 0, cells)
+        return fitted
     end
 
     -- The editing list remains in reading order. Show its projection inline

@@ -969,7 +969,60 @@ do
     viewportEnv.__flushTimers(0.1)
     equal("the settled anchor applies the cap exactly once", near(main:GetWidth() * main:GetScale(), 240)
         and near(physicalOffset(main), 50), true)
+
+    -- The viewport may settle before the panel anchor. A failure during
+    -- the second pass gets one last chance, not an unbounded timer chain.
+    local reads = 0
+    main.GetPoint = function(frame)
+        reads = reads + 1
+        if reads <= 2 then return nil end
+        return oldGetPoint(frame)
+    end
+    resize(210, 300)
+    viewportEnv.__flushTimers(.1)
+    main.GetPoint = oldGetPoint
+    equal("a late clean anchor fits without another display event",
+        reads == 3 and near(main:GetWidth() * main:GetScale(), 210) and near(physicalOffset(main), 50), true)
+
+    local nativeScale, failed = main.SetScale, 0
+    local previous = main:GetScale()
+    main.SetScale = function(frame, scale)
+        nativeScale(frame, scale)
+        if scale ~= previous then
+            failed = failed + 1
+            error("scale adjustment rejected")
+        end
+    end
+    resize(200, 300)
+    viewportEnv.__flushTimers(.1)
+    main.SetScale = nativeScale
+    equal("a persistent fit failure is bounded", failed, 3)
+    equal("a rejected cap restores the previous size and anchor",
+        main:GetScale() == previous and near(physicalOffset(main), 50), true)
     resize(280, 330)
+    equal("a new display event can still fit the panel",
+        near(main:GetWidth() * main:GetScale(), 280) and near(physicalOffset(main), 50), true)
+
+    for _, mode in ipairs({ "horizontal", "grid" }) do
+        local game, product = loadViewport(1280, 960, {
+            fontSize = 32, scale = 2, xOfs = 25, yOfs = 30, displayMode = mode,
+        })
+        product:RunUpdateStatsSafe()
+        local panel = game.StatsProFrame
+        local get = panel.GetPoint
+        panel.GetPoint = function() return nil end
+        game.UIParent:SetSize(360, 280)
+        game.__fireEvent("DISPLAY_SIZE_CHANGED")
+        game.__flushTimers(0)
+        assert(game.__flushNextTimer(.1))
+        equal(mode .. " holds the previous cap without a readable anchor",
+            panel:GetWidth() * panel:GetScale() > 360 or panel:GetHeight() * panel:GetScale() > 280, true)
+        panel.GetPoint = get
+        game.__flushTimers(.1)
+        equal(mode .. " wraps and settles after a late anchor",
+            panel:GetWidth() * panel:GetScale() <= 360.001 and panel:GetHeight() * panel:GetScale() <= 280.001
+                and near(physicalOffset(panel), 50), true)
+    end
 
     viewportAddon:OpenConfigMenu()
     local ui = viewportAddon.settingsUI.context

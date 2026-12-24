@@ -18012,6 +18012,7 @@ end
 -- fallback or extra frames are required, even on CJK clients.
 do
     local patterns = {
+        useNow = { {3, 1, 2, 11}, {5, 2, 2, 9}, {7, 3, 2, 7}, {9, 4, 2, 5}, {11, 5, 1, 3} },
         focus = { {0, 0, 5, 1}, {0, 1, 1, 4}, {8, 0, 5, 1}, {12, 1, 1, 4},
             {0, 12, 5, 1}, {0, 8, 1, 4}, {8, 12, 5, 1}, {12, 8, 1, 4}, {5, 5, 3, 3} },
         compact = { {0, 1, 13, 2}, {0, 6, 13, 2}, {0, 11, 13, 2} },
@@ -19151,9 +19152,9 @@ function addon.hudPresets.RefreshUI()
             if ui.welcome then
                 ui.tintSample(addon.appearancePresets.definitions[session.choices.theme],
                     session.presetID, session.choices.mode)
-                local rows = addon.hudPresets.definitions[session.presetID]
-                ui.note:SetText(rows and addon.hudPresets.RoleSummary(session.presetID, rows, session.choices.mode)
-                    or L("Use your saved stats with the new layout and style."))
+                ui.note:SetText(session.impact)
+            elseif ui.intro then
+                ui.intro:SetText(session.impact)
             end
         end
         return
@@ -19167,12 +19168,18 @@ function addon.hudPresets.RefreshUI()
         impact = addon.profileUI.ProfileImpactText(addon.dbRuntime.activeProfileID)
         warningVisible = impact ~= ""
     end
+    local summary, counts = addon.hudPresets.PreviewImpact(session)
     for _, ui in ipairs(addon.hudPresets.views) do
         addon.hudPresets.RefreshWelcomeChoices(ui, session)
+        if summary then
+            local line = ui.welcome and ui.note or ui.intro
+            line:SetText(summary)
+        end
         local title = ui.activeRecipe and L(ui.activeRecipe.label) or displayLabel
         if ui.actionCaption then ui.actionCaption:SetText(title) end
         if session then
-            ui.status:SetText(string.format(L("Previewing: %s"), title))
+            local suffix = ui.welcome and warningVisible and counts and "   ·   " .. counts or ""
+            ui.status:SetText(string.format(L("Previewing: %s"), title) .. suffix)
         else
             ui.status:SetText(string.format(L("Current setup: %s"), title))
         end
@@ -19515,6 +19522,59 @@ do
     }
     RegisterLabels(setup, setup.enUS)
 
+    local messages = {
+        enUS = { "Rows +%d / -%d", "Same rows", "Same colors", "Position and scale stay", "Use now", "Apply this collection immediately and close Quick Setup.", "Choose Use this setup to update a shared profile." },
+        ruRU = { "Строки +%d / -%d", "Те же строки", "Те же цвета", "Позиция и масштаб сохранятся", "Сразу применить", "Сразу применить набор и закрыть быструю настройку.", "Для общего профиля подтверди выбор кнопкой применения." },
+        deDE = { "Zeilen +%d / -%d", "Gleiche Zeilen", "Gleiche Farben", "Position und Skalierung bleiben", "Anwenden", "Diese Sammlung sofort anwenden und die Schnelleinrichtung schließen.", "Ein gemeinsames Profil über die Einrichtung bestätigen." },
+        frFR = { "Lignes +%d / -%d", "Mêmes lignes", "Mêmes couleurs", "Position et échelle conservées", "Appliquer", "Appliquer cette collection et fermer la configuration rapide.", "Validez la configuration pour modifier un profil partagé." },
+        esES = { "Filas +%d / -%d", "Mismas filas", "Mismos colores", "Posición y escala sin cambios", "Usar", "Aplica esta colección y cierra la configuración rápida.", "Confirma la configuración para cambiar un perfil compartido." },
+        itIT = { "Righe +%d / -%d", "Stesse righe", "Stessi colori", "Posizione e scala invariate", "Applica", "Applica la raccolta e chiudi la configurazione rapida.", "Conferma la configurazione per modificare un profilo condiviso." },
+        ptBR = { "Linhas +%d / -%d", "Mesmas linhas", "Mesmas cores", "Posição e escala mantidas", "Usar", "Aplique esta coleção e feche a configuração rápida.", "Confirme a configuração para mudar um perfil compartilhado." },
+        koKR = { "행 +%d / -%d", "동일한 행", "색상 유지", "위치 및 크기 유지", "적용", "이 모음을 적용하고 빠른 설정을 닫습니다.", "공유 프로필 변경은 설정 적용 버튼으로 확인하세요." },
+        zhCN = { "行 +%d / -%d", "保留当前行", "保留颜色", "保留位置和缩放", "应用", "立即应用此组合并关闭快速设置。", "请用应用按钮确认共享配置的更改。" },
+        zhTW = { "列 +%d / -%d", "保留目前的列", "保留顏色", "保留位置和縮放", "套用", "立即套用此組合並關閉快速設定。", "請用套用按鈕確認共用設定檔的變更。" },
+    }
+    RegisterLabels(messages, messages.enUS)
+
+    -- Count configured rows, even when a temporary reading is zero or missing.
+    -- The same master and rating switches drive the catalogue and this summary.
+    local function read(payload, key) return payload.data[key] end
+    function hud.PreviewImpact(session, details)
+        if not (session and session.baseline and session.candidate) then return end
+        local model = addon.hudLayout
+        local before, after = { data = session.baseline, Get = read }, { data = session.candidate, Get = read }
+        local added, removed = {}, {}
+        for _, id in ipairs(model.catalogIDs) do
+            local old = model.IsStatEnabled(before, id) and true or false
+            local new = model.IsStatEnabled(after, id) and true or false
+            if old ~= new then
+                local list = new and added or removed
+                list[#list + 1] = id
+            end
+        end
+        local counts = #added + #removed == 0 and L("Same rows")
+            or string.format(L("Rows +%d / -%d"), #added, #removed)
+        local layouts = model.modeLabels
+        local mode = L(layouts[addon.NormalizeDisplayMode(after.data.displayMode)])
+        if before.data.displayMode ~= after.data.displayMode then
+            mode = L(layouts[addon.NormalizeDisplayMode(before.data.displayMode)]) .. " > " .. mode
+        end
+        local theme = session.choices and addon.appearancePresets.definitions[session.choices.theme]
+        local colors = theme and L(theme.label) or L("Same colors")
+        local result = counts .. "   ·   " .. mode .. "   ·   " .. colors
+        if details then
+            local function append(prefix, list)
+                if #list == 0 then return end
+                local labels = {}
+                for i = 1, math.min(6, #list) do labels[i] = L(model.ids[list[i]]) end
+                result = result .. "\n" .. prefix .. table.concat(labels, ", ") .. (#list > 6 and "…" or "")
+            end
+            append("+ ", added)
+            append("- ", removed)
+        end
+        return result .. "\n" .. L("Position and scale stay"), counts
+    end
+
     local function defaultRole(recipe)
         if not addon.forever.enabled or recipe.rows == "compact" then return recipe.rows end
         local class = addon.forever.classToken
@@ -19590,6 +19650,12 @@ do
         end
     end
 
+    local function over(control)
+        if not (control and control.IsMouseOver and control:IsVisible()) then return false end
+        local ok, value = pcall(control.IsMouseOver, control)
+        return ok and addon.dbRuntime.IsCleanType(value, "boolean") and value
+    end
+
     function hud.BuildCollections(parent, x, y, width, ui)
         local prefix = ui.welcome and "StatsProWelcome" or "StatsProQuick"
         local title = parent:CreateFontString(nil, "OVERLAY")
@@ -19649,6 +19715,7 @@ do
                 ui.suspendedRole = not hud.session and choices.keepStats and choices.role or nil
                 setKeep(choices.keepStats)
             end
+            return ok, reason
         end
         toggle:SetScript("OnClick", function()
             if hud.CombatIsBlocked() or not hud.EndTryOn() then return end
@@ -19694,24 +19761,81 @@ do
                     .. L(ui.hadPreview and "Click another style to compare. Apply to save."
                         or "Hover to try a collection. Click to pin it.")
             end)
-            button:HookScript("OnEnter", function()
+            local function enter()
                 addon.presetRuntime.ScheduleTryOn(hud, button, ui, function(settings)
                     local role, choices = selection(recipe, ui)
                     local candidate, scope = hud.BuildWelcomeCandidate(hud.definitions[role], choices, settings)
                     if candidate then
+                        local impact = hud.PreviewImpact({
+                            baseline = addon.presetRuntime.CapturePayload(hud, settings),
+                            choices = choices, candidate = candidate,
+                        })
+                        if not impact then return end
                         return { hover = button, previewLabel = recipe.label, presetID = role,
-                            choices = choices, scope = scope, candidate = candidate }
+                            choices = choices, scope = scope, candidate = candidate, impact = impact }
                     end
                 end)
-            end)
+            end
             local function leave() hud.EndTryOn(button) end
-            button:HookScript("OnLeave", leave)
+            button:HookScript("OnEnter", enter)
+            button:HookScript("OnLeave", function()
+                if not over(button.statsProUse) then leave() end
+            end)
             button:HookScript("OnHide", leave)
             button:HookScript("OnDisable", leave)
-            button:SetScript("OnClick", function()
-                if hud.CombatIsBlocked() or not hud.EndTryOn() then return end
-                ui.pinOptions(selection(recipe, ui))
-            end)
+            local function pick(immediate)
+                if hud.CombatIsBlocked() or not button:IsVisible() or not design.IsControlEnabled(button)
+                    or not hud.EndTryOn() then return end
+                local ok, reason = ui.pinOptions(selection(recipe, ui))
+                if not immediate or not (ok or reason == "no-change") then return end
+                -- The corner action goes through the same validated preview.
+                -- A shared profile always stops at the visible warning.
+                local session = hud.session
+                if session and (session.hover or not session.choices or session.choices.collection ~= recipe.id) then return end
+                if addon.profileUI.ProfileImpactText(addon.dbRuntime.activeProfileID) == "" then ui.commit(false) end
+            end
+            button:SetScript("OnClick", function() pick(false) end)
+            if ui.welcome then
+                local use = CreateFrame("Button", prefix .. "Use" .. recipe.id, button)
+                use:SetPoint("TOPRIGHT", -2, -2)
+                use:SetSize(26, 26)
+                local highlight = use:CreateTexture(nil, "BACKGROUND")
+                highlight:SetAllPoints(use)
+                local glyph = design.DrawGlyph(use, "useNow", use, "CENTER", -6, 6)
+                local function tint(active)
+                    for _, line in ipairs(glyph) do
+                        design.SetTextureSurfaceColor(line, active and "accent" or "textSecondary", active and 1 or .45)
+                    end
+                    design.SetTextureSurfaceColor(highlight, "accent", active and .17 or 0)
+                end
+                tint(false)
+                register(use, function()
+                    local shared = addon.profileUI.ProfileImpactText(addon.dbRuntime.activeProfileID) ~= ""
+                    local header = L(shared and "Preview" or "Use now") .. "  ·  " .. L(recipe.label)
+                    return header, L(shared and "Choose Use this setup to update a shared profile."
+                        or "Apply this collection immediately and close Quick Setup.")
+                end)
+                use:HookScript("OnEnter", function()
+                    if not design.IsControlEnabled(use) then return end
+                    button.statsProShortcutHover = true
+                    tint(true)
+                    enter()
+                end)
+                local function clear()
+                    button.statsProShortcutHover = nil
+                    tint(false)
+                end
+                use:HookScript("OnLeave", function()
+                    clear()
+                    if not over(button) then leave() end
+                end)
+                use:HookScript("OnHide", clear)
+                use:HookScript("OnDisable", function() clear(); leave() end)
+                use:SetScript("OnClick", function()
+                    if use:IsVisible() and design.IsControlEnabled(use) then pick(true) end
+                end)
+                button.statsProUse = use
+            end
         end
         ui.refreshCollections = function(session, mode, theme)
             local choices = session and session.choices
@@ -19823,7 +19947,7 @@ function addon.hudPresets.RefreshWelcomeChoices(ui, session)
         local role = session and session.presetID or addon.hudPresets.CurrentID()
         ui.tintSample(appearance.definitions[theme], role, mode)
         local themeLabel = appearance.definitions[theme] and appearance.definitions[theme].label or "Custom"
-        ui.look:SetText(L(addon.hudLayout.modeLabels[mode] or "Custom") .. "  ·  " .. L(themeLabel))
+        ui.setLook(L(addon.hudLayout.modeLabels[mode] or "Custom") .. "  ·  " .. L(themeLabel), session ~= nil)
         -- Forever's Compact rows already follow class. Do not guess a hybrid's build.
         local suggested
         local welcome = addon.hudPresets.welcome
@@ -19893,6 +20017,12 @@ function addon.hudPresets.BuildCustomization(parent, x, y, width, ui)
     summary:SetMaxLines(1)
     summary:SetJustifyH("RIGHT")
     ui.look = summary
+    local look, previewing
+    ui.setLook = function(value, active)
+        look, previewing = value, active
+        local prefix = not active and not ui.details:IsShown() and L("Collections") .. "  ·  " or ""
+        summary:SetText(prefix .. value)
+    end
     local revert = style.CreateShellButton(parent, "StatsProWelcomeCancelPreview", "quiet")
     revert:SetPoint("TOPRIGHT", parent, "TOPLEFT", x + width, y - 46)
     revert:SetSize(166, 30)
@@ -19913,6 +20043,7 @@ function addon.hudPresets.BuildCustomization(parent, x, y, width, ui)
     ui.setExpanded = function(expanded)
         indicator:SetText(expanded and "-" or "+")
         if expanded then details:Show() else details:Hide() end
+        if look then ui.setLook(look, previewing) end
         local footer = expanded and y - 86 + top or y - 90
         for _, button in ipairs({ ui.cancel, ui.edit, ui.apply }) do
             button:ClearAllPoints()
@@ -20033,7 +20164,7 @@ function addon.hudPresets.BuildCardList(parent, x, y, width, ui)
 
     if ui.welcome then y = y - 6 end
     local note = parent:CreateFontString(nil, "OVERLAY")
-    addon.settingsDesign.ApplyTextRole(note, "metadata")
+    addon.settingsDesign.ApplyTextRole(note, ui.welcome and "body" or "metadata")
     note:SetPoint("TOPLEFT", x, y)
     note:SetSize(width, ui.welcome and 36 or 40)
     note:SetJustifyH("LEFT")
@@ -20190,6 +20321,17 @@ function addon.hudPresets.BuildWelcome()
     end
     ui.edit = action(true, "Apply & edit HUD", 192, 220)
     ui.apply = action(false, "Use this setup", 420, 202)
+    ui.commit = commit
+    addon.settingsDesign.RegisterMutationControl(ui.apply)
+    addon.settingsDesign.AttachTooltip(ui.apply, function(control)
+        local heading, detail = addon.settingsDesign.DisabledControlTooltip(control)
+        if heading then return heading, detail end
+        local summary = addon.hudPresets.PreviewImpact(addon.hudPresets.session, true)
+        if summary then return L("Use this setup"), summary end
+    end)
+    frame.statsProExpandCollections = function()
+        if not ui.details:IsShown() then ui.setExpanded(true) end
+    end
     ui.setExpanded(false)
     ui.refreshLayout = function(_, warningVisible)
         if warningVisible then ui.note:Hide() else ui.note:Show() end
@@ -20262,9 +20404,12 @@ function addon.hudPresets.MaybeShowWelcome()
     return true
 end
 
-function addon.hudPresets.OpenSetup()
+function addon.hudPresets.OpenSetup(collections)
     local hud, settings = addon.hudPresets, addon.settingsUI.frame
-    if hud.welcome and hud.welcome:IsShown() then return true end
+    if hud.welcome and hud.welcome:IsShown() then
+        if collections == true and not hud.CombatIsBlocked() then hud.welcome.statsProExpandCollections() end
+        return true
+    end
     -- Hiding Settings here would discard an unfinished gesture, inline edit,
     -- or draft. The user must close it deliberately before changing views.
     if addon.hudLayout.canvasActive or (settings and settings:IsShown())
@@ -20286,6 +20431,7 @@ function addon.hudPresets.OpenSetup()
     addon.sharedFonts.HideNotice()
     local frame = hud.BuildWelcome()
     frame:Show()
+    if collections == true and frame:IsShown() then frame.statsProExpandCollections() end
     return frame:IsShown() == true
 end
 
@@ -26239,7 +26385,7 @@ do
             or not (gallery.expanded or button.statsProFeaturedStyle)
             or host.activeTabIndex ~= (service == hud and 1 or 3) then return true end
         local draft = context and context.layoutDraft
-        return not button.statsProHovered or not button:IsVisible() or not button:IsEnabled()
+        return not (button.statsProHovered or button.statsProShortcutHover) or not button:IsVisible() or not button:IsEnabled()
             or presets.session or addon.hudPresets.session or (service == hud and draft and draft:IsDirty())
             or profile.transitioning or profile.forceReapply or profile.suppressIntermediateRefresh
             or addon.hudPresets.CombatIsBlocked() or addon.profileOps.inProgress
@@ -26253,6 +26399,8 @@ do
     end
 
     function addon.presetRuntime.ScheduleTryOn(service, button, gallery, build)
+        -- A collection and its shortcut share one preview, including on mouse travel.
+        if service.session and service.session.hover == button then return end
         if not service.EndTryOn() or blocked(service, button, gallery) then return end
         local generation, activation = addon.dbRuntime.generation, addon.profileRuntime.activationCount
         local token = { button = button }
@@ -30595,8 +30743,8 @@ SlashCmdList["STATSPRO"] = function(msg)
         addon.smartCompare.Open()
     elseif arg == "edit" and rest == "" then
         addon:ToggleHUDEditor()
-    elseif arg == "setup" and rest == "" then
-        addon.hudPresets.OpenSetup()
+    elseif (arg == "setup" or arg == "collections") and rest == "" then
+        addon.hudPresets.OpenSetup(arg == "collections")
     elseif arg == "reset" and rest == "" then
         ResetToDefaults()
     elseif (arg == "wipe" and rest == "") or (arg == "reset" and rest == "all") then
@@ -30627,9 +30775,10 @@ SlashCmdList["STATSPRO"] = function(msg)
         else
             addon.selfTest.Toggle()
         end
-    elseif arg == "help" or arg == "?" or arg == "reset" or arg == "wipe" or arg == "setup" or arg == "edit" then
+    elseif arg == "help" or arg == "?" or arg == "reset" or arg == "wipe" or arg == "setup" or arg == "collections" or arg == "edit" then
         PrintMsg(L("Edit HUD") .. " — /ss edit")
         PrintMsg(L("Quick Setup") .. " — /ss setup")
+        PrintMsg(L("Collections") .. " — /ss collections")
         addon.smartCompare.PrintHelp()
         local helpText = L("Commands: /ss or /statspro (config), /ss show, /ss hide, /ss toggle, /ss reset, /ss wipe or /ss reset all, /statspro import, /ss debug, /ss selftest [all], /ss help")
         if addon.forever.enabled then

@@ -1453,6 +1453,69 @@ do
         do
             local player, instance, state, page = openWelcome(forever)
             local frame = player.StatsProQuickSetupWelcome
+            local function open() player.SlashCmdList.STATSPRO("  CoLLections  ") end
+            check(page.look:GetText():find("Collections", 1, true), "collections are discoverable from the first screen")
+            open()
+            local card = page.collections.gladiator
+            check(page.details:IsVisible() and card.statsProUse:IsVisible(), "collections command opens the gallery")
+            local original = instance.presetRuntime.Clone(state.profileState().root)
+            pointer(card, "OnEnter")
+            player.__flushTimers(.25)
+            local impact = page.note:GetText()
+            check(impact:find("Position and scale stay", 1, true) and impact:find("Split", 1, true)
+                and impact:find("Rows +", 1, true), "hover describes real changes before pinning")
+            local hover = instance.hudPresets.session
+            card.statsProUse.IsMouseOver = function() return true end
+            pointer(card, "OnLeave")
+            pointer(card.statsProUse, "OnEnter")
+            player.__flushTimers(.25)
+            check(instance.hudPresets.session == hover, "moving to the quick action keeps the preview steady")
+            card.statsProUse.IsMouseOver = nil
+            pointer(card.statsProUse, "OnLeave")
+            check(not instance.hudPresets.session, "leaving the shortcut restores the saved HUD")
+            instance.hudPresets.testRuntimeFailureCount = 1
+            click(card.statsProUse)
+            check(frame:IsShown() and not instance.hudPresets.session
+                and instance.presetRuntime.ValuesEqual(state.profileState().root, original), "failed quick apply leaves a clean profile")
+            instance.hudPresets.combatState = true
+            click(card.statsProUse)
+            check(frame:IsShown() and not instance.hudPresets.session
+                and instance.presetRuntime.ValuesEqual(state.profileState().root, original), "combat blocks quick apply")
+            instance.hudPresets.combatState = false
+            click(card)
+            check(page.note:GetText() == impact and instance.presetRuntime.ValuesEqual(state.profileState().root, original),
+                "hover and pin agree and leave stored settings untouched")
+            local _, changes = page.apply.statsProTooltipProvider(page.apply)
+            check(changes:find("\n+ ", 1, true), "apply tooltip identifies added rows")
+            click(page.keepStats)
+            check(page.note:GetText():find("Same rows", 1, true), "kept stats show the real outcome")
+            click(card.statsProUse)
+            check(not frame:IsShown() and state.getDB("displayMode") == "split" and not state.hudPresets.state().active,
+                "quick apply commits a pinned collection with Keep")
+            open()
+            check(page.details:IsVisible(), "direct gallery access works after closing")
+            click(page.collections.dashboard.statsProUse)
+            check(not frame:IsShown() and state.getDB("displayMode") == "grid",
+                "one action applies an unpinned collection")
+            check(state.profileOps.enableAccountWide(instance.dbRuntime.activeProfileID), "sharing starts from a valid profile")
+            open()
+            local root = state.profileState().root
+            local shared = instance.presetRuntime.Clone(root)
+            click(page.collections.mythic.statsProUse)
+            check(frame:IsShown() and state.hudPresets.state().active and page.warning:IsShown()
+                and instance.presetRuntime.ValuesEqual(root, shared),
+                "shared profiles require confirmation even on the gallery shortcut")
+            click(page.revert)
+            check(state.getDB("displayMode") == "grid" and not state.hudPresets.state().active, "shared preview reverts")
+            local use = page.collections.minimal.statsProUse
+            click(page.customize)
+            use.scripts.OnClick(use)
+            check(not state.hudPresets.state().active and instance.presetRuntime.ValuesEqual(root, shared),
+                "hidden shortcuts cannot change a profile")
+        end
+        do
+            local player, instance, state, page = openWelcome(forever)
+            local frame = player.StatsProQuickSetupWelcome
             local original = instance.presetRuntime.Clone(state.profileState().root)
             local compactHeight = frame:GetHeight()
             check(compactHeight == 432 and page.sample.stage:GetHeight() >= 200

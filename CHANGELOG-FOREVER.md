@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.4.0 - 25-Dec-2026 — Find missing stats and edit your HUD in one place
+
+### Find a stat or setting
+
+- Use the magnifying glass in the title bar to find a stat or jump to a setting. Search understands translated names and short labels. Start a search in **Add stats** and continue it in **Stats**.
+- Filter the list by **All**, **Enabled** or **Hidden stats**. If an enabled row is missing from your HUD, see whether a rule is hiding it or the game has no value to show. Follow the explanation to the relevant control without changing it.
+- Adding one stat from a disabled group now turns on just that row. You can still enable several rows at once with the group switch.
+
+### Try changes before saving
+
+- **My HUD**, **Stats** and **Appearance** now share one draft. Move a row, change its color and try a font without saving between tabs. The editor counts pending changes and lets you undo or redo them.
+- Hold **Before** to see your saved layout, positions and style with live stat values. Release it to return to your edits.
+- Closing Settings with Escape, the close button or `/ss` now lets you apply changes, discard them or keep editing.
+- In Quick Setup, hover over a collection to preview it, click to keep it selected or use its arrow to apply it. See which stats it adds or removes. Shared profiles ask for confirmation before applying the collection.
+
+### Position and customize your panels
+
+- In **Edit HUD** (`/ss edit`), drag a corner to scale the HUD. In Horizontal mode, drag the free edge to choose where stats wrap onto another line. Use **Undo** once to reverse the whole drag.
+- Right-click supported settings to restore their defaults individually. **Reset Layout** can reset just the active panel's spacing while keeping your row order and custom names.
+- Fixed panels shifting after a resize, a scale change or Undo. Split panels remember whether they share their layout, and moving the side panel just before logout now keeps its position.
+- A row appearing or disappearing while you edit a name, color or goal no longer redirects your edit to a different stat.
+
+### Readings, fonts and profiles
+
+- Hover over an attribute to see its base value and modifiers when the game provides a matching breakdown. A stat with a personal goal shows how much you still need or whether you've reached it. Goal indicators and tooltips now use the same rounding.
+- Gear and buff change markers follow the correct stat when rows move. Comparisons skip interrupted gear readings instead of showing a misleading gain or loss.
+- The casting mana regeneration options now have room for both labels, **per second** and **per 5 seconds**. Health and mana tooltips skip duplicate rates when both round to the same value.
+- Long translated labels and search results are easier to read. Custom stat names that mix writing systems use a font that covers the characters when available.
+- Profile dialogs explain when you are copying settings and when future edits will affect other characters.
+
 ## 2.3.4 - 21-Dec-2026 — Clearer movement and regeneration stats
 
 ### Movement and regeneration

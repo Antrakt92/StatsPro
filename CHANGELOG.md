@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.4.0 - 25-Dec-2026 — HUD editing and settings search
+
+### HUD editing and setup
+
+- My HUD, Stats and Appearance share one draft. Switch between tabs without losing edits, see how many changes are pending, and choose whether to apply or discard them when you close Settings.
+- Search for a stat or setting from the title bar. Hidden rows explain which rule or switch is hiding them and can take you to that control. Adding one stat from a disabled group leaves the other rows off.
+- Hold **Before** to compare your draft with the saved HUD using current readings. Drag a corner to resize a panel or adjust wrapping in Horizontal mode. Supported controls can be reset individually.
+- Quick Setup previews what each collection would add or remove. You can apply a collection in one step, with confirmation when the profile is shared.
+
+### Readability and reliability
+
+- Stat details explain character modifiers, rating gains and personal goals. Gear and buff change indicators follow the correct stat when rows move. Comparisons skip interrupted or invalid readings.
+- HUD positions hold more reliably through resizing, scaling and Undo. Mixed-script labels and translated controls are easier to read, and profile dialogs clarify when changes are shared.
+- Updated Mythic+ and raid stat targets from the December 25 Archon check.
+
 ## 2.3.15 - 24-Dec-2026 — Archon stat targets
 
 - Updated Mythic+ and raid stat targets from the December 24 Archon check.

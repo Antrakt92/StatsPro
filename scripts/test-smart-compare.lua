@@ -202,6 +202,106 @@ for _, forever in ipairs({ false, true }) do
     click(gear.StatsProCompareNext)
     assert(row[2]:GetText() == "50.0%" and row[3]:GetText() == "50.0%" and row[4]:GetText() == "0.0%")
 end
+
+-- After a swap, the old durability pair and the old repair quote can
+-- outlive their item independently. Only settled readings belong in a save.
+for _, forever in ipairs({ false, true }) do
+    for _, lag in ipairs({ "pair", "quote", "zero", "idAndQuote", "id" }) do
+        local env, addon, test, tick = start(forever)
+        local id, current, cost = 415, 25, 750
+        env.GetInventoryItemID = function(_, slot) if slot == 1 then return id end end
+        env.GetInventoryItemDurability = function(slot) if slot == 1 then return current, 100 end end
+        env.C_TooltipInfo.GetInventoryItem = function() return { repairCost = cost } end
+        local settings = test.profileState().settings
+        settings.showDurability, settings.showRepairCost, settings.useWorstDurability = true, true, false
+        test.cacheSettings()
+        addon.durabilityRuntime.MarkDirty()
+        tick(0, 50)
+        local function wear() return test.buildRenderBlocks()[6].targetRows[1] end
+        assert(wear().value == 25 and wear().detail.cost == 750)
+        local lateID = lag == "idAndQuote" or lag == "id"
+        if not lateID then id = 417 end
+        if lag ~= "pair" then current = 85 end
+        if lag == "zero" then cost = 0 end
+        if lag == "id" then cost = 150 end
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 1, true)
+        if lateID then
+            tick(.05, 50)
+            assert(wear().value == 85 and wear().state == "clean")
+            id = 417
+            env.__fireEvent("ITEM_DATA_LOAD_RESULT", id, true)
+        end
+        tick(.1, 50)
+        addon.smartCompare.Open()
+        env.StatsProCompareName:SetText("New helmet")
+        click(env.StatsProCompareSave)
+        local refs = test.profileState().characters["Player-1"].statReferences
+        local saved = refs[forever and 1 or 64][1].data
+        assert(saved["showStamina.number"] == 50)
+        local stored = saved["showDurability.pct1.average"]
+        if lag == "pair" then
+            assert(stored == nil and wear().state == "stale", "the old helmet cannot seed a new snapshot")
+        else
+            assert(stored == 850 and wear().state == "clean", lag .. " cannot hide fresh durability")
+        end
+        local expectedQuote = lag == "id" and 150 or nil
+        assert(wear().detail.cost == expectedQuote, lag .. " must only show a confirmed quote")
+        current, cost = 85, 150
+        env.__flushTimers(1)
+        tick(.7, 50)
+        assert(wear().value == 85 and wear().state == "clean" and wear().detail.cost == 150)
+    end
+end
+
+-- A removed item can still report its old pair through the last retry.
+-- The confirmed remaining gear must still be available to Save and hover.
+for _, forever in ipairs({ false, true }) do
+    for _, replacement in ipairs({ false, true }) do
+        local env, addon, test, tick = start(forever)
+        local slot, id, current = forever and 18 or 17, 317, 30
+        env.Enum = { InventoryType = { IndexHoldableType = 23, IndexRelicType = 28 } }
+        env.C_Item = { GetItemInventoryTypeByID = function(item)
+            if item == 421 then return forever and 28 or 23 end
+        end }
+        env.GetInventoryItemID = function(_, index)
+            if index == 1 then return 999 elseif index == slot then return id end
+        end
+        env.GetInventoryItemDurability = function(index)
+            if index == 1 then return 80, 100 end
+            if index == slot and current then return current, 100 end
+        end
+        env.C_TooltipInfo.GetInventoryItem = function(_, index)
+            return { repairCost = index == 1 and 123 or 640 }
+        end
+        local settings = test.profileState().settings
+        settings.showDurability, settings.showRepairCost, settings.useWorstDurability = true, true, false
+        test.cacheSettings()
+        addon.durabilityRuntime.MarkDirty()
+        tick(0, 50)
+        assert(test.durabilityState().durabilityValue == 55 and test.durabilityState().repairCost == 763)
+        id = replacement and 421 or nil
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", slot, replacement)
+        tick(.1, 50)
+        for i = 1, test.durabilityState().retryLimit do
+            if not test.durabilityState().durabilityRetryScheduled then break end
+            assert(env.__flushNextTimer())
+            tick(.1 + i * .2, 50)
+        end
+        assert(not test.durabilityState().durabilityRetryScheduled)
+        current = nil
+        if replacement then env.__fireEvent("ITEM_DATA_LOAD_RESULT", id, true) end
+        addon.smartCompare.Open()
+        env.StatsProCompareName:SetText("Remaining gear")
+        click(env.StatsProCompareSave)
+        local refs = test.profileState().characters["Player-1"].statReferences
+        local saved = refs[forever and 1 or 64][1].data
+        local wear = test.buildRenderBlocks()[6].targetRows[1]
+        assert(saved["showDurability.pct1.average"] == 800 and wear.state == "clean"
+            and wear.value == 80 and wear.detail.cost == 123,
+            replacement and "a non-durable replacement leaves the helmet usable" or "removing gear leaves the helmet usable")
+    end
+end
+
 -- A missing stat must not reappear as a delta from the swap after it
 -- recovers. The frame that closes the equipment window counts too.
 for _, forever in ipairs({ false, true }) do

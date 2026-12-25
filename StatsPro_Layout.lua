@@ -6307,6 +6307,20 @@ function addon.InstallCatalogue(runtime)
     local modeHeight, actionHeight = 42, 25
     local actionTop = modeHeight + 6
     local listTop = actionTop + actionHeight + 8
+    -- A refresh can give the same button a different result mid-press.
+    -- Compare stable identities so rebuilding an unchanged match still works.
+    function ui.BindResultPress(control, identity)
+        local pressed
+        control:HookScript("OnMouseDown", function(_, key)
+            if key == "LeftButton" then pressed = identity() end
+        end)
+        return function(keep)
+            local same = pressed == nil or pressed == identity()
+            if not keep then pressed = nil end
+            return same
+        end
+    end
+
     local function buildList(parent, route, width)
         local list = CreateFrame("Frame", "StatsProLayoutCatalog", parent)
         list:SetSize(width, 112)
@@ -6436,15 +6450,17 @@ function addon.InstallCatalogue(runtime)
             style.RegisterDraftControl(tile)
             tile.statsProText:SetJustifyH("LEFT")
             tile:RegisterForDrag("LeftButton")
+            local samePress = ui.BindResultPress(tile, function() return tile.id end)
             tile:SetScript("OnClick", function()
+                if not samePress() or tile.dragged then return end
                 input:ClearFocus()
                 local id = tile.id
-                if not tile.dragged and stillListed(id) then toggle(route, id) end
+                if stillListed(id) and tile.id == id then toggle(route, id) end
             end)
             tile:HookScript("OnMouseDown", function() tile.dragged = nil end)
             tile:SetScript("OnDragStart", function()
                 local id = tile.id
-                if dragging or not stillListed(id) or tile.id ~= id then return end
+                if dragging or not samePress(true) or not stillListed(id) or tile.id ~= id then return end
                 input:ClearFocus()
                 tile.dragged, dragging = id, tile
                 tile:SetAlpha(0.55)

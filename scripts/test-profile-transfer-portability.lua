@@ -819,4 +819,24 @@ for _, forever in ipairs({ false, true }) do
     end
 end
 
+-- Hiding a parent releases keyboard focus in the client. A paste can
+-- arrive in chunks and editing a preview must preserve the same input.
+for _, forever in ipairs({ false, true }) do
+    local game, addon = fixtures.loadStatsPro("enUS", { forever = forever })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local manager = game.StatsProManageProfilesButton
+    manager:GetScript("OnClick")(manager, "LeftButton")
+    addon.profileUI.ShowTransferImportEntry({})
+    local input = game.StatsProProfileTransferEditBox
+    input:GetParent():HookScript("OnHide", function() input:ClearFocus() end)
+    assert(input:HasFocus() and input:IsVisible())
+    for _, value in ipairs({ "S", "SP", "", "SP" }) do
+        input:SetText(value)
+        input:GetScript("OnTextChanged")(input, true)
+        assert(input:HasFocus() and input:IsVisible(), "typing dropped profile import focus")
+        assert(game.StatsProProfileOperationConfirmButton:IsEnabled() == (value ~= ""))
+    end
+end
+
 print("Retail and Forever profile transfer, scope, fonts and dialog sizing passed")

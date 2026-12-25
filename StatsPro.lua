@@ -29090,7 +29090,10 @@ do
             row.tab:SetWidth(124)
             row.tab:SetJustifyH("RIGHT")
             row.tab:SetWordWrap(false)
-            row:SetScript("OnClick", function() choose(row) end)
+            local samePress = ui.BindResultPress(row, function()
+                return row.match and (row.match.target or row.match.area)
+            end)
+            row:SetScript("OnClick", function() if samePress() then choose(row) end end)
             rows[i] = row
         end
         local main, locale, mode, owner

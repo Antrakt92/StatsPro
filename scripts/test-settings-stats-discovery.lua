@@ -728,6 +728,69 @@ for _, finder in ipairs({ true, false }) do
     end
 end
 
+-- A full HUD refresh can recycle the pressed button before release.
+-- Retail changes its primary stat. In Forever the focused query changes.
+for _, forever in ipairs({ false, true }) do
+    for _, action in ipairs({ "finder", "toggle", "drag" }) do
+        local primary = 4
+        local env, addon, test = fixtures.loadStatsPro("enUS", {
+            forever = forever, unitClassToken = "DRUID", classID = 11, specIndex = 1, specID = 102,
+            getSpecializationInfo = function() return 102, "Druid", nil, nil, "DAMAGER", primary end,
+        })
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        addon:OpenConfigMenu()
+        local finder = action == "finder"
+        fire(finder and env.StatsProFindSettings or env.StatsProLayoutAdd, "OnClick")
+        local input = finder and env.StatsProSettingsQuery or env.StatsProLayoutFilter
+        query(input, forever and "stamina" or "el")
+        local first = forever and env.StatsProForeverStamina or env.StatsProMainStatCheck
+        local row
+        if finder then
+            for i = 1, 6 do
+                local result = env["StatsProFindResult" .. i]
+                if result.match and result.match.target == first then row = result; break end
+            end
+        else
+            row = env.StatsProLayoutStat1
+            assert(row.id == (forever and "showStamina" or "showMainStat"))
+        end
+        assert(row and row:IsVisible() and input:HasFocus())
+        fire(row, "OnMouseDown", "LeftButton")
+        if forever then
+            query(input, "ilvl")
+        else
+            primary = nil
+            env.__fireEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
+            env.__flushTimers(.04)
+            assert(addon:RunUpdateStatsSafe())
+        end
+        assert(row:IsVisible() and (finder and row.match.target == env.StatsProItemLevelCheck or row.id == "showItemLevel"))
+        local route, saved = addon.settingsUI.context.layoutDraft, test.profileState().settings
+        local previous = saved.showItemLevel
+        local function release()
+            if action == "drag" then
+                -- Drop onto the main panel without relying on fixture geometry.
+                route.CatalogTarget = function() return 1 end
+                fire(row, "OnDragStart", "LeftButton")
+                fire(row, "OnDragStop", "LeftButton")
+            else
+                fire(row, "OnMouseUp", "LeftButton")
+                fire(row, "OnClick", "LeftButton")
+            end
+        end
+        release()
+        assert(input:IsVisible() and not route:HasPending(), action .. " followed a replacement result")
+        fire(row, "OnMouseDown", "LeftButton")
+        query(input, input:GetText())
+        release()
+        if finder then
+            assert(addon.settingsUI.context.revealCue:GetParent() == env.StatsProItemLevelCheck)
+        else
+            assert(route:Get("showItemLevel") ~= previous and saved.showItemLevel == previous)
+        end
+    end
+end
+
 -- Pinned setups preview their own value format, including the reset affordance.
 do
     local env, addon, test = fixtures.loadStatsPro("enUS")

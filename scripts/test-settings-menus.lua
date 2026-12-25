@@ -132,6 +132,14 @@ for _, forever in ipairs({ false, true }) do
             "spacing controls stay on the board without a second editor or panel switcher")
         check(env.StatsProLayoutCategories:IsVisible() == (mode == "split"),
             "Split category options share the Layout tab")
+        if mode == "split" then
+            check(env.StatsProMoveCategories:IsVisible() and env.StatsProSplitSectionHeadersCheck:IsVisible()
+                and not env.StatsProSplitCharacterCheck:IsVisible(), "individual category routes start folded")
+            fire(env.StatsProMoveCategories, "OnClick")
+            check(env.StatsProSplitCharacterCheck:IsVisible(), "mass routing remains accessible")
+            fire(env.StatsProMoveCategories, "OnClick")
+            check(not env.StatsProSplitCharacterCheck:IsVisible(), "folding does not change routes")
+        end
     end
 end
 for _, forever in ipairs({ false, true }) do
@@ -490,8 +498,7 @@ for _, forever in ipairs({ false, true }) do
     for _, name in ipairs({ 'StatsProLabelStyleDropdown', 'StatsProTargetSnapshotDropdown',
         'StatsProTextOutlineDropdown', 'StatsProLanguageDropdown' }) do
         if not forever or name ~= 'StatsProTargetSnapshotDropdown' then
-            if name == 'StatsProLabelStyleDropdown' then addon.settingsUI.frame.SwitchToTab(2) end
-            if name == 'StatsProTextOutlineDropdown' then addon.settingsUI.frame.SwitchToTab(3) end
+            addon.settingsUI.frame.SwitchToTab(name == 'StatsProTargetSnapshotDropdown' and 2 or 3)
             local dropdown = env[name]
             check(dropdown and dropdown.statsProTrigger:IsVisible(), name .. ' is reachable from its tab')
             clickField(dropdown)
@@ -941,8 +948,10 @@ do
                 locale .. ' explains both recipients')
             characters:GetScript('OnClick')(characters)
             local copy = env.StatsProProfileCopyFromButton
-            check(copy:IsVisible() and not copy:IsEnabled() and addon.profileUI.operationStatus:GetText()
-                == copy.statsProTooltipProvider(copy), locale .. ' explains a missing second character up front')
+            local hint = addon.profileUI.sharingHint
+            check(not copy:IsShown() and not copy:IsEnabled() and hint:IsShown()
+                and hint:GetText() == linking and linking == copy.statsProTooltipProvider(copy),
+                locale .. ' explains a missing second character in place of unavailable actions')
             characters:GetScript('OnClick')(characters)
             local recovery = env.StatsProProfileRecoverButton
             check(recovery:GetText() == expected, locale .. ' translates the recovery action')
@@ -1586,7 +1595,15 @@ for _, forever in ipairs({ false, true }) do
     fire(input, "OnEnterPressed")
     check(first.label:GetText():find("My Stamina", 1, true) and (db.hudLayout or "") == "",
         "rename is visible before saving")
+    rowGap:SetValue(4)
     fire(env.StatsProLayoutEditorreset, "OnClick")
+    fire(env.StatsProSettingsSecondary, "OnClick")
+    check(rowGap:GetValue() == 0 and first.label:GetText():find("My Stamina", 1, true),
+        "spacing reset keeps custom names")
+    fire(undo, "OnClick")
+    check(rowGap:GetValue() == 4, "spacing reset is one reversible edit")
+    fire(env.StatsProLayoutEditorreset, "OnClick")
+    fire(env.StatsProSettingsPrimary, "OnClick")
     check(not first.label:GetText():find("My Stamina", 1, true), "Reset Layout restores the default name")
     columnGap:SetValue(24)
     rowGap:SetValue(3)
@@ -1635,19 +1652,14 @@ for _, forever in ipairs({ false, true }) do
     check(right:IsVisible() and right.rowID == "showItemLevel" and countPreviewMeasurements() == 2,
         "returning to Split remeasures and restores the side rows")
     local sideCenter = env.StatsProLayoutEditoralignValueSideCenter
-    local sideValues = env.StatsProLayoutEditoralignValueSideColumn
-    check(not sideCenter:IsVisible() and sideValues:IsVisible(), "unfocused column shows its heading")
-    local previousDirty = context.layoutDraft:IsDirty()
-    fire(sideValues, "OnClick")
-    check(not center:IsVisible() and not sideValues:IsVisible() and context.layoutDraft:IsDirty() == previousDirty,
-        "only one alignment strip opens without modifying the draft")
+    check(sideCenter:IsVisible() and center:IsVisible() and env.StatsProLayoutEditoralignValueCenter:IsVisible(),
+        "both Split panels expose label and value alignment at the same time")
     local _, _, _, sx = sideCenter:GetPoint()
     check(sideCenter:IsVisible() and sx >= env.StatsProSplitBoardSide.x
         and sx + sideCenter:GetWidth() <= env.StatsProSplitBoardSide.x + env.StatsProSplitBoardSide.width,
         "Split opens the alignment strip above the focused column")
-    fire(env.StatsProLayoutEditoralignSideColumn, "OnClick")
-    check(env.StatsProLayoutEditoralignSideCenter:IsVisible() and not sideCenter:IsVisible(),
-        "the side labels replace the side numeric controls")
+    check(env.StatsProLayoutEditoralignSideCenter:IsVisible() and sideCenter:IsVisible(),
+        "choosing a numeric alignment never hides label actions")
     local beforeAlign = first.label.justifyH
     fire(env.StatsProLayoutEditoralignSideCenter, "OnClick")
     check(right.label.justifyH == "CENTER" and first.label.justifyH == beforeAlign,
@@ -1723,9 +1735,8 @@ for _, forever in ipairs({ false, true }) do
     fire(env.StatsProLayoutEditoralignValueCenter, "OnClick")
     check(stat.value.justifyH == "CENTER" and stat.label.justifyH == "RIGHT" and repair.value.justifyH == "RIGHT",
         "aligning a stat's numeric content leaves labels and the repair amount in place")
-    fire(env.StatsProLayoutEditoralignColumn, "OnClick")
-    check(env.StatsProLayoutEditoralignLeft:IsVisible() and not env.StatsProLayoutEditoralignValueCenter:IsVisible(),
-        "the other column can be activated while a number stays selected")
+    check(env.StatsProLayoutEditoralignLeft:IsVisible() and env.StatsProLayoutEditoralignValueCenter:IsVisible(),
+        "each column can be aligned while a number stays selected")
     fire(env.StatsProLayoutEditoralignLeft, "OnClick")
     check(stat.label.justifyH == "LEFT" and stat.value.justifyH == "CENTER",
         "the separate label controls work while a number is selected")

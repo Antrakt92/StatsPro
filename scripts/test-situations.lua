@@ -3,7 +3,7 @@ local function click(control)
     assert(control:IsVisible() and control:IsEnabled())
     assert(control:GetScript("OnClick"))(control, "LeftButton")
 end
-local function start(forever)
+local function start(forever, gearOnly)
     local state = { combat = false, form = 1, dodge = 0 }
     local function stat(_, id) return 50, 50 + id end
     local env, addon, test = fixtures.loadStatsPro("enUS", {
@@ -11,7 +11,14 @@ local function start(forever)
         unitClassToken = "DRUID", classID = 11, specIndex = 3,
         getSpecializationInfo = function() return 64, "Frost", "", 0, "DAMAGER", 4 end,
         forever = forever, unitStat = stat, foreverAPIs = { UnitStat = stat },
-        getInventoryItemDurability = function(slot) if slot == 1 then return 75, 100 end end,
+        getInventoryItemDurability = function(slot)
+            if slot == 1 then
+                state.reads = (state.reads or 0) + 1
+                if state.missingWear then return nil, nil end
+                if state.restrictedWear then return state, 100 end
+                return state.wear or 75, 100
+            end
+        end,
         inCombatLockdown = function() return state.combat end,
         issecretvalue = function(value) return rawequal(value, state) end,
     })
@@ -23,6 +30,16 @@ local function start(forever)
     db.showStamina, db.showDurability, db.showItemLevel = true, true, true
     test.cacheSettings()
     assert(addon:RunUpdateStatsSafe())
+    if gearOnly then
+        state.wear = 100
+        env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+        assert(addon:RunUpdateStatsSafe())
+        db.showDurability, db.showRepairCost, db.contextRest = false, false, "gear"
+        local layout = addon.hudLayout.Default()
+        layout.rules = { showDurability = "damaged", showRepairCost = "damaged" }
+        db.hudLayout = addon.hudLayout.Encode(layout)
+        test.cacheSettings()
+    end
     addon:OpenConfigMenu()
     local ui = addon.settingsUI.context
     ui.switchToTab(2)
@@ -49,12 +66,37 @@ for _, forever in ipairs({ false, true }) do
     assert(route:SetMany({showDefensive = true, showDodge = true, hideZeroDefensive = true}))
     local missing = assert(search(addon, env, "Dodge", "showDodge"))
     assert(missing.target == "zero" and missing.reason:find("Hidden zero"))
+    local hidden, dodge = env.StatsProStatsOnlyHidden,
+        forever and env.StatsProForeverDodge or env.StatsProDodgeCheck
+    hidden:SetChecked(true)
+    click(hidden)
+    assert(dodge:IsVisible() and missing:IsVisible() and hidden:GetChecked())
     state.dodge = nil
     assert(addon:RunUpdateStatsSafe())
     assert(missing:IsVisible() and not missing.target and missing.reason == "No reading")
     state.dodge = 5
     assert(addon:RunUpdateStatsSafe())
-    assert(not missing:IsVisible())
+    assert(not missing:IsVisible() and not dodge:IsVisible() and env.StatsProStatsShowAll:IsVisible(),
+        "a positive value leaves the hidden results without a new search")
+    state.dodge = 0
+    assert(addon:RunUpdateStatsSafe())
+    if forever then
+        assert(not dodge:IsVisible(), "an unconfirmed zero cannot move a row in or out of results")
+        for _, frame in ipairs(env.__frames) do
+            if frame.scripts and frame.scripts.OnUpdate then
+                frame.scripts.OnUpdate(frame, 2)
+                assert(not dodge:IsVisible(), "the first tick is still tentative")
+                frame.scripts.OnUpdate(frame, 2)
+                break
+            end
+        end
+    end
+    assert(dodge:IsVisible() and missing:IsVisible() and missing.target == "zero",
+        "a hidden reading re-enters an empty filter")
+    state.dodge = 5
+    assert(addon:RunUpdateStatsSafe())
+    click(env.StatsProStatsShowAll)
+    assert(not hidden:GetChecked() and dodge:IsVisible() and env.StatsProStatsSearch:GetText() == "Dodge")
     ui.switchToTab(2)
     assert(route:Set("showDefensive", false))
     assert(search(addon, env, "Dodge", "showDodge") == missing and missing.target == "group")
@@ -111,6 +153,98 @@ local function list(addon, route, area, combat)
         states[row.id] = row.reason or true
     end
     return states, visible
+end
+
+-- Only a situational preset requests gear. Inspecting its rule still needs
+-- fresh wear, without enabling either normal HUD row or reading repair costs.
+for _, forever in ipairs({ false, true }) do
+    local state, env, addon, test, route, db = start(forever, true)
+    for i, wear in ipairs({ 38, 100, 75 }) do
+        state.wear = wear
+        local before = state.reads
+        env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+        assert(addon:RunUpdateStatsSafe())
+        if i == 1 then
+            assert(state.reads == before, "no durability query for the world preview")
+            click(env.StatsProSituationcontextRest)
+        end
+        assert(state.reads == before + 1 and test.durabilityState().durabilityLastCompleteWorst == wear,
+            "refresh the selected area once for wear " .. wear)
+        local result = list(addon, route, "contextRest", false)
+        assert((result.showDurability == true) == (wear < 100))
+        assert((result.showRepairCost == true) == (wear < 100))
+        assert(addon:RunUpdateStatsSafe() and state.reads == before + 1)
+        assert(not db.showDurability and not db.showRepairCost and not route:IsDirty())
+    end
+    click(env.StatsProAutoRows)
+    local before = state.reads
+    env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+    assert(addon:RunUpdateStatsSafe() and state.reads == before)
+end
+
+-- A hidden preview can miss the timer for an incomplete scan. Returning
+-- must pick up the now readable gear without an extra inventory event.
+for _, forever in ipairs({ false, true }) do
+    for _, exit in ipairs({ "collapse", "area", "tab", "exhausted", "reopen" }) do
+        local state, env, addon, test, route, db = start(forever, true)
+        local function selectRest(show)
+            if exit == "collapse" then
+                click(env.StatsProAutoRows)
+            elseif exit == "tab" then
+                addon.settingsUI.context.switchToTab(show and 2 or 1)
+            elseif exit == "reopen" then
+                if show then
+                    addon:OpenConfigMenu()
+                    addon.settingsUI.context.switchToTab(2)
+                    if not env.StatsProSituation:IsVisible() then click(env.StatsProAutoRows) end
+                    click(env.StatsProSituationcontextRest)
+                else
+                    env.StatsProConfigFrame:Hide()
+                end
+            else
+                click(show and env.StatsProSituationcontextRest or env.StatsProSituationcontextWorld)
+            end
+        end
+        state.missingWear, state.restrictedWear = exit ~= "exhausted", exit == "exhausted"
+        env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+        click(env.StatsProSituationcontextRest)
+        assert(addon:RunUpdateStatsSafe() and test.durabilityState().durabilityRetryScheduled)
+        if exit == "exhausted" then
+            -- Unlike an empty inventory, a restricted slot is still unknown after four retries.
+            local first = state.reads
+            for _ = 1, 4 do
+                assert(env.__flushTimers() > 0 and addon:RunUpdateStatsSafe())
+            end
+            local gear = test.durabilityState()
+            assert(not gear.durabilityComplete and not gear.durabilityRetryScheduled)
+            assert(addon:RunUpdateStatsSafe() and state.reads == first + 4, "no polling after the retry budget")
+        end
+        local before = state.reads
+        local preview = env.StatsProSituation
+        assert(preview:IsVisible())
+        selectRest(false)
+        if exit == "reopen" then
+            assert(not preview:IsVisible(), "closing must also invalidate the draft's pending scan")
+        elseif exit == "collapse" or exit == "tab" then
+            -- The fixture hides the parent without dispatching child OnHide.
+            assert(preview:IsShown() and not preview:IsVisible() and not preview:GetParent():IsVisible())
+            local onHide = preview:GetScript("OnHide")
+            if onHide then onHide(preview) end
+        else
+            assert(preview:IsVisible())
+        end
+        state.missingWear, state.restrictedWear, state.wear = false, false, 100
+        env.__flushTimers()
+        assert(addon:RunUpdateStatsSafe() and state.reads == before, "hidden preview must not scan")
+        selectRest(true)
+        assert(preview:IsVisible() and addon:RunUpdateStatsSafe())
+        local result = list(addon, route, "contextRest", false)
+        assert(test.durabilityState().durabilityComplete and state.reads == before + 1,
+            "resume the interrupted gear preview after " .. exit)
+        assert(result.showDurability:find("Gear damaged") and result.showRepairCost:find("Gear damaged"))
+        assert(addon:RunUpdateStatsSafe() and state.reads == before + 1)
+        assert(not db.showDurability and not db.showRepairCost and not route:IsDirty())
+    end
 end
 
 for _, forever in ipairs({ false, true }) do

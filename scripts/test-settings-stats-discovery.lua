@@ -1,8 +1,8 @@
 local fixtures = assert(loadfile("scripts/smoke.lua"))("fixtures")
 
-local function fire(control, event)
-    if control.scripts[event] then control.scripts[event](control) end
-    for _, hook in ipairs(control.hooks[event] or {}) do hook(control) end
+local function fire(control, event, ...)
+    if control.scripts[event] then control.scripts[event](control, ...) end
+    for _, hook in ipairs(control.hooks[event] or {}) do hook(control, ...) end
 end
 
 local function query(input, text)
@@ -20,7 +20,7 @@ local function openStats(addon, env)
     local frame = addon.settingsUI.frame
     assert(frame:IsVisible() and frame.activeTabIndex == 2, "fresh Settings opens My HUD")
     frame.SwitchToTab(1)
-    assert(frame.activeTabIndex == 1 and env.StatsProStatsSearch:IsVisible(), "All stats exposes search")
+    assert(frame.activeTabIndex == 1 and env.StatsProStatsSearch:IsVisible(), "Stats exposes search")
     return addon.settingsUI.context.layoutDraft
 end
 
@@ -363,4 +363,667 @@ for _, forever in ipairs({ false, true }) do
         and normalize("B\204\131") == "b\204\131", "unmapped text remains distinct")
 end
 
-print("Stats search and enabled-only regressions passed for Retail and Forever")
+-- A direct addition is a single undoable choice even when a whole section
+-- has saved checkmarks behind its disabled switch.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("ruRU", { forever = forever })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    db.showDefensive, db.showDodge, db.showParry, db.showArmor = false, true, true, true
+    local speed = forever and "showMovementSpeed" or "showSpeed"
+    local sibling = forever and "showManaRegen" or "showLeech"
+    db.showTertiary, db[speed], db[sibling] = false, true, true
+    test.cacheSettings()
+    local route = openStats(addon, env)
+    local f = env.StatsProConfigFrame
+    local function add(word, expected)
+        f.SwitchToTab(2)
+        if not env.StatsProLayoutCatalog:IsVisible() then fire(env.StatsProLayoutAdd, "OnClick") end
+        query(env.StatsProLayoutFilter, word)
+        local tile = env.StatsProLayoutStat1
+        assert(tile:IsVisible() and tile.id == expected, "catalogue finds " .. word)
+        fire(tile, "OnClick")
+    end
+    add("dodge", "showDodge")
+    assert(route:Get("showDefensive") and route:Get("showDodge") and not route:Get("showArmor")
+        and not route:Get("showParry"), "adding Dodge alone must not enable Armor or Parry")
+    assert(db.showArmor and db.showParry and not db.showDefensive)
+    fire(env.StatsProLayoutEditorundo, "OnClick")
+    assert(route:Get("showArmor") and route:Get("showParry") and not route:Get("showDefensive"))
+    fire(env.StatsProLayoutEditorredo, "OnClick")
+    add("скорость передвижения", speed)
+    assert(route:Get(speed) and not route:Get(sibling) and route:Get("showDodge"))
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    assert(db.showDefensive and db.showDodge and not db.showParry and not db.showArmor
+        and db.showTertiary and db[speed] and not db[sibling])
+    f.SwitchToTab(1)
+    query(env.StatsProStatsSearch, "СКОРОСТЬ передвижения")
+    assert((forever and env.StatsProForeverMovementSpeed or env.StatsProSpeedCheck):IsShown())
+    if forever then
+        query(env.StatsProStatsSearch, "мп5")
+        assert(env.StatsProForeverManaRegenMP5:IsShown() and env.StatsProForeverCastingManaRegenMP5:IsShown())
+        query(env.StatsProStatsSearch, "хп5")
+        assert(env.StatsProForeverHealthRegenHP5:IsShown())
+        query(env.StatsProStatsSearch, "")
+        local x1, y1 = point(env.StatsProForeverCastingManaRegen)
+        local x2, y2 = point(env.StatsProForeverCastingManaRegenMP5)
+        assert(x1 == x2 and x1 == select(1, point(env.StatsProForeverHealthRegen)) and y1 ~= y2,
+            "both casting rates have their own full row")
+    end
+end
+
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever, unitClassToken = "HUNTER", classID = 3 })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    db.showDefensive, db.displayMode = false, "flat"
+    test.cacheSettings()
+    local route = openStats(addon, env)
+    local f, hud = env.StatsProConfigFrame, addon.hudPresets
+    local baseline = env.CopyTable(env.StatsProDB)
+    for _, theme in ipairs({ false, "obsidian" }) do
+        assert(hud.StartPreview("tank", theme and { role = "tank", theme = theme, mode = "split" } or nil))
+        local expected = hud.session.candidate
+        f.SwitchToTab(2)
+        assert(not hud.session and route:HasPending() and route:Get("showDefensive"),
+            "inspecting My HUD keeps the role in the shared draft")
+        assert(route:Get("displayMode") == expected.displayMode)
+        assert(not theme or addon.appearancePresets.session.presetID == theme)
+        f.SwitchToTab(3)
+        f.SwitchToTab(1)
+        assert(route:Get("showDefensive") and addon.presetRuntime.ValuesEqual(baseline, env.StatsProDB),
+            "viewing all three tabs never saves the role")
+        fire(env.StatsProLayoutEditorundo, "OnClick")
+        assert(not route:HasPending() and not route:Get("showDefensive"), "one undo restores the entire previous setup")
+        fire(env.StatsProLayoutEditorredo, "OnClick")
+        assert(route:Get("showDefensive") and route:Get("displayMode") == expected.displayMode)
+        if not theme then
+            fire(env.StatsProLayoutEditorcancel, "OnClick")
+            assert(not route:HasPending() and addon.presetRuntime.ValuesEqual(baseline, env.StatsProDB))
+        else
+            assert(route:Set("showStamina", true))
+            fire(env.StatsProLayoutEditorapply, "OnClick")
+            local updated = test.profileState().settings
+            assert(not route:HasPending() and updated.showDefensive and updated.showStamina
+                and updated.displayMode == "split" and updated.appearancePresetID == theme,
+                "theme, role and final row edit commit together")
+        end
+    end
+end
+
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local route = openStats(addon, env)
+    local f = env.StatsProConfigFrame
+    local original = route:Get("showStamina")
+    local function escaped()
+        for _, name in ipairs(env.UISpecialFrames) do
+            if name == "StatsProSettingsEscape" or name == "StatsProConfigFrame" then
+                env[name]:Hide()
+                return name
+            end
+        end
+        error("Settings lost its Escape handler")
+    end
+    assert(escaped() == "StatsProConfigFrame" and not f:IsVisible() and not env.StatsProSettingsPrompt)
+    addon:OpenConfigMenu()
+    f.SwitchToTab(2)
+    assert(route:Set("showStamina", not original) and route:ChangeCount() == 1)
+    local apply = env.StatsProLayoutEditorapply
+    assert(apply.countText:GetText() == "1" and apply.countText:IsShown() and apply:GetText() == "Apply")
+    fire(env.StatsProSettingsClose, "OnClick")
+    assert(env.StatsProSettingsPrompt:IsVisible() and f:IsVisible() and route:HasPending())
+    assert(escaped() == "StatsProSettingsEscape" and not env.StatsProSettingsPrompt:IsShown())
+    assert(escaped() == "StatsProSettingsEscape" and env.StatsProSettingsPrompt:IsVisible())
+    fire(env.StatsProSettingsStay, "OnClick")
+    assert(f:IsVisible() and route:HasPending())
+    addon:OpenConfigMenu()
+    assert(env.StatsProSettingsPrompt:IsVisible(), "slash uses the same close guard")
+    fire(env.StatsProSettingsSecondary, "OnClick")
+    assert(not f:IsVisible() and not env.StatsProSettingsPrompt:IsShown())
+    addon:OpenConfigMenu()
+    assert(route:Get("showStamina") == original and route:ChangeCount() == 0)
+    assert(route:Set("showStamina", not original))
+    escaped()
+    fire(env.StatsProSettingsPrimary, "OnClick")
+    assert(not f:IsVisible() and test.profileState().settings.showStamina ~= original)
+    addon:OpenConfigMenu()
+    assert(route:Get("showStamina") ~= original)
+    f.SwitchToTab(1)
+    assert(addon.hudPresets.StartPreview("tank"))
+    escaped()
+    assert(env.StatsProSettingsPrompt:IsVisible() and addon.hudPresets.session)
+    fire(env.StatsProSettingsPrimary, "OnClick")
+    assert(not f:IsVisible() and not addon.hudPresets.session and addon.hudPresets.CurrentID() == "tank")
+    addon:OpenConfigMenu()
+    assert(escaped() == "StatsProConfigFrame" and not f:IsVisible())
+end
+
+-- The single format selector cannot create the legacy "no values" state.
+for _, bits in ipairs({ { false, false }, { true, false }, { false, true }, { true, true } }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS")
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local saved = test.profileState().settings
+    saved.showRating, saved.showPercentage = bits[1], bits[2]
+    test.cacheSettings()
+    local route = openStats(addon, env)
+    local f = env.StatsProConfigFrame
+    local options = { env.StatsProRatingCheck, env.StatsProPercentageCheck, env.StatsProBothCheck }
+    for i, button in ipairs(options) do
+        assert(button:IsVisible() and button:IsEnabled())
+        fire(button, "OnClick")
+        fire(button, "OnClick")
+        assert(route:Get("showRating") == (i ~= 2) and route:Get("showPercentage") == (i ~= 1))
+        assert(saved.showRating == bits[1] and saved.showPercentage == bits[2])
+        for j, choice in ipairs(options) do
+            assert((choice.statsProButtonRole == "choice") == (i == j), "only one active format")
+        end
+    end
+    fire(env.StatsProLayoutEditorundo, "OnClick")
+    assert(not route:Get("showRating") and route:Get("showPercentage"))
+    f.SwitchToTab(3)
+    assert(env.StatsProRatingColor:IsVisible() and env.StatsProPercentageColor:IsVisible())
+    f.SwitchToTab(1)
+    assert(env.StatsProPercentageCheck.statsProButtonRole == "choice")
+    if route:HasPending() then fire(env.StatsProLayoutEditorapply, "OnClick") end
+    saved = test.profileState().settings
+    assert(not saved.showRating and saved.showPercentage)
+end
+
+for _, forever in ipairs({ false, true }) do
+    for _, locale in ipairs({ "enUS", "ruRU", "deDE", "frFR", "itIT", "esES", "esMX", "ptBR", "koKR", "zhCN", "zhTW" }) do
+        local env, addon, test = fixtures.loadStatsPro(locale, { forever = forever })
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        local route = openStats(addon, env)
+        local f, context = env.StatsProConfigFrame, addon.settingsUI.context
+        local opener = env.StatsProFindSettings
+        local function find(text, target, area)
+            fire(opener, "OnClick")
+            local shade, box = env.StatsProSettingsFinder, env.StatsProSettingsQuery
+            assert(shade:IsVisible() and box:IsVisible())
+            query(box, text)
+            for i = 1, 6 do
+                local row = env["StatsProFindResult" .. i]
+                if row.match and (area and row.match.area == area or target and row.match.target == target) then
+                    fire(row, "OnClick")
+                    local dest = target or env["StatsPro" .. area]
+                    assert(not shade:IsShown() and dest:IsVisible() and context.revealCue:GetParent()
+                        == (dest.statsProTrigger or dest), locale .. " reveals " .. text)
+                    return
+                end
+            end
+            error(locale .. " missing search result " .. text)
+        end
+        local ru = locale == "ruRU"
+        local initial = test.profileState().settings.showStamina
+        assert(route:Set("showStamina", not initial))
+        find(ru and "прозрачность" or "opacity", nil, "contextOpacity")
+        assert(f.activeTabIndex == 2)
+        find(ru and "прозрачность" or "opacity", env.StatsProTextAlphaSlider)
+        find(ru and "прозрачность" or "opacity", env.StatsProPanelBackgroundSlider)
+        find("Language", env.StatsProLanguageDropdown)
+        find("font", env.StatsProFontDropdown)
+        find("rate", env.StatsProRefreshSlider)
+        find("compare", env.StatsProCompareOpen)
+        find("share design", env.StatsProShareDesign)
+        find("save style B", env.StatsProStyleSaveB)
+        find("SPD1", env.StatsProDesignCode)
+        assert(addon.appearancePresets.ui.expanded)
+        find("font", env.StatsProFontDropdown)
+        assert(not addon.appearancePresets.ui.expanded)
+        find("Side Panel", env.StatsProLayoutMode3)
+        find("max height", env.StatsProLayoutMode4)
+        assert(route:Get("displayMode") == "flat", "navigation does not switch layouts")
+        fire(env.StatsProLayoutMode3, "OnClick")
+        find("side panel defensive", env.StatsProSplitDefensiveCheck)
+        find("repair", env.StatsProSplitRepairCostCheck)
+        fire(env.StatsProLayoutMode4, "OnClick")
+        find("Max width", env.StatsProLayoutEditorhorizontalWidth)
+        find("Max height", env.StatsProLayoutEditorhorizontalHeight)
+        fire(env.StatsProLayoutMode1, "OnClick")
+        fire(env.StatsProLayoutAdd, "OnClick")
+        for _, suffix in ipairs({ "ItemLevel", "Durability", "RepairCost" }) do
+            local control = assert(env["StatsPro" .. suffix .. "Check"])
+            local full = control.statsProText:GetText()
+            assert(full and full ~= "")
+            query(env.StatsProLayoutFilter, full)
+            local tile = env.StatsProLayoutStat1
+            assert(tile:IsVisible() and tile.id == "show" .. suffix, locale .. " picker finds " .. full)
+        end
+        fire(env.StatsProLayoutAdd, "OnClick")
+        for _, name in ipairs({ "hideZeroDefensive", "hideZeroOffensive", "hideZeroTertiary" }) do
+            find("hide zero", assert(route.checks[name]))
+        end
+        if forever then
+            find(ru and "мп5" or "MP5", env.StatsProForeverManaRegenMP5)
+            find(ru and "хп5" or "HP5", env.StatsProForeverHealthRegenHP5)
+        else
+            find("rating", env.StatsProRatingCheck)
+            find("Archon", env.StatsProTargetSnapshotDropdown)
+            find(ru and "скорость передвижения" or "movement", env.StatsProSpeedCheck)
+        end
+        assert(f.activeTabIndex == 1 and env.StatsProStatsSearch:GetText() ~= "")
+        fire(opener, "OnClick")
+        local box, row = env.StatsProSettingsQuery, env.StatsProFindResult1
+        local first = row:GetText()
+        fire(env.StatsProFindNext, "OnClick")
+        assert(row:GetText() ~= first)
+        fire(env.StatsProFindPrevious, "OnClick")
+        assert(row:GetText() == first)
+        query(box, "no results for this certainly")
+        fire(box, "OnEnterPressed")
+        assert(not row:IsVisible() and box:IsVisible())
+        fire(box, "OnEscapePressed")
+        assert(not box:IsVisible() and f:IsVisible() and route:Get("showStamina") ~= initial
+            and test.profileState().settings.showStamina == initial, "search keeps pending changes isolated")
+        fire(opener, "OnClick")
+        addon.settingsUI.RequestClose()
+        assert(not box:IsVisible() and f:IsVisible(), "Escape closes search before settings")
+        assert(env.StatsProLayoutRowTools:GetFrameLevel() < env.StatsProProfileManager:GetFrameLevel(),
+            "the board cannot overlap an open profile manager")
+    end
+end
+
+-- Primary stat names can change even when no keystroke or tab change
+-- follows the specialization event. Check both indexes, including nil.
+do
+    local primary, spec = 4, 102
+    local env, addon = fixtures.loadStatsPro("enUS", {
+        unitGUID = function() return "Player-Druid" end,
+        unitClassToken = "DRUID", classID = 11, specIndex = 1, specID = spec,
+        getSpecializationInfo = function() return spec, "Druid", nil, nil, "DAMAGER", primary end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    openStats(addon, env)
+    query(env.StatsProStatsSearch, "intellect")
+    fire(env.StatsProFindSettings, "OnClick")
+    query(env.StatsProSettingsQuery, "intellect")
+    local row = env.StatsProFindResult1
+    local function verify(expected)
+        assert(row:IsVisible() == expected, "global search follows main stat changes")
+        assert(env.StatsProMainStatCheck:IsVisible() == expected, "local search follows main stat changes")
+        if expected then assert(row.match.target == env.StatsProMainStatCheck) end
+    end
+    verify(true)
+    local function change(stat, id)
+        primary, spec = stat, id
+        env.__fireEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
+        env.__flushTimers(1)
+        assert(addon:RunUpdateStatsSafe())
+        verify(stat == 4)
+    end
+    change(nil, 102)
+    change(4, 102)
+    change(2, 103)
+    change(4, 102)
+    fire(row, "OnClick")
+    assert(env.StatsProMainStatCheck:IsVisible() and not env.StatsProStatsNoMatches:IsVisible())
+
+    -- Refreshing an unrelated primary stat keeps the reader's page. A new
+    -- query starts on page one even when it also spans multiple pages.
+    fire(env.StatsProFindSettings, "OnClick")
+    local box, previous = env.StatsProSettingsQuery, env.StatsProFindPrevious
+    query(box, "a")
+    assert(env.StatsProFindNext:IsVisible())
+    fire(env.StatsProFindNext, "OnClick")
+    local target = assert(row.match.target)
+    assert(previous:IsVisible())
+    primary = nil
+    env.__fireEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
+    env.__flushTimers(.04)
+    assert(addon:RunUpdateStatsSafe())
+    assert(previous:IsVisible() and row.match.target == target, "refresh moved an unchanged result off page two")
+    query(box, "e")
+    assert(not previous:IsVisible() and env.StatsProFindNext:IsVisible(), "new query did not start on page one")
+end
+
+-- A previously visible result can go stale between two HUD updates. A click
+-- or Enter must not follow a missing main stat or toggle it in the draft.
+for _, finder in ipairs({ true, false }) do
+    for _, event in ipairs({ "OnClick", "OnEnterPressed" }) do
+        local primary = 4
+        local env, addon, test = fixtures.loadStatsPro("enUS", {
+            unitGUID = function() return "Player-Druid" end,
+            unitClassToken = "DRUID", classID = 11, specIndex = 1, specID = 102,
+            getSpecializationInfo = function() return 102, "Druid", nil, nil, "DAMAGER", primary end,
+        })
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        addon:OpenConfigMenu()
+        local route = addon.settingsUI.context.layoutDraft
+        local saved = test.profileState().settings
+        local before, stamina = saved.showMainStat, saved.showStamina
+        local function attempt(text, target, key)
+            primary = 4
+            fire(finder and env.StatsProFindSettings or env.StatsProLayoutAdd, "OnClick")
+            local input = finder and env.StatsProSettingsQuery or env.StatsProLayoutFilter
+            local row = finder and env.StatsProFindResult1 or env.StatsProLayoutStat1
+            query(input, text)
+            assert(input:HasFocus() and row:IsVisible())
+            assert(finder and row.match.target == target or row.id == key)
+
+            primary = nil
+            env.__fireEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
+            env.__flushTimers(.04) -- Complete profile resolution without the next HUD tick.
+            fire(event == "OnClick" and row or input, event)
+            return input, row
+        end
+        local input, row = attempt("intellect", env.StatsProMainStatCheck, "showMainStat")
+        assert(env.StatsProConfigFrame.activeTabIndex == 2, event .. " followed a stale search result")
+        assert(not route:HasPending() and route:Get("showMainStat") == before
+            and saved.showMainStat == before, event .. " toggled a stale catalogue result")
+        assert(not row:IsVisible(), event .. " left an obsolete result on screen")
+        if input:IsVisible() then fire(input, "OnEscapePressed") end
+
+        -- Rebuilding the index must not consume the first press on an unchanged result.
+        attempt("stamina", env.StatsProStaminaCheck, "showStamina")
+        if finder then
+            assert(env.StatsProStaminaCheck:IsVisible() and not route:HasPending()
+                and addon.settingsUI.context.revealCue:GetParent() == env.StatsProStaminaCheck,
+                event .. " did not follow a valid search result")
+        else
+            assert(route:HasPending() and route:Get("showStamina") ~= stamina and saved.showStamina == stamina,
+                event .. " did not toggle a valid catalogue result")
+        end
+    end
+end
+
+-- Pinned setups preview their own value format, including the reset affordance.
+do
+    local env, addon, test = fixtures.loadStatsPro("enUS")
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local route = openStats(addon, env)
+    local rating, both = env.StatsProRatingCheck, env.StatsProBothCheck
+    fire(rating, "OnClick")
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    local setup = addon.settingsUI.context.quickSetup
+    fire(env.StatsProQuickSetupDisclosure, "OnClick")
+    fire(setup.buttons.tank, "OnClick")
+    assert(addon.hudPresets.session and test.getDB("showPercentage") and test.getDB("showRating"))
+    assert(both.statsProButtonRole == "choice" and rating.statsProButtonRole == "field",
+        "the format selector reflects the pinned setup before Apply")
+    assert(not both.statsProDefault() and not test.profileState().settings.showPercentage,
+        "the default format needs no reset and remains a preview")
+    fire(setup.cancel, "OnClick")
+    assert(rating.statsProButtonRole == "choice" and both.statsProDefault()
+        and not route:Get("showPercentage"), "cancel restores the saved format and its reset action")
+end
+
+-- A previously saved profile can still have both value columns switched off.
+do
+    local env, addon, test = fixtures.loadStatsPro("enUS")
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    db.showOffensive, db.showCrit, db.showRating, db.showPercentage = true, true, false, false
+    test.cacheSettings()
+    local route = openStats(addon, env)
+    query(env.StatsProStatsSearch, "Crit")
+    assert(addon:RunUpdateStatsSafe())
+    local badge = env.StatsProCritCheck.statsProReason
+    assert(badge and badge:IsVisible() and badge.target == "showPercentage")
+    fire(badge, "OnClick")
+    local cue = addon.settingsUI.context.revealCue
+    assert(env.StatsProConfigFrame.activeTabIndex == 1 and cue and cue:IsVisible()
+        and (cue:GetParent() == env.StatsProBothCheck or cue:GetParent() == env.StatsProPercentageCheck),
+        "a hidden value points to the format selector on Stats")
+    assert(not route:HasPending() and not db.showRating and not db.showPercentage)
+end
+
+for _, forever in ipairs({ false, true }) do
+    local env, addon = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitClassToken = "HUNTER", classID = 3, getDodgeChance = function() return 0 end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    openStats(addon, env)
+    local setup = addon.settingsUI.context.quickSetup
+    fire(env.StatsProQuickSetupDisclosure, "OnClick")
+    fire(setup.buttons.tank, "OnClick")
+    assert(addon.hudPresets.session)
+    query(env.StatsProStatsSearch, "Dodge")
+    toggle(env.StatsProStatsOnlyHidden, true)
+    local dodge = forever and env.StatsProForeverDodge or env.StatsProDodgeCheck
+    for _, stage in ipairs({ "pinned", "applied" }) do
+        if stage == "applied" then fire(setup.apply, "OnClick") end
+        assert(addon:RunUpdateStatsSafe())
+        local badge = dodge.statsProReason
+        assert(dodge:IsVisible() and badge and badge:IsVisible() and badge.target == "zero"
+            and not env.StatsProStatsNoMatches:IsVisible(), stage .. " setup explains hidden Dodge")
+        fire(badge, "OnClick")
+        local cue = addon.settingsUI.context.revealCue
+        assert(cue and cue:IsVisible() and cue:GetParent() == badge.group.hideZero)
+        assert((addon.hudPresets.session ~= nil) == (stage == "pinned"), "navigation preserves the setup")
+    end
+end
+
+-- After Apply a selected Movement row can be legitimately filtered out.
+-- A missing rating is not a measured zero. Recheck the live badge in both
+-- directions without changing the saved choice or starting a draft.
+do
+    local speed, rating = 0, nil
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        getUnitSpeed = function() return 0, speed end,
+        getCombatRating = function() return rating end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local saved = test.profileState().settings
+    saved.showTertiary, saved.hideZeroTertiary = false, true
+    saved.showRating, saved.showPercentage = true, true
+    test.cacheSettings()
+    addon:OpenConfigMenu()
+    fire(env.StatsProLayoutAdd, "OnClick")
+    query(env.StatsProLayoutFilter, "movement")
+    assert(env.StatsProLayoutStat1.id == "showSpeed")
+    fire(env.StatsProLayoutStat1, "OnClick")
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    env.StatsProConfigFrame:Hide()
+    local draft = openStats(addon, env)
+    query(env.StatsProStatsSearch, "movement")
+    toggle(env.StatsProStatsOnlyHidden, true)
+    local function expect(runSpeed, value, reason)
+        speed, rating = runSpeed, value
+        assert(addon:RunUpdateStatsSafe())
+        local row = env.StatsProSpeedCheck
+        assert(row:IsVisible() == (reason ~= nil) and env.StatsProStatsNoMatches:IsVisible() == (reason == nil))
+        if reason then
+            local badge = row.statsProReason
+            assert(badge and badge:IsVisible() and badge.reason:find(reason, 1, true))
+            assert((badge.target == "zero") == (reason == "Hidden zero"))
+        end
+        local db = test.profileState().settings
+        assert(db.showTertiary and db.showSpeed and db.hideZeroTertiary and not draft:HasPending())
+    end
+    expect(0, nil, "No reading")
+    expect(7, 0)
+    expect(0, 0, "Hidden zero")
+    expect(9.1, 0)
+    expect(0, nil, "No reading")
+    expect(7, nil)
+    expect(nil, 170)
+    expect(0, 0, "Hidden zero")
+    expect(0, nil, "No reading")
+    expect(7, 0)
+end
+
+-- A slash visibility change must not consume a pinned setup or style.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever, unitClassToken = "HUNTER", classID = 3 })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local route = openStats(addon, env)
+    local f, setup = env.StatsProConfigFrame, addon.settingsUI.context.quickSetup
+    local function commands(check)
+        for _, command in ipairs({ "show", "hide", "toggle" }) do
+            env.SlashCmdList.STATSPRO(command)
+            assert(test.profileState().settings.isVisible == (command ~= "hide"))
+            assert(check(), command .. " must retain the selected setup or style until Apply")
+        end
+    end
+    fire(env.StatsProQuickSetupDisclosure, "OnClick")
+    fire(setup.buttons.tank, "OnClick")
+    assert(addon.hudPresets.session and not test.profileState().settings.showDefensive)
+    commands(function()
+        local pin = addon.hudPresets.session
+        return not test.profileState().settings.showDefensive
+            and ((pin and pin.presetID == "tank" and setup.apply:IsVisible())
+                or (route:HasPending() and route:Get("showDefensive") and env.StatsProLayoutEditorapply:IsVisible()))
+    end)
+    f.SwitchToTab(2)
+    assert(route:Get("showDefensive") and route:Get("isVisible"))
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    assert(test.profileState().settings.showDefensive and not route:HasPending())
+    f.SwitchToTab(3)
+    local style = addon.appearancePresets
+    assert(style.StartPreview("runic"))
+    commands(function()
+        return style.session and style.session.presetID == "runic" and route:HasPending()
+            and test.profileState().settings.appearancePresetID ~= "runic"
+    end)
+    fire(env.StatsProLayoutEditorapply, "OnClick")
+    assert(test.profileState().settings.appearancePresetID == "runic" and not route:HasPending())
+end
+
+-- A slash command refreshes a live filter even while My HUD isn't visible.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever, unitClassToken = "HUNTER", classID = 3 })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local route = openStats(addon, env)
+    query(env.StatsProStatsSearch, forever and "Agility" or "Crit")
+    toggle(env.StatsProStatsOnlyHidden, true)
+    local row = forever and env.StatsProForeverAgility or env.StatsProCritCheck
+    for _, command in ipairs({ "hide", "show", "toggle", "toggle" }) do
+        env.SlashCmdList.STATSPRO(command)
+        assert(addon:RunUpdateStatsSafe())
+        local visible = test.profileState().settings.isVisible
+        assert(visible == route:Get("isVisible") and not route:HasPending(), command .. " syncs the saved visibility")
+        assert(visible ~= row:IsVisible(), command .. " updates the hidden results on the current tab")
+        if not visible then
+            local badge = row.statsProReason
+            assert(badge and badge:IsVisible() and badge.target == "isVisible")
+        end
+    end
+end
+
+-- The visible draft still has readings when the saved HUD is switched off.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitClassToken = "HUNTER", classID = 3, getDodgeChance = function() return 0 end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    db.isVisible, db.showDefensive, db.showDodge, db.hideZeroDefensive = false, true, true, true
+    test.cacheSettings()
+    assert(addon:RunUpdateStatsSafe())
+    local route = openStats(addon, env)
+    local dodge = forever and env.StatsProForeverDodge or env.StatsProDodgeCheck
+    query(env.StatsProStatsSearch, "Dodge")
+    toggle(env.StatsProStatsOnlyHidden, true)
+    assert(dodge:IsVisible() and dodge.statsProReason.target == "isVisible")
+    env.StatsProConfigFrame.SwitchToTab(2)
+    toggle(env.StatsProVisibleCheck, true)
+    env.StatsProConfigFrame.SwitchToTab(1)
+    assert(addon:RunUpdateStatsSafe() and route:Get("isVisible") and not db.isVisible)
+    assert(dodge:IsVisible() and dodge.statsProReason.target == "zero",
+        "the visible draft samples Hide Zero before Apply")
+    fire(env.StatsProLayoutEditorcancel, "OnClick")
+    assert(dodge:IsVisible() and dodge.statsProReason.target == "isVisible" and not db.isVisible)
+end
+
+-- A right click is an ordinary, reversible draft edit. Exercise the actual
+-- mouse handlers, including stale presses and each registered stat swatch.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, unitClassToken = "HUNTER", classID = 3,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local saved = test.profileState().settings
+    local route = openStats(addon, env)
+    local f, ui = env.StatsProConfigFrame, addon.settingsUI.context
+    local function right(control)
+        fire(control, "OnMouseDown", "RightButton")
+        fire(control, "OnMouseUp", "RightButton")
+    end
+    local function edit(slider, new)
+        fire(slider, "OnMouseDown", "LeftButton")
+        slider:SetValue(new)
+        fire(slider, "OnMouseUp", "LeftButton")
+    end
+    for _, spec in ipairs({
+        { 2, "ScaleSlider", 1.3 }, { 2, "RefreshSlider", .9 },
+        { 2, "LayoutEditorrowGap", 4 }, { 2, "LayoutEditorcolumnGap", 13 },
+        { 3, "FontSlider", 23 }, { 3, "TextAlphaSlider", 50 }, { 3, "PanelBackgroundSlider", 75 },
+    }) do
+        f.SwitchToTab(spec[1])
+        local c = env["StatsPro" .. spec[2]]
+        local initial = c:GetValue()
+        assert(c:IsVisible() and c:IsEnabled() and not c.statsProDefault())
+        edit(c, spec[3])
+        assert(c:GetValue() ~= initial and route:ChangeCount() == 1 and c.statsProDefault())
+        c.IsMouseOver = function() return false end
+        right(c)
+        assert(c:GetValue() ~= initial, "releasing off the control does not reset " .. spec[2])
+        c.IsMouseOver = nil
+        fire(c, "OnMouseDown", "RightButton")
+        c:Hide()
+        c:Show()
+        fire(c, "OnMouseUp", "RightButton")
+        assert(c:GetValue() ~= initial, "a hidden control forgets the press")
+        right(c)
+        assert(c:GetValue() == initial and not route:HasPending() and route:ChangeCount() == 0, spec[2])
+        fire(env.StatsProLayoutEditorundo, "OnClick")
+        assert(c:GetValue() ~= initial and route:HasPending(), spec[2] .. " reset is undoable")
+        fire(env.StatsProLayoutEditorcancel, "OnClick")
+    end
+
+    for _, tab in ipairs({ 1, 2, 3 }) do
+        f.SwitchToTab(tab)
+        local checked = 0
+        for key, c in pairs(route.checks) do
+            if c:IsVisible() and c:IsEnabled() and c.statsProDefault and not c.statsProDefault() then
+                local initial = c:GetChecked() == true
+                toggle(c, not initial)
+                assert(route:Get(key) ~= initial and route:ChangeCount() == 1 and c.statsProDefault(), key)
+                right(c)
+                assert(route:Get(key) == initial and not route:HasPending() and not c.statsProDefault(), key)
+                checked = checked + 1
+            end
+        end
+        assert(checked > 0, "checkbox reset coverage on each tab")
+    end
+
+    f:Hide()
+    saved.showOffensive, saved.showTertiary, saved.showDefensive = true, true, true
+    saved.showDurability, saved.useAutoColorDurability = true, false
+    test.cacheSettings()
+    addon:OpenConfigMenu()
+    f.SwitchToTab(1)
+    local count = 0
+    for id, c in pairs(route.checks) do
+        local swatch = c.statsProSwatch
+        if swatch and swatch:IsVisible() then
+            local colorKey = assert(addon.hudLayout.statColors[id])
+            local initial = route:Color(colorKey)
+            assert(swatch:IsEnabled() and not swatch.statsProDefault(), id)
+            assert(route:SetSwatch(colorKey, { r = .326, g = .12, b = .62 }))
+            assert(swatch.statsProDefault() and route:ChangeCount() == 1, id)
+            right(swatch)
+            assert(addon.presetRuntime.ValuesEqual(initial, route:Color(colorKey)) and not route:HasPending(), id)
+            count = count + 1
+        end
+    end
+    assert(count >= (forever and 50 or 16))
+    f.SwitchToTab(3)
+    local font, label = env.StatsProFontSlider, env.StatsProLabelStyleDropdownButton
+    edit(font, 24)
+    assert(route:Set("labelStyle", "short"))
+    assert(route:ChangeCount() == 2 and label.statsProDefault())
+    right(label)
+    assert(route:Get("labelStyle") == "full" and route:ChangeCount() == 1 and font:GetValue() == 24)
+    assert(saved.fontSize == 14)
+    fire(ui.actions.apply, "OnClick")
+    assert(test.profileState().settings.fontSize == 24 and not route:HasPending())
+    right(font)
+    assert(font:GetValue() == 14 and route:HasPending() and test.profileState().settings.fontSize == 24)
+    fire(ui.actions.cancel, "OnClick")
+    assert(font:GetValue() == 24 and not route:HasPending())
+end
+
+print("Retail and Forever settings discovery, drafts and individual resets passed")

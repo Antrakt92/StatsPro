@@ -73,6 +73,29 @@ for _, forever in ipairs({ false, true }) do
     local stamina, level, gear = "showStamina", "showItemLevel", "showDurability"
     order(main, primary, stamina, level, gear)
     do
+        local first = main.pool[1]
+        local tools, scroll = env.StatsProLayoutRowTools, context.scrollFrame
+        local function place(value)
+            scroll:SetVerticalScroll(value)
+            for _, callback in ipairs(scroll.hooks.OnVerticalScroll) do callback(scroll, value) end
+        end
+        place(84)
+        assert(tools.offset == 79 and tools:IsVisible(), "row tools follow the board when the header is above the viewport")
+        place(0)
+        assert(tools.offset == 48, "the toolbar returns below the modes")
+        fire(first, "OnEnter")
+        assert(first.remove:IsVisible())
+        fire(first.remove, "OnEnter")
+        click(first.remove)
+        fire(first.remove, "OnClick")
+        order(main, stamina, level, gear)
+        button("undo")
+        order(main, primary, stamina, level, gear)
+        fire(first.remove, "OnClick")
+        order(main, primary, stamina, level, gear)
+        fire(first, "OnLeave")
+    end
+    do
         -- Requesting a repair quote resamples equipment under the draft.
         -- Both the live HUD and the editor must keep their own projection.
         local function live()
@@ -186,7 +209,7 @@ for _, forever in ipairs({ false, true }) do
         assert(not route:InsertStat("showRepairCost", { showRepairCost = true }, 1, stamina, true))
         assert(not route:Get("showRepairCost") and not db.showRepairCost)
         assert(route:Selected() == primary, "a rejected drop must not steal selection")
-        button("alignValueColumn")
+        assert(env.StatsProLayoutEditoralignValueCenter:IsVisible())
         button("alignValueCenter")
         assert(env.StatsProLayoutEditoralignValueCenter.statsProButtonRole == "quiet",
             "a rejected alignment must not change the numeric column")
@@ -480,8 +503,44 @@ for _, forever in ipairs({ false, true }) do
     local sparse = test.buildRenderBlocks()
     local character = sparse[1]
     for _, column in ipairs({ "layoutIDs", "labels", "ratings", "values" }) do character[column][2] = nil end
+    -- A stat above the active input may disappear between keystrokes.
+    -- The same ID now lives on another pooled row, even in a single panel.
+    for _, toolbar in ipairs({ false, true }) do
+        if toolbar then
+            fire(main.pool[3], "OnClick", "LeftButton")
+            fire(env.StatsProLayoutRename, "OnClick")
+        else
+            fire(main.pool[3], "OnDoubleClick", "LeftButton")
+        end
+        local edit = env.StatsProSplitName
+        assert(edit:IsVisible() and edit:HasFocus())
+        edit:SetText("Still typing")
+        addon.hudLayout.RefreshPreview(sparse)
+        order(main, primary, level, gear)
+        assert(edit:IsVisible() and edit:HasFocus() and route:Selected() == level
+            and edit:GetText() == "Still typing", "a live update must not cancel an in-progress rename")
+        assert(edit.allPointsTarget == (toolbar and env.StatsProLayoutRename or main.pool[2]))
+        assert(addon:RunUpdateStatsSafe())
+        order(main, primary, stamina, level, gear)
+        assert(edit.allPointsTarget == (toolbar and env.StatsProLayoutRename or main.pool[3]))
+        assert(edit:HasFocus() and edit:GetText() == "Still typing")
+        if toolbar then
+            fire(edit, "OnEnterPressed")
+            assert(not edit:IsShown() and main.pool[3].editName == "Still typing")
+            button("undo")
+            assert(main.pool[3].editName ~= "Still typing")
+        else
+            fire(edit, "OnEscapePressed")
+        end
+        assert(not edit:IsShown() and not route:IsDirty())
+    end
+    fire(second, "OnDoubleClick", "LeftButton")
+    env.StatsProSplitName:SetText("Gone")
     addon.hudLayout.RefreshPreview(sparse)
     order(main, primary, level, gear)
+    assert(not env.StatsProSplitName:IsShown(), "never rename a different stat in the same slot")
+    fire(env.StatsProSplitName, "OnEnterPressed")
+    assert(not route:IsDirty())
     assert(not route:IncludeHidden() and route:SetIncludeHidden(true))
     order(main, primary, stamina, level, gear)
     assert(main.rows[2].block.placeholder and second.value:GetText():find("—", 1, true))
@@ -596,7 +655,7 @@ for _, forever in ipairs({ false, true }) do
         assert(route:Set("labelStyle", "hidden"))
         local function check(panel, suffix)
             local function control(name) return env["StatsProLayoutEditoralign" .. name] end
-            assert(not control(suffix .. "Left"):IsVisible() and not control(suffix .. "Column"):IsVisible(),
+            assert(not control(suffix .. "Left"):IsVisible() and not control(suffix .. "Center"):IsVisible(),
                 "hidden HUD labels must not offer an ineffective alignment control")
             local row = panel.pool[1]
             assert(row.handles.l:IsVisible() and not row.handles.l.box, "editor names remain available")
@@ -652,7 +711,7 @@ for _, forever in ipairs({ false, true }) do
         click(first.handles.l)
 
         assert(route:SetMany({ showRating = true, showPercentage = false }))
-        button("alignValueColumn")
+        assert(env.StatsProLayoutEditoralignValueCenter:IsVisible())
         button("alignValueCenter")
         assert(first.rating.justifyH == "CENTER", "numeric alignment follows the rating-only draft")
         assert(route:SetMany({ showRating = false, showPercentage = true }))
@@ -933,13 +992,13 @@ for _, forever in ipairs({ false, true }) do
         assert(first.handles.v:IsShown() and not first.handles.r:IsShown())
         button("alignValueCenter")
         assert(first.value.justifyH == "CENTER", "retired rating selection cannot override the visible draft value")
-        button("alignValueSideColumn")
+        assert(env.StatsProLayoutEditoralignValueSideCenter:IsVisible())
         button("alignValueSideCenter")
         assert(side.pool[1].value.justifyH == "CENTER", "the side toolbar follows the visible draft before Apply")
         button("apply")
         assert(first.value.justifyH == "CENTER" and side.pool[1].value.justifyH == "CENTER")
         assert(route:SetMany({ showRating = false, showPercentage = false }))
-        button("alignValueColumn")
+        assert(env.StatsProLayoutEditoralignValueCenter:IsVisible())
         button("alignValueRight")
         assert(first.rating.justifyH == "RIGHT", "values still align with both secondary columns disabled")
         button("cancel")
@@ -1007,6 +1066,33 @@ for _, forever in ipairs({ false, true }) do
                 toggle:SetChecked(false)
                 fire(toggle, "OnClick")
                 fire(env.StatsProLayoutEditorapply, "OnClick")
+            end
+        end
+    end
+end
+-- Control text uses a different font from the in-game HUD. Give the
+-- board realistic ink widths (the fixture normally counts color escapes).
+do
+    local game, product = fixtures.loadStatsPro("enUS", {
+        unitGUID = function() return "Player-1" end, specIndex = 3, specID = 64,
+    })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    product:OpenConfigMenu()
+    local route = product.settingsUI.context.layoutDraft
+    local panel = game.StatsProSplitBoardMain
+    local labels = { showCrit = 29, showHaste = 44, showMastery = 54, showVersatility = 33 }
+    for _, row in ipairs(panel.pool) do
+        row.label.statsProWidthOverride = assert(labels[row.rowID])
+        row.rating.statsProWidthOverride = 36
+        row.value.statsProWidthOverride = 40
+    end
+    for _, mode in ipairs({ "sectioned", "flat", "horizontal", "grid" }) do
+        assert(route:Set("displayMode", mode))
+        assert(product:RunUpdateStatsSafe())
+        for _, row in ipairs(panel.pool) do
+            for key, cell in pairs(row.handles) do
+                assert(cell:IsVisible() and cell:GetWidth() >= cell.text:GetUnboundedStringWidth(),
+                    mode .. " clips the " .. key .. " cell of " .. row.rowID .. " despite available room")
             end
         end
     end

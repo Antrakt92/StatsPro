@@ -15328,7 +15328,7 @@ do
                 control.width >= 24 and control.height >= 24,
                 "localized control is smaller than 24x24px")
         end
-        eq(prefix .. ".checkbox_count", counts.checkbox, 44)
+        eq(prefix .. ".checkbox_count", counts.checkbox, 41)
         local motionLabel = localeEnv.StatsProReduceMotionCheckText
         check(prefix .. ".motion_label_fit",
             motionLabel:GetStringWidth() <= motionLabel:GetWidth() and motionLabel:GetText() ~= "")
@@ -15345,7 +15345,11 @@ do
         eq(prefix .. ".swatch_count", counts.swatch, 19)
         eq(prefix .. ".slider_count", counts.slider, 9)
         eq(prefix .. ".dropdown_count", counts.dropdown, 7)
-        eq(prefix .. ".button_count", counts.button, 74)
+        eq(prefix .. ".button_count", counts.button, 81)
+        for _, name in ipairs({ "StatsAll", "StatsOnlyEnabled", "StatsOnlyHidden", "FindSettings", "LayoutAllStats" }) do
+            local filter = localeEnv["StatsPro" .. name]
+            check(prefix .. ".hit_filter." .. name, filter:GetHeight() >= 24 and filter:GetWidth() >= 24)
+        end
         eq(prefix .. ".developer_link_count", counts.developerLink, 2)
         for _, key in ipairs({ "undo", "redo", "before" }) do
             local control = localeEnv["StatsProLayoutEditor" .. key]
@@ -15380,8 +15384,7 @@ do
         eq(prefix .. ".preset_warning_width", presetUI.warning:GetWidth(), 426)
         eq(prefix .. ".preset_warning_height", presetUI.warning:GetHeight(), 36)
         local _, _, _, _, compactBodyY = presetUI.lowerBody:GetPoint()
-        eq(prefix .. ".preset_compact_body_y", compactBodyY,
-            presetUI.compactBodyTop)
+        eq(prefix .. ".preset_compact_body_y", compactBodyY, 0)
         eq(prefix .. ".preset_compact_content_height",
             localeEnv.StatsProConfigFrame.appearanceTab.contentHeight,
             math.abs(compactBodyY) + presetUI.lowerBody.contentHeight)
@@ -15517,7 +15520,10 @@ do
                 end
             elseif kind == "button" and frame.statsProText then
                 local name = frame:GetName() or ""
-                if name == "StatsProLayoutStyle" then
+                if name == "StatsProFindSettings" then
+                    check(prefix .. ".search_icon." .. index, #frame.icon > 0 and frame:GetScript("OnClick")
+                        and frame.statsProTooltipProvider(frame) == localeTest.registrySnapshot().labelsByLocale[locale]["Search settings"])
+                elseif name == "StatsProLayoutStyle" then
                     local title, hint = frame.statsProTooltipProvider(frame)
                     check(prefix .. ".style_tooltip." .. index, type(title) == "string" and title ~= ""
                         and type(hint) == "string" and hint ~= "" and frame:GetScript("OnClick"))
@@ -16461,7 +16467,9 @@ do
     local directHUD = exists("config.shell.header.direct", shellEnv.StatsProEditHUD)
     eq("config.shell.header.direct_right_relative", directHUD.points[1][2], shell.headerLinkGroup)
     eq("config.shell.header.direct_right_point", directHUD.points[1][3], "LEFT")
-    eq("config.shell.header.metadata_right_relative", shell.titleMetadata.points[2][2], directHUD)
+    local searchButton = exists("config.shell.header.search", shellEnv.StatsProFindSettings)
+    eq("config.shell.header.search_left_of_editor", searchButton.points[1][2], directHUD)
+    eq("config.shell.header.metadata_right_relative", shell.titleMetadata.points[2][2], searchButton)
     eq("config.shell.header.metadata_right_gap", shell.titleMetadata.points[2][4],
         -detached.spacing.sm)
     eq("config.shell.header.kofi_parent", shell.koFiButton:GetParent(),
@@ -19738,19 +19746,31 @@ do
     eq("profiles.context.invalid.no_spec_initial.fallback_unlocked",
         noSpecTest.profileState().settings.isVisible, false)
 
-    local exhaustedRoot = deepCopy(seed.StatsProDB)
-    exhaustedRoot.account.nextProfileID = 99999999999999
-    local exhaustedBefore = deepCopy(exhaustedRoot)
-    local exhaustedEnv, _, exhaustedTest = loadStatsPro("enUS", {
-        statsProDB = exhaustedRoot,
-        unitGUID = function() return "Player-1-FULL" end,
-        getSpecialization = function() return 1 end,
-        getSpecializationInfo = function() return 73, "Protection", nil, nil, "TANK", 1 end,
-    })
-    fireEvent("profiles.context.invalid.exhausted", exhaustedEnv, "PLAYER_ENTERING_WORLD")
-    assertDeepEqual("profiles.context.invalid.exhausted.no_writes", exhaustedRoot, exhaustedBefore)
-    eq("profiles.context.invalid.exhausted.pending",
-        exhaustedTest.profileRuntimeState().pendingResolution, true)
+    for _, forever in ipairs({ false, true }) do
+        local tag = "profiles.context.invalid.exhausted." .. (forever and "forever" or "retail")
+        -- Use client-native colors so the Forever palette migration isn't part of this test.
+        local factory = loadStatsPro("enUS", { forever = forever })
+        fireEvent(tag .. ".seed", factory, "PLAYER_ENTERING_WORLD")
+        local exhaustedRoot = deepCopy(factory.StatsProDB)
+        exhaustedRoot.account.nextProfileID = 99999999999999
+        local exhaustedBefore = deepCopy(exhaustedRoot)
+        local exhaustedEnv, exhaustedAddon, exhaustedTest = loadStatsPro("enUS", {
+            forever = forever, statsProDB = exhaustedRoot,
+            unitGUID = function() return "Player-1-FULL" end,
+            getSpecialization = function() return 1 end,
+            getSpecializationInfo = function() return 73, "Protection", nil, nil, "TANK", 1 end,
+        })
+        fireEvent(tag, exhaustedEnv, "PLAYER_ENTERING_WORLD")
+        assertDeepEqual(tag .. ".no_writes", exhaustedRoot, exhaustedBefore)
+        local state = exhaustedTest.profileRuntimeState()
+        eq(tag .. ".pending", state.pendingResolution, false)
+        eq(tag .. ".loaded", state.isLoaded, true)
+        eq(tag .. ".fallback", exhaustedAddon.profileRuntime.capacityFallback, true)
+        eq(tag .. ".visible", exhaustedEnv.StatsProFrame:IsShown(), true)
+        slash(tag .. ".hide", exhaustedEnv, "hide")
+        fireEvent(tag .. ".logout", exhaustedEnv, "PLAYER_LOGOUT")
+        assertDeepEqual(tag .. ".protected", exhaustedRoot, exhaustedBefore)
+    end
 
     local futureRoot = deepCopy(seed.StatsProDB)
     futureRoot.dbVersion = invalidTest.currentDBVersion() + 1
@@ -21628,10 +21648,10 @@ do
                 tab.statsProText:GetStringWidth() <= tab:GetWidth() - 24,
                 "tab label exceeds its inset text region")
         end
-        check("profiles.ui.locales.title_metadata." .. locale,
-            string.find(shellState.shell.titleMetadata:GetText(), labels["Settings"], 1, true) ~= nil)
+        eq("profiles.ui.locales.title_metadata." .. locale,
+            shellState.shell.titleMetadata:GetText(), "Retail  v" .. profileTest.addonVersion())
         check("profiles.ui.locales.title_metadata_fit." .. locale,
-            shellState.shell.titleMetadata:GetStringWidth() <= 320,
+            shellState.shell.titleMetadata:GetStringWidth() <= 142,
             "title metadata approaches the header actions")
         eq("profiles.ui.locales.manage_text." .. locale,
             env.StatsProManageProfilesButton:GetText(), labels["Profiles & sharing..."])
@@ -21644,7 +21664,8 @@ do
         eq("profiles.ui.locales.header_link_width." .. locale,
             shellState.shell.headerLinkGroup:GetWidth(), 52)
         eq("profiles.ui.locales.layout_section_count." .. locale,
-            #shellState.sections[2], 4)
+            #shellState.sections[2], 3)
+        eq("profiles.ui.locales.appearance_section_count." .. locale, #shellState.sections[3], 3)
         for tabIndex, sections in ipairs(shellState.sections) do
             for sectionIndex, section in ipairs(sections) do
                 eq("profiles.ui.locales.section_casing." .. locale .. "."
@@ -21858,9 +21879,9 @@ do
             state.actions[action].disabledTooltip, expectedTooltip)
     end
     userInteract("profiles.ui.first_context.copy.tooltip_open",
-        env.StatsProProfileCopyFromButton, "OnEnter")
+        env.StatsProProfileSharingButton, "OnEnter")
     eq("profiles.ui.first_context.copy.tooltip_initial",
-        env.GameTooltip.lines[1].left, expectedTooltip)
+        env.GameTooltip.lines[2].left, expectedTooltip)
     identity.combat = true
     fireEvent("profiles.ui.first_context.combat", env, "PLAYER_REGEN_DISABLED")
     state = test.profileUIState()
@@ -21870,7 +21891,7 @@ do
             "Profile changes are unavailable during combat.")
     end
     eq("profiles.ui.first_context.copy.tooltip_updates_in_place",
-        env.GameTooltip.lines[1].left,
+        env.GameTooltip.lines[2].left,
         "Profile changes are unavailable during combat.")
     identity.combat = false
     fireEvent("profiles.ui.first_context.combat_end", env, "PLAYER_REGEN_ENABLED")
@@ -21880,11 +21901,11 @@ do
     eq("profiles.ui.first_context.copy.tooltip_stays_open",
         env.GameTooltip:IsShown(), true)
     eq("profiles.ui.first_context.copy.tooltip_owner_stays_bound",
-        env.GameTooltip:GetOwner(), env.StatsProProfileCopyFromButton)
+        env.GameTooltip:GetOwner(), env.StatsProProfileSharingButton)
     eq("profiles.ui.first_context.copy.tooltip_restored_in_place",
-        env.GameTooltip.lines[1].left, expectedTooltip)
+        env.GameTooltip.lines[2].left, expectedTooltip)
     userInteract("profiles.ui.first_context.copy.tooltip_leave",
-        env.StatsProProfileCopyFromButton, "OnLeave")
+        env.StatsProProfileSharingButton, "OnLeave")
 end
 
 do
@@ -26404,7 +26425,7 @@ do
             control.height >= 24 and control.width >= 24,
             "interactive control is smaller than 24x24px")
     end
-    eq("config.control_design.checkbox_count", counts.checkbox, 44)
+    eq("config.control_design.checkbox_count", counts.checkbox, 41)
     eq("config.control_design.swatch_count", counts.swatch, 19)
     eq("config.control_design.slider_count", counts.slider, 9)
     eq("config.control_design.dropdown_trigger_count", counts.dropdown, 7)
@@ -27280,12 +27301,12 @@ do
         presetUI.warning:GetText():find("2", 1, true) ~= nil)
     local _, _, _, _, sharedBodyY = presetUI.lowerBody:GetPoint()
     eq("appearance.presets.ui.shared_preview_body_y", sharedBodyY,
-        presetUI.compactBodyTop - presetUI.choiceBody.contentHeight - 8)
+        0)
     eq("appearance.presets.ui.shared_warning_footer", presetUI.actions:GetHeight(), 86)
     presetUI.refreshLayout(true, false)
     local _, _, _, _, unsharedBodyY = presetUI.lowerBody:GetPoint()
     eq("appearance.presets.ui.unshared_preview_body_y", unsharedBodyY,
-        presetUI.compactBodyTop - presetUI.choiceBody.contentHeight - 8)
+        0)
     eq("appearance.presets.ui.solo_footer", presetUI.actions:GetHeight(), 38)
     presetAddon.appearancePresets.RefreshUI()
     local _, _, _, _, restoredSharedBodyY = presetUI.lowerBody:GetPoint()
@@ -27786,7 +27807,8 @@ do
     callScript("hud.presets.manual.apply", env.StatsProLayoutEditorapply, "OnClick")
     eq("hud.presets.manual.request_preserved",
         presetTest.profileState().settings.showRepairCost, false)
-    eq("hud.presets.manual.custom", service.currentID(), "custom")
+    eq("hud.presets.manual.uses_pinned_choice", service.currentID(), "compact")
+    eq("hud.presets.manual.compact_rows", presetTest.profileState().settings.showDefensive, false)
 end
 
 do
@@ -28103,7 +28125,10 @@ do
         handoffEnv.StatsProConfigFrame.tabContents[1].quickSetupView.status:GetText(),
         "Предпросмотр: Танк")
     handoffAddon:OpenConfigMenu()
-    eq("hud.welcome.handoff.close_cancels_preview",
+    eq("hud.welcome.handoff.close_preserves_preview_until_confirmed",
+        handoffTest.hudPresets.state().active, true)
+    userInteract("hud.welcome.handoff.confirm_discard", handoffEnv.StatsProSettingsSecondary, "OnClick")
+    eq("hud.welcome.handoff.discard_cancels_preview",
         handoffTest.hudPresets.state().active, false)
 end
 
@@ -28128,10 +28153,10 @@ do
             local name = prefix .. ".tab" .. index
             config.SwitchToTab(index)
             eq(name .. ".header_height", ui.disclosure:GetHeight(), 44)
-            eq(name .. ".header_width", ui.disclosure:GetWidth(), index == 1 and 246 or 426)
+            eq(name .. ".header_width", ui.disclosure:GetWidth(), index == 1 and 276 or 426)
             if index == 1 then
-                eq(name .. ".setup_actions_fit", ui.disclosure:GetWidth() + env.StatsProSetupLauncher:GetWidth() + 8, 426)
-                eq(name .. ".summary_fits", ui.status:GetWidth() + 74, ui.disclosure:GetWidth())
+                eq(name .. ".setup_actions_fit", ui.disclosure:GetWidth() + env.StatsProCompareOpen:GetWidth() + 8, 426)
+                eq(name .. ".summary_fits", ui.status:GetWidth() + 68, ui.disclosure:GetWidth())
             end
             eq(name .. ".collapsed", ui.choiceBody:IsShown(), false)
             eq(name .. ".manual_controls_top", ui.bodyTop, -60)
@@ -28143,7 +28168,7 @@ do
             userInteract(name .. ".collapse", ui.disclosure, "OnClick")
             eq(name .. ".collapsed_again", ui.bodyTop, -60)
             eq(name .. ".preview", service.startPreview(preset), true)
-            eq(name .. ".preview_forces_open", ui.choiceBody:IsShown(), true)
+            eq(name .. ".preview_respects_gallery", ui.choiceBody:IsShown(), index == 1)
             eq(name .. ".preview_header_availability", ui.disclosure:IsEnabled(), index == 3)
             eq(name .. ".preview_keeps_preference", ui.expanded, false)
             eq(name .. ".apply_fixed", ui.apply:GetParent(), ui.actions)
@@ -28233,7 +28258,7 @@ do
 
         local ui = addon.appearancePresets.ui
         userInteract(prefix .. ".native_expand", ui.disclosure, "OnClick")
-        eq(prefix .. ".reflow_preserves_scroll", scroll:GetVerticalScroll(), 90)
+        eq(prefix .. ".gallery_starts_at_top", scroll:GetVerticalScroll(), 0)
         scroll:SetVerticalScroll(config.tabContents[3].contentHeight)
         runFrameHandlers(scroll, "OnVerticalScroll")
         userInteract(prefix .. ".native_collapse", ui.disclosure, "OnClick")
@@ -28242,7 +28267,9 @@ do
             return math.max(0, config.tabContents[3].contentHeight
                 - (config:GetHeight() - geometry.scrollTop - geometry.scrollBottom))
         end
-        eq(prefix .. ".collapse_clamps_to_viewport", scroll:GetVerticalScroll(), maximum())
+        eq(prefix .. ".gallery_restores_previous_scroll", scroll:GetVerticalScroll(), 90)
+        scroll:SetVerticalScroll(maximum())
+        runFrameHandlers(scroll, "OnVerticalScroll")
         env.UIParent:SetHeight(1080)
         addon.settingsUI.ApplyFrameSize(addon)
         eq(prefix .. ".resize_clamps_to_viewport", scroll:GetVerticalScroll(), maximum())

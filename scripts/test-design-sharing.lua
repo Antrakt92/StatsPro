@@ -183,6 +183,8 @@ for _, isForever in ipairs({ false, true }) do
     click(styles.ui.buttons.arcane)
     host.SwitchToTab(2)
     click(game.StatsProLayoutMode3)
+    host.SwitchToTab(3)
+    click(styles.ui.disclosure)
     local match = not route:Get("matchValueColorToStat")
     game.StatsProMatchColorCheck:SetChecked(match)
     click(game.StatsProMatchColorCheck)
@@ -194,6 +196,7 @@ for _, isForever in ipairs({ false, true }) do
     click(game.StatsProAutoColorCheck)
     assert(route:Get("matchValueColorToStat") == match and route:Get("useAutoColorDurability") == auto)
     host.SwitchToTab(3)
+    click(styles.ui.disclosure)
     click(game.StatsProShareDesign)
     local shared = assert(styles.ReadDesign(game.StatsProDesignCode:GetText()))
     assert(shared.id == "custom" and shared.payload.colors.crit.r == color.r,

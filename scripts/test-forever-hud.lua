@@ -1372,12 +1372,12 @@ local piercing = env.StatsProForeverSpellPenetration
 local _, piercingDetail = piercing.statsProTooltipProvider(piercing)
 check(piercingDetail == "Reduces the target’s effective resistance to your spells.",
     "Piercing in Settings explains spell penetration")
-check(test.settingsShellState().shell.titleMetadata:GetText():find("Forever", 1, true),
-    "Settings header identifies Forever")
+check(test.settingsShellState().shell.titleMetadata:GetText() == "Forever  v" .. test.addonVersion(),
+    "Settings header identifies Forever and its version")
 check(test.launcherTitleText():find("Forever", 1, true), "Settings launcher identifies Forever")
 retailAddon:OpenConfigMenu()
-check(retailTest.settingsShellState().shell.titleMetadata:GetText():find("Settings  v", 1, true),
-    "Retail Settings header stays unchanged")
+check(retailTest.settingsShellState().shell.titleMetadata:GetText() == "Retail  v" .. retailTest.addonVersion(),
+    "Settings header identifies Retail and its version")
 check(not retailTest.launcherTitleText():find("Forever", 1, true), "Retail launcher keeps its existing identity")
 check(addon.forever.capabilities.itemLevel, "observed item-level API offers optional control")
 local visited = {}
@@ -1951,6 +1951,9 @@ do
             "opening Settings from Welcome without a preview starts on My HUD")
         settings.SwitchToTab(1)
         local launcher = client.StatsProSetupLauncher
+        check(not launcher:IsVisible() and client.StatsProCompareOpen:IsVisible(), "one setup entry beside compare")
+        click(client.StatsProQuickSetupDisclosure)
+        check(launcher:IsVisible(), "the wizard remains available inside the choices")
         local saved = subject.presetRuntime.Clone(view.profileState().root)
         click(launcher)
         check(setup:IsVisible() and not ui.details:IsVisible() and not settings:IsVisible()

@@ -363,7 +363,10 @@ for _, forever in ipairs({ false, true }) do
         assert(addon.hudPresets.StartPreview("tank"))
     end
     ui.switchToTab(3)
-    assert(not addon.hudPresets.session, "a hidden setup cannot override the next tab")
+    assert(not addon.hudPresets.session and route:HasPending() and route:Get("showDefensive"),
+        "a hidden setup becomes one reversible change on the next tab")
+    click(env.StatsProLayoutEditorundo)
+    assert(not route:HasPending() and not route:Get("showDefensive") and not db.showDefensive)
     ui.switchToTab(2)
     click(env.StatsProLayoutAdd)
     query(env.StatsProLayoutFilter, "Critical Strike")
@@ -1010,7 +1013,7 @@ for _, forever in ipairs({ false, true }) do
         assert(route:SetMany({ showRepairCost = true, displayMode = "split", splitRepairCost = true,
             labelStyle = "hidden" }))
         local function noCoinAlignment()
-            for _, suffix in ipairs({ "Column", "Left", "Center", "Right" }) do
+            for _, suffix in ipairs({ "Left", "Center", "Right" }) do
                 assert(not env["StatsProLayoutEditoralignValueSide" .. suffix]:IsVisible(),
                     "the side panel needs an adjustable value before it offers " .. suffix)
             end
@@ -1041,12 +1044,84 @@ for _, forever in ipairs({ false, true }) do
         end
         now = now + 1
     end
+    local function editDuringRefresh(row1, row2)
+        assert(row1.id == primary and row2.id == "showStamina")
+        point(row2)
+        fire(row2, "OnMouseDown", "RightButton")
+        click(env.StatsProHUDRename)
+        local field = assert(env.StatsProHUDName)
+        assert(field:IsVisible() and field:HasFocus())
+        field:SetText("Typing")
+        local sample = test.buildRenderBlocks()
+        local stats = sample[1]
+        assert(stats.layoutIDs[1] == primary and stats.layoutIDs[2] == "showStamina")
+        for _, name in ipairs({ "layoutIDs", "labels", "ratings", "values" }) do
+            stats[name][1], stats[name][2] = stats[name][2], nil
+        end
+        model.RefreshPreview(sample)
+        assert(row1.id == "showStamina" and not row2:IsVisible())
+        assert(field:IsVisible() and field:HasFocus() and field:GetText() == "Typing",
+            "the HUD editor must follow the stat before its old hit area is hidden")
+        assert(select(2, field:GetPoint()) == row1)
+        assert(addon:RunUpdateStatsSafe())
+        assert(field:HasFocus() and select(2, field:GetPoint()) == row2)
+        fire(field, "OnEnterPressed")
+        assert(not field:IsVisible() and route:CustomName("showStamina") == "Typing" and not route:CustomName(primary))
+        click(env.StatsProLayoutEditorundo)
+        assert(not route:IsDirty())
+        local tools = env.StatsProHUDTools
+        local function context()
+            now = now + 1
+            point(row2)
+            if not tools:IsVisible() or not tools.context or tools.hit ~= row2 then
+                fire(row2, "OnMouseDown", "RightButton")
+            end
+            assert(tools:IsVisible() and tools.hit == row2)
+        end
+        context()
+        click(env.StatsProHUDColor)
+        env.__setColorPickerRGB(.24, .33, .71)
+        env.ColorPickerFrame.swatchFunc()
+        model.RefreshPreview(sample)
+        assert(tools:IsVisible() and tools.hit == row1 and env.ColorPickerFrame:IsShown())
+        assert(addon:RunUpdateStatsSafe() and tools.hit == row2 and env.ColorPickerFrame:IsShown())
+        env.__cancelColorPicker()
+        assert(not route:IsDirty())
+        context()
+        click(env.StatsProHUDStyle)
+        click(env.StatsProRowStyle4)
+        local target = env.StatsProRowTarget
+        target:SetFocus()
+        target:SetText("31,25")
+        model.RefreshPreview(sample)
+        assert(target:IsVisible() and target:HasFocus() and target:GetText() == "31,25")
+        assert(addon:RunUpdateStatsSafe() and target:HasFocus() and target:GetText() == "31,25")
+        fire(target, "OnEnterPressed")
+        assert(route:Goal("showStamina") == 31.25)
+        click(env.StatsProRowClose)
+        click(env.StatsProLayoutEditorundo)
+        if route:IsDirty() then click(env.StatsProLayoutEditorundo) end
+        assert(not route:IsDirty())
+        now = now + 1
+    end
+    editDuringRefresh(dock, env.StatsProPreviewMainEditRow2)
     local previousLayout = db.hudLayout
     local enter = assert(env.StatsProEditHUD, "missing entry for direct HUD editing")
     click(enter)
     local strip = assert(env.StatsProCanvasBar)
     assert(strip:IsVisible() and model.canvasActive and not ui.frame:IsShown() and frame:IsVisible())
     assert(not env.StatsProHUDPreview:IsVisible() and not route:IsDirty())
+    -- At the bottom edge the canvas bar is shorter than its reset dialog.
+    -- The choice must fit on screen and absorb Escape without leaving the canvas.
+    click(env.StatsProLayoutEditorreset)
+    local prompt = assert(env.StatsProSettingsPrompt)
+    assert(prompt:IsVisible() and prompt:GetParent() == strip and prompt.allPointsTarget == env.UIParent,
+        "canvas prompt uses the whole viewport even when the bar touches the screen edge")
+    assert(env.UISpecialFrames[#env.UISpecialFrames] == prompt:GetName())
+    prompt:Hide()
+    env.__flushTimers(.1)
+    assert(strip:IsVisible() and model.canvasActive and not route:IsDirty()
+        and env.UISpecialFrames[#env.UISpecialFrames] == strip:GetName())
     local done = assert(env.StatsProCanvasDone, "direct editing needs an explicit exit")
     assert(done:IsVisible() and done:IsEnabled() and not apply:IsVisible() and not cancel:IsVisible())
     click(done)
@@ -1054,6 +1129,7 @@ for _, forever in ipairs({ false, true }) do
         and not frame:IsVisible() and live:GetAlpha() == 0.83, "Done returns directly to the live HUD")
     env.SlashCmdList.STATSPRO("edit")
     assert(done:IsVisible() and not route:IsDirty())
+    editDuringRefresh(a, b)
     tap(a)
     local tools = assert(env.StatsProHUDTools)
     assert(tools:IsVisible() and not route:IsDirty() and route:Selected() == primary)
@@ -1188,6 +1264,7 @@ for _, forever in ipairs({ false, true }) do
             "left-aligned text must follow the leading edge of a widened value slot")
         assert(not undo:IsVisible() and not redo:IsVisible())
         click(env.StatsProLayoutEditorreset)
+        click(env.StatsProSettingsPrimary)
         click(apply)
         assert(not route:IsDirty() and (db.hudLayout or "") == (previousLayout or ""))
         previousLayout = db.hudLayout
@@ -1227,6 +1304,7 @@ for _, forever in ipairs({ false, true }) do
     strip:Hide()
     assert(not model.canvasActive and ui.frame:IsVisible())
     click(env.StatsProLayoutEditorreset)
+    click(env.StatsProSettingsPrimary)
     click(apply)
     assert((db.hudLayout or "") == "" and not route:IsDirty())
     now = now + 1
@@ -1561,18 +1639,18 @@ for _, forever in ipairs({ false, true }) do
     assert(not classic.statsProSkinID and classic.statsProSkinAlpha == 0)
     for _, stroke in ipairs(classic.statsProSkinLines) do assert(not stroke:IsShown()) end
 end
--- The value colors belong to My HUD. History and reopening the window must
+-- The value colors belong to Appearance. History and reopening the window must
 -- repaint the fixed wells even when All stats was never opened.
 do
     local env, addon, test = fixtures.loadStatsPro("enUS")
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     addon:OpenConfigMenu()
     local ui = addon.settingsUI.context
-    ui.switchToTab(2)
+    ui.switchToTab(3)
     local saved = test.profileState().settings
     for _, key in ipairs({ "rating", "percentage" }) do
-        local check = key == "rating" and env.StatsProRatingCheck or env.StatsProPercentageCheck
-        local well = check.statsProSwatch
+        local well = key == "rating" and env.StatsProRatingColor or env.StatsProPercentageColor
+        assert(well:IsVisible())
         local original = saved.colors[key]
         local function expect(color)
             local actual = well.statsProColorWell.colorTexture
@@ -1596,7 +1674,7 @@ do
         expect(original)
         ui.frame:Hide()
         addon:OpenConfigMenu()
-        ui.switchToTab(2)
+        ui.switchToTab(3)
         expect(original)
     end
 end
@@ -1814,8 +1892,7 @@ for _, rating in ipairs({ 0, 420 }) do
     click(format)
     assert(format:IsVisible() and ui.layoutDraft:Format("showHaste") == "r")
     assert(row.handles.r:IsShown() and not row.handles.v:IsShown())
-    assert(env.StatsProLayoutEditoralignValueSideColumn:IsVisible())
-    click(env.StatsProLayoutEditoralignValueSideColumn)
+    assert(env.StatsProLayoutEditoralignValueSideCenter:IsVisible() and env.StatsProLayoutEditoralignSideCenter:IsVisible())
     click(env.StatsProLayoutEditoralignValueSideCenter)
     assert(row.rating.justifyH == "CENTER")
     click(env.StatsProLayoutEditorapply)
@@ -2100,4 +2177,40 @@ for _, forever in ipairs({ false, true }) do
         end
     end
 end
+-- A live refresh of a fully named layout must not serialize the same
+-- snapshot separately for the dot, action bar, counter and Escape guard.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", { forever = forever })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db, model = test.profileState().settings, addon.hudLayout
+    local layout = model.Default()
+    layout.names = {}
+    for i, id in ipairs(model.catalogIDs) do layout.names[id] = "Alias " .. i end
+    local saved = model.Encode(layout)
+    db.hudLayout = saved
+    test.cacheSettings()
+    assert(addon:RunUpdateStatsSafe())
+    addon:OpenConfigMenu()
+    local route = addon.settingsUI.context.layoutDraft
+    local encode, decode, writes, reads = model.Encode, model.DecodePanels, 0, 0
+    model.Encode = function(...) writes = writes + 1; return encode(...) end
+    model.DecodePanels = function(...) reads = reads + 1; return decode(...) end
+    for _, pending in ipairs({ false, true }) do
+        if pending then assert(route:Set("showStamina", not route:Get("showStamina"))) end
+        writes, reads = 0, 0
+        assert(addon:RunUpdateStatsSafe())
+        assert(reads == 0 and writes <= 2, "redundant layout work on an unchanged reading")
+        assert(route:HasPending() == pending and route:ChangeCount() == (pending and 1 or 0))
+        assert(route:CustomName(model.catalogIDs[1]) == "Alias 1" and db.hudLayout == saved)
+    end
+    model.Encode, model.DecodePanels = encode, decode
+    -- A genuine replacement, even on the same table, invalidates the draft.
+    db.hudLayout = ""
+    test.cacheSettings()
+    assert(addon:RunUpdateStatsSafe() and not route:HasPending() and not route:CustomName(model.catalogIDs[1]))
+    db.hudLayout = saved
+    test.cacheSettings()
+    assert(addon:RunUpdateStatsSafe() and route:CustomName(model.catalogIDs[1]) == "Alias 1")
+end
+
 print("Retail and Forever catalogue, visibility, wrapped rows, grid and HUD preview checks passed")

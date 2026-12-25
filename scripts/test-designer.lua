@@ -76,6 +76,12 @@ for _, forever in ipairs({ false, true }) do
     click(env.StatsProLayoutStyle)
     local menu, input = env.StatsProRowStyles, env.StatsProRowTarget
     assert(menu:IsVisible() and input:GetText() == "100")
+    click(env.StatsProRowStyle2)
+    assert(not input:IsVisible() and not menu.targetLabel:IsVisible() and not env.StatsProRowConfirm:IsVisible(),
+        "a plain number never asks for a target")
+    local compact = menu:GetHeight()
+    click(env.StatsProRowStyle4)
+    assert(input:IsVisible() and env.StatsProRowConfirm:IsVisible() and menu:GetHeight() > compact)
     input:SetFocus()
     assert(input.highlightedText == "100", "typing a new goal replaces the displayed default")
     assert(menu.targetLabel:GetText() == "Target")
@@ -87,7 +93,8 @@ for _, forever in ipairs({ false, true }) do
     assert(not route:SetVisual("showStamina", "bogus"))
     input:SetText("0")
     click(env.StatsProRowStyle4)
-    assert(not route:IsDirty())
+    assert(route:Visual("showStamina") == "goal" and route:Goal("showStamina") == 100,
+        "an invalid target never replaces the last valid value")
     input:SetText("78,25")
     click(env.StatsProRowStyle8)
     assert(route:Visual("showStamina") == "ring" and route:Goal("showStamina") == 78.25)

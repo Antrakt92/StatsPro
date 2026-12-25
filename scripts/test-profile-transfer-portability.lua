@@ -554,16 +554,22 @@ for _, settings in ipairs({
     checkDialog(setups, "setups")
     checkDialog(transfer, "transfer-direction")
     click(sharing)
-    ordered(setups, transfer, account, sharing, copy, advanced)
+    ordered(setups, transfer, account, sharing, advanced)
+    local hint = addon.profileUI.sharingHint
+    assert(not copy:IsShown() and not env.StatsProProfileStopSharingButton:IsShown()
+        and hint:IsShown() and hint:GetText() ~= "", "only one assignment explains how to unlock sharing")
     local shareHint = status:GetText()
     assert(not reset:IsShown() and shareHint ~= "" and shareHint ~= setupHint,
         "expanded sharing explains the difference between copying and sharing")
     click(advanced)
     ordered(setups, transfer, account, sharing, advanced, reset)
+    assert(not hint:IsShown() and not env.StatsProProfileForgetButton:IsShown()
+        and not env.StatsProProfileRecoverButton:IsShown() and not env.StatsProProfileCleanupButton:IsShown(),
+        "no unavailable removal, recovery or cleanup actions for a fresh character")
     assert(not copy:IsShown() and status:GetText() == setupHint,
         "Advanced folds sharing and clears its hint")
     click(sharing)
-    assert(copy:IsVisible() and not reset:IsShown() and status:GetText() == shareHint,
+    assert(hint:IsShown() and not reset:IsShown() and status:GetText() == shareHint,
         "opening sharing folds Advanced and restores the sharing hint")
     click(sharing)
     assert(not copy:IsShown() and not reset:IsShown() and status:GetText() == setupHint,
@@ -605,10 +611,212 @@ for _, settings in ipairs({
     assert(scope:GetText() == settings.shared, "disabling account-wide restores the shared scope")
     assert(addon.profileOps.Assign(otherGUID, model.activeSpecID, model.defaultProfileID))
     assert(scope:GetText() == settings.scope, "unlinking the last other context restores the individual scope")
+    click(env.StatsProManageProfilesButton)
+    click(sharing)
+    ordered(setups, transfer, account, sharing, copy, env.StatsProProfileUseSameButton,
+        env.StatsProProfileUseForButton, advanced)
+    assert(not hint:IsShown() and not env.StatsProProfileStopSharingButton:IsShown(),
+        "another unique assignment enables sharing but not unlinking")
+    addon.profileUI.HideManager()
     addon.profileRuntime.pendingResolution = true
     addon.profileUI.RefreshSafe()
     assert(scope:GetText() == "" and name.points[1][3] == 0,
         "profile context warnings get the full header without a stale scope")
+end
+
+local function click(button)
+    assert(button:IsVisible() and button:IsEnabled(), button:GetName())
+    button:GetScript("OnClick")(button, "LeftButton")
+end
+
+-- A shaping control can be part of a name, but cannot fill a new slot by itself.
+-- Existing codes must still load so their owners can use or remove the saved copy.
+for _, forever in ipairs({ false, true }) do
+    local guid = "Player-1-Names"
+    local env, addon = fixtures.loadStatsPro("enUS", {
+        forever = forever, statsProDB = { dbVersion = 9, showStamina = true },
+        unitGUID = function() return guid end, getSpecialization = function() return 1 end, specID = 73,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local root, spec = env.StatsProDB, addon.profileRuntime.activeSpecID
+    local transfer, ops, ui = addon.profileTransfer, addon.profileOps, addon.profileUI
+    local blank = string.char(0xE1, 0xA0, 0x8E) -- Mongolian vowel separator
+    local valid = "ᠮ" .. blank .. "ᠣ Cafe" .. string.char(0xCC, 0x81)
+    local sections = { stats = true, layout = true, appearance = true }
+    local code = assert(transfer.Serialize("Example", addon.dbRuntime.GetActiveSettings(), sections))
+    local body = assert(transfer.Base64Decode(code:match(":([^:]+)$"))):gsub("^name=%x+", "name=E1A08E")
+    local legacy = transfer.prefix .. transfer.Adler32(body) .. ":" .. transfer.Base64Encode(body)
+    local package = assert(transfer.Parse(legacy))
+    assert(package.profileName == blank, "existing setup keys must still match legacy codes")
+    root.account.namedSetups = { [blank] = legacy }
+    local function choose(kind, name)
+        for _, row in ipairs(ui.choiceRows) do
+            local item = row.choiceData
+            if row:IsVisible() and item.kind == kind and item.name == name then return click(row) end
+        end
+        error("missing setup action " .. kind)
+    end
+    addon:OpenConfigMenu()
+    click(env.StatsProManageProfilesButton)
+    click(env.StatsProProfileSetupsButton)
+    choose("setup", blank)
+    choose("delete-setup")
+    click(env.StatsProProfileOperationConfirmButton)
+    assert(not root.account.namedSetups, "legacy entries can be removed")
+    click(env.StatsProProfileSetupsButton)
+    choose("save-setup")
+    local input = env.StatsProProfileSetupName
+    for _, name in ipairs({ blank, string.char(0xCD, 0x8F), string.char(0xEF, 0xB8, 0x8F),
+        string.char(0xE3, 0x85, 0xA4), string.char(0xE2, 0xA0, 0x80) }) do
+        input:SetText(name)
+        input:GetScript("OnEnterPressed")(input)
+        assert(input:IsVisible() and not root.account.namedSetups, "invisible name must not occupy a setup slot")
+    end
+    input:SetText(valid)
+    input:GetScript("OnEnterPressed")(input)
+    assert(root.account.namedSetups[valid], "shaping controls and combining marks stay intact in a name")
+    ui.HideManager()
+    local draft = addon.settingsUI.context.layoutDraft
+    for _, row in ipairs(env.StatsProSplitBoardMain.pool) do
+        if row.rowID == "showStamina" then click(row) break end
+    end
+    local function rename(text)
+        if not env.StatsProSplitName or not env.StatsProSplitName:IsShown() then click(env.StatsProLayoutRename) end
+        local editor = env.StatsProSplitName
+        editor:SetText(text)
+        editor:GetScript("OnEnterPressed")(editor)
+        return draft:CustomName("showStamina")
+    end
+    assert(rename(valid) == valid)
+    assert(rename(blank) == valid, "an invisible alias cannot replace a visible name")
+    assert(rename("  ") == nil, "clearing an alias restores the stat label")
+    env.StatsProConfigFrame:Hide()
+    addon.smartCompare.Open()
+    env.StatsProCompareName:SetText(blank)
+    click(env.StatsProCompareSave)
+    assert(not root.characters[guid].statReferences, "an invisible name must not occupy a comparison slot")
+    env.StatsProCompareName:SetText(valid)
+    click(env.StatsProCompareSave)
+    assert(root.characters[guid].statReferences[spec][1].name == valid)
+    click(env.StatsProCompareClose)
+    local ok, imported = ops.ImportTransferToContext(package, sections, guid, spec)
+    assert(ok and imported.name ~= blank and imported.name:find("%S"), "imports receive a visible fallback")
+end
+
+-- A full registry must leave the entire choice available for a manual retry.
+-- A sparse older profile grows when a style first adds its marker and colors.
+for _, forever in ipairs({ false, true }) do
+    for _, quick in ipairs({ false, true }) do
+        local env, addon = fixtures.loadStatsPro("enUS", {
+            forever = forever, unitGUID = function() return "Player-1-Retry" end,
+            getSpecialization = function() return 1 end, specID = 73,
+        })
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        local runtime, root = addon.dbRuntime, env.StatsProDB
+        local settings = runtime.GetActiveSettings()
+        settings.appearancePresetID, settings.colors.crit = nil, nil
+        local before, budget = runtime.CloneSerializable(root), runtime.NewGraphBudget()
+        assert(runtime.ValidateRegistry(root, budget))
+        local limit = runtime.maxGraphNodes
+        runtime.maxGraphNodes = budget.nodes
+        local service, apply
+        if quick then
+            assert(addon.hudPresets.OpenSetup(true))
+            local page = env.StatsProQuickSetupWelcome.statsProView
+            click(page.collections.gladiator)
+            service, apply = addon.hudPresets, page.apply
+        else
+            addon:OpenConfigMenu()
+            assert(addon.settingsUI.context.layoutDraft:Set("showStamina", not settings.showStamina))
+            assert(addon.appearancePresets.StartPreview("runic"))
+            service, apply = addon.appearancePresets, env.StatsProLayoutEditorapply
+        end
+        local choice = assert(service.session)
+        click(apply)
+        assert(runtime.GetActiveSettings() == settings and sameTree(before, root), "capacity failure is atomic")
+        assert(service.session == choice and apply:IsEnabled(), "capacity failure keeps the pinned choice for retry")
+        runtime.maxGraphNodes = limit
+        click(apply)
+        local saved = runtime.GetActiveSettings()
+        assert(not service.session and saved.appearancePresetID == (quick and "neon" or "runic"))
+        if quick then assert(saved.displayMode == "split")
+        else assert(saved.showStamina ~= settings.showStamina, "retry saves the row and style together") end
+        assert(runtime.ValidateRegistry(root))
+    end
+end
+
+-- A role pinned on Stats must survive a detour through another tab. Older
+-- profiles can carry both clients' flags, including rows absent from the editor.
+for _, forever in ipairs({ false, true }) do
+    for _, collection in ipairs({ false, true }) do
+        local function apply(adopt)
+            local env, addon, state = fixtures.loadStatsPro("enUS", {
+                forever = forever, unitClassToken = "WARRIOR", unitGUID = function() return "Player-1-Adopt" end,
+                getSpecialization = function() return 1 end, specID = 73,
+                statsProDB = { dbVersion = 9, showCrit = false, showHaste = false, showMainStat = true,
+                    showRating = false, showPercentage = false, showMastery = true, showVersatility = true,
+                    showStagger = true, showSpeed = false, showLeech = false, showAvoidance = false,
+                    showDefensive = false, showMeleeCrit = false, showStamina = true, scale = 1.2 },
+            })
+            env.__fireEvent("PLAYER_ENTERING_WORLD")
+            local shared = forever and not collection
+            if shared then assert(addon.profileOps.EnableAccountWide(addon.dbRuntime.activeProfileID)) end
+            addon:OpenConfigMenu()
+            local hud, context, runtime = addon.hudPresets, addon.settingsUI.context, addon.dbRuntime
+            local before, draft = runtime.CloneSerializable(env.StatsProDB), context.layoutDraft
+            local function selectSetup()
+                if collection then
+                    local view = context.statsTab.quickSetupView
+                    if not view.collections.obsidian:IsVisible() then click(view.disclosure) end
+                    click(view.collections.obsidian)
+                else
+                    assert(hud.StartPreview("tank"))
+                end
+            end
+            context.switchToTab(1)
+            selectSetup()
+            if adopt then
+                context.switchToTab(3)
+                assert(not hud.session and draft:HasPending())
+                click(env.StatsProLayoutEditorundo)
+                assert(not draft:HasPending() and sameTree(before, env.StatsProDB))
+                click(env.StatsProLayoutEditorredo)
+                assert(draft:HasPending())
+                click(env.StatsProLayoutEditorcancel)
+                assert(not draft:HasPending() and sameTree(before, env.StatsProDB))
+                context.switchToTab(1)
+                selectSetup()
+                context.switchToTab(3)
+                click(env.StatsProLayoutEditorapply)
+            else
+                assert(hud.ApplyPreview())
+            end
+            assert(runtime.ValidateRegistry(env.StatsProDB))
+            -- Flat migrations can leave class-dependent attributes unset.
+            -- Compare their effective values alongside the other saved fields.
+            local saved = runtime.CloneSerializable(runtime.GetActiveSettings())
+            for key in pairs(hud.allowlist) do saved[key] = state.getDB(key) end
+            local role = hud.CurrentID()
+            if shared then
+                local sharedID = runtime.activeProfileID
+                env.__fireEvent("PLAYER_LOGOUT")
+                local alt, instance, reader = fixtures.loadStatsPro("enUS", {
+                    forever = true, unitClassToken = "MAGE", unitGUID = function() return "Player-1-Mage" end,
+                    statsProDB = runtime.CloneSerializable(env.StatsProDB),
+                })
+                alt.__fireEvent("PLAYER_ENTERING_WORLD")
+                assert(alt.StatsProDB.account.accountWideEnabled and instance.dbRuntime.activeProfileID == sharedID)
+                assert(reader.getDB("showStrength") and not reader.getDB("showIntellect"),
+                    "the Warrior's shared Tank setup must keep Strength when a Mage logs in")
+            end
+            return saved, role
+        end
+        local direct, directID = apply(false)
+        local adopted, adoptedID = apply(true)
+        assert(collection and direct.appearancePresetID == "obsidian" or not collection and directID == "tank")
+        assert(adoptedID == directID, "changing tabs cannot turn a pinned role into a custom setup")
+        assert(sameTree(adopted, direct), "changing tabs must preserve every saved setup and style field")
+    end
 end
 
 print("Retail and Forever profile transfer, scope, fonts and dialog sizing passed")

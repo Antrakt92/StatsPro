@@ -93,9 +93,48 @@ for _, forever in ipairs({ false, true }) do
     assert(#records() == 3 and records()[1].name == "Арена")
     click(env.StatsProCompareClose)
     addon:OpenConfigMenu()
-    addon.settingsUI.context.switchToTab(2)
-    click(env.StatsProCompareOpen)
-    assert(frame:IsShown(), "open from Layout")
+    addon.settingsUI.context.switchToTab(1)
+    local opener = env.StatsProCompareOpen
+    local function expectBlocked(key)
+        local reason = opener.statsProControlBlockers and opener.statsProControlBlockers.dependency
+        assert(not opener:IsEnabled() and reason and reason.key == key, "missing Compare explanation for " .. key)
+        env.SlashCmdList.STATSPRO("compare")
+        assert(not frame:IsShown() and env.__prints[#env.__prints]:find(key, 1, true))
+    end
+    assert(opener:IsVisible() and opener:IsEnabled())
+    local ui = addon.settingsUI.context
+    click(env.StatsProQuickSetupDisclosure)
+    local collection = ui.quickSetup.collections.obsidian
+    local launch = env.StatsProSetupLauncher
+    assert(opener:IsEnabled() and launch:IsEnabled())
+    local function hover(event)
+        if collection.scripts[event] then collection.scripts[event](collection) end
+        for _, hook in ipairs(collection.hooks[event] or {}) do hook(collection) end
+    end
+    hover("OnEnter")
+    env.__flushTimers(.22)
+    assert(addon:RunUpdateStatsSafe() and addon.hudPresets.session.hover == collection)
+    expectBlocked("Apply or cancel the preview first.")
+    assert(not launch:IsEnabled())
+    hover("OnLeave")
+    assert(not addon.hudPresets.session and opener:IsEnabled() and launch:IsEnabled())
+    click(ui.quickSetup.buttons.tank)
+    assert(addon.hudPresets.session)
+    expectBlocked("Apply or cancel the preview first.")
+    click(ui.quickSetup.cancel)
+    assert(not addon.hudPresets.session and opener:IsEnabled())
+    ui.switchToTab(3)
+    assert(addon.appearancePresets.StartPreview("runic"))
+    ui.switchToTab(1)
+    expectBlocked("Apply or cancel the preview first.")
+    click(env.StatsProLayoutEditorcancel)
+    assert(opener:IsEnabled())
+    env.SlashCmdList.STATSPRO("hide")
+    expectBlocked("Stats panel hidden")
+    env.SlashCmdList.STATSPRO("show")
+    assert(opener:IsVisible() and opener:IsEnabled())
+    click(opener)
+    assert(frame:IsShown(), "open from Stats")
     state.combat = true
     env.__fireEvent("PLAYER_REGEN_DISABLED")
     assert(not compare.open and not frame:IsShown() and not toast:IsShown())

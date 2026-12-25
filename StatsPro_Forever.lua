@@ -563,6 +563,7 @@ local function RegenRow(key, label, read, seconds, fallbackLabel)
     local row = Row("utility", key, label, read, "number", "foreverRegen")
     row.rateSeconds = seconds
     row.restrictedMP5FallbackLabel = fallbackLabel
+    row.fullWidthSetting = key:match("^Casting") ~= nil
     return row
 end
 RegenRow("ManaRegen", "Mana Regen / sec", function(sample) return ReadManaRegen(1, sample) end, 1)

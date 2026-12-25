@@ -241,10 +241,6 @@ for _, forever in ipairs({ false, true }) do
         local function open()
             window:Show()
             window.SwitchToTab(3)
-            if not slider:IsVisible() then
-                local toggle = game.StatsProAppearanceOpacity
-                toggle:GetScript("OnClick")(toggle)
-            end
             assert(slider:IsVisible())
         end
         open()
@@ -328,8 +324,6 @@ for _, forever in ipairs({ false, true }) do
     styled:OpenConfigMenu()
     custom.StatsProConfigFrame.SwitchToTab(3)
     local route, styles = styled.settingsUI.context.layoutDraft, styled.appearancePresets
-    local toggle = custom.StatsProAppearanceOpacity
-    toggle:GetScript("OnClick")(toggle)
     local function returnToStart(key, slider, first, second)
         assert(slider:IsVisible())
         local saved = test.profileState().settings[key]
@@ -372,10 +366,13 @@ for _, forever in ipairs({ false, true }) do
     assert(not appearanceEnv.StatsProAppearanceSample, "Appearance opens without a separate HUD sample")
     local geometry = appearanceTest.settingsDesignSnapshot().geometry
     local language = appearanceEnv.StatsProLanguageDropdown
-    local fieldTop = select(5, language:GetPoint()) + select(5, language:GetParent():GetPoint())
-        + select(5, language:GetParent():GetParent():GetPoint())
-    assert(language:GetHeight() - fieldTop <= owner:GetHeight() - geometry.scrollTop - geometry.scrollBottom,
-        "language fits on the first screen at the regular window height")
+    local galleryState = appearanceAddon.appearancePresets.ui
+    local fieldTop = select(5, language:GetPoint())
+    local fontY = select(5, appearanceEnv.StatsProFontDropdown:GetPoint())
+    assert(appearanceEnv.StatsProFontDropdown:GetHeight() - fontY <= owner:GetHeight() - geometry.scrollTop - geometry.scrollBottom)
+    assert(fieldTop < galleryState.manualY - galleryState.featured:GetHeight() and
+        language:GetHeight() - fieldTop <= galleryState.ownerTab.contentHeight,
+        "language stays accessible after featured cards within the regular tab scroll range")
     local chooseFont = assert(appearanceEnv.StatsProChooseCompatibleFont)
     local picker = appearanceAddon.settingsUI.fontPicker
     local function selectRow(dropdown, value)
@@ -419,7 +416,7 @@ for _, forever in ipairs({ false, true }) do
         "the entire slider gesture takes one undo step")
     click(appearanceEnv.StatsProLayoutEditorredo)
     assert(appearanceEnv.StatsProFontSlider:GetValue() == 32)
-    click(appearanceEnv.StatsProAppearanceOpacity)
+    assert(appearanceEnv.StatsProTextAlphaSlider:IsVisible())
     setSlider("StatsProTextAlphaSlider", 65)
     assert(appearanceTest.panelVisualState().mainLabelAlpha == 0.65)
     setSlider("StatsProPanelBackgroundSlider", 40)
@@ -429,7 +426,7 @@ for _, forever in ipairs({ false, true }) do
     assert(appearanceTest.panelFontState().mainAppliedTextOutlineStyle == "thick", "outline applies to the HUD")
     assert(appearanceAddon.presetRuntime.ValuesEqual(original, appearanceEnv.StatsProDB),
         "visible typography and opacity edits stay in the shared draft")
-    click(appearanceEnv.StatsProAppearanceOpacity)
+    assert(appearanceEnv.StatsProTextAlphaSlider:IsVisible())
     owner.SwitchToTab(2)
     click(gallery.apply)
     local settings = appearanceTest.profileState().settings
@@ -895,8 +892,7 @@ for _, forever in ipairs({ false, true }) do
     verifySurface(side, "glass")
     assert(main.statsProSkinLines[1] == firstLine and #main.statsProSkinLines == 6)
     local background = game.StatsProPanelBackgroundSlider
-    local toggle = game.StatsProAppearanceOpacity
-    toggle:GetScript("OnClick")(toggle)
+    if appearance.ui.expanded then appearance.ui.setGallery(false) end
     assert(background:IsVisible())
     background:SetValue(45)
     assert(appearance.CurrentID() == "glass" and appearance.session.presetID == "custom")
@@ -946,12 +942,8 @@ for _, locale in ipairs({ "enUS", "frFR", "deDE", "esES", "esMX", "itIT", "koKR"
         check(gallery.browse)
         assert(gallery.browse:GetText():find(tostring(#product.appearancePresets.order), 1, true))
         local browse = gallery.browse:GetText()
-        check(game.StatsProAppearanceOpacity.statsProText)
-        assert(not game.StatsProPanelBackgroundSlider:IsVisible())
-        click(game.StatsProAppearanceOpacity)
+        assert(not game.StatsProAppearanceOpacity)
         assert(game.StatsProPanelBackgroundSlider:IsVisible() and game.StatsProTextAlphaSlider:IsVisible())
-        assert(gallery.ownerTab.contentHeight > compact)
-        click(game.StatsProAppearanceOpacity)
         assert(gallery.ownerTab.contentHeight == compact)
         local featured = gallery.buttons.arcane
         local function event(name)
@@ -977,6 +969,9 @@ for _, locale in ipairs({ "enUS", "frFR", "deDE", "esES", "esMX", "itIT", "koKR"
         click(gallery.disclosure)
         assert(visibleCards() == #product.appearancePresets.order)
         check(gallery.browse)
+        assert(not game.StatsProFontDropdown:IsVisible() and not game.StatsProLanguageDropdown:IsVisible(),
+            "the gallery replaces manual fields and keeps its own return action")
+        assert(game.StatsProStyleBack:IsVisible())
         assert(gallery.browse:GetText() ~= browse)
         assert(game.StatsProStyleA:IsVisible() and game.StatsProShareDesign:IsVisible())
         assert(gallery.ownerTab.contentHeight > compact)
@@ -1438,7 +1433,7 @@ for _, forever in ipairs({ false, true }) do
         click(ui.disclosure)
         click(ui.buttons.monochrome)
         assert(not route:Get("matchValueColorToStat") and not route:Get("useAutoColorDurability"))
-        host.SwitchToTab(2)
+        click(ui.disclosure)
         game.StatsProMatchColorCheck:SetChecked(true)
         click(game.StatsProMatchColorCheck)
         host.SwitchToTab(1)
@@ -1496,6 +1491,131 @@ for _, forever in ipairs({ false, true }) do
         click(game.StatsProLayoutEditorundo)
         assert(api.panelFontState().mainLabelFont == path and not ui.apply:IsEnabled(),
             "Undo after Apply returns to the newly committed font")
+    end
+end
+-- A metadata refresh while editing, even in combat, must not split one
+-- accepted theme + layout into a saved layout and a discarded look.
+for _, forever in ipairs({ false, true }) do
+    local function restore(path, failures)
+        local now = 1000
+        local game, product, api = fixtures.loadStatsPro("enUS", {
+            forever = forever, unitClassToken = "HUNTER", specID = 73,
+            getServerTime = function() return now end, getSpecialization = function() return 1 end,
+            unitGUID = function() return "Player-1-QA" end,
+        })
+        game.__fireEvent("PLAYER_ENTERING_WORLD")
+        product:OpenConfigMenu()
+        local ctx, styles = product.settingsUI.context, product.appearancePresets
+        local function press(btn) btn:GetScript("OnClick")(btn, "LeftButton") end
+        local original = api.panelFontState().mainLabelSize
+        local clear = path == "clear" or path == "interrupted"
+        if not clear then
+            ctx.switchToTab(1)
+            local view = ctx.statsTab.quickSetupView
+            if not view.expanded then press(view.disclosure) end
+            press(view.collections.obsidian)
+        end
+        ctx.switchToTab(3)
+        if path ~= "apply" then assert(styles.StartPreview("runic")) end
+        game.SlashCmdList.STATSPRO("edit")
+        if path == "redo" then press(game.StatsProLayoutEditorundo) end
+        if path == "combat" then game.__fireEvent("PLAYER_REGEN_DISABLED") end
+        now = 1001
+        game.__fireEvent("UNIT_NAME_UPDATE", "player")
+        game.__flushTimers(0)
+        assert(api.profileState().characters["Player-1-QA"].lastSeen == now)
+        styles.testRuntimeFailureCount = failures
+        if path == "combat" then
+            game.__fireEvent("PLAYER_REGEN_ENABLED")
+            game.__flushTimers(0)
+        elseif path == "redo" then press(game.StatsProLayoutEditorredo)
+        elseif path ~= "apply" then press(game.StatsProLayoutEditorundo) end
+        assert(styles.CurrentID() == "default" and api.profileState().settings.displayMode ~= "split")
+        if clear then
+            if path == "interrupted" then game.__fireEvent("PLAYER_REGEN_DISABLED") end
+            game.__flushTimers()
+            if path == "interrupted" then game.__fireEvent("PLAYER_REGEN_ENABLED") end
+            assert(product:RunUpdateStatsSafe())
+            assert(not styles.session and not ctx.layoutDraft:HasPending())
+            assert(api.panelFontState().mainLabelSize == original, "undo to a nil theme repaints the baseline")
+            return
+        end
+        local chosen = (path == "redo" or path == "combat") and "runic" or "obsidian"
+        assert(styles.session and styles.session.presetID == chosen, path .. " preserves selected appearance")
+        if failures < 2 then
+            assert(api.panelFontState().mainLabelSize == styles.definitions[chosen].fontSize)
+        else
+            assert(#game.__prints > 0, "a persistent preview failure is reported")
+        end
+        press(game.StatsProLayoutEditorapply)
+        assert(not styles.session and styles.CurrentID() == chosen
+            and api.profileState().settings.displayMode == "split", "one Apply commits both parts after " .. path)
+    end
+    restore("apply", 0)
+    restore("combat", 0)
+    restore("combat", 1)
+    restore("undo", 1)
+    restore("redo", 1)
+    restore("undo", 2)
+    restore("clear", 1)
+    restore("clear", 2)
+    restore("interrupted", 2)
+end
+-- Exercise the shared Apply button after a combat interruption. A rejected
+-- theme must never leave the remaining rows available for a partial save.
+for _, forever in ipairs({ false, true }) do
+    for _, conflict in ipairs({ "palette", "profile", "sharing" }) do
+        local combat, now = false, 1000
+        local game, product, api = fixtures.loadStatsPro("enUS", {
+            forever = forever, specID = 73, getSpecialization = function() return 1 end,
+            unitGUID = function() return "Player-1-Conflict" end, getServerTime = function() return now end,
+            inCombatLockdown = function() return combat end,
+        })
+        game.__fireEvent("PLAYER_ENTERING_WORLD")
+        product:OpenConfigMenu()
+        local ctx, styles = product.settingsUI.context, product.appearancePresets
+        local function press(btn) btn:GetScript("OnClick")(btn, "LeftButton") end
+        ctx.switchToTab(1)
+        local view = ctx.statsTab.quickSetupView
+        if not view.expanded then press(view.disclosure) end
+        press(view.collections.obsidian)
+        ctx.switchToTab(3)
+        game.SlashCmdList.STATSPRO("edit")
+        local apply, pinned = game.StatsProLayoutEditorapply, assert(styles.session)
+        assert(apply:IsVisible() and apply:IsEnabled() and pinned.presetID == "obsidian")
+        assert(ctx.layoutDraft:Get("displayMode") == "split")
+        local root, id = api.profileState().root, product.dbRuntime.activeProfileID
+        local settings = root.profiles[id].settings
+        assert(settings.displayMode ~= "split")
+        combat = true
+        game.__fireEvent("PLAYER_REGEN_DISABLED")
+        if conflict == "palette" then
+            settings.colors.stamina.r = .321
+        elseif conflict == "profile" then
+            root.profiles[id] = product.profileRuntime.ShallowCopy(root.profiles[id])
+        else
+            root.characters["Player-2-Other"] = game.CopyTable(root.characters["Player-1-Conflict"])
+        end
+        local saved = game.CopyTable(root.profiles)
+        if conflict ~= "palette" then
+            now = now + 1
+            game.__fireEvent("UNIT_NAME_UPDATE", "player")
+            game.__flushTimers(0)
+        end
+        combat = false
+        game.__fireEvent("PLAYER_REGEN_ENABLED")
+        game.__flushTimers(0)
+        assert(product:RunUpdateStatsSafe() and product.dbRuntime.ValidateRegistry(root))
+        assert(not product.presetRuntime.SessionIsCurrent(styles, pinned))
+        -- Also exercise a late click if the stale controls are already hidden.
+        press(apply)
+        assert(api.profileState().root == root and product.presetRuntime.ValuesEqual(saved, root.profiles),
+            conflict .. " conflict must not commit the layout without the pinned style")
+        assert(#game.__prints > 0, "tell the player why a draft cannot be resumed")
+        press(apply)
+        assert(product.presetRuntime.ValuesEqual(saved, root.profiles), "retry must not split the transaction")
+        if ctx.layoutDraft:HasPending() then press(game.StatsProLayoutEditorcancel) end
+        assert(not ctx.layoutDraft:HasPending() and product.presetRuntime.ValuesEqual(saved, root.profiles))
     end
 end
 print("Appearance, preset and named setup regressions passed")

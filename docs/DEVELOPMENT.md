@@ -100,7 +100,26 @@ describes the result. Later visits compare the selection with the saved
 profile. Check `/ss setup` and `/ss collections` in
 [the welcome tests](../scripts/test-forever-hud.lua).
 
-My HUD keeps changes in a draft. Holding **Before** displays the saved
+**My HUD**, **Stats** and **Appearance** share a draft. Use the search
+button in the title bar to find a setting or stat. Try a translated name
+and a short alias, move to the result, then return to the other tabs.
+Adding a stat from a disabled group should enable just that row. The
+group switch in Stats is the explicit way to enable several rows at once.
+
+Hover over a collection to preview it. Click a collection or role to keep
+that choice while editing other tabs. Apply saves the draft and Discard
+restores the original. Closing a changed draft with Escape, the close
+button or the slash command offers both choices and a way back to editing.
+Check all three outcomes, including a failed save followed by another try.
+
+Right-click a setting that offers a default to reset it independently.
+Check the change count, Undo and Redo. Reset Layout also lets you reset
+spacing on the active panel without replacing custom names or ordering.
+While typing a name or editing a color or target, make a preceding stat
+appear and disappear. The editor must follow the stat ID, never the pooled
+row. If the edited stat disappears, a late Enter must have no effect.
+
+Holding **Before** displays the saved
 positions, styles and fonts with current readings. Releasing the button
 restores the draft with its undo history intact. Check focus loss and combat
 during the comparison.
@@ -113,9 +132,11 @@ See [the editor tests](../scripts/test-designer.lua),
 [the preview tests](../scripts/test-layout-workspace.lua), and
 [the geometry tests](../scripts/test-panel-geometry.lua).
 
-A missing row and a zero are different states. Build search explanations
-from the current draft. Follow the link to the rule or switch without
-changing it. Check [visibility](../scripts/test-situations.lua) and the
+A missing row and a zero are different states. Check the All, Enabled
+and Hidden stats filters against the current draft. Follow the explanation
+to the rule or switch without changing it. Repeat after changing
+specialization while the search is open.
+Check [visibility](../scripts/test-situations.lua) and the
 [search layout](../scripts/test-settings-stats-discovery.lua) after switching
 languages and clearing a query.
 

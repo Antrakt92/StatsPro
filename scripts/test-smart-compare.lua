@@ -18,6 +18,8 @@ local function start(forever, root, locale)
             GetRangedCritChance = function() return state.crit end,
             GetManaRegen = function() return state.mana, 0 end,
         }, unitStat = stat, specIndex = 3,
+        getDodgeChance = function() return state.dodge end,
+        getParryChance = function() return state.parry end,
         getSpecializationInfo = function() return 64, "Frost", "", 0, "DAMAGER", 4 end,
         getInventoryItemDurability = function(slot)
             if slot == 1 then return 90, 100 end
@@ -161,6 +163,43 @@ for _, forever in ipairs({ false, true }) do
     click(gear.StatsProCompareNext)
     assert(row[2]:GetText() == "50.0%" and row[3]:GetText() == "50.0%" and row[4]:GetText() == "0.0%")
 end
+-- A missing stat must not reappear as a delta from the swap after it
+-- recovers. The frame that closes the equipment window counts too.
+for _, forever in ipairs({ false, true }) do
+    local function interrupted(first, openEarly)
+        local env, addon, test, tick, state = start(forever)
+        local settings = test.profileState().settings
+        for id in pairs(addon.hudLayout.ids) do settings[id] = false end
+        settings.showStamina, settings.showDefensive = true, true
+        settings.showDodge, settings.showParry, settings.hideZeroDefensive = true, true, true
+        settings.displayMode = "flat"
+        test.cacheSettings()
+        state.dodge, state.parry = 25, 11
+        tick(0, 50)
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 1, true)
+        if openEarly then
+            tick(.2, 51)
+            addon.smartCompare.Open()
+        end
+        state.dodge = 654321
+        tick(first, 51)
+        tick(.6, 51)
+        local toast = env.StatsProCompareToast
+        if not openEarly then assert(toast:IsShown() and toast.rows[1][4]:GetText() == "+1") end
+        state.dodge = 18
+        tick(.7, 51)
+        if not openEarly then addon.smartCompare.Open() end
+        local frame = env.StatsProCompare
+        assert(frame.rows[1][4]:GetText() == "+1")
+        assert(frame.rows[2][1]:GetText() == "Parry", "interrupted swap at " .. first)
+        assert(not frame.start.data["showDodge." .. (forever and "pct2" or "pct1")])
+    end
+    for _, first in ipairs({ .54, .55, .56 }) do
+        interrupted(first, true)
+        interrupted(first, false)
+    end
+end
+
 -- A rate and a percentage can share precision without sharing a suffix.
 do
     local env, addon, test, tick, state = start(true)
@@ -186,5 +225,30 @@ do
     expect(rows[1], "11.12%", "11.13%", "+0.01%")
     expect(rows[2], "6.13", "6.12", "-0.01")
     assert(not rows[3] or rows[3][1]:GetText() == "", "movement speed must stay out of equipment comparisons")
+end
+-- Stored samples are in integer display quanta. Ignore a damaged field
+-- without rewriting the snapshot or hiding another usable comparison.
+for _, forever in ipairs({ false, true }) do
+    local env, addon, test, tick, state = start(forever)
+    local settings = test.profileState().settings
+    settings.showDefensive, settings.showDodge = true, true
+    state.dodge = 11
+    test.cacheSettings()
+    tick(0, 50)
+    addon.smartCompare.Open()
+    env.StatsProCompareName:SetText("Old")
+    click(env.StatsProCompareSave)
+    local spec = forever and 1 or 64
+    local saved = test.profileState().characters["Player-1"].statReferences[spec][1].data
+    saved["showStamina.number"] = 49.5
+    local fresh, other, restored, update, second = start(forever, env.StatsProDB)
+    second.dodge = 13
+    update(1, 50)
+    other.smartCompare.Open()
+    click(fresh.StatsProCompareNext)
+    local row = fresh.StatsProCompare.rows[1]
+    assert(row[1]:GetText() == "Dodge", "bad stored units must not produce 50 vs 50 with +1")
+    assert(row[4]:GetText() == (forever and "+2.00%" or "+2.0%"))
+    assert(restored.profileState().characters["Player-1"].statReferences[spec][1].data["showStamina.number"] == 49.5)
 end
 print("StatsPro Smart Compare: PASS")

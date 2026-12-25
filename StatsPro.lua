@@ -25257,7 +25257,8 @@ do
             local rows = {}
             for _, row in ipairs(current.order) do
                 local old, value = before[row.key], current.data[row.key]
-                if clean(old) and math.abs(old) <= 1e11 and (old ~= value or not changesOnly) then
+                if clean(old) and math.abs(old) <= 1e11 and old == math.floor(old)
+                    and (old ~= value or not changesOnly) then
                     local measurement = readingUnits[row.unit]
                     local fmt, scale = measurement.display, measurement.scale
                     local delta = value - old
@@ -25381,6 +25382,11 @@ do
                 or now < previous.time or now - previous.time > 3) then compare.Reset() end
             previous = read(main, side, guid, spec, now)
             if pending then
+                -- A gap invalidates only that stat, including on the sample
+                -- that ends the swap. Never resurrect it in a later comparison.
+                for key in pairs(pending.before.data) do
+                    if not previous.data[key] then pending.before.data[key] = nil end
+                end
                 if now >= pending.ready then
                     local rows = rowsFor(pending.before.data, previous, true)
                     if #rows > 0 then
@@ -25388,10 +25394,6 @@ do
                         if not compare.open then notify(rows) end
                     end
                     pending = nil
-                else
-                    for key in pairs(pending.before.data) do
-                        if not previous.data[key] then pending.before.data[key] = nil end
-                    end
                 end
             end
             if compare.open and dialog.start then dialog:Refresh() end
@@ -25574,8 +25576,9 @@ do
                 input:SetText("")
                 save:SetText(text(7))
                 local prior = pending and pending.before or lastSwap
-                frame.start = { data = prior and addon.profileRuntime.ShallowCopy(prior.data) or previous.data,
-                    caption = prior and 2 or 3 }
+                -- Use the swap's private sample until it settles. A copied
+                -- snapshot here would miss gaps detected with the dialog open.
+                frame.start = { data = prior and prior.data or previous.data, caption = prior and 2 or 3 }
                 load()
                 design.FitRootFrame(frame)
                 local host = addon.settingsUI.frame

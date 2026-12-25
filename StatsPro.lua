@@ -21908,7 +21908,8 @@ function profileControls.BindTransfer(ui, dialogTitle, choiceScroll, primaryButt
     function ui.RefreshTransferDialog()
         local state = ui.transferState
         if not state then return end
-        ui.HideTransferControls()
+        -- OnTextChanged refreshes this dialog. Hiding the input's parent
+        -- even for a frame drops keyboard focus mid-entry.
         transferSummary:Show()
         transferInputSurface:Show()
         transferHint:Show()

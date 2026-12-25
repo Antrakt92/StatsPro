@@ -12172,6 +12172,12 @@ end
 -- Measure mixed-script aliases in their own face before resolving column
 -- widths. Keep the shared font object for numbers and ordinary labels intact.
 function addon.hudLayout.AliasFont(font, locales)
+    if type(locales) == "table" then
+        local face = addon.sharedFonts.LabelPath(font, locales)
+        if face and SameFontPath(face, font) then return end
+        if face and addon.fontRuntime.usableCatalogPath(face) then return face end
+        locales = locales.locale
+    end
     if not locales or not font or addon.fontRuntime.SupportsAlias(font, locales) then return end
     local baseline = addon.fontRuntime.usableCatalogPath(addon.sharedFonts.baseline.path)
     if baseline and addon.fontRuntime.SupportsAlias(baseline, locales) then return baseline end
@@ -15516,11 +15522,14 @@ function addon.hudLayout.BuildBucket(rows, sectionStyle, bucket, offsets)
     local lastSection
     for position, row in ipairs(rows) do
         if offsets and offsets[row.id] then bucket.cellLayout = true end
-        local locale = row.customName and addon.hudLayout.LabelLocale(row.customName)
-        if locale then
+        local coverage
+        if not issecretvalue(row.customName) and row.customName then
+            coverage = addon.sharedFonts.Label(row.id, row.customName, addon.hudLayout.LabelLocale(row.customName), ResolveActiveLocale())
+        end
+        if coverage then
             bucket.cellLayout = true
             bucket.labelLocales = bucket.labelLocales or {}
-            bucket.labelLocales[row.id] = locale
+            bucket.labelLocales[row.id] = coverage
         end
         local block, index = row.block, row.index
         if sectionStyle and block.sectionKey ~= lastSection then
@@ -26433,6 +26442,7 @@ function addon.settingsUI.fontPicker.BuildFontsList(self, retryPending)
 
     local list, seenNames, seenIdentities = {}, {}, {}
     local hasPending = false
+    local supportsLocale = self.sharedFonts.Method("SupportsLocale")
     local function add(name, path)
         if type(name) ~= "string" or seenNames[name] or not addon.sharedFonts.IsReference(path) then return end
         -- SharedMedia can register several names for one file. Use the same
@@ -26441,7 +26451,8 @@ function addon.settingsUI.fontPicker.BuildFontsList(self, retryPending)
         if not identity or seenIdentities[identity] then return end
         if not FontSupports(path, requirement, outputLocale) then return end
         local bundled = addon.fontRuntime.bundledByPath[FontPathKey(path)]
-        if bundled and not self.fontRuntime.offersLocale(bundled, outputLocale) then return end
+        if bundled and (not self.fontRuntime.offersLocale(bundled, outputLocale)
+            or self.profileRuntime.ReadBooleanDecision(supportsLocale, bundled.id, outputLocale) == false) then return end
         local usable, status = self.fontRuntime.usableCatalogPath(path)
         if status == "pending" then hasPending = true end
         if usable then
@@ -26977,6 +26988,48 @@ function addon.settingsUI.fontPicker.RegisterLSMCallback(self)
     end)
 end
 
+function addon.settingsUI.fontPicker.OpenShared(self, trigger)
+    local picker, shared = self.settingsUI.fontPicker, self.sharedFonts
+    local open = shared.Method("OpenPicker")
+    local context, locale = self.settingsUI.context, ResolveActiveLocale()
+    if not open or not context or not trigger:IsVisible() or self.profileRuntime.CombatBlocksUI()
+        or not self.settingsDesign.IsControlEnabled(trigger) or not self.fontRuntime.canMutateDB(true) then return false end
+    local choices, allowed = {}, {}
+    for _, font in ipairs(picker.BuildFontsList(self, true)) do
+        local face = shared.Active(font.path)
+        if face and SameFontPath(face.path, font.path) then
+            choices[#choices + 1] = { path = face.path, favorite = font.favorite }
+            allowed[face.path] = font
+        end
+    end
+    if #choices == 0 then return false end
+    self.settingsUI.dropdownMenu.Hide(self)
+    picker.Hide(self)
+    self.settingsDesign.HideControlTooltip(trigger)
+    local token, revision = {}, shared.revision
+    local generation, activation = self.dbRuntime.generation, self.profileRuntime.activationCount
+    local opened = self.profileRuntime.ReadBooleanDecision(open, {
+        -- The trigger is inside a scrolling viewport. Keep the comparison
+        -- window attached to the Settings root so the viewport cannot clip it.
+        owner = context.frame, locale = locale, choices = choices,
+        selected = shared.Resolve(self.fontRuntime.preferredPath()), size = GetNumberDB("fontSize"),
+        flags = self.readabilityConfig.textOutlineStyleToFontFlags(self.readabilityConfig.getTextOutlineStyleDB()) or "",
+        onSelect = function(path)
+            if picker.sharedToken ~= token or self.settingsUI.context ~= context or not context.frame:IsVisible()
+                or not trigger:IsVisible() or not self.settingsDesign.IsControlEnabled(trigger)
+                or self.profileRuntime.CombatBlocksUI() or self.dbRuntime.generation ~= generation
+                or self.profileRuntime.activationCount ~= activation or ResolveActiveLocale() ~= locale
+                or shared.Method("OpenPicker") ~= open or shared.revision ~= revision
+                or not self.dbRuntime.IsCleanType(path, "string") or not allowed[path] then return false end
+            if not picker.Pick(self, allowed[path]) then return false end
+            picker.sharedToken = nil
+            return true
+        end,
+    })
+    if opened then picker.sharedToken = token end
+    return opened
+end
+
 function addon.settingsUI.fontPicker.Initialize(self, context, dropdown)
     local picker = self.settingsUI.fontPicker
     picker.dropdown = dropdown
@@ -26996,8 +27049,19 @@ function addon.settingsUI.fontPicker.Initialize(self, context, dropdown)
 
     local trigger = _G["StatsProFontDropdownButton"] or dropdown.Button
     if trigger then
+        self.settingsDesign.AttachTooltip(trigger, function(control)
+            local title, detail = self.settingsDesign.ControlTextTooltip(control)
+            if self.settingsDesign.IsControlEnabled(control) then
+                local hint = self.sharedFonts.PickerHint(ResolveActiveLocale())
+                if hint then return title or picker.CurrentFontName(self), hint end
+            end
+            return title, detail
+        end)
+        trigger:HookScript("OnHide", function() picker.sharedToken = nil end)
         trigger:SetScript("OnClick", function()
             PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+            picker.sharedToken = nil
+            if self.profileRuntime.ReadBooleanDecision(IsShiftKeyDown) and picker.OpenShared(self, trigger) then return end
             picker.Toggle(self)
         end)
     end

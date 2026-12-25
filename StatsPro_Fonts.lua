@@ -37,6 +37,18 @@ local function query(callback, ...)
     if not clean(callback, 'function') then return false end
     return pcall(callback, ...)
 end
+function shared.Method(name)
+    if shared.status ~= 'available' then return end
+    local provider = rawget(_G, 'AntraktFonts')
+    if not plain(provider) or not rawequal(provider, shared.provider) then return end
+    local callback = rawget(provider, name)
+    if clean(callback, 'function') then return callback end
+end
+function shared.PickerHint(locale)
+    if not shared.Method('OpenPicker') then return end
+    local ok, hint = query(shared.Method('PickerHint'), locale)
+    if ok and type(hint) == 'string' and text(hint, 256) and not hint:find('|', 1, true) then return hint end
+end
 function shared.InstallationStatus()
     local existsMethod = method('DoesAddOnExist')
     local ok, exists = query(existsMethod, 'AntraktFonts')
@@ -157,6 +169,7 @@ local function acceptsBaseline(record)
 end
 function shared.Refresh()
     local provider = rawget(_G, 'AntraktFonts')
+    shared.labels = {}
     shared.provider, shared.revision = provider, nil
     shared.status = clean(provider, 'nil') and shared.InstallationStatus() or 'provider-unavailable'
     local active, baselineAvailable = {}, false
@@ -252,6 +265,37 @@ end
 function shared.Lookup(path)
     local key = shared.Key(path)
     return key and shared.byPath[key] or nil
+end
+function shared.Active(path)
+    local face = shared.Lookup(path)
+    if face and face.path and (face == shared.baseline or shared.activeByID[face.id] == face) then return face end
+end
+-- One entry per stat, only for the current user-authored name. Never pass
+-- formatted HUD strings or live values to a font provider.
+function shared.Label(id, name, locale, output)
+    if not text(name, 256) or not name:find('[\128-\255]') or name:find('|', 1, true) then return locale end
+    local resolve = shared.Method('ResolveFont')
+    if not resolve then return locale end
+    local region = (output == 'zhCN' or output == 'zhTW') and output or nil
+    local label = shared.labels[id]
+    if not label or label.name ~= name or label.locale ~= locale or label.region ~= region or label.resolve ~= resolve then
+        label = {name = name, locale = locale, region = region, resolve = resolve}
+        shared.labels[id] = label
+    end
+    return label
+end
+function shared.LabelPath(font, label)
+    if label.font == font then return label.path end
+    label.font, label.path = font, nil
+    local current = shared.Active(font)
+    if not current then return end
+    local ok, path, id = query(label.resolve, current.id, label.name, label.region)
+    if not ok or not text(path, 512) or not text(id, 64) then return end
+    local face = shared.Active(path)
+    if face and face.id == id and face.path == path and (not label.region or not face.region or face.region == label.region) then
+        label.path = path
+    end
+    return label.path
 end
 function shared.Identity(path)
     local record = shared.Lookup(path)

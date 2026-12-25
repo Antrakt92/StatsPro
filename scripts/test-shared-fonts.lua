@@ -839,4 +839,138 @@ for _, forever in ipairs({ false, true }) do
     check(addon:RunUpdateStatsSafe() and label:GetFont() == broad, "retry after a suitable font registers")
     check(panel.ratingText:GetFont() == panel.appliedFont, "late alias font leaves numbers alone")
 end
+for _, forever in ipairs({ false, true }) do
+    local first, second, excluded = snapshot.fonts[1], snapshot.fonts[2], snapshot.fonts[3]
+    local original = first.aliases[1]
+    local provider, calls = readyProvider(), {}
+    local failOpen, inCombat = false, false
+    provider.PickerHint = function(locale) return locale .. " Shift-click" end
+    provider.OpenPicker = function(input)
+        calls[#calls + 1] = input
+        if failOpen then input.onSelect(first.path); error("unavailable") end
+        return true
+    end
+    provider.SupportsLocale = function(id, locale)
+        if id == excluded.id and locale == "enUS" then return false end
+        if id == second.id then error("unsupported") end
+    end
+    local env, host, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, statsProDB = {font = original, fontSize = 17}, sharedProvider = provider,
+        isKnownFontFile = function() return true end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    env.StatsProDB.account.fontFavorites = {[original:lower()] = true}
+    host:OpenConfigMenu()
+    host.settingsUI.frame.SwitchToTab(3)
+    local trigger = env.StatsProFontDropdown.statsProTrigger
+    local title, detail = trigger.statsProTooltipProvider(trigger)
+    check(title and detail == "enUS Shift-click", "shared browser shortcut is visible")
+    local function click()
+        local index = #calls + 1
+        trigger.scripts.OnClick(trigger)
+        return calls[index]
+    end
+    local picker = host.settingsUI.fontPicker
+    check(not click() and picker.frame:IsShown(), "ordinary clicks retain the local picker")
+    picker.Hide(host)
+    env.IsShiftKeyDown = function() return true end
+    local options = assert(click())
+    check(options.owner == host.settingsUI.frame and options.owner:IsVisible() and options.size == 17 and options.locale == "enUS"
+        and not picker.frame:IsShown(), "shared browser uses the active appearance")
+    local favorites = {}
+    for _, choice in ipairs(options.choices) do
+        check(host.sharedFonts.Lookup(choice.path), "only shared fonts are offered")
+        favorites[choice.path] = choice.favorite
+    end
+    check(favorites[first.path] and options.selected == first.path, "old aliases select and star the current file")
+    check(favorites[second.path] == false and favorites[excluded.path] == nil, "only an explicit lack of locale support excludes a face")
+    check(not options.onSelect(excluded.path) and not options.onSelect("Fonts\\ARIALN.TTF"), "unlisted choices cannot be applied")
+    check(host.fontRuntime.preferredPath() == original, "opening is read-only")
+    local stale = options
+    host.settingsUI.frame.SwitchToTab(1)
+    check(not stale.onSelect(second.path), "a hidden control cannot commit a stale selection")
+    host.settingsUI.frame.SwitchToTab(3)
+    options = assert(click())
+    check(not stale.onSelect(second.path), "a new browser invalidates the previous callback")
+    env.InCombatLockdown = function() return inCombat end
+    inCombat = true
+    check(not options.onSelect(second.path), "combat blocks shared browser edits")
+    inCombat = false
+    check(options.onSelect(second.path) and host.fontRuntime.preferredPath() == second.path, "selection previews a draft")
+    check(not options.onSelect(first.path), "each selection commits at most once")
+    check(test.profileState().settings.font == original, "only Apply may write the profile")
+    local discard, apply = env.StatsProLayoutEditorcancel, env.StatsProLayoutEditorapply
+    discard.scripts.OnClick(discard)
+    check(host.fontRuntime.preferredPath() == original, "Discard restores the original preference")
+    options = assert(click())
+    check(options.onSelect(second.path), "a second selection is possible")
+    apply.scripts.OnClick(apply)
+    check(test.profileState().settings.font == second.path, "Apply saves the selected face")
+    failOpen = true
+    options = assert(click())
+    check(picker.frame:IsShown() and not options.onSelect(first.path) and host.fontRuntime.preferredPath() == second.path,
+        "a failed browser cannot commit an early selection or keep a callback")
+    picker.Hide(host)
+    provider.OpenPicker = nil
+    local _, hint = trigger.statsProTooltipProvider(trigger)
+    click()
+    check(not hint and picker.frame:IsShown(), "older providers keep their existing picker")
+end
+-- Resolve a clean user alias independently of the numeric face and of
+-- another alias for the same stat in the same script.
+for _, forever in ipairs({ false, true }) do
+    local first, second = snapshot.fonts[1], snapshot.fonts[2]
+    local provider, queries, failQuery = readyProvider(), 0, false
+    local regional = {}
+    for _, face in ipairs(snapshot.fonts) do
+        if face.region then regional[face.region] = face end
+    end
+    provider.ResolveFont = function(id, name, region)
+        queries = queries + 1
+        if failQuery then error("query unavailable") end
+        if id ~= first.id then return end
+        if region then
+            local face = regional[region]
+            return face.path, face.id
+        end
+        if name == "HP ·" then return second.path, second.id end
+        if name == "HP …" then return first.path, first.id end
+        if name == "HP ↑" then return "Interface\\AddOns\\Unknown\\Unknown.ttf", second.id end
+    end
+    local function stat() return 51, 51 end
+    local env, host, test = fixtures.loadStatsPro("enUS", {
+        forever = forever, statsProDB = {font = first.path}, sharedProvider = provider,
+        unitStat = stat, foreverAPIs = { UnitStat = stat },
+        unitGUID = function() return "Player-1" end, specIndex = 3, specID = 64,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings, model = test.profileState().settings, host.hudLayout
+    for id in pairs(model.ids) do settings[id] = false end
+    settings.showStamina, settings.displayMode = true, "grid"
+    local panel = host.profileRuntime.positionPanels[1]
+    local function checkLabel(name, expected)
+        local layout = model.Default()
+        layout.names = {showStamina = name}
+        settings.hudLayout = model.Encode(layout)
+        test.cacheSettings()
+        check(host:RunUpdateStatsSafe(), "render a custom alias")
+        local label = panel.flowTiles[1].l
+        check(label:GetText():find(name, 1, true) and label:GetFont() == expected, "use exact alias coverage: " .. name)
+        check(panel.ratingText:GetFont() == first.path and settings.font == first.path, "keep the stat and saved face")
+    end
+    checkLabel("HP ·", second.path)
+    local before = queries
+    for _ = 1, 5 do check(host:RunUpdateStatsSafe(), "reuse a resolved label") end
+    check(before > 0 and queries == before, "unchanged aliases do not query the catalogue every frame")
+    checkLabel("HP …", first.path)
+    checkLabel("HP ↑", first.path)
+    failQuery = true
+    checkLabel("HP ·", first.path)
+    failQuery = false
+    for _, region in ipairs({"zhCN", "zhTW"}) do
+        local face = assert(regional[region])
+        local label = host.sharedFonts.Label("showStamina", "繁體かなㇰ", face.region, face.region)
+        check(model.AliasFont(first.path, label) == face.path, "keep the active Chinese region for exact matches")
+    end
+end
 print('Shared fonts: ' .. checks .. ' checks passed')

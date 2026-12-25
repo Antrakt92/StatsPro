@@ -665,6 +665,27 @@ function F.BuildDefaults(class)
     return defaults
 end
 
+-- Reset can target an offline character in the profile manager. Never
+-- substitute the logged-in class if that character cannot be identified.
+function F.ResetDefaults(character)
+    if not character then
+        -- Class data may first arrive while the confirmation is open.
+        -- Resolve Compact and the actual reset from the very same values.
+        F.RefreshClassDefaults(false)
+        return F.classToken and F.defaults or nil
+    end
+    local id = character.classID
+    local api = _G.C_CreatureInfo
+    if not addon.dbRuntime.IsCleanType(id, "number") or not api or type(api.GetClassInfo) ~= "function" then return nil end
+    local ok, info = pcall(api.GetClassInfo, id)
+    if not ok or not addon.dbRuntime.IsCleanTable(info) then return nil end
+    local classID, class = rawget(info, "classID"), rawget(info, "classFile")
+    if addon.dbRuntime.IsCleanType(classID, "number") and classID == id
+        and addon.dbRuntime.IsCleanType(class, "string") and compactSelections[class] then
+        return F.BuildDefaults(class)
+    end
+end
+
 local function CacheClassStarters()
     if not F.starterDefaults then
         local fallback = F.BuildDefaults()

@@ -99,6 +99,17 @@ C_StringUtil = nil
 ---@return number? itemID
 function GetInventoryItemID(unit, slot) end
 
+---@class (exact) StatsProClassInfo
+---@field classID number
+---@field classFile string
+---@field className string
+
+---@class (exact) StatsProCreatureInfoAPI
+---@field GetClassInfo fun(classID: number): StatsProClassInfo?
+
+---@type StatsProCreatureInfoAPI?
+C_CreatureInfo = nil
+
 ---@class (exact) StatsProItemAPI
 ---@field IsItemDataCachedByID fun(itemID: number): boolean
 ---@field GetItemInventoryTypeByID? fun(itemID: number): number?

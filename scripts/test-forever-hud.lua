@@ -452,15 +452,89 @@ do
 end
 
 do
-    local function login(class, classID, guid, root)
-        local characterEnv, _, characterTest = fixtures.loadStatsPro("enUS", {
-            forever = true, statsProDB = root,
+    local function login(class, classID, guid, root, overrides)
+        local characterEnv, characterAddon, characterTest = fixtures.loadStatsPro("enUS", {
+            forever = true, statsProDB = root, foreverAPIs = overrides,
             unitClassToken = class, classID = classID,
             unitGUID = function() return guid end,
         })
         characterEnv.__fireEvent("PLAYER_ENTERING_WORLD")
-        return characterTest.profileState(), characterTest
+        return characterTest.profileState(), characterTest, characterEnv, characterAddon
     end
+
+    -- A new character can have a GUID before UnitClass is ready, even on an
+    -- established account. Only the untouched new assignment gets starter rows.
+    local function lateMage(mode)
+        local seed, seedTest = login("WARRIOR", 1, "Player-Starter-Warrior")
+        if mode == "reset" then
+            check(seedTest.profileOps.fullWipe(), "reset the starter on an existing account")
+            seed = seedTest.profileState()
+        elseif mode == "account" then
+            check(seedTest.profileOps.enableAccountWide(seed.profileID), "share the Warrior setup")
+        elseif mode == "custom" then
+            seed.root.profiles.p1.settings.showSpirit = true
+        elseif mode == "cleanup" then
+            -- Two unused profiles leave room for both the new profile and character.
+            local sections = { stats = true, layout = true, appearance = true }
+            local code = assert(seedTest.profileTransfer.serialize("Backup", seed.settings, sections))
+            local backup = assert(seedTest.profileTransfer.parse(code))
+            for _ = 1, 2 do
+                assert(seedTest.profileOps.importTransferToContext(backup, sections, "Player-Starter-Warrior", 1))
+            end
+            seed = seedTest.profileState()
+        end
+        local root, original = seed.root, seed.settings
+        local guid, ready = "Player-Late-Mage", false
+        local game, product, api = fixtures.loadStatsPro("enUS", {
+            forever = true, statsProDB = root, unitGUID = function() return guid end,
+            foreverAPIs = { UnitClass = function()
+                if ready then return "Mage", "MAGE", 8 end
+            end },
+        })
+        if mode == "cleanup" then
+            local budget = product.dbRuntime.NewGraphBudget()
+            assert(product.dbRuntime.ValidateRegistry(root, budget))
+            product.dbRuntime.maxGraphNodes = budget.nodes
+        end
+        game.__fireEvent("PLAYER_ENTERING_WORLD")
+        if mode == "cleanup" then
+            check(product.profileRuntime.capacityFallback and not root.characters[guid],
+                "login at capacity does not allocate the Mage until cleanup")
+            check(api.profileOps.deleteUnusedProfiles() and product.profileRuntime.ResolvePending()
+                and not product.profileRuntime.capacityFallback, "cleanup creates the assignment after login")
+        end
+        local id, nextID = root.characters[guid].specProfiles[1], root.account.nextProfileID
+        local before = api.profileState().settings
+        if mode == "edited" then before.showOffhandHit = true end
+        ready = true
+        game.__fireEvent("UNIT_NAME_UPDATE", "player")
+        game.__flushTimers(0)
+        check(product.hudPresets.definitions.compact.values.showSpellCrit
+            and root.characters[guid].classID == 8 and root.characters[guid].specProfiles[1] == id
+            and root.account.nextProfileID == nextID, "late class keeps the new assignment: " .. mode)
+        if mode == "account" then
+            check(api.profileState().settings == before and before.showAttackPower and not before.showSpellCrit,
+                "late class leaves the active account-wide rows intact")
+            check(api.profileOps.disableAccountWide(), "return to the new character's own rows")
+        end
+        local rows = api.profileState().settings
+        if mode == "edited" or mode == "custom" then
+            check(rows == before and rows.showAttackPower and not rows.showSpellCrit
+                and (mode == "edited" and rows.showOffhandHit or mode == "custom" and rows.showSpirit),
+                "late class preserves explicit row choices: " .. mode)
+        else
+            check(rows.showIntellect and rows.showSpellCrit and rows.showManaRegenMP5
+                and rows.showMeleeCrit == false and rows.showAttackPower == false,
+                "late class gives a new Mage their own starter rows: " .. mode)
+            game.__fireEvent("PLAYER_LOGOUT")
+            local reloaded = login("MAGE", 8, guid, root)
+            check(reloaded.profileID == id and reloaded.settings.showSpellCrit and not reloaded.settings.showAttackPower,
+                "the new Mage's starter rows survive reload: " .. mode)
+        end
+        check(root.profiles[root.characters["Player-Starter-Warrior"].specProfiles[1]].settings == original
+            and original.showAttackPower and not original.showSpellCrit, "preserve the existing Warrior: " .. mode)
+    end
+    for _, mode in ipairs({ "new", "account", "reset", "custom", "edited", "cleanup" }) do lateMage(mode) end
 
     local warrior, warriorTest = login("WARRIOR", 1, "Player-Starter-Warrior")
     local oldSettings = warrior.settings
@@ -486,6 +560,99 @@ do
     local hunter = login("HUNTER", 3, "Player-Starter-Hunter", mageStarter.root)
     check(hunter.settings.showManaRegenMP5 == false and hunter.settings.showSpellCrit == true,
         "explicit MP5 opt-out does not resemble an old factory default")
+
+    local function resetSelectedMage(linked, mismatch)
+        local target, current = "Player-Reset-Mage", "Player-Reset-Warrior"
+        local saved = login("MAGE", 8, target)
+        local root, id = saved.root, saved.profileID
+        saved.settings.fontSize = 32
+        local active, api, game, product = login("WARRIOR", 1, current, root, {
+            C_CreatureInfo = { GetClassInfo = function(classID)
+                if classID == 8 then return { classID = mismatch and 9 or 8, classFile = "MAGE" } end
+            end },
+        })
+        if linked then assert(api.profileOps.assign(current, 1, id)) end
+        local function click(button)
+            assert(button:IsVisible() and button:IsEnabled())
+            button:GetScript("OnClick")(button, "LeftButton")
+        end
+        product:OpenConfigMenu()
+        click(game.StatsProManageProfilesButton)
+        for _, row in ipairs(product.profileUI.managerRows) do
+            if row.profileContext and row.profileContext.guid == target then click(row) end
+        end
+        click(game.StatsProProfileAdvancedButton)
+        click(game.StatsProProfileResetButton)
+        check(product.profileUI.pendingAction.expected.guid == target, "reset names the selected offline Mage")
+        if linked then
+            check(product.profileUI.operationDialogMessage:GetText():find("2 characters", 1, true),
+                "reset warns about the other linked character")
+        end
+        click(game.StatsProProfileOperationConfirmButton)
+        local rows = root.profiles[id].settings
+        check(root.characters[target].specProfiles[1] == id
+            and root.characters[current].specProfiles[1] == (linked and id or active.profileID)
+            and api.profileState().settings == (linked and rows or active.settings),
+            "reset leaves character assignments intact")
+        if mismatch then
+            check(rows == saved.settings and rows.fontSize == 32, "mismatched class IDs cannot reset an offline character")
+        else
+            check(rows.fontSize ~= 32 and rows.showIntellect and rows.showSpellCrit
+                and rows.showManaRegenMP5 and not rows.showAttackPower,
+                "reset uses the selected Mage's starter rows, linked=" .. tostring(linked))
+        end
+    end
+    resetSelectedMage(false)
+    resetSelectedMage(true)
+    resetSelectedMage(false, true)
+
+    -- UnitClass can become readable before or after confirmation. A refused
+    -- reset must never run on its own when class data arrives.
+    local function resetLate(command, retry)
+        local ready = false
+        local game, _, api = fixtures.loadStatsPro("enUS", {
+            forever = true, unitGUID = function() return "Player-Reset-Late" end,
+            foreverAPIs = { UnitClass = function()
+                if ready then return "Mage", "MAGE", 8 end
+            end },
+        })
+        game.__fireEvent("PLAYER_ENTERING_WORLD")
+        local before = api.profileState().settings
+        before.fontSize = 32
+        game.SlashCmdList.STATSPRO(command)
+        if retry then
+            game.__acceptStaticPopup()
+            check(api.profileState().settings == before and before.fontSize == 32
+                and table.concat(game.__prints, "\n"):find("Waiting for a safe profile context.", 1, true),
+                command .. " reports a pending class and preserves existing settings")
+        end
+        ready = true
+        if retry then
+            game.__fireEvent("UNIT_NAME_UPDATE", "player")
+            game.__flushTimers(1)
+            check(api.profileState().settings == before and before.fontSize == 32,
+                command .. " requires a new confirmation after the class resolves")
+            game.SlashCmdList.STATSPRO(command)
+        end
+        game.__acceptStaticPopup()
+        local state = api.profileState()
+        local rows = state.settings
+        check(rows ~= before and rows.fontSize ~= 32 and rows.showIntellect and rows.showSpellCrit
+            and rows.showManaRegenMP5 and state.characters["Player-Reset-Late"].classID == 8,
+            command .. " uses the class available at confirmation")
+        check(api.hudPresets.currentID() == "compact", command .. " updates the Compact preset too")
+        if command == "wipe" then
+            ready = false
+            game.SlashCmdList.STATSPRO(command)
+            game.__acceptStaticPopup()
+            check(api.profileState().characters["Player-Reset-Late"].classID == 8,
+                "wipe keeps the known class through a transient missing response")
+        end
+    end
+    for _, command in ipairs({ "reset", "wipe" }) do
+        resetLate(command, false)
+        resetLate(command, true)
+    end
 
     local originalWarrior, resetTest = login("WARRIOR", 1, "Player-Reset-Warrior")
     for _, stage in ipairs({ "validate", "commit", "apply" }) do

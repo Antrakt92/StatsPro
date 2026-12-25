@@ -7340,6 +7340,13 @@ function addon.profileRuntime.ReadPlayerContext()
     return context, "valid"
 end
 
+function addon.profileRuntime.ReadPlayerClassID()
+    if type(UnitClass) ~= "function" then return nil end
+    local ok, _, _, id = pcall(UnitClass, "player")
+    if ok and addon.dbRuntime.IsCleanType(id, "number")
+        and IsFiniteNumber(id) and id > 0 and id == math.floor(id) then return id end
+end
+
 function addon.profileRuntime.PopulateCharacterMetadata(context)
     if type(UnitFullName) == "function" then
         local nameOK, name, realm = pcall(UnitFullName, "player")
@@ -7361,13 +7368,7 @@ function addon.profileRuntime.PopulateCharacterMetadata(context)
             end
         end
     end
-    if type(UnitClass) == "function" then
-        local classOK, _, _, classID = pcall(UnitClass, "player")
-        if classOK and addon.dbRuntime.IsCleanType(classID, "number")
-            and IsFiniteNumber(classID) and classID > 0 and classID == math.floor(classID) then
-            context.classID = classID
-        end
-    end
+    context.classID = addon.profileRuntime.ReadPlayerClassID()
     if type(GetServerTime) == "function" then
         local timeOK, lastSeen = pcall(GetServerTime)
         if timeOK and addon.dbRuntime.IsCleanType(lastSeen, "number")
@@ -7491,6 +7492,17 @@ function addon.profileRuntime.IsForeverFactoryStarter(root, sourceID, sourceName
     return references.specs == 0 and references.characterDefaults == 0 and references.accountWide == 0
 end
 
+-- Capture after initial settings normalization, or immediately for assignments
+-- made later (for example after freeing space in a full profile registry).
+function addon.profileRuntime.CaptureForeverStarter()
+    local runtime = addon.profileRuntime
+    local expected = runtime.foreverPendingStarter
+    if expected and not expected.profileSnapshot then
+        local snapshot, copied = addon.dbRuntime.CloneSerializable(expected.profileRef)
+        if copied then expected.profileSnapshot = snapshot end
+    end
+end
+
 function addon.profileRuntime.BuildLateForeverStarter(root, profileID)
     local runtime = addon.profileRuntime
     local expected = runtime.foreverPendingStarter
@@ -7511,6 +7523,7 @@ function addon.profileRuntime.BuildLateForeverStarter(root, profileID)
     local profile, copied = addon.dbRuntime.CloneSerializable(expected.profileRef)
     if not copied or type(profile) ~= "table" or type(profile.settings) ~= "table" then return nil end
     if addon.forever.ApplyClassStarter(profile.settings) then return profile end
+    runtime.foreverPendingStarter = nil
 end
 
 function addon.profileRuntime.ResumeDeferredForeverStarter()
@@ -7625,8 +7638,8 @@ function addon.profileRuntime.PrepareContextTransaction(context)
             if profile and addon.profileRuntime.IsForeverFactoryStarter(
                     root, sourceProfileID, sourceProfile.name, profile.settings) then
                 addon.forever.ApplyClassStarter(profile.settings)
-                coldStarter = rawequal(root, addon.profileRuntime.foreverColdFactoryRoot)
-                    and not addon.forever.classToken
+                -- UnitClass can lag the GUID on any new character, including alts.
+                coldStarter = not addon.forever.classToken
             end
             return profile, "clone-failed"
         end)
@@ -8000,16 +8013,17 @@ function addon.profileRuntime.ActivateResolvedContext(
     runtime.bindingReconciliationPending = false
     runtime.activationCount = runtime.activationCount + 1
     runtime.transitioning = false
-    if transaction and transaction.foreverStarterPending and activeRoot and profileID
-        and profileID == addon.dbRuntime.activeProfileID then
-        runtime.foreverColdFactoryRoot = nil
+    if transaction and transaction.foreverStarterPending and activeRoot and profileID then
+        -- The new assignment may be dormant while the account-wide profile is active.
+        local starter = activeRoot.profiles[profileID]
         runtime.foreverPendingStarter = {
-            rootRef = activeRoot, profileID = profileID, profileRef = activeRoot.profiles[profileID],
-            settingsRef = targetSettings, assignedProfileID = profileID, activeProfileID = profileID,
+            rootRef = activeRoot, profileID = profileID, profileRef = starter,
+            settingsRef = starter.settings, assignedProfileID = profileID, activeProfileID = addon.dbRuntime.activeProfileID,
             guid = context.guid, specID = context.specID, assignmentID = profileID,
             referenceCounts = addon.profileOps.CaptureReferenceCounts(activeRoot, profileID),
             operationCount = addon.profileOps.operationCount,
         }
+        if not runtime.bootstrapPending then runtime.CaptureForeverStarter() end
     elseif transaction and transaction.foreverStarterRepair then
         runtime.foreverPendingStarter = nil
     end
@@ -8385,11 +8399,13 @@ function addon.profileOps.NormalizeNewName(rawName, maxCodepoints, truncate)
     return nil, "invalid-name"
 end
 
-function addon.profileOps.BuildDefaultSettings(budget)
+function addon.profileOps.BuildDefaultSettings(budget, character)
     local settings, copied = addon.dbRuntime.CloneSerializable(defaults, nil, budget)
     if not copied or not addon.dbRuntime.StripAccountSettings(settings) then return nil end
-    if addon.forever.enabled and addon.forever.classToken then
-        for key, value in pairs(addon.forever.defaults) do settings[key] = value end
+    if addon.forever.enabled then
+        local rows = addon.forever.ResetDefaults(character)
+        if not rows then return nil, character and "missing-context" or "pending" end
+        for key, value in pairs(rows) do settings[key] = value end
     end
     return settings
 end
@@ -9284,14 +9300,30 @@ function addon.profileOps.ResetProfile(profileID, expected)
         end
         local profile = root.profiles[profileID]
         if not profile then return nil, "missing-profile" end
-        local settings = addon.profileOps.BuildDefaultSettings()
-        if not settings then return nil, "clone-failed" end
+        local offline
+        local currentGUID = addon.profileRuntime.activeGUID
+        if addon.forever.enabled and not addon.profileOps.IsAccountWideActive(root)
+            and expected and expected.guid and expected.guid ~= currentGUID then
+            offline = root.characters[expected.guid]
+            if not offline then return nil, "missing-context" end
+        end
+        local settings, reason = addon.profileOps.BuildDefaultSettings(nil, offline)
+        if not settings then return nil, reason or "clone-failed" end
         local resetProfile = addon.profileRuntime.ShallowCopy(profile)
         resetProfile.settings = settings
         local profiles = addon.profileRuntime.ShallowCopy(root.profiles)
         profiles[profileID] = resetProfile
         local transaction = addon.profileOps.NewTransaction(root)
         transaction.profiles = profiles
+        if addon.forever.enabled and not offline and currentGUID and root.characters[currentGUID] then
+            local character = root.characters[currentGUID]
+            local id = addon.profileRuntime.ReadPlayerClassID()
+            if id and id ~= character.classID then
+                transaction.characters = addon.profileRuntime.ShallowCopy(root.characters)
+                transaction.characters[currentGUID] = addon.profileRuntime.ShallowCopy(character)
+                transaction.characters[currentGUID].classID = id
+            end
+        end
         return transaction, profileID
     end)
 end
@@ -9535,7 +9567,7 @@ function addon.profileOps.RecoverUnusedProfile(sourceProfileID, guid, specID, ex
 end
 
 function addon.profileOps.FullWipe(expected)
-    return addon.profileOps.ExecuteRootReplacement(expected, function()
+    return addon.profileOps.ExecuteRootReplacement(expected, function(oldRoot)
         local guid, specID = addon.profileOps.ReadCleanActiveContext()
         local freshRoot = addon.dbRuntime.BuildRegistry(defaults)
         if type(freshRoot) ~= "table" or not addon.dbRuntime.IsCleanTable(freshRoot) then
@@ -9545,8 +9577,8 @@ function addon.profileOps.FullWipe(expected)
         if addon.forever.enabled then
             addon.forever.ClearStarterClassSettings(freshRoot.profiles[profileID].settings)
             if guid and specID then
-                local settings = addon.profileOps.BuildDefaultSettings()
-                if not settings then return nil, "clone-failed" end
+                local settings, failure = addon.profileOps.BuildDefaultSettings()
+                if not settings then return nil, failure or "clone-failed" end
                 local name, reason = addon.profileRuntime.SpecProfileName({
                     displayName = addon.profileRuntime.activeDisplayName,
                     specName = addon.profileRuntime.activeSpecName,
@@ -9565,6 +9597,10 @@ function addon.profileOps.FullWipe(expected)
             }
             if addon.dbRuntime.IsCleanType(addon.profileRuntime.activeDisplayName, "string") then
                 character.displayName = addon.profileRuntime.activeDisplayName
+            end
+            if addon.forever.enabled then
+                local previous = oldRoot.characters[guid]
+                character.classID = addon.profileRuntime.ReadPlayerClassID() or (previous and previous.classID)
             end
             freshRoot.characters[guid] = character
         end
@@ -10067,7 +10103,6 @@ local function MigrateDB(dbOverride)
     end
     if liveDestination and freshInstall and addon.forever.enabled and not addon.forever.classToken then
         addon.forever.ClearStarterClassSettings(registry.profiles.p1.settings)
-        addon.profileRuntime.foreverColdFactoryRoot = destination
     end
 
     destination.account = registry.account
@@ -15915,11 +15950,7 @@ addon.profileRuntime.CompleteBootstrap = function()
     addon.itemLevelRuntime.MarkDirty()
     addon:RunUpdateStatsSafe()
     addon.profileUI.RefreshSafe()
-    local expected = runtime.foreverPendingStarter
-    if expected and not expected.profileSnapshot then
-        local snapshot, copied = addon.dbRuntime.CloneSerializable(expected.profileRef)
-        if copied then expected.profileSnapshot = snapshot end
-    end
+    runtime.CaptureForeverStarter()
     local account = addon.dbRuntime.GetAccount()
     if account and rawget(account, "quickSetupSeen") == false
         and (addon.__statsproSmoke ~= true or addon.__testWelcomeEnabled == true) then

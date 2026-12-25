@@ -4795,17 +4795,33 @@ function addon.fontRuntime.catalogName(fontPath)
     return (type(fontPath) == "string" and string.match(fontPath, "[^\\/]+$")) or "Font"
 end
 
-local function FindCompatibleFont(currentFont, req, outputLocale)
+-- A custom name can combine several writing systems even on one client.
+function addon.fontRuntime.SupportsAlias(path, locales)
+    for code in locales:gmatch("%a+") do
+        if not FontSupports(path, LOCALE_GLYPH_REQ[code], code) then return false end
+    end
+    return true
+end
+
+local function FindCompatibleFont(currentFont, req, outputLocale, alias)
     outputLocale = outputLocale or ResolveActiveLocale()
     local seen = {}
     local function consider(path, knownCatalogEntry)
-        local usable = knownCatalogEntry
-            and addon.fontRuntime.usableCatalogPath(path)
-            or addon.fontRuntime.usablePath(path)
+        local usable, status
+        if knownCatalogEntry then
+            -- Do not search the registry again for every missing entry.
+            if alias and not addon.fontRuntime.SupportsAlias(path, alias.locales) then return nil end
+            usable, status = addon.fontRuntime.usableCatalogPath(path)
+        else
+            usable, status = addon.fontRuntime.usablePath(path)
+        end
+        if alias and status == "pending" then alias.pending = true end
         local key = FontPathKey(usable)
         if not key or seen[key] then return nil end
         seen[key] = true
-        if FontSupports(usable, req, outputLocale) then return usable end
+        if alias then
+            if addon.fontRuntime.SupportsAlias(usable, alias.locales) then return usable end
+        elseif FontSupports(usable, req, outputLocale) then return usable end
         return nil
     end
 
@@ -12076,17 +12092,41 @@ function addon.hudLayout.ResolveCells(bucket, layout, geometry, measure)
     return positions, occupied
 end
 
+-- Keep only the active face and the finite set of script combinations.
+-- Media registration invalidates misses. Cold font probes must retry.
+function addon.fontRuntime.CompatibleAlias(font, locales)
+    local runtime = addon.fontRuntime
+    local faces = runtime.aliasFaces
+    if not faces or faces.font ~= font then
+        faces = { font = font }
+        runtime.aliasFaces = faces
+    end
+    if faces[locales] ~= nil then return faces[locales] or nil end
+    local probe = { locales = locales }
+    local primary = locales:sub(1, 4)
+    local match = FindCompatibleFont(font, LOCALE_GLYPH_REQ[primary], primary, probe)
+    if not probe.pending then faces[locales] = match or false end
+    return match
+end
+
 -- Measure mixed-script aliases in their own face before resolving column
 -- widths. Keep the shared font object for numbers and ordinary labels intact.
-function addon.hudLayout.AliasFont(font, locale)
-    if not locale or not font or FontSupports(font, LOCALE_GLYPH_REQ[locale], locale) then return end
+function addon.hudLayout.AliasFont(font, locales)
+    if not locales or not font or addon.fontRuntime.SupportsAlias(font, locales) then return end
     local baseline = addon.fontRuntime.usableCatalogPath(addon.sharedFonts.baseline.path)
-    if baseline then return baseline end
+    if baseline and addon.fontRuntime.SupportsAlias(baseline, locales) then return baseline end
+    local locale = locales:sub(1, 4)
+    if locale ~= locales then
+        local face = addon.fontRuntime.CompatibleAlias(font, locales)
+        if face then return face end
+        -- No face covers the entire name. Keep the primary script readable.
+        if FontSupports(font, LOCALE_GLYPH_REQ[locale], locale) then return end
+    end
     if locale == "ruRU" then
         local arial = addon.fontRuntime.usableCatalogPath("Fonts\\ARIALN.TTF")
         if arial then return arial end
     end
-    return FindCompatibleFont(font, LOCALE_GLYPH_REQ[locale], locale)
+    return addon.fontRuntime.CompatibleAlias(font, locale)
 end
 
 function Panel:MeasureAliases(bucket, size)
@@ -15387,19 +15427,25 @@ end
 -- formatted HUD text, which can include a protected value.
 function addon.hudLayout.LabelLocale(name)
     if not addon.dbRuntime.IsCleanType(name, "string") or not name:find("[\128-\255]") then return end
-    local index, locale = 1, nil
+    local index = 1
+    local korean, chinese, cyrillic
     while index <= #name do
         local n, cp = addon.profileOps.ReadUTF8Character(name, index)
         if not n then return end
         if cp >= 0xAC00 and cp <= 0xD7AF or cp >= 0x1100 and cp <= 0x11FF or cp >= 0x3130 and cp <= 0x318F then
-            return "koKR"
+            korean = "koKR"
         elseif cp >= 0x3400 and cp <= 0x9FFF or cp >= 0xF900 and cp <= 0xFAFF then
-            locale = ResolveActiveLocale() == "zhTW" and "zhTW" or "zhCN"
-        elseif cp >= 0x400 and cp <= 0x52F and not locale then
-            locale = "ruRU"
+            chinese = ResolveActiveLocale() == "zhTW" and "zhTW" or "zhCN"
+        elseif cp >= 0x400 and cp <= 0x52F then
+            cyrillic = "ruRU"
         end
         index = index + n
     end
+    -- Canonical order keeps the pooled font keys bounded, even while typing.
+    local locale = korean or chinese or cyrillic
+    if korean and chinese then locale = locale .. "+" .. chinese end
+    if (korean or chinese) and cyrillic then locale = locale .. "+" .. cyrillic end
+    if locale and name:find("[A-Za-z]") then locale = locale .. "+enUS" end
     return locale
 end
 
@@ -16261,7 +16307,7 @@ function addon.fontRuntime.ConfigFontForEntry(entry, baseFont, displayFont, name
     if entry.nameText then
         local face = baseFont or displayFont
         if nameFont then return nameFont end
-        local locale = entry.roleKey and entry.roleKey:match("^alias:(%a+):")
+        local locale = entry.roleKey and entry.roleKey:match("^alias:([^:]+):")
         if entry.roleKey == "statName" and not FontSupports(face, GLYPH_HANGUL)
             and not FontSupports(face, GLYPH_HANS) and not FontSupports(face, GLYPH_HANT) then locale = "ruRU" end
         return addon.hudLayout.AliasFont(face, locale) or face
@@ -16283,6 +16329,7 @@ addon.InstallConfigFonts = nil
 
 function addon.fontRuntime.MarkCatalogLocaleDirty()
     local runtime = addon.fontRuntime
+    runtime.aliasFaces = nil
     runtime.catalogLocaleGeneration = (runtime.catalogLocaleGeneration or 0) + 1
     runtime.catalogLocaleRetryAttempt = 0
     runtime.catalogLocaleDirty = true

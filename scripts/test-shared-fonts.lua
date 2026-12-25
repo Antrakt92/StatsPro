@@ -755,4 +755,88 @@ for _,forever in ipairs({false,true}) do
         end
     end
 end
+-- The first character alone cannot decide coverage for an entire alias.
+for _, forever in ipairs({ false, true }) do
+    local function stat() return 51, 51 end
+    local env, addon, test = fixtures.loadStatsPro("koKR", {
+        forever = forever, sharedBaseline = true,
+        statsProDB = { font = "Fonts\\2002.ttf", forceLocale = "koKR" },
+        unitStat = stat, foreverAPIs = { UnitStat = stat },
+        unitGUID = function() return "Player-1" end, specIndex = 3, specID = 64,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings, model = test.profileState().settings, addon.hudLayout
+    for id in pairs(model.ids) do settings[id] = false end
+    settings.showStamina = true
+    local panel = addon.profileRuntime.positionPanels[1]
+    for _, mode in ipairs({ "flat", "sectioned", "horizontal", "grid" }) do
+        settings.displayMode = mode
+        for _, name in ipairs({ "한글 中文", "中文 한글", "Сила 汉 한", "한글" }) do
+            local layout = model.Default()
+            layout.names = { showStamina = name }
+            settings.hudLayout = model.Encode(layout)
+            test.cacheSettings()
+            check(addon:RunUpdateStatsSafe(), mode .. " renders " .. name)
+            local label = panel.labelText
+            for _, tile in ipairs(panel.flowTiles or {}) do
+                if tile.l:IsVisible() and tile.l:GetText():find(name, 1, true) then label = tile.l end
+            end
+            for _, fs in pairs(panel.cellRegions or {}) do
+                if fs:IsVisible() and fs:GetText():find(name, 1, true) then label = fs end
+            end
+            check(label and label:IsVisible() and label:GetText():find(name, 1, true), mode .. " has a label for " .. name)
+            local path = label:GetFont()
+            if name == "한글" then
+                check(path == panel.appliedFont, "recycled label restores the original Korean face")
+            else
+                check(test.fontSupports(path, "Hangul") and test.fontSupports(path, "Hans")
+                    and test.fontSupports(path, "Cyrillic"), mode .. " partial coverage: " .. path)
+            end
+            check(panel.ratingText:GetFont() == panel.appliedFont, "mixed alias must not change the numeric face")
+        end
+    end
+end
+
+-- Without the provider, an unavailable mixed-script face must not cause
+-- a full media lookup for every missing entry or every unchanged HUD tick.
+for _, forever in ipairs({ false, true }) do
+    local fonts = {}
+    for i = 1, 12 do
+        fonts[i] = { name = "Missing " .. i, path = "Interface\\AddOns\\MissingMedia\\F" .. i .. ".ttf" }
+    end
+    local function stat() return 51, 51 end
+    local env, addon, test = fixtures.loadStatsPro("koKR", {
+        forever = forever, lsmFonts = fonts,
+        statsProDB = { font = "Fonts\\2002.ttf", forceLocale = "koKR" },
+        setFontResult = function(_, path) return not path:find("MissingMedia", 1, true) end,
+        unitStat = stat, foreverAPIs = { UnitStat = stat },
+        unitGUID = function() return "Player-1" end, specIndex = 3, specID = 64,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local settings, model = test.profileState().settings, addon.hudLayout
+    for id in pairs(model.ids) do settings[id] = false end
+    local layout = model.Default()
+    layout.names = { showStamina = "한글 中文" }
+    settings.showStamina, settings.displayMode, settings.hudLayout = true, "grid", model.Encode(layout)
+    test.cacheSettings()
+    local media = env.LibStub("LibSharedMedia-3.0")
+    local list, lookup = media.List, media.HashTable
+    local scans, reads = 0, 0
+    media.List = function(...) scans = scans + 1; return list(...) end
+    media.HashTable = function(...) reads = reads + 1; return lookup(...) end
+    check(addon:RunUpdateStatsSafe(), "unavailable mixed-script face")
+    local panel = addon.profileRuntime.positionPanels[1]
+    local label = panel.flowTiles[1].l
+    check(label:IsVisible() and label:GetFont() == panel.appliedFont, "keep Korean readable")
+    local initialScans, initialReads = scans, reads
+    for _ = 1, 10 do check(addon:RunUpdateStatsSafe(), "unchanged mixed-script label") end
+    check(initialScans <= 2 and initialReads <= #fonts * 2,
+        "avoid nested media searches for missing files: " .. initialScans .. " scans, " .. initialReads .. " reads")
+    check(scans == initialScans and reads == initialReads, "do not rescan an unchanged media catalogue")
+    local broad = "Interface\\AddOns\\Media\\NotoSansCJK-Regular.ttf"
+    env.__registerLSMFont("Late CJK", broad)
+    env.__flushTimers(.6)
+    check(addon:RunUpdateStatsSafe() and label:GetFont() == broad, "retry after a suitable font registers")
+    check(panel.ratingText:GetFont() == panel.appliedFont, "late alias font leaves numbers alone")
+end
 print('Shared fonts: ' .. checks .. ' checks passed')

@@ -31,6 +31,30 @@ function Assert-TocBrandContract {
     }
 }
 
+function Assert-TocFontDependency {
+    param([string]$TocText, [string]$Description)
+
+    # CurseForge installs the collection, but WoW must load the HUD without it.
+    # Check raw lines before the metadata dictionary can hide duplicate keys.
+    $headers = [regex]::Matches($TocText, '(?im)^[ \t]*##[ \t]*(OptionalDeps|Dependencies|RequiredDeps|RequiredDependencies)[ \t]*:([^\r\n]*)')
+    $optionalCount = 0
+    foreach ($line in $headers) {
+        $names = $line.Groups[2].Value -split '[, \t]+'
+        if ($line.Groups[1].Value -ieq 'OptionalDeps') {
+            $optionalCount++
+            $fonts = @($names | Where-Object { $_ -ieq 'AntraktFonts' })
+            if ($fonts.Count -ne 1 -or $fonts[0] -cne 'AntraktFonts') {
+                throw "$Description must list AntraktFonts exactly once under OptionalDeps."
+            }
+        } elseif ($names -icontains 'AntraktFonts') {
+            throw "$Description must not require AntraktFonts at runtime."
+        }
+    }
+    if ($optionalCount -ne 1) {
+        throw "$Description must declare exactly one OptionalDeps directive for AntraktFonts."
+    }
+}
+
 function Get-ExpectedTocNotes {
     return [ordered]@{
         "Notes"      = "Stats and gear HUD: item level, durability, repair cost and Archon stat targets."
@@ -367,6 +391,7 @@ function Get-TocRuntimeContract {
     $seenRefs = @{}
     $tocText = Get-Content -LiteralPath $tocFullPath -Raw -Encoding UTF8
     Assert-StatsProSavedVariablesContract -TocText $tocText -Description "StatsPro.toc"
+    Assert-TocFontDependency -TocText $tocText -Description 'StatsPro.toc'
     $lines = Get-Content -LiteralPath $tocFullPath -Encoding UTF8
 
     for ($index = 0; $index -lt $lines.Count; $index++) {
@@ -443,6 +468,7 @@ function Assert-RepoForeverRuntimeContract {
         $path = Join-Path $Source "StatsPro_Forever.toc"
         $text = [IO.File]::ReadAllText($path)
         Assert-ForeverToc $text (Get-ForeverSourceVersion $Source)
+        Assert-TocFontDependency -TocText $text -Description 'StatsPro_Forever.toc'
         [void](Get-StatsProMarketplaceProjectIdsFromToc -Text $text -Flavor Forever)
     } $Root
 }
@@ -473,7 +499,7 @@ function Set-TestToc {
         [string[]]$SavedVariablesLines = @("## SavedVariables: StatsProDB")
     )
 
-    $content = @("## Interface: 120100") + $SavedVariablesLines + $Refs
+    $content = @("## Interface: 120100", "## OptionalDeps: AntraktFonts") + $SavedVariablesLines + $Refs
     Set-Content -LiteralPath (Join-Path $Root "StatsPro.toc") -Value ($content -join "`n") -Encoding UTF8
 }
 
@@ -616,6 +642,33 @@ function Invoke-SelfTest {
         } "Missing TOC file reference 'statspro\.lua'|expected 'StatsPro\.lua'"
         $testForeverTocPath = Join-Path $root "StatsPro_Forever.toc"
         $realForeverToc = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "../StatsPro_Forever.toc"))
+        Set-TestToc -Root $root -Refs $validRefs
+        $retailPath = Join-Path $root 'StatsPro.toc'
+        $retail = [IO.File]::ReadAllText($retailPath)
+        $optionalFonts = '## OptionalDeps: AntraktFonts'
+        Assert-TocFontDependency -Description 'Combined list' -TocText "## OptionalDeps: Other, AntraktFonts`r`n## Dependencies: AntraktFontsExtra"
+        $invalidFonts = [ordered]@{
+            'missing' = ''
+            'wrong provider' = '## OptionalDeps: AntraktFontsExtra'
+            'wrong folder case' = '## OptionalDeps: antraktfonts'
+            'duplicate directive' = "$optionalFonts`n## optionaldeps: AntraktFonts"
+            'duplicate provider' = "$optionalFonts, AntraktFonts"
+            'required instead' = '## Dependencies: AntraktFonts'
+            'also required' = "$optionalFonts`n## Dependencies: Other, AntraktFonts"
+            'required alias' = "$optionalFonts`n## RequiredDeps: AntraktFonts"
+            'mixed case' = "$optionalFonts`r`n## requireddependencies: antraktfonts, Other"
+        }
+        foreach ($case in $invalidFonts.Keys) {
+            [IO.File]::WriteAllText($retailPath, $retail.Replace($optionalFonts, $invalidFonts[$case]))
+            $forever = [regex]::Replace($realForeverToc, '(?im)^##[ \t]+OptionalDeps:[^\r\n]*', $invalidFonts[$case])
+            [IO.File]::WriteAllText($testForeverTocPath, $forever)
+            Assert-ThrowsMatch "Retail font dependency $case rejected" {
+                [void](Get-TocRuntimeContract -RepoRoot $root -TocPath $retailPath)
+            } 'StatsPro\.toc must .*AntraktFonts'
+            Assert-ThrowsMatch "Forever font dependency $case rejected" {
+                Assert-RepoForeverRuntimeContract -Root $root
+            } 'StatsPro_Forever\.toc must .*AntraktFonts'
+        }
         [IO.File]::WriteAllText($testForeverTocPath, $realForeverToc)
         Assert-RepoForeverRuntimeContract -Root $root
         $wrongForeverOrder = [regex]::Replace($realForeverToc, 'StatsPro_Forever\.lua\r?\nStatsPro_Layout\.lua\r?\nStatsPro\.lua', "StatsPro_Layout.lua`nStatsPro.lua`nStatsPro_Forever.lua")

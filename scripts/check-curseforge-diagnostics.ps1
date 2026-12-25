@@ -375,8 +375,24 @@ function Invoke-CurseForgeDiagnostics {
 }
 
 function Invoke-CurseForgeRedirectTransportSelfTest {
+    param([scriptblock]$Request = $null)
+
     $secretCanary = "T2-105-REDIRECT-SECRET-CANARY"
     $serverJob = Start-Job -ScriptBlock {
+        function Wait-LoopbackClient {
+            param([System.Net.Sockets.TcpListener]$Listener, [int]$TimeoutSeconds)
+
+            # Stop-Job cannot interrupt a blocking accept when the request fails
+            # before connecting. Poll an asynchronous accept with a fixed limit.
+            $timer = [System.Diagnostics.Stopwatch]::StartNew()
+            $accept = $Listener.AcceptTcpClientAsync()
+            while (-not $accept.IsCompleted) {
+                if ($timer.Elapsed.TotalSeconds -ge $TimeoutSeconds) { return $null }
+                Start-Sleep -Milliseconds 20
+            }
+            return $accept.GetAwaiter().GetResult()
+        }
+
         function Read-RequestHeaders {
             param([System.Net.Sockets.TcpClient]$Client)
 
@@ -433,31 +449,25 @@ function Invoke-CurseForgeRedirectTransportSelfTest {
             $targetPort = ([System.Net.IPEndPoint]$targetListener.LocalEndpoint).Port
             "READY:$redirectPort`:$targetPort"
 
-            $initialClient = $redirectListener.AcceptTcpClient()
+            $initialClient = Wait-LoopbackClient -Listener $redirectListener -TimeoutSeconds 10
+            if ($null -eq $initialClient) { throw "Redirect transport self-test timed out waiting for the first connection." }
             $initialHeaders = @(Read-RequestHeaders -Client $initialClient)
             Write-HttpResponse `
                 -Client $initialClient `
                 -Status "302 Found" `
                 -Headers @("Location: http://127.0.0.1:$targetPort/capture")
 
-            $targetReached = $false
+            $targetClient = Wait-LoopbackClient -Listener $targetListener -TimeoutSeconds 2
             $targetHeaders = @()
-            $deadline = [DateTime]::UtcNow.AddSeconds(2)
-            while ([DateTime]::UtcNow -lt $deadline) {
-                if ($targetListener.Pending()) {
-                    $targetReached = $true
-                    $targetClient = $targetListener.AcceptTcpClient()
-                    $targetHeaders = @(Read-RequestHeaders -Client $targetClient)
-                    Write-HttpResponse -Client $targetClient -Status "200 OK" -Body "OK"
-                    break
-                }
-                Start-Sleep -Milliseconds 20
+            if ($null -ne $targetClient) {
+                $targetHeaders = @(Read-RequestHeaders -Client $targetClient)
+                Write-HttpResponse -Client $targetClient -Status "200 OK" -Body "OK"
             }
 
             [pscustomobject]@{
                 Kind = "Result"
                 InitialHeaders = @($initialHeaders)
-                TargetReached = $targetReached
+                TargetReached = $null -ne $targetClient
                 TargetHeaders = @($targetHeaders)
             }
         }
@@ -499,6 +509,7 @@ function Invoke-CurseForgeRedirectTransportSelfTest {
                 -TimeoutSec 5 `
                 -MaxAttempts 1 `
                 -RetryDelaySeconds 0 `
+                -Request $Request `
                 -GetEndpoints $endpointProvider
         }
         catch {
@@ -543,6 +554,9 @@ function Invoke-CurseForgeRedirectTransportSelfTest {
 
 function Invoke-SelfTest {
     Assert-StatsProReleaseTagContractSelfTest
+    Assert-ThrowsMatch 'redirect fixture stops after a failed connection' {
+        Invoke-CurseForgeRedirectTransportSelfTest -Request { throw 'Synthetic failure before connecting' }
+    } 'transport error without HTTP status'
     Invoke-CurseForgeRedirectTransportSelfTest
     $diagnosticEndpoints = @(Get-CurseForgeDiagnosticEndpoints -ProjectId "1525100")
     if ($diagnosticEndpoints.Count -ne 3 -or @($diagnosticEndpoints | Where-Object {

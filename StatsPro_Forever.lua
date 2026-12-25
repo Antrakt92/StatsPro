@@ -2250,8 +2250,10 @@ do
             local useSecond = key:match("^Casting") or meta.rate == ":casting" or meta.rate == ":combat"
             if (useSecond and active or normal) ~= value or normal == active
                 or math.abs(normal) == math.huge or math.abs(active) == math.huge then return end
-            add(health and "Out of combat" or "Normal", string.format("%.2f", normal), not useSecond and "active" or nil)
-            add(health and "In combat" or "While casting", string.format("%.2f", active), useSecond and "active" or nil)
+            local normalText, activeText = string.format("%.2f", normal), string.format("%.2f", active)
+            if normalText == activeText then return end
+            add(health and "Out of combat" or "Normal", normalText, not useSecond and "active" or nil)
+            add(health and "In combat" or "While casting", activeText, useSecond and "active" or nil)
         elseif key:match("Hit$") and detail then
             addPercent(add, "Hit from Rating", detail.rating)
             addPercent(add, "Hit Modifier", detail.modifier)

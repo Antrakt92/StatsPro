@@ -15328,8 +15328,11 @@ do
             if paint then
                 local pct = sample and percentage(sample.unit) and sample.value
                 if sample and (code == "bar" or code == "goal" or code == "ring") then
-                    local limit = layout.goals and layout.goals[id] or 100
-                    pct = math.min(limit, math.max(0, sample.value)) / limit * 100
+                    -- Explicit targets share the displayed precision of the goal tooltip.
+                    local goal = layout.goals and layout.goals[id]
+                    local value = goal and RoundReading(sample.value, sample.unit) or sample.value
+                    local limit = goal or 100
+                    pct = math.min(limit, math.max(0, value)) / limit * 100
                 end
                 styles.PaintTile(panel, i, cell and cell.hitX or 0, y,
                     cell and cell.hitWidth or panel.lastFrameWidth, h, pct, nil, code,

@@ -155,6 +155,22 @@ local function build(key, state, value, detail)
     return entries
 end
 
+for _, key in ipairs({ "ManaRegen", "CastingManaRegen", "HealthRegen" }) do
+    local health = key == "HealthRegen"
+    local perFive = key .. (health and "HP5" or "MP5")
+    local selected = key == "CastingManaRegen" and 2 or 1
+    local pair = { 1.23011, 1.23012 }
+    assert(next(build(perFive, "clean", pair[selected] * 5, pair)) == nil,
+        perFive .. " omits rates that both display as 6.15")
+    pair = { 1.232, 1.23 }
+    assert(next(build(key, "clean", pair[selected], pair)) == nil,
+        key .. " omits rates that both display as 1.23")
+    local details = build(perFive, "clean", pair[selected] * 5, pair)
+    assert(details[health and "Out of combat" or "Normal"] == "6.16"
+        and details[health and "In combat" or "While casting"] == "6.15",
+        perFive .. " retains rates that differ at five-second precision")
+end
+
 local sample = {}
 local melee, meleeState, meleeSuffix, meleeDetail = rows.MeleeHit.Read(sample)
 local offhand, offhandState, offhandSuffix, offhandDetail = rows.OffhandHit.Read(sample)

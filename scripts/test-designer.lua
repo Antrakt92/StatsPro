@@ -650,6 +650,54 @@ for _, forever in ipairs({ false, true }) do
     assert(a.selfTest.ReadErrorCount() == 0)
 end
 
+-- Personal goals use the precision shown by the HUD and its tooltip.
+-- Without a target, a bar or ring still shows the raw percentage out of 100.
+for _, forever in ipairs({ false, true }) do
+    local id = forever and "showMeleeHaste" or "showAvoidance"
+    local goal = forever and .02 or .2
+    local value = 0
+    local function read() return value end
+    local e, a, t = fixtures.loadStatsPro("enUS", {
+        forever = forever, getAvoidance = read, foreverAPIs = { GetMeleeHaste = read },
+    })
+    e.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db, model = t.profileState().settings, a.hudLayout
+    for other in pairs(model.ids) do db[other] = false end
+    db.displayMode, db[id], db.showOffensive, db.showTertiary = "flat", true, true, true
+    db.showPercentage, db.showRating = true, false
+    local panel = a.profileRuntime.positionPanels[1]
+    local layout = model.Default()
+    for _, code in ipairs({ "bar", "ring", "goal" }) do
+        layout.visuals, layout.goals = { [id] = code }, { [id] = goal }
+        db.hudLayout = model.Encode(layout)
+        t.cacheSettings()
+        for _, reached in ipairs({ false, true }) do
+            value = goal * (reached and .8 or .7)
+            assert(a:RunUpdateStatsSafe())
+            local shown = t.panelVisualState().mainRatingText:gsub("|cff%x%x%x%x%x%x", "")
+            assert(tonumber(shown:match("^([%d%.]+)%%")) == (reached and goal or goal / 2), shown)
+            local anchor = assert(panel.tooltipOverlays[1])
+            fire(anchor, "OnEnter")
+            local tip = a.archonTargets.GetTooltip()
+            local expected = reached and "Goal reached" or (forever and "0.01 pp to go" or "0.1 pp to go")
+            assert(tip:IsVisible() and tip.lines[#tip.lines].right == expected, id .. " " .. code)
+            fire(anchor, "OnLeave")
+            local fill = panel.statTiles[1].percent
+            assert(fill == (reached and 100 or 50), id .. " " .. code .. " fill " .. tostring(fill))
+        end
+        value = goal * 1.3
+        assert(a:RunUpdateStatsSafe())
+        assert(panel.statTiles[1].percent == 100, id .. " " .. code .. " over target")
+        if code ~= "goal" then
+            layout.goals = nil
+            db.hudLayout = model.Encode(layout)
+            t.cacheSettings()
+            assert(a:RunUpdateStatsSafe())
+            assert(math.abs(panel.statTiles[1].percent - value) < 1e-8, id .. " implicit " .. code)
+        end
+    end
+end
+
 -- Haste preserves the character's current multiplier. Mastery shares a
 -- single coefficient between both totals, with no guess on partial data.
 do

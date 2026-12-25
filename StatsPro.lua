@@ -5345,6 +5345,8 @@ function addon.durabilityRuntime.GetRepairCostText()
 end
 
 local function ComputeDurabilityColor(pct)
+    -- Averaging slot ratios can leave an exact threshold a few ulps below it.
+    pct = pct + 1e-10
     if pct >= DURABILITY_SCAN.greenThreshold then
         return 0.2, 1, 0.2
     elseif pct >= DURABILITY_SCAN.yellowThreshold then
@@ -10444,8 +10446,11 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
     local replaced = itemID and previous and previous ~= itemID
     local sample = runtime.durabilitySamples[slot]
     local checkSwap = (equip and equip.poll) or (sample and (sample.changed or replaced))
+    -- If the pair arrived before the ID, comparing with the last scan would
+    -- mark the already updated pair as old again when the ID catches up.
+    local previousPair = equip and equip.current and equip or sample
     local settling = checkSwap and runtime.retryStates.durability.attempt < #runtime.retryDelays
-        and (not sample or (current == sample.current and maximum == sample.maximum))
+        and (not previousPair or (current == previousPair.current and maximum == previousPair.maximum))
     if not probeOnly then
         if itemID or emptySlot then runtime.knownDurableItemIDs[slot] = itemID end
         if not sample then sample = {}; runtime.durabilitySamples[slot] = sample end
@@ -10455,9 +10460,11 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
         elseif checkSwap and itemID and (not sample.awaitCost or sample.awaitCost.id ~= itemID) then
             -- Preserve the pre-swap quote even if the tooltip is still missing
             -- when the last timed durability check runs.
-            sample.awaitCost = { id = itemID, prior = sample.cost }
+            -- The price can transiently be zero before the new ID is visible.
+            sample.awaitCost = { id = itemID, prior = equip and equip.priorCost or sample.cost }
         end
-        sample.checkCost = checkSwap
+        -- A late quote alone must not mark an already updated pair as stale.
+        sample.checkCost, sample.quotePending = checkSwap or sample.quotePending, nil
     end
     return "readable", (current / maximum) * 100, current < maximum, itemID, settling
 end
@@ -10518,7 +10525,7 @@ local function ScanDurabilityAndCost()
     local durabilityIncomplete = false
     local repairCostPending, repairCostRetryable, repairCostRestricted = false, false, false
     local runtime = addon.durabilityRuntime
-    runtime.hasIdentityConflict = false
+    runtime.hasIdentityConflict, runtime.hasDurabilityConflict = false, false
     local pendingItemSlots, pendingRepairItemSlots = {}, {}
     runtime.pendingItemSlots = pendingItemSlots
     runtime.pendingRepairItemSlots = pendingRepairItemSlots
@@ -10532,8 +10539,11 @@ local function ScanDurabilityAndCost()
             if not runtime.pendingEquips[slot] and (state == "empty" or state == "uncached") then
                 runtime.durabilitySamples[slot] = nil
             end
-            -- Recheck when identity and durability arrive on different ticks.
-            if identityConflict then runtime.hasIdentityConflict = true end
+            -- A removed item can still have an old pair on the final retry.
+            -- It no longer contributes to the total or invalidates other slots.
+            if identityConflict and (state ~= "empty" or not exhausted) then
+                runtime.hasIdentityConflict, runtime.hasDurabilityConflict = true, true
+            end
             if state == "readable" then
                 sum = sum + pct
                 count = count + 1
@@ -10546,15 +10556,17 @@ local function ScanDurabilityAndCost()
                         local sample = runtime.durabilitySamples[slot]
                         local waiting = sample.awaitCost
                         if waiting and waiting.id ~= itemID then waiting = nil end
-                        local suspect = cost == 0 or cost == sample.cost or (waiting and cost == waiting.prior)
+                        local suspect = cost == 0 or cost == (waiting and waiting.prior or sample.cost)
                         if (sample.checkCost or (waiting and waiting.missing)) and suspect and not exhausted then
-                            sample.changed, runtime.hasIdentityConflict = true, true
+                            sample.quotePending, runtime.hasIdentityConflict = true, true
                         end
                         if waiting then waiting.missing = nil end
                         sample.awaitCost = suspect and waiting or nil
                         -- The slot can settle before the tooltip. Keep listening
                         -- for a corrected price after the last timed retry.
-                        if sample.awaitCost and exhausted then pendingRepairItemSlots[slot] = itemID end
+                        -- An inventory refresh resets the retry counter even if the
+                        -- slot is still waiting for the same final price.
+                        if sample.awaitCost and not sample.quotePending then pendingRepairItemSlots[slot] = itemID end
                         sample.cost, sample.checkCost = cost, nil
                         totalCost = totalCost + cost
                     else
@@ -14750,17 +14762,19 @@ do
         end
         local display = FmtColorPct(valueColor, pct)
         local rCol, vCol = RouteValueOnly(display)
+        -- Keep the interim display while a swap settles, but never save it as a new reading.
+        local current = not durabilityDirty and cached.durabilityComplete and not addon.durabilityRuntime.hasDurabilityConflict
         PushRow(labels, ratings, values, FormatLabel(durStr, "Durability"), rCol, vCol, "showDurability",
-            cached.durabilityComplete and pct, "pct1")
+            current and pct, "pct1")
         if tooltipRows then
             tooltipRows[#labels] = {
                 key = "Durability", statKey = statKey,
                 label = cached.useWorstDurability and "Lowest Durability" or "Average Durability",
-                state = cached.durabilityComplete and "clean" or "stale", value = pct,
+                state = current and "clean" or "stale", value = pct,
                 display = display,
                 detail = { average = cached.durabilityLastCompleteAverage, worst = cached.durabilityLastCompleteWorst,
                     slot = cached.durabilityLastCompleteSlot,
-                    cost = not durabilityDirty and cached.showRepairCost and cached.durabilityComplete
+                    cost = current and cached.showRepairCost and not addon.durabilityRuntime.hasIdentityConflict
                         and cached.repairCostComplete and cached.repairCost or nil,
                     showsWorst = cached.useWorstDurability },
             }
@@ -16065,7 +16079,8 @@ do
                     gear.pendingItemSlots[slot] = nil
                     gear.pendingEquips[slot] = not issecretvalue(hasCurrent) and hasCurrent == true and {
                         itemID = DURABILITY_SCAN.unresolvedItem, staleID = gear.knownDurableItemIDs[slot],
-                        current = sample and sample.current, maximum = sample and sample.maximum, poll = true,
+                        current = sample and sample.current, maximum = sample and sample.maximum,
+                        priorCost = sample and sample.cost, poll = true,
                     } or nil
                 end
                 if gear.knownDurableItemIDs[slot] and gear.durabilitySamples[slot] then

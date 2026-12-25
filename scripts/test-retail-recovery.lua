@@ -1055,11 +1055,31 @@ local function checkLateSwap(delay)
     end
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     assert(settle().durabilityValue == 55 and test.durabilityState().repairCost == 763)
+    if delay == "zeroBeforeID" or delay == "zeroBeforeLateID" then
+        -- A temporary zero can precede both the new ID and a stale price.
+        cost = 0
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+        if delay == "zeroBeforeID" then scan() else settle() end
+        id, current, cost = 320, 60, 640
+        env.__fireEvent("ITEM_DATA_LOAD_RESULT", id, true)
+        assert(settle().durabilityValue == 70)
+        cost = 220
+        env.__fireEvent("GET_ITEM_INFO_RECEIVED", id, true)
+        assert(settle().repairCost == 343, delay .. ": the old price cannot block the final quote")
+        env.__fireEvent("ITEM_DATA_LOAD_RESULT", id, true)
+        assert(not test.durabilityState().dirty, delay .. ": ignore duplicate notifications")
+        return
+    end
     if type(delay) == "table" then
         local name, initial = delay[1], delay[2]
         id, current, cost = 320, initial[1], initial[2]
         env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
         settle()
+        if delay.refresh then
+            -- An unrelated scan after the last retry must keep listening for the final price.
+            env.__fireEvent(delay.refresh)
+            settle()
+        end
         if name == "unstable tooltip" then
             unstableReads = 0
             local wakes = 0
@@ -1167,12 +1187,14 @@ local function checkLateSwap(delay)
 end
 for _, delay in ipairs({ "missing", "zeros", "throw", "invalid", "uncached", "unchanged", "gap", "combat",
         "latePair", "latePrice", "zeroPrice", "firstPair", "firstQuote", "secondPair", "anotherUpdate",
-        "delayedQuote", "newQuote",
+        "delayedQuote", "newQuote", "zeroBeforeID", "zeroBeforeLateID",
         -- Each sequence starts with the first post-swap reading, followed
         -- by any intermediate {durability, price} pairs before {60, 220}.
         { "missing price", { 60 }, { 60, 640 } },
         { "double miss", { 60 }, { 60 } },
         { "unstable tooltip", { 60 } },
+        { "old price after durability update", { 60, 640 }, refresh = "UPDATE_INVENTORY_DURABILITY" },
+        { "zero price at merchant", { 60, 0 }, refresh = "MERCHANT_SHOW" },
         { "zero then old", { 60 }, { 60, 0 }, { 60, 640 } },
         { "old then zero", { 60 }, { 60, 640 }, { 60, 0 } },
         { "missing pair", {}, { 60, 640 } },
@@ -4285,6 +4307,27 @@ do
         "item level uses the new complete read")
     rating = getRow("splitDurability")
     assert(plain(rating) == "65.0%", "durability uses the new complete scan")
+
+    -- These two-slot averages are exactly 30% and 60%. Summing the
+    -- individual percentages can put the result one float below the boundary.
+    settings.useWorstDurability = false
+    test.cacheSettings()
+    local function expectColor(first, second, maximum, color)
+        env.GetInventoryItemDurability = function(slot)
+            if slot == 1 then return first, maximum end
+            if slot == 16 then return second, maximum end
+        end
+        env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+        assert(addon:RunUpdateStatsSafe())
+        local reading = getRow("splitDurability")
+        assert(reading:find("|cff" .. color, 1, true), "unexpected durability color at " .. plain(reading))
+    end
+    expectColor(2, 57, 100, "ff3333")
+    expectColor(2, 58, 100, "ffcc33")
+    expectColor(2, 59, 100, "ffcc33")
+    expectColor(17, 54, 60, "ffcc33")
+    expectColor(17, 55, 60, "33ff33")
+    expectColor(17, 56, 60, "33ff33")
     print(flavor .. " gear HUD freshness regressions passed")
 end
 

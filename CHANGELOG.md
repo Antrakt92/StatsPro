@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.5.2 - 26-Dec-2026 — Independent HUD resize handles
+
+### Resizing the HUD
+
+- In Flat, Sectioned, Split and Grid, drag the side handle to change the gap between stat names and values. Drag the bottom handle to change the gap between rows. Drag the corner to scale the whole HUD, including the text.
+- In Split, you can adjust spacing on each panel separately. The corner still scales both panels together.
+- In Horizontal, the side and bottom handles set the maximum width and height. Dragging again now starts from the limit you set, even when the stats take up less space.
+- Hover over a handle to see what it changes. The editor shows the current value while you drag. Right-click a handle to reset just that setting. Spacing handles disappear when there is no gap to adjust.
+- Fixed a handle jumping to the opposite edge when changing the spacing of a right-anchored panel.
+- If the game misses the mouse release or the screen size changes during a column resize, the editor restores the previous width.
+
+Thanks to Corus for spotting that all three handles changed the scale in the same way.
+
 ## 2.5.1 - 26-Dec-2026 — Archon stat target refresh
 
 - Updated Retail Mythic+ and raid stat targets from the December 26 Archon check.

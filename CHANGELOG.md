@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.1 - 26-Dec-2026 — Archon stat target refresh
+
+- Updated Retail Mythic+ and raid stat targets from the December 26 Archon check.
+
 ## 2.5.0 - 26-Dec-2026 — Font comparison and more reliable gear readings
 
 ### Fonts and labels

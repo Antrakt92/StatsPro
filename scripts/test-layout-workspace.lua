@@ -1229,12 +1229,28 @@ for _, forever in ipairs({ false, true }) do
         end
         local panel = model.screenPanels[1]
         local w = math.floor(panel.lastRenderedLabelW + 0.5)
+        local function holdWidth(delta)
+            resizeInput("OnMouseDown", "LeftButton")
+            x = x + delta * frame:GetEffectiveScale()
+            fire(grip, "OnUpdate", 0.1)
+            assert(route:IsDirty() and panel.lastRenderedLabelW == w + delta)
+        end
+        local mouse, held = env.IsMouseButtonDown, true
+        env.IsMouseButtonDown = function() return held end
+        holdWidth(24)
+        held = false
+        fire(grip, "OnUpdate", 0.1)
+        assert(not grip:GetScript("OnUpdate") and panel.lastRenderedLabelW == w and not route:IsDirty(),
+            "a missed mouse release cancels the tentative column width")
+        held = true
+        holdWidth(24)
+        env.__fireEvent("DISPLAY_SIZE_CHANGED")
+        assert(not grip:GetScript("OnUpdate") and panel.lastRenderedLabelW == w and not undo:IsVisible(),
+            "a viewport change cancels a held column width without creating an undo step")
         -- Activation can interrupt a drag before the user releases the mouse.
         -- Retire that grip immediately so it cannot change the next profile.
-        resizeInput("OnMouseDown", "LeftButton")
-        x = x + 28 * frame:GetEffectiveScale()
-        fire(grip, "OnUpdate", 0.1)
-        assert(route:IsDirty() and panel.lastRenderedLabelW == w + 28)
+        holdWidth(28)
+        env.IsMouseButtonDown = mouse
         addon.profileRuntime.activationCount = addon.profileRuntime.activationCount + 1
         model.RefreshPreview()
         assert(not route:IsDirty() and not redo:IsVisible() and not undo:IsVisible())

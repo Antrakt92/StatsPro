@@ -199,22 +199,93 @@ for _, forever in ipairs({ false, true }) do
         fire(grip, "OnMouseDown", "RightButton")
         assert(route:Get("scale") == 1, "right-click restores the default size")
         local edge = env.StatsProHUDSideDraftResizeWidth
+        local function spacing(panel)
+            return model.screenPanels[panel].previewLayout
+        end
+        local function dragBy(handle, dx, dy)
+            start(handle)
+            x, y = x + dx, y - dy
+            fire(handle, "OnMouseUp", "LeftButton")
+        end
+        local originalGap = model.defaultColumnGap
+        dragBy(edge, edge.sx * 40, 100)
+        assert(route:Get("scale") == 1 and spacing(2).columnGap == model.maxColumnGap,
+            "the side edge changes column spacing, not the zoom of both panels")
+        assert(spacing(1).columnGap == originalGap and spacing(2).rowGap == 0)
+        click(undo)
+        assert(spacing(2).columnGap == originalGap and not route:IsDirty())
+        click(redo)
+        fire(edge, "OnMouseDown", "RightButton")
+        assert(spacing(2).columnGap == originalGap and not route:IsDirty(), "reset only this panel's spacing")
+        local corner = env.StatsProHUDSideDraftResizeCorner
+        dragBy(corner, -corner.sx * 500, -corner.sy * 500)
+        assert(route:Get("scale") == .5, "the corner on either panel scales both panels")
+        click(undo)
         start(edge)
         x = x - edge.sx * 500
         fire(edge, "OnUpdate", .01)
-        assert(route:Get("scale") == .5, "Split scales both panels")
+        assert(spacing(2).columnGap == 0 and route:Get("scale") == 1)
         keyDown = false
         fire(edge, "OnUpdate", .01)
-        assert(route:Get("scale") == 1 and not edge:GetScript("OnUpdate"), "lost release restores the press")
+        assert(spacing(2).columnGap == originalGap and not edge:GetScript("OnUpdate") and not route:IsDirty(),
+            "lost release restores the press")
         keyDown = true
         start(edge)
         x = x - 68
         fire(edge, "OnUpdate", .03)
         env.__fireEvent("UI_SCALE_CHANGED")
         assert(not edge:GetScript("OnUpdate") and route:Get("scale") == 1, "viewport change cancels a held size")
-        assert(route:Set("displayMode", "horizontal"))
+        local right, bottom = env.StatsProHUDMainDraftResizeWidth, env.StatsProHUDMainDraftResizeHeight
         local source, draft = env.StatsProFrame, env.StatsProHUDMainDraft
         local initial, relative, rp, px, py = source:GetPoint()
+        assert(not env.StatsProHUDSideDraftResizeHeight:IsVisible(), "one row has no row spacing")
+        assert(spacing(2).columnGap == originalGap and not route:IsDirty(), "viewport change rolls back the gap")
+        source:ClearAllPoints()
+        source:SetPoint("TOPRIGHT", relative, rp, px, py)
+        assert(addon:RunUpdateStatsSafe() and right.sx == -1)
+        local beforeWidth, beforeHeight = draft:GetWidth(), draft:GetHeight()
+        start(right)
+        x = x - 7
+        fire(right, "OnUpdate", .03)
+        assert(draft:GetPoint() == "TOPRIGHT" and right.sx == -1, "edge must stay on the free side")
+        assert(spacing(1).columnGap == originalGap + 7 and spacing(2).columnGap == originalGap)
+        assert(route.sizeCaption:find("Column gap") and draft:GetHeight() == beforeHeight)
+        x = x - 3
+        fire(right, "OnMouseUp", "LeftButton")
+        assert(spacing(1).columnGap == originalGap + 10 and draft:GetWidth() > beforeWidth)
+        click(undo)
+        assert(not route:IsDirty() and draft:GetWidth() == beforeWidth, "one Undo for continuous spacing")
+        source:ClearAllPoints()
+        source:SetPoint(initial, relative, rp, px, py)
+        assert(addon:RunUpdateStatsSafe())
+        for _, mode in ipairs({ "split", "flat", "sectioned", "grid" }) do
+            if mode ~= "split" then assert(route:Set("displayMode", mode)) end
+            local w0, h0 = draft:GetWidth(), draft:GetHeight()
+            dragBy(right, 0, 60)
+            assert(spacing(1).columnGap == originalGap, "width ignores vertical travel")
+            dragBy(right, right.sx * 36, 90)
+            assert(spacing(1).columnGap > originalGap and spacing(1).columnGap <= model.maxColumnGap)
+            assert(draft:GetWidth() > w0 and draft:GetHeight() == h0 and route:Get("scale") == 1, mode .. " width only")
+            local widened = draft:GetWidth()
+            start(bottom)
+            x, y = x + 120, y - 9
+            fire(bottom, "OnUpdate", .03)
+            assert(route.sizeCaption:find("Row gap") and draft:GetHeight() > h0 and draft:GetWidth() == widened,
+                mode .. " height only")
+            y = y - 300
+            fire(bottom, "OnMouseUp", "LeftButton")
+            assert(spacing(1).rowGap == model.maxRowGap and not route.sizeCaption)
+            fire(right, "OnMouseDown", "RightButton")
+            assert(spacing(1).rowGap == model.maxRowGap and draft:GetWidth() == w0)
+            fire(bottom, "OnMouseDown", "RightButton")
+            assert(draft:GetHeight() == h0 and route:Get("scale") == 1)
+            assert(addon.presetRuntime.ValuesEqual(env.StatsProDB, previousRoot))
+        end
+        assert(route:Set("displayMode", "flat") and route:Set("labelStyle", "hidden"))
+        assert(not right:IsVisible() and bottom:IsVisible() and grip:IsVisible(), "no gap beside hidden labels")
+        click(env.StatsProLayoutEditorcancel)
+        assert(not route:IsDirty() and right:IsVisible() and bottom:IsVisible())
+        assert(route:Set("displayMode", "horizontal"))
         assert(initial == "TOP" and draft:GetPoint() == initial)
         local widthGrip = env.StatsProHUDMainDraftResizeWidth
         start(widthGrip)
@@ -247,6 +318,15 @@ for _, forever in ipairs({ false, true }) do
             assert(route:Get("scale") == 1 and route.sizeCaption:find("Max "))
             assert(draft:GetPoint() == initial, "a wrapped panel keeps its saved horizontal anchor")
             fire(handle, "OnMouseUp", "LeftButton")
+            local limit = spacing(1)[handle.key]
+            dragBy(handle, handle.sx * 2, handle.sy * 2)
+            assert(spacing(1)[handle.key] == limit + (name == "Width" and 4 or 2),
+                "a second drag starts at the configured limit, even when the content is smaller")
+            fire(handle, "OnMouseDown", "RightButton")
+            assert(spacing(1)[handle.key] == 0, "right-click restores automatic wrapping")
+            click(undo)
+            click(undo)
+            assert(spacing(1)[handle.key] == limit)
         end
         click(env.StatsProCanvasBack)
         assert(not grip:IsVisible(), "handles only belong to the HUD editor")
@@ -259,6 +339,18 @@ for _, forever in ipairs({ false, true }) do
         click(env.StatsProLayoutEditorcancel)
         assert(not route:IsDirty() and addon.presetRuntime.ValuesEqual(env.StatsProDB, previousRoot))
         click(env.StatsProEditHUD)
+        dragBy(edge, edge.sx * 12, 0)
+        dragBy(bottom, 0, 12)
+        local sideGap, mainGap = spacing(2).columnGap, spacing(1).rowGap
+        assert(sideGap > originalGap and mainGap > 0)
+        click(env.StatsProCanvasBack)
+        click(apply)
+        local main, side = model.DecodePanels(db.hudLayout)
+        assert(main.columnGap == originalGap and main.rowGap == mainGap)
+        assert(side.columnGap == sideGap and side.rowGap == 0 and db.scale == scale)
+        click(env.StatsProEditHUD)
+        assert(not route:IsDirty() and spacing(2).columnGap == sideGap and spacing(1).rowGap == mainGap,
+            "separate spacing survives Apply and reopening the editor")
     end
     click(mirror)
     local _, _, _, movedX, movedY = env.StatsProDefensiveFrame:GetPoint()

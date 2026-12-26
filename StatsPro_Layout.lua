@@ -2372,6 +2372,12 @@ function addon.InstallLayoutEditor(runtime)
         return key or "l"
     end
 
+    local function leftButtonReleased()
+        if type(IsMouseButtonDown) ~= "function" then return false end
+        local ok, held = pcall(IsMouseButtonDown, "LeftButton")
+        return not ok or not addon.dbRuntime.IsCleanType(held, "boolean") or not held
+    end
+
     -- The resize grip lives just outside the active column, so the complete
     -- row remains available for dragging and renaming.
     local function createWidthGrip(tools, actions, current)
@@ -2398,18 +2404,23 @@ function addon.InstallLayoutEditor(runtime)
             grip:SetScript("OnUpdate", nil)
             close(hidden)
         end
-        local function track()
+        function actions.cancelWidth()
+            if not drag then return false end
+            finish(true)
+            return true
+        end
+        local function track(_, elapsed)
             if not drag then return end
             local x = GetCursorPosition()
-            if not SAFE_NUM.IsCleanFiniteNumber(x) or current() ~= drag.hit or tools.key ~= drag.key then
-                finish()
-                return
+            if not SAFE_NUM.IsCleanFiniteNumber(x) or current() ~= drag.hit or tools.key ~= drag.key
+                or not actions.allowed() or (elapsed and leftButtonReleased()) then
+                return model.CancelSizing(true)
             end
             local shift = math.floor((x - drag.x) / drag.scale + 0.5)
             if shift == drag.shift then return end
             drag.shift = shift
             local width = shift == 0 and drag.original or math.max(0, math.min(model.maxColumnWidth, drag.width + shift))
-            if not drag.change(width) then finish() end
+            if not drag.change(width) then model.CancelSizing(true) end
         end
         grip:HookScript("OnMouseDown", function(_, key)
             local hit = current()
@@ -2704,17 +2715,14 @@ function addon.InstallLayoutEditor(runtime)
             drag.close(cancel)
         end
         function model.CancelSizing(redraw)
-            if not active then return end
-            finish(true)
-            if redraw and model.canvasActive and actions.allowed() then model.RefreshPreview() end
+            if active then finish(true)
+            elseif not actions.cancelWidth or not actions.cancelWidth() then return end
+            if redraw and actions.allowed() then model.RefreshPreview() end
         end
         local function track(_, elapsed)
             local drag = active
             if not drag then return end
-            if elapsed and type(IsMouseButtonDown) == "function" then
-                local ok, held = pcall(IsMouseButtonDown, "LeftButton")
-                if not ok or not addon.dbRuntime.IsCleanType(held, "boolean") or not held then return model.CancelSizing(true) end
-            end
+            if elapsed and leftButtonReleased() then return model.CancelSizing(true) end
             local x, y = GetCursorPosition()
             if not clean(x) or not clean(y) or not actions.allowed() or not model.canvasActive
                 or scaleOf(UIParent) ~= drag.root then return model.CancelSizing(true) end
@@ -2724,9 +2732,14 @@ function addon.InstallLayoutEditor(runtime)
                 if drag.key == "scale" then
                     local delta = (dx * drag.w + dy * drag.h) / (drag.w * drag.w + drag.h * drag.h)
                     value = runtime.NormalizeNumberSetting("scale", drag.original * (1 + delta))
+                elseif drag.step then
+                    -- The pointer travels across all visible gaps, even though
+                    -- the setting stores the size of just one of them.
+                    value = math.floor(drag.original + (dx + dy) / drag.step + .5)
                 else
-                    local span = drag.key == "horizontalWidth" and drag.w + dx or drag.h + dy
-                    value = math.max(1, math.floor(span / drag.factor + .5))
+                    local span = drag.key == "horizontalWidth" and drag.w or drag.h
+                    local limit = drag.original > 0 and drag.original or span / drag.factor
+                    value = math.max(1, math.floor(limit + (dx + dy) / drag.factor + .5))
                 end
             end
             if drag.last == value then return end
@@ -2749,20 +2762,25 @@ function addon.InstallLayoutEditor(runtime)
             if not change then return end
             dismiss()
             style.HideControlTooltip(grip)
-            if button == "RightButton" then change(key == "scale" and 1 or 0); close(); return end
+            if button == "RightButton" then
+                change(key == "scale" and 1 or model.Default()[key])
+                close()
+                return
+            end
             local fx, fy = addon.positionRuntime.AnchorFractions(panel.projectAnchor)
             local w, h = width * scale, height * scale
             local sx = grip.sx
-            if key == "horizontalWidth" and fx == .5 then
-                -- Both sides move when a strip is centered. Only half the
-                -- width follows the cursor, even when whole stats rewrap.
+            if grip.sy == 0 and fx == .5 then
+                -- Only half the width follows the cursor on a centered panel.
                 sx = sx * 2
             elseif key == "scale" then
                 w, h = w * math.max(fx, 1 - fx), h * math.max(fy, 1 - fy)
             end
             active = { grip = grip, key = key, x = x, y = y, root = root, factor = root * route:Get("scale"),
-                w = grip.sx ~= 0 and w or 0, h = grip.sy ~= 0 and h or 0, sx = sx, sy = grip.sy,
+                w = w, h = h, sx = sx, sy = grip.sy, step = grip.gaps and grip.gaps * scale,
                 change = change, close = close, original = original, last = original }
+            route.sizeCaption = actions.sizeLabel(grip.side, key)
+            route:RefreshCanvasControls()
             grip:SetScript("OnUpdate", track)
         end
         local function create(panel, side, name)
@@ -2791,14 +2809,19 @@ function addon.InstallLayoutEditor(runtime)
             style.AttachTooltip(grip, function()
                 if active then return end
                 local detail = "Drag to adjust the limit. Right-click for Auto."
-                if grip.key == "scale" then
+                if grip.gaps then
+                    detail = "Drag to change spacing. Right-click to reset."
+                elseif grip.key == "scale" then
                     detail = route:Get("displayMode") == "split" and "Drag to scale both panels. Right-click for 100%."
                         or "Drag to scale the HUD. Right-click for 100%."
                 end
                 return actions.sizeLabel(side, grip.key), L(detail)
             end)
-            function grip:Place(key, sx, sy, zoom)
+            function grip:Place(key, sx, sy, zoom, gaps)
+                if gaps == 0 then self:Hide(); return end
+                self.gaps = gaps
                 if self:GetScale() ~= zoom then self:SetScale(zoom) end
+                if not self:IsShown() then self:Show() end
                 if active and active.grip == self then route.sizeCaption = actions.sizeLabel(side, key) end
                 if self.sx == sx and self.sy == sy and self.key == key then return end
                 self.key, self.sx, self.sy = key, sx, sy
@@ -2814,6 +2837,21 @@ function addon.InstallLayoutEditor(runtime)
                 if sx == 0 then v:Hide() else v:Show() end
             end
             return grip
+        end
+        local function gapCounts(panel)
+            local tiles = panel.screenTiles
+            if tiles and #tiles > 0 then
+                -- Grid uses the same label width in both columns. The gutter
+                -- between tiles grows with the label-to-value gaps.
+                local paired = tiles[2] and tiles[2].y == 0
+                local columns = tiles[1].lw > 0 and (paired and 2 or 1) or 0
+                return columns + (paired and 1 or 0), math.floor(tiles[#tiles].y / panel.lastLineH + .5)
+            end
+            local rows = panel.lastLineCount
+            if panel.lastHasRepair and not panel.lastRepairIndex then rows = rows + 1 end
+            local columns = panel.lastRenderedLabelW > 0
+                and (panel.lastRenderedRatingW > 0 or panel.lastRenderedValueW > 0)
+            return columns and 1 or 0, math.max(0, rows - 1)
         end
         return function(panel, side, routing, empty)
             local frame = panel.frame
@@ -2831,13 +2869,17 @@ function addon.InstallLayoutEditor(runtime)
                 panel.sizeGrips = grips
             end
             local fx, fy = addon.positionRuntime.AnchorFractions(panel.projectAnchor)
-            local horizontal = routing.displayMode == "horizontal"
             local sx, sy = fx == 1 and -1 or 1, fy == 1 and -1 or 1
             local zoom = root / scale
-            grips[1]:Place(horizontal and "horizontalWidth" or "scale", sx, 0, zoom)
-            grips[2]:Place(horizontal and "horizontalHeight" or "scale", 0, horizontal and 1 or sy, zoom)
+            if routing.displayMode == "horizontal" then
+                grips[1]:Place("horizontalWidth", sx, 0, zoom)
+                grips[2]:Place("horizontalHeight", 0, 1, zoom)
+            else
+                local columns, rows = gapCounts(panel)
+                grips[1]:Place("columnGap", sx, 0, zoom, columns)
+                grips[2]:Place("rowGap", 0, 1, zoom, rows)
+            end
             grips[3]:Place("scale", sx, sy, zoom)
-            for _, grip in ipairs(grips) do grip:Show() end
         end
     end
 
@@ -3947,9 +3989,20 @@ function addon.InstallLayoutEditor(runtime)
         -- A cell edit in the current layout keeps its top-left origin. A
         -- different mode can be much wider than the live panel. Keep its
         -- projected anchor when editing, and when applying the same draft.
-        -- Horizontal wraps about that anchor on every resize.
+        -- A spacing edit must also keep the anchor. Otherwise the left
+        -- grip on a right-anchored panel jumps to the right mid-drag.
+        local function samePlacement(layout, saved)
+            if not saved then return false end
+            local copy = addon.profileRuntime.ShallowCopy(saved)
+            copy.rowGap, copy.columnGap = layout.rowGap, layout.columnGap
+            return addon.presetRuntime.ValuesEqual(layout, copy)
+        end
         local function pinContentOrigin(changed)
-            return changed and routing.displayMode == committed.displayMode and routing.displayMode ~= "horizontal"
+            if not changed or routing.displayMode ~= committed.displayMode or routing.displayMode == "horizontal" then
+                return false
+            end
+            return not samePlacement(layouts[1], cached.hudLayout)
+                or (routing.displayMode == "split" and not samePlacement(layouts[2], cached.sideHUDLayout))
         end
 
         local function routingDiffers(previous)
@@ -5134,13 +5187,18 @@ function addon.InstallLayoutEditor(runtime)
         context.stripLabels = stripLabels
         local function sizeLabel(side, key)
             if key == "scale" then return L("Scale:") .. " " .. math.floor(routing.scale * 100 + .5) .. "%" end
-            local text = stripLabels[cached.activeLabelsLocale] or stripLabels.enUS
             local value = layouts[side][key]
+            if key == "rowGap" or key == "columnGap" then
+                return string.format(L(key == "rowGap" and "Row gap: %d" or "Column gap: %d"), value)
+            end
+            local text = stripLabels[cached.activeLabelsLocale] or stripLabels.enUS
             return string.format(key == "horizontalWidth" and text[1] or text[2], value == 0 and text[3] or value)
         end
         local spacingStep = 45 + spacingPad
+        local spacingRanges = {}
         ---@param key "rowGap"|"columnGap"|"horizontalWidth"|"horizontalHeight"
         local function spacingControl(key, index, max, minimum)
+            spacingRanges[key] = { min = minimum or 0, max = max }
             local span = math.floor((width - 20) / 2)
             local x = index % 2 * (span + 20)
             local label = caption("body", x, 0, span, spacing)
@@ -5170,13 +5228,7 @@ function addon.InstallLayoutEditor(runtime)
             style.RefreshControl(slider)
             local syncing = false
             local function updateCaption()
-                local value = layouts[activePanel][key]
-                if minimum then
-                    label:SetText(sizeLabel(activePanel, key))
-                else
-                    local title = key == "rowGap" and L("Row gap: %d") or L("Column gap: %d")
-                    label:SetText(string.format(title, value))
-                end
+                label:SetText(sizeLabel(activePanel, key))
             end
             PushLocalizedLabel(updateCaption)
             if minimum then
@@ -5488,9 +5540,8 @@ function addon.InstallLayoutEditor(runtime)
             local function watch()
                 if not current() or not before:IsVisible() or addon.profileRuntime.ReadCombatState() ~= false then
                     release()
-                elseif type(IsMouseButtonDown) == "function" then
-                    local ok, down = pcall(IsMouseButtonDown, "LeftButton")
-                    if not ok or not addon.dbRuntime.IsCleanType(down, "boolean") or not down then release() end
+                elseif leftButtonReleased() then
+                    release()
                 end
             end
             before:HookScript("OnMouseDown", function(_, key)
@@ -5512,10 +5563,9 @@ function addon.InstallLayoutEditor(runtime)
             local gesture = { kind = "spacing", before = snapshot() }
             sliderGesture = gesture
             local layout = layouts[side]
-            local limit = key == "horizontalWidth" or key == "horizontalHeight"
-            local size = key == "scale" or limit
-            local startValue = key == "scale" and routing.scale or limit and layout[key]
-                or layout.widths and layout.widths[key] or 0
+            local range, startWidths = spacingRanges[key], layout.widths
+            local startValue = key == "scale" and routing.scale or range and layout[key]
+                or startWidths and startWidths[key] or 0
             local function change(requested)
                 if sliderGesture ~= gesture or not writable() or syncOwner()
                     or not SAFE_NUM.IsCleanFiniteNumber(requested) then return false end
@@ -5523,11 +5573,8 @@ function addon.InstallLayoutEditor(runtime)
                     local value = runtime.NormalizeNumberSetting("scale", requested)
                     if routing.scale == value then return true end
                     routing.scale = value
-                elseif limit then
-                    local widthLimit = key == "horizontalWidth"
-                    local min = widthLimit and model.minHorizontalWidth or model.minHorizontalHeight
-                    local max = widthLimit and model.maxHorizontalWidth or model.maxHorizontalHeight
-                    local value = requested == 0 and 0 or math.max(min, math.min(max, math.floor(requested + .5)))
+                elseif range then
+                    local value = requested == 0 and 0 or math.max(range.min, math.min(range.max, math.floor(requested + .5)))
                     if layout[key] == value then return true end
                     local old = layout[key]
                     layout[key] = value
@@ -5545,8 +5592,10 @@ function addon.InstallLayoutEditor(runtime)
             end
             local function close(hidden)
                 if sliderGesture ~= gesture then return end
-                if hidden and size then
-                    if key == "scale" then routing.scale = startValue else layout[key] = startValue end
+                if hidden then
+                    if key == "scale" then routing.scale = startValue
+                    elseif range then layout[key] = startValue
+                    else layout.widths = startWidths end
                     sliderGesture = nil
                 else
                     finishSlider()

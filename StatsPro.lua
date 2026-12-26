@@ -25380,16 +25380,16 @@ end
 
 do
     local messages = {
-        enUS = { "Drag to scale the HUD. Right-click for 100%.", "Drag to adjust the limit. Right-click for Auto.", "Drag to scale both panels. Right-click for 100%." },
-        ruRU = { "Тяни, чтобы изменить масштаб HUD. ПКМ — 100%.", "Тяни, чтобы изменить предел. ПКМ — авто.", "Тяни, чтобы изменить масштаб обеих панелей. ПКМ — 100%." },
-        deDE = { "Ziehen, um das HUD zu skalieren. Rechtsklick für 100 %.", "Ziehen, um das Limit anzupassen. Rechtsklick für Automatik.", "Ziehen, um beide Panels zu skalieren. Rechtsklick für 100 %." },
-        frFR = { "Faites glisser pour redimensionner le HUD. Clic droit pour 100 %.", "Faites glisser pour régler la limite. Clic droit pour le mode auto.", "Faites glisser pour redimensionner les deux panneaux. Clic droit pour 100 %." },
-        esES = { "Arrastra para cambiar la escala del HUD. Clic derecho para el 100 %.", "Arrastra para ajustar el límite. Clic derecho para el ajuste automático.", "Arrastra para ajustar ambos paneles. Clic derecho para el 100 %." },
-        itIT = { "Trascina per ridimensionare l’HUD. Clic destro per il 100%.", "Trascina per regolare il limite. Clic destro per la modalità automatica.", "Trascina per ridimensionare entrambi i pannelli. Clic destro per il 100%." },
-        ptBR = { "Arraste para redimensionar o HUD. Clique direito para 100%.", "Arraste para ajustar o limite. Clique direito para o modo automático.", "Arraste para redimensionar ambos os painéis. Clique direito para 100%." },
-        koKR = { "드래그하여 HUD 크기를 조절하세요. 우클릭하면 100%로 돌아갑니다.", "드래그하여 제한을 조절하세요. 우클릭하면 자동으로 설정됩니다.", "드래그하여 두 패널의 크기를 조절하세요. 우클릭하면 100%로 돌아갑니다." },
-        zhCN = { "拖动缩放 HUD。右键恢复为 100%。", "拖动调整上限。右键恢复自动设置。", "拖动缩放两个面板。右键恢复为 100%。" },
-        zhTW = { "拖曳縮放 HUD。右鍵恢復為 100%。", "拖曳調整上限。右鍵恢復自動設定。", "拖曳縮放兩個面板。右鍵恢復為 100%。" },
+        enUS = { "Drag to scale the HUD. Right-click for 100%.", "Drag to adjust the limit. Right-click for Auto.", "Drag to scale both panels. Right-click for 100%.", "Drag to change spacing. Right-click to reset." },
+        ruRU = { "Тяни, чтобы изменить масштаб HUD. ПКМ — 100%.", "Тяни, чтобы изменить предел. ПКМ — авто.", "Тяни, чтобы изменить масштаб обеих панелей. ПКМ — 100%.", "Потяни, чтобы изменить интервал. ПКМ — сбросить." },
+        deDE = { "Ziehen, um das HUD zu skalieren. Rechtsklick für 100 %.", "Ziehen, um das Limit anzupassen. Rechtsklick für Automatik.", "Ziehen, um beide Panels zu skalieren. Rechtsklick für 100 %.", "Ziehen, um den Abstand zu ändern. Rechtsklick zum Zurücksetzen." },
+        frFR = { "Faites glisser pour redimensionner le HUD. Clic droit pour 100 %.", "Faites glisser pour régler la limite. Clic droit pour le mode auto.", "Faites glisser pour redimensionner les deux panneaux. Clic droit pour 100 %.", "Faites glisser pour régler l’espacement. Clic droit pour réinitialiser." },
+        esES = { "Arrastra para cambiar la escala del HUD. Clic derecho para el 100 %.", "Arrastra para ajustar el límite. Clic derecho para el ajuste automático.", "Arrastra para ajustar ambos paneles. Clic derecho para el 100 %.", "Arrastra para ajustar el espacio. Clic derecho para restablecerlo." },
+        itIT = { "Trascina per ridimensionare l’HUD. Clic destro per il 100%.", "Trascina per regolare il limite. Clic destro per la modalità automatica.", "Trascina per ridimensionare entrambi i pannelli. Clic destro per il 100%.", "Trascina per regolare la spaziatura. Clic destro per ripristinarla." },
+        ptBR = { "Arraste para redimensionar o HUD. Clique direito para 100%.", "Arraste para ajustar o limite. Clique direito para o modo automático.", "Arraste para redimensionar ambos os painéis. Clique direito para 100%.", "Arraste para ajustar o espaçamento. Clique com o botão direito para restaurar o padrão." },
+        koKR = { "드래그하여 HUD 크기를 조절하세요. 우클릭하면 100%로 돌아갑니다.", "드래그하여 제한을 조절하세요. 우클릭하면 자동으로 설정됩니다.", "드래그하여 두 패널의 크기를 조절하세요. 우클릭하면 100%로 돌아갑니다.", "드래그하여 간격을 조절하세요. 우클릭하면 기본값으로 돌아갑니다." },
+        zhCN = { "拖动缩放 HUD。右键恢复为 100%。", "拖动调整上限。右键恢复自动设置。", "拖动缩放两个面板。右键恢复为 100%。", "拖动调整间距，右键恢复默认值。" },
+        zhTW = { "拖曳縮放 HUD。右鍵恢復為 100%。", "拖曳調整上限。右鍵恢復自動設定。", "拖曳縮放兩個面板。右鍵恢復為 100%。", "拖曳調整間距，右鍵恢復預設值。" },
     }
     RegisterLabels(messages, messages.enUS)
 end

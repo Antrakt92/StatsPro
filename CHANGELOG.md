@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.5.0 - 26-Dec-2026 — Font comparison and more reliable gear readings
+
+### Fonts and labels
+
+- With **Antrakt Fonts 1.4.0** or later, Shift-click the **Font** arrow in **Appearance** to compare two fonts side by side. Start with your current size and outline, search by name or filter by favorites.
+- Choose **Set as A** for the first font and select a second font for **B**. Click **Apply** in the comparison window to try B on your HUD, then **Apply** in StatsPro to save it. A regular click on the arrow opens the usual list, which also works without the comparison window.
+- The list respects language support reported by Antrakt Fonts. A renamed stat that mixes writing systems can use a fallback font for its label alone. Other rows and values keep their font.
+- An older comparison window can no longer apply a choice after you switch profiles, change language or refresh the font list. Selecting a font is blocked in combat.
+
+### Durability and repair costs
+
+- After a gear swap, **Compare stats** skips unconfirmed durability readings so the old item's condition cannot end up in a new snapshot. You can save the new reading as soon as it is ready, even if the repair price is still loading.
+- Repair costs update when a delayed price arrives, even after the initial retries. Removing an item or equipping one without durability no longer keeps the rest of your gear out of comparisons.
+- Average durability now turns yellow at exactly 30% and green at exactly 60%.
+
+### Settings and profiles
+
+- The profile import box keeps keyboard focus when you type, edit or paste a long code in several parts.
+- If a list changes under the pointer during a click or drag, **Settings** search and **Add stats** no longer act on a different result.
+
 ## 2.4.0 - 25-Dec-2026 — HUD editing and settings search
 
 ### HUD editing and setup

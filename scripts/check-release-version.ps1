@@ -186,6 +186,11 @@ function Get-CommitRecordsSinceTag {
     # Already published to main without a conventional prefix. These classifications
     # cover only the exact reviewed commits. Unknown subjects still fail closed.
     $reviewedTypes = @{
+        'a1336ae39e16f58e097aa66188f33d6d808cec27' = 'feat'     # Shared font comparison
+        'bdd7ca1d55835de20ee4fbf229d6f61dda5192bb' = 'fix'      # Gear readings during equipment changes
+        'fd2fbef66eb12e4d85b0d5b4b7aa56c39b0cc5a8' = 'fix'      # Forever character setup and reset
+        '72351e5c2fc8853b8684a3ff5528e9aaaff3e0e8' = 'fix'      # Profile import focus
+        '039538f27bbe8c5cdbd6bdf5c103ab3c41d2555d' = 'fix'      # Settings result selection
         'cd6c45196b2a33da766f026c65bf0d7c29ae9844' = 'fix'      # Font notice
         '5f7c271c0b0911c66774f7a5936a2669611d39b5' = 'docs'     # README link
         '08791604bade8c2d1ca1e7ab602a05d76c45213d' = 'feat'     # Shared HUD draft

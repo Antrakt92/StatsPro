@@ -25,7 +25,7 @@
 
 Open `/ss` outside combat. In **My HUD**, click **Add stats** and search for a row.
 Drag it into place. In **Appearance**, hover to preview a style on your HUD
-and click the one you want. **All stats** has the full list and color controls.
+and click the one you want. **Stats** has the full list and color controls.
 Click **Apply** to save all your edits together or **Discard** to start over.
 
 <table>
@@ -107,8 +107,7 @@ client can confirm.
 [Forever stats](https://www.youtube.com/watch?v=mFfk5EBAfqQ&t=55s) ·
 [Retail gear comparison](https://www.youtube.com/watch?v=mFfk5EBAfqQ&t=73s)
 
-The video uses WoW Addon Preview with StatsPro 2.1. In 2.2, look for **My HUD**
-where the video shows **Layout**, and **All stats** where it shows **Stats**.
+The video shows StatsPro 2.1 in WoW Addon Preview. The **Layout** tab is now called **My HUD**.
 
 ## Languages and fonts
 
@@ -221,11 +220,11 @@ in **A** and **B** to switch between them on any character.
 <details>
 <summary><strong>Choose stats, drag rows and adjust the grid</strong></summary>
 
-Use **All stats** to find a row or change its color. Switch to **My HUD** to place it.
+Use **Stats** to find a row or change its color. Switch to **My HUD** to place it.
 
 <table>
-  <tr><th width="50%">Forever · All stats</th><th width="50%">Retail · My HUD</th></tr>
-  <tr><td align="center"><img src="screenshots/preview/forever-stats.png" alt="All stats with search, Only enabled, role presets and color swatches" width="410"></td><td align="center"><img src="screenshots/preview/retail-layout.png" alt="My HUD with Flat selected, alignment controls and row and column spacing" width="410"></td></tr>
+  <tr><th width="50%">Forever · Stats</th><th width="50%">Retail · My HUD</th></tr>
+  <tr><td align="center"><img src="screenshots/preview/forever-stats.png" alt="Stats with search, Only enabled, role presets and color swatches" width="410"></td><td align="center"><img src="screenshots/preview/retail-layout.png" alt="My HUD with Flat selected, alignment controls and row and column spacing" width="410"></td></tr>
 </table>
 
 Choose **Grid** and click **Add stats**. Change the spacing between rows
@@ -296,7 +295,7 @@ available if you prefer.
 
 Outside combat, you can also right-click the HUD to open Settings.
 On **My HUD**, click **Add stats** and start typing. For the full list, open
-**All stats** and search by name, a custom label or an abbreviation like `iLvl`.
+**Stats** and search by name, a custom label or an abbreviation like `iLvl`.
 **Only enabled** filters the list to your selections. You can also open
 **Role presets** or return to **Quick Setup** from this tab.
 
@@ -553,7 +552,7 @@ available Archon comparisons. Forever highlights confirmed links between
 stats, even across Split panels.
 
 With the HUD visible outside combat, type `/ss compare` or open **Compare stats**
-in **My HUD**. Check **Before**, **Now** and **Change** against the opening
+on the **Stats** tab. Check **Before**, **Now** and **Change** against the opening
 values or the last gear swap when available. Save up to four named snapshots
 per character (per specialization in Retail). Buffs count too. Enable
 **Show stat changes** for a short summary after swapping gear.

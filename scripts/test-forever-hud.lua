@@ -2234,6 +2234,11 @@ do
                     seen[label] = true
                     -- Keep space for wide glyphs and outlines beyond the nominal font metrics.
                     check(row.stat:GetStringWidth() <= row.stat:GetWidth() - 6, locale .. " miniature fits " .. label)
+                    -- The mock uses half-em digits. At small UI scales two wide
+                    -- digits and an outlined percent sign need up to three em.
+                    local _, size = row.value:GetFont()
+                    check(row.value:GetWidth() >= math.max(row.value:GetStringWidth() + 6, 3 * size),
+                        locale .. " miniature fits the value " .. row.value:GetText())
                 end
                 check(card:GetWidth() > 100 and card:GetHeight() >= 70, locale .. " room for theme name and rows")
             end

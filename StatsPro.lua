@@ -27441,7 +27441,7 @@ end
 
 -- The starter and gallery share type, palette and trim. The smaller
 -- card shows three rows without ratings to leave room for translated labels.
--- Only the tiny theme cards have a fixed 52/66-unit label column. The HUD
+-- Only the tiny theme cards have a fixed 52/60-unit label column. The HUD
 -- keeps its normal localized names, including disambiguated short labels.
 addon.appearancePresets.miniatureLabels = {
     deDE = { Agility = "Bew:", Stamina = "Ausd:", Armor = "Rüst:", Mastery = "Meist." },
@@ -27490,7 +27490,8 @@ function addon.appearancePresets.BuildSample(button, id, compact)
             addon.appearancePresets.PaintTile(samplePanel, n, 4, top - dy, stage:GetWidth() - 8,
                 14, tonumber(value), true)
         end
-        local right = compact and (addon.forever.enabled and -54 or -40) or rated and -97 or -74
+        -- Leave room for outlined percentages even after the starter shrinks to fit.
+        local right = compact and (addon.forever.enabled and -54 or -46) or rated and -97 or -74
         local stat = textCell(color, right, button:GetWidth() + right - (compact and 10 or 14), "LEFT", dy)
         local value = textCell(definition.matchValueColorToStat and color
             or definition.colors.percentage, compact and -10 or -13, compact and -right - 12 or rated and 45 or 58, "RIGHT", dy)

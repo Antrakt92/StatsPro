@@ -128,35 +128,9 @@ function Assert-AllReleaseTagsCanonical {
     }
 }
 
-function Get-PreviousReleaseTag {
-    param([string]$CurrentTagName)
-
-    Assert-AllReleaseTagsCanonical
-    $result = Invoke-Git -Arguments @(
-        "tag",
-        "--merged",
-        "HEAD",
-        "--list",
-        "v*",
-        "--sort=-v:refname"
-    )
-    $names = @()
-    foreach ($tag in $result.Output) {
-        $name = $tag.Trim()
-        if (-not (Test-StatsProReleaseTag -Value $name)) {
-            throw "Reachable tag '$name' is not a canonical StatsPro release tag."
-        }
-        $names += $name
-    }
-    foreach ($name in $names) {
-        if ($name -cne $CurrentTagName) {
-            return $name
-        }
-    }
-    return $null
-}
-
 function Get-LatestReachableReleaseTag {
+    param([string]$ExcludeTag)
+
     Assert-AllReleaseTagsCanonical
     $result = Invoke-Git -Arguments @(
         "tag",
@@ -166,18 +140,17 @@ function Get-LatestReachableReleaseTag {
         "v*",
         "--sort=-v:refname"
     )
-    $names = @()
+    $latest = $null
     foreach ($tag in $result.Output) {
         $name = $tag.Trim()
         if (-not (Test-StatsProReleaseTag -Value $name)) {
             throw "Reachable tag '$name' is not a canonical StatsPro release tag."
         }
-        $names += $name
+        if ($null -eq $latest -and $name -cne $ExcludeTag) {
+            $latest = $name
+        }
     }
-    if ($names.Count -gt 0) {
-        return $names[0]
-    }
-    return $null
+    return $latest
 }
 
 function Get-CommitRecordsSinceTag {
@@ -241,7 +214,7 @@ function Assert-SemVerMatchesCommits {
         [bool]$PermitMismatch
     )
 
-    $previousTag = Get-PreviousReleaseTag -CurrentTagName $CurrentTagName
+    $previousTag = Get-LatestReachableReleaseTag -ExcludeTag $CurrentTagName
     if (-not $previousTag) {
         Write-Warning "Skipping SemVer-from-commits check: no previous vX.Y.Z tag is reachable from HEAD."
         return
@@ -832,6 +805,10 @@ function Invoke-SelfTest {
         [void](Invoke-Git -Arguments @("add", "."))
         [void](Invoke-Git -Arguments @("commit", "-m", "chore: initial release"))
         [void](Invoke-Git -Arguments @("tag", "v1.0.0"))
+        if ((Get-LatestReachableReleaseTag) -cne "v1.0.0" -or
+            $null -ne (Get-LatestReachableReleaseTag -ExcludeTag "v1.0.0")) {
+            throw "Release tag discovery must honor the optional exclusion."
+        }
 
         Set-Content -LiteralPath (Join-Path $root "StatsPro.toc") -Value "## Version: 1.0.1" -Encoding UTF8
         Set-Content -LiteralPath (Join-Path $root "StatsPro.lua") -Value 'local CURRENT_RELEASE = "1.0.1"' -Encoding UTF8
@@ -842,7 +819,7 @@ function Invoke-SelfTest {
         $unreachableCommit = (Invoke-Git -Arguments @("commit-tree", $fixtureTree, "-m", "unreachable invalid-tag fixture")).Output[0]
         [void](Invoke-Git -Arguments @("tag", "v01.0.0", $unreachableCommit))
         Assert-ThrowsMatch "previous release discovery rejects noncanonical unreachable tag" {
-            [void](Get-PreviousReleaseTag -CurrentTagName "v1.0.1")
+            [void](Get-LatestReachableReleaseTag -ExcludeTag "v1.0.1")
         } "not a canonical StatsPro release tag"
         Assert-ThrowsMatch "latest release discovery rejects noncanonical unreachable tag" {
             [void](Get-LatestReachableReleaseTag)

@@ -25,27 +25,6 @@ $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "saved-variables-contract.ps1")
 . (Join-Path $PSScriptRoot "flavor-release-contract.ps1")
 
-function Invoke-NativeCapture {
-    param(
-        [string]$FilePath,
-        [string[]]$Arguments = @()
-    )
-
-    $previousErrorActionPreference = $ErrorActionPreference
-    try {
-        $ErrorActionPreference = "Continue"
-        $output = @(& $FilePath @Arguments 2>&1)
-        $exitCode = $LASTEXITCODE
-    }
-    finally {
-        $ErrorActionPreference = $previousErrorActionPreference
-    }
-    return @{
-        ExitCode = $exitCode
-        Output   = $output
-    }
-}
-
 function Normalize-StatsProZipEntryPath {
     param([string]$Entry)
 
@@ -532,7 +511,7 @@ function Resolve-Luac51 {
         if ([string]::IsNullOrWhiteSpace($candidate) -or -not $seen.Add($candidate) -or -not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
             continue
         }
-        $result = Invoke-NativeCapture -FilePath $candidate -Arguments @("-v")
+        $result = Invoke-StatsProCheckCommand -FilePath $candidate -Arguments @("-v")
         if ($result.ExitCode -eq 0 -and ($result.Output -join "`n") -match 'Lua 5\.1(?:\.|\s|$)') {
             # KNOWN GAP: ambient luac5.1 selection is version string-match only.
             # It is not pinned and its bytes are not checksum-verified here;
@@ -550,7 +529,7 @@ function Assert-Luac51VersionLock {
     param([string]$LuacPath, [string]$LockPath)
 
     $locks = Read-StatsProToolLocks -Path $LockPath
-    $result = Invoke-NativeCapture -FilePath $LuacPath -Arguments @("-v")
+    $result = Invoke-StatsProCheckCommand -FilePath $LuacPath -Arguments @("-v")
     if ($result.ExitCode -ne 0) {
         throw "luac5.1 -v exited with code $($result.ExitCode): $($result.Output -join ' ')"
     }
@@ -576,7 +555,7 @@ function Assert-PackagedRuntimeLuaSyntax {
 
     foreach ($relative in (Sort-StatsProOrdinalStrings -Values $refs)) {
         $path = Join-Path $PackageRoot ($relative -replace "/", [System.IO.Path]::DirectorySeparatorChar)
-        $result = Invoke-NativeCapture -FilePath $LuacPath -Arguments @("-p", $path)
+        $result = Invoke-StatsProCheckCommand -FilePath $LuacPath -Arguments @("-p", $path)
         if ($result.ExitCode -ne 0) {
             throw "Packaged runtime Lua syntax failed for ${relative}: $($result.Output -join ' ')"
         }
@@ -715,7 +694,7 @@ function Resolve-Lua51 {
 function Assert-Lua51VersionLock {
     param([string]$LuaPath, [string]$LockPath)
     $locks = Read-StatsProToolLocks -Path $LockPath
-    $result = Invoke-NativeCapture -FilePath $LuaPath -Arguments @("-v")
+    $result = Invoke-StatsProCheckCommand -FilePath $LuaPath -Arguments @("-v")
     if ($result.ExitCode -ne 0) {
         throw "lua5.1 -v exited with code $($result.ExitCode): $($result.Output -join ' ')"
     }
@@ -729,7 +708,7 @@ function Invoke-ArchonTargetValidator {
         [string[]]$Arguments
     )
 
-    $result = Invoke-NativeCapture -FilePath $LuaPath -Arguments (@($ValidatorPath) + $Arguments)
+    $result = Invoke-StatsProCheckCommand -FilePath $LuaPath -Arguments (@($ValidatorPath) + $Arguments)
     if ($result.ExitCode -ne 0) {
         throw "Archon target validator failed with code $($result.ExitCode): $($result.Output -join ' ')"
     }

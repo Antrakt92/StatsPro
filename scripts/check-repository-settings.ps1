@@ -8,31 +8,10 @@ param(
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "release-check-contract.ps1")
 
-function Invoke-NativeCapture {
-    param(
-        [string]$FilePath,
-        [string[]]$Arguments = @()
-    )
-
-    $previousErrorActionPreference = $ErrorActionPreference
-    try {
-        $ErrorActionPreference = "Continue"
-        $output = @(& $FilePath @Arguments 2>&1)
-        $exitCode = $LASTEXITCODE
-    }
-    finally {
-        $ErrorActionPreference = $previousErrorActionPreference
-    }
-    return @{
-        ExitCode = $exitCode
-        Output   = $output
-    }
-}
-
 function Invoke-GhJson {
     param([string[]]$Arguments)
 
-    $result = Invoke-NativeCapture -FilePath "gh" -Arguments $Arguments
+    $result = Invoke-StatsProCheckCommand -FilePath "gh" -Arguments $Arguments
     if ($result.ExitCode -ne 0) {
         throw "gh $($Arguments -join ' ') failed with code $($result.ExitCode): $($result.Output -join ' ')"
     }
@@ -96,7 +75,7 @@ function Get-ImmutableReleasePolicy {
         & $RunGh $arguments
     }
     else {
-        Invoke-NativeCapture -FilePath "gh" -Arguments $arguments
+        Invoke-StatsProCheckCommand -FilePath "gh" -Arguments $arguments
     }
     if ($null -eq $result -or $result.ExitCode -ne 0) {
         $exitCode = if ($null -eq $result) { "<no result>" } else { [string]$result.ExitCode }

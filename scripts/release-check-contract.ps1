@@ -93,6 +93,27 @@ function Add-OutputValue {
         [System.Text.UTF8Encoding]::new($false))
 }
 
+function Invoke-StatsProCheckCommand {
+    param(
+        [string]$FilePath,
+        [string[]]$Arguments = @()
+    )
+
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $output = @(& $FilePath @Arguments 2>&1)
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    return @{
+        ExitCode = $exitCode
+        Output   = $output
+    }
+}
+
 function Invoke-Git {
     param(
         [string[]]$Arguments,

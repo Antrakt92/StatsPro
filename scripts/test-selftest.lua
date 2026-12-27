@@ -17,6 +17,18 @@ local function expectProbe(probe, wantedStatus, wantedValue, label)
     assert(status == wantedStatus and value == wantedValue, label)
 end
 
+do
+    local amount = 5
+    local _, addon = loadStatsPro(false, {
+        getCombatRatingBonus = function() return amount end,
+        getVersatilityBonus = function() return amount end,
+    })
+    local function versatility() return addon.selfTest.ProbeRow("versatility") end
+    expectProbe(versatility, 0, 10, "finite versatility sum")
+    amount = 1e308
+    expectProbe(versatility, 2, nil, "overflow must not enter the comparison range")
+end
+
 for _, forever in ipairs({ false, true }) do
     local secret = {}
     local mode, wear = "normal", 70

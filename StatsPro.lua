@@ -1092,7 +1092,7 @@ local function SafeGetSpecIndex()
     if not ok then return nil end
     local secretOK, secret = pcall(issecretvalue, idx)
     if not secretOK or secret or type(idx) ~= "number"
-        or idx ~= idx or idx <= 0 or idx ~= math.floor(idx) then
+        or idx ~= idx or idx <= 0 or idx == math.huge or idx ~= math.floor(idx) then
         return nil
     end
     return idx
@@ -31462,7 +31462,10 @@ function addon.selfTest.ProbeRow(key)
         local flatState, flatValue =
             addon.selfTest.ClassifyCall(GetVersatilityBonus, CR_VERSATILITY_DAMAGE_DONE)
         if ratingState == 1 or flatState == 1 then return 1, nil end
-        if ratingState == 0 and flatState == 0 then return 0, ratingValue + flatValue end
+        if ratingState == 0 and flatState == 0 then
+            local total = ratingValue + flatValue
+            if addon.IsCleanFiniteNumber(total) then return 0, total end
+        end
         return 2, nil
     end
     if key == "main" then
@@ -31968,6 +31971,11 @@ function addon.selfTest.SaveToSV()
     }
 end
 
+function addon.selfTest.FormatCount(value)
+    if addon.IsCleanFiniteNumber(value) then return string.format("%d", value) end
+    return "0"
+end
+
 function addon.selfTest.BuildPayload()
     local report = addon.selfTest.report
     if type(report) ~= "table" then return nil end
@@ -31982,10 +31990,7 @@ function addon.selfTest.BuildPayload()
     local function token(value, fallback)
         return addon.selfTest.SanitizeToken(value) or fallback
     end
-    local function count(value)
-        if addon.IsCleanFiniteNumber(value) then return string.format("%d", value) end
-        return "0"
-    end
+    local count = addon.selfTest.FormatCount
     local function flag(value)
         return value == true and "1" or "0"
     end
@@ -32084,18 +32089,19 @@ function addon.selfTest.BuildPayload()
     return table.concat(lines, "\n")
 end
 
+function addon.selfTest.FormatTotals(totals)
+    local count = addon.selfTest.FormatCount
+    return "ooc=" .. count(totals.ooc) .. " combat=" .. count(totals.combat)
+        .. " recovery=" .. count(totals.recovery) .. " errors=" .. count(totals.errors)
+        .. " secrets=" .. count(totals.secrets) .. " cleanTransitions=" .. count(totals.flaps)
+        .. " recovered=" .. (totals.recovered == true and "yes" or "no")
+end
+
 function addon.selfTest.WindowSummary()
     local totals = addon.selfTest.report and addon.selfTest.report.totals or nil
     local env = addon.selfTest.report and addon.selfTest.report.env or nil
     if type(totals) ~= "table" or type(env) ~= "table" then return "" end
-    local function count(value)
-        if addon.IsCleanFiniteNumber(value) then return string.format("%d", value) end
-        return "0"
-    end
-    return "samples ooc=" .. count(totals.ooc) .. " combat=" .. count(totals.combat)
-        .. " recovery=" .. count(totals.recovery) .. " errors=" .. count(totals.errors)
-        .. " secrets=" .. count(totals.secrets) .. " cleanTransitions=" .. count(totals.flaps)
-        .. " recovered=" .. (totals.recovered == true and "yes" or "no")
+    return "samples " .. addon.selfTest.FormatTotals(totals)
         .. "\nrelease=" .. (addon.selfTest.SanitizeToken(env.release) or "?")
         .. " class=" .. (addon.selfTest.SanitizeToken(env.class) or "?")
         .. " spec=" .. (addon.selfTest.SanitizeToken(env.spec) or "?")
@@ -32104,17 +32110,7 @@ end
 function addon.selfTest.PrintSummary()
     local totals = addon.selfTest.report and addon.selfTest.report.totals or nil
     if type(totals) ~= "table" then return end
-    local function count(value)
-        if addon.IsCleanFiniteNumber(value) then return string.format("%d", value) end
-        return "0"
-    end
-    PrintMsg("selftest: finished ooc=" .. count(totals.ooc)
-        .. " combat=" .. count(totals.combat)
-        .. " recovery=" .. count(totals.recovery)
-        .. " errors=" .. count(totals.errors)
-        .. " secrets=" .. count(totals.secrets)
-        .. " cleanTransitions=" .. count(totals.flaps)
-        .. " recovered=" .. (totals.recovered == true and "yes" or "no"))
+    PrintMsg("selftest: finished " .. addon.selfTest.FormatTotals(totals))
 end
 
 -- WHY read-only sibling overview: never call sibling addon code (version

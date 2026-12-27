@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.5.4 - 27-Dec-2026 — HUD editing, gear changes and stat comparisons
+
+### Gear and stats
+
+- After a gear swap, Repair shows a dash while the price is uncertain. It no longer shows the previous item's cost, a partial bill or a misleading zero. Compare also skips unconfirmed durability readings.
+- If the game reports a base stat and buffs without the final value, the HUD keeps the last confirmed reading. Compare leaves that stat out of a new snapshot until the total is available.
+- Archon targets wait for a valid specialization when the game is still loading your character.
+- Fixed very large values displaying as negative numbers and small percentages showing a minus sign when rounded to zero.
+
+### Editing your HUD
+
+- If combat interrupts a drag, the panel returns to its previous position. Right-clicking a row as combat starts can no longer open Settings.
+- In narrow windows, Horizontal and Grid previews now use the HUD's style and visibility rules. Hidden rows stay available for editing.
+- Unsaved font, language and theme changes pause during combat and return afterwards for the same profile. Using `/ss show` or `/ss hide` during that pause takes priority over an earlier visibility edit.
+- Moving a slider back to its starting value keeps the selected theme. Undo and Apply preserve custom row colors alongside font changes. If Apply fails, StatsPro keeps the layout and appearance edits together.
+- Percentages fit in the Quick Setup style samples on smaller screens.
+
+### Settings and profiles
+
+- Escape closes the active picker first. Returning to Compare keeps the snapshot name you were typing.
+- Pasted searches now handle nonbreaking spaces and invisible separators consistently in Stats, Add stats and the settings search.
+- New profile names, row labels and snapshot names need a visible character. Existing saved names remain accessible.
+- If Antrakt UI Sans cannot load, StatsPro explains why it switched to a fallback font and remembers your selection.
+- Fixed a Lua error in `/ss debug routing` with Compare open or stat change tracking enabled. Self-test reports also handle invalid readings more reliably.
+- Updated the guide to show where to find Compare on the Stats tab and how to open Collections with `/ss collections`.
+
 ## 2.5.3 - 27-Dec-2026 — Archon stat target refresh
 
 - Updated Retail Mythic+ and raid stat targets from the December 27 Archon check.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.3 - 27-Dec-2026 — Archon stat target refresh
+
+- Updated Retail Mythic+ and raid stat targets from the December 27 Archon check.
+
 ## 2.5.2 - 26-Dec-2026 — Independent HUD resize handles
 
 ### Resizing the HUD

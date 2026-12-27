@@ -8413,11 +8413,18 @@ function addon.profileOps.NormalizeNewName(rawName, maxCodepoints, truncate)
     local index = 1
     while index <= #name do
         local length, cp = addon.profileOps.ReadUTF8Character(name, index)
+        -- Format controls can accompany a visible base, but cannot supply
+        -- that base on their own. Keep the legacy key parser unchanged.
         if not (cp == 0x20 or (cp >= 0x300 and cp <= 0x36F)
+            or (cp >= 0x600 and cp <= 0x605) or cp == 0x6DD or cp == 0x70F
+            or cp == 0x890 or cp == 0x891 or cp == 0x8E2
             or cp == 0x115F or cp == 0x1160 or cp == 0x17B4 or cp == 0x17B5
-            or (cp >= 0x180B and cp <= 0x180F) or (cp >= 0x206A and cp <= 0x206F)
+            or (cp >= 0x180B and cp <= 0x180F) or (cp >= 0x1AB0 and cp <= 0x1AFF)
+            or (cp >= 0x1DC0 and cp <= 0x1DFF) or (cp >= 0x206A and cp <= 0x206F)
+            or (cp >= 0x20D0 and cp <= 0x20FF)
             or cp == 0x2800 or cp == 0x3164 or (cp >= 0xFE00 and cp <= 0xFE0F)
-            or cp == 0xFFA0 or (cp >= 0xFFF0 and cp <= 0xFFF8)
+            or (cp >= 0xFE20 and cp <= 0xFE2F) or cp == 0xFFA0 or (cp >= 0xFFF0 and cp <= 0xFFFB)
+            or cp == 0x110BD or cp == 0x110CD or (cp >= 0x13430 and cp <= 0x1343F)
             or (cp >= 0x1BCA0 and cp <= 0x1BCA3) or (cp >= 0x1D173 and cp <= 0x1D17A)
             or (cp >= 0xE0000 and cp <= 0xE0FFF)) then
             return name, count

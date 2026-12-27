@@ -666,8 +666,14 @@ for _, forever in ipairs({ false, true }) do
     click(env.StatsProProfileSetupsButton)
     choose("save-setup")
     local input = env.StatsProProfileSetupName
+    local annotation = string.char(0xEF, 0xBF, 0xB9)
+    local joiner = string.char(0xF0, 0x93, 0x90, 0xB0)
     for _, name in ipairs({ blank, string.char(0xCD, 0x8F), string.char(0xEF, 0xB8, 0x8F),
-        string.char(0xE3, 0x85, 0xA4), string.char(0xE2, 0xA0, 0x80) }) do
+        string.char(0xE3, 0x85, 0xA4), string.char(0xE2, 0xA0, 0x80),
+        annotation, joiner, blank .. " " .. annotation .. joiner, string.char(0xD8, 0x80),
+        string.char(0xF0, 0x91, 0x82, 0xBD), string.char(0xE2, 0x83, 0x90) }) do
+        assert(ops.NormalizeNameShape(name, 40) == name, "stored keys must remain accessible")
+        assert(ops.NormalizeNewName(name .. "A", 40) == name .. "A", "a visible base must be accepted")
         input:SetText(name)
         input:GetScript("OnEnterPressed")(input)
         assert(input:IsVisible() and not root.account.namedSetups, "invisible name must not occupy a setup slot")
@@ -689,12 +695,16 @@ for _, forever in ipairs({ false, true }) do
     end
     assert(rename(valid) == valid)
     assert(rename(blank) == valid, "an invisible alias cannot replace a visible name")
+    assert(rename(annotation) == valid, "an annotation marker cannot replace a visible name")
     assert(rename("  ") == nil, "clearing an alias restores the stat label")
     env.StatsProConfigFrame:Hide()
     addon.smartCompare.Open()
     env.StatsProCompareName:SetText(blank)
     click(env.StatsProCompareSave)
     assert(not root.characters[guid].statReferences, "an invisible name must not occupy a comparison slot")
+    env.StatsProCompareName:SetText(joiner)
+    click(env.StatsProCompareSave)
+    assert(not root.characters[guid].statReferences, "a shaping control cannot occupy a comparison slot")
     env.StatsProCompareName:SetText(valid)
     click(env.StatsProCompareSave)
     assert(root.characters[guid].statReferences[spec][1].name == valid)

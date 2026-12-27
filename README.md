@@ -729,6 +729,7 @@ StatsPro uses game fonts and remembers your choices and favorites.
 | `/ss` or `/statspro` | Open Settings |
 | `/ss edit` | Edit rows on the HUD or return to My HUD outside combat |
 | `/ss setup` | Reopen the start screen outside combat with Settings closed |
+| `/ss collections` | Open Quick Setup with Collections expanded outside combat with Settings closed |
 | `/ss compare` | Compare visible stats and save snapshots outside combat |
 | `/ss show` | Show the HUD |
 | `/ss hide` | Hide the HUD |

@@ -467,9 +467,8 @@ function Assert-RepoForeverRuntimeContract {
         . (Join-Path $PSScriptRoot "test-forever-package.ps1") -LibraryOnly
         $path = Join-Path $Source "StatsPro_Forever.toc"
         $text = [IO.File]::ReadAllText($path)
-        Assert-ForeverToc $text (Get-ForeverSourceVersion $Source)
+        Assert-ForeverToc $text (Get-ForeverSourceVersion $Source) -RequireMarketplaceIds
         Assert-TocFontDependency -TocText $text -Description 'StatsPro_Forever.toc'
-        [void](Get-StatsProMarketplaceProjectIdsFromToc -Text $text -Flavor Forever)
     } $Root
 }
 

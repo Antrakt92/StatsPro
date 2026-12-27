@@ -191,7 +191,7 @@ function New-ReleaseCandidate {
     Add-OutputValue -Path $GithubOutputPath -Name "archive_path" -Value $resolved.Archive
     Add-OutputValue -Path $GithubOutputPath -Name "release_json_path" -Value $resolved.ReleaseJson
     Add-OutputValue -Path $GithubOutputPath -Name "manifest_path" -Value $resolved.Manifest
-    Add-OutputValue -Path $GithubOutputPath -Name "candidate_path" -Value ([System.IO.Path]::GetFullPath($Destination))
+    Add-OutputValue -Path $GithubOutputPath -Name "candidate_path" -Value (Resolve-RequiredFile -Path $Destination -Description 'release candidate')
     Add-OutputValue -Path $GithubOutputPath -Name "archive_sha256" -Value $candidate.files.archive.sha256
     Add-OutputValue -Path $GithubOutputPath -Name "candidate_sha256" -Value (Get-ValidatedLowercaseFileSha256 -Path $Destination)
     return $candidate
@@ -593,6 +593,26 @@ function Invoke-SelfTest {
         Write-Utf8NoBom -Path $selectionToc -Text "## Version: 1.2.3`r`n"
         [void](Invoke-StatsProFlavorGitRead -SourceRoot $selectionRoot -Arguments @('replace', $jointCommit, $missingHelperCommit))
         if (-not (Get-StatsProFlavorReleaseContractFromGit -SourceRoot $selectionRoot -ExpectedCommitSha $jointCommit -ExpectedTag $tag).IncludeForever) { throw 'Replacement ref or CRLF changed immutable flavor selection' }
+        # Keep both directories in the fixture, including the destination of a misdirected write.
+        $processDirectory = [Environment]::CurrentDirectory
+        Push-Location -LiteralPath $selectionRoot
+        try {
+            [Environment]::CurrentDirectory = $root
+            [void](New-ReleaseCandidate -RepositoryName 'owner/repo' -Tag $tag -CommitSha $commit `
+                -RunId $runId -RunAttempt $runAttempt -ProjectVersion $projectVersion -Archive $archive `
+                -ReleaseJson $releaseJson -Manifest $manifest -Destination $CandidateFileName `
+                -GithubOutputPath '[outputs].txt' -ValidateArtifact $validator)
+            $relativeCandidate = Join-Path $selectionRoot $CandidateFileName
+            $lines = Get-Content -LiteralPath (Join-Path $selectionRoot '[outputs].txt')
+            if ($lines -cnotcontains "candidate_path=$relativeCandidate" -or
+                $lines -cnotcontains "candidate_sha256=$(Get-ValidatedLowercaseFileSha256 $relativeCandidate)") {
+                throw 'Relative release outputs must describe the candidate in the selected directory'
+            }
+        }
+        finally {
+            [Environment]::CurrentDirectory = $processDirectory
+            Pop-Location
+        }
         $selectionPhysical = [System.IO.Path]::GetFullPath($selectionRoot)
         if (-not $selectionPhysical.StartsWith([System.IO.Path]::GetFullPath($root) + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe flavor fixture cleanup' }
         Remove-Item -LiteralPath $selectionPhysical -Recurse -Force

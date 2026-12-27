@@ -69,7 +69,8 @@ function Invoke-StatsProForeverGit {
     foreach ($key in @($start.Environment.Keys)) {
         if ($key -like 'GIT_*') { [void]$start.Environment.Remove($key) }
     }
-    foreach ($arg in @('-C', [System.IO.Path]::GetFullPath($SourceRoot), '--no-replace-objects') + $Arguments) {
+    $root = Resolve-StatsProReleaseFileSystemPath $SourceRoot
+    foreach ($arg in @('-C', $root, '--no-replace-objects') + $Arguments) {
         $start.ArgumentList.Add($arg)
     }
     $process = [System.Diagnostics.Process]::new()
@@ -107,11 +108,10 @@ function Get-StatsProForeverReleaseContract {
     }
     $packageTag = $Matches[1]
     Assert-StatsProReleaseTag -Value $packageTag
-    $root = [System.IO.Path]::GetFullPath($SourceRoot)
+    $root = Resolve-StatsProReleaseFileSystemPath $SourceRoot
     $version = $packageTag.Substring(1)
     $toc = [System.IO.File]::ReadAllText((Join-Path $root 'StatsPro_Forever.toc'))
-    Assert-ForeverToc -Text $toc -Version $version
-    [void](Get-StatsProMarketplaceProjectIdsFromToc -Text $toc -Flavor Forever)
+    Assert-ForeverToc -Text $toc -Version $version -RequireMarketplaceIds
     $retail = [System.IO.File]::ReadAllText((Join-Path $root 'StatsPro.toc'))
     $retailMatches = [regex]::Matches($retail, '(?m)^## Version:[ \t]*([^\r\n]+)')
     if ($retailMatches.Count -ne 1) { throw 'Retail TOC version is ambiguous' }
@@ -218,7 +218,7 @@ function Get-StatsProForeverReleaseContract {
 
 function Assert-StatsProForeverReleaseArchive {
     param([Parameter(Mandatory)]$Contract, [Parameter(Mandatory)][string]$ArchivePath, [string]$ExpectedSha256)
-    $path = [System.IO.Path]::GetFullPath($ArchivePath)
+    $path = Resolve-StatsProReleaseFileSystemPath $ArchivePath
     if ([System.IO.Path]::GetFileName($path) -cne $Contract.ArchiveName) { throw 'Forever archive filename differs from release identity' }
     $sha = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($ExpectedSha256 -and ($ExpectedSha256 -cnotmatch '\A[0-9a-f]{64}\z' -or $sha -cne $ExpectedSha256)) {
@@ -252,7 +252,7 @@ function New-StatsProForeverReleaseCandidate {
     $archive = Assert-StatsProForeverReleaseArchive -Contract $Contract -ArchivePath $ArchivePath
     $candidate = Get-StatsProForeverCandidateObject $Contract $Repository $RunId $RunAttempt $archive
     $json = ($candidate | ConvertTo-Json -Depth 5) + "`n"
-    $path = [System.IO.Path]::GetFullPath($CandidatePath)
+    $path = Resolve-StatsProReleaseFileSystemPath $CandidatePath
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
     $stream = [System.IO.File]::Open($path, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
     try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
@@ -262,13 +262,14 @@ function New-StatsProForeverReleaseCandidate {
 function Read-StatsProForeverReleaseCandidate {
     param($Contract, [string]$Repository, [string]$RunId, [string]$RunAttempt, [string]$ArchivePath,
         [string]$CandidatePath, [string]$ExpectedCandidateSha256, [string]$ExpectedArchiveSha256)
+    $CandidatePath = Resolve-StatsProReleaseFileSystemPath $CandidatePath
     if ($ExpectedCandidateSha256 -cnotmatch '\A[0-9a-f]{64}\z' -or
         (Get-FileHash -LiteralPath $CandidatePath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $ExpectedCandidateSha256) {
         throw 'Forever candidate digest differs from expected SHA256'
     }
     $archive = Assert-StatsProForeverReleaseArchive -Contract $Contract -ArchivePath $ArchivePath -ExpectedSha256 $ExpectedArchiveSha256
     $expected = Get-StatsProForeverCandidateObject $Contract $Repository $RunId $RunAttempt $archive
-    $candidateText = [System.IO.File]::ReadAllText([System.IO.Path]::GetFullPath($CandidatePath))
+    $candidateText = [System.IO.File]::ReadAllText($CandidatePath)
     $expectedText = ($expected | ConvertTo-Json -Depth 5) + "`n"
     # The handoff has one canonical serialization, rejecting duplicate/foreign
     # keys before a JSON parser could collapse them into an accepted object.

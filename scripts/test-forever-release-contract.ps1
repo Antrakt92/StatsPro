@@ -142,6 +142,21 @@ try {
     Assert-ForeverTestRejected { Read-StatsProForeverReleaseCandidate $contract 'owner/repo' '123' '2' $archivePath $candidatePath $created.CandidateSha256 $archive.Sha256 } 'fields differ'
     Assert-ForeverTestRejected { Read-StatsProForeverReleaseCandidate $contract 'other/repo' '123' '1' $archivePath $candidatePath $created.CandidateSha256 $archive.Sha256 } 'fields differ'
     Assert-ForeverTestRejected { Read-StatsProForeverReleaseCandidate $contract 'owner/repo' '123' '1' $archivePath $candidatePath ('0' * 64) $archive.Sha256 } 'candidate digest differs'
+    # Provider-relative inputs and outputs must refer to the same build after Push-Location.
+    Push-Location -LiteralPath $tempBase
+    try {
+        $relativeRoot = Split-Path -Leaf $fixture
+        $relative = Get-StatsProForeverReleaseContract $relativeRoot 'forever-v1.18.1' $commit
+        $relativeArchive = Join-Path $relativeRoot ('output/' + $contract.ArchiveName)
+        $relativeCandidate = Join-Path $relativeRoot '[relative].json'
+        $copy = New-StatsProForeverReleaseCandidate $relative 'owner/repo' '123' '1' $relativeArchive $relativeCandidate
+        if ($copy.CandidateSha256 -cne $created.CandidateSha256 -or $copy.ArchiveSha256 -cne $archive.Sha256 -or
+            $copy.CandidatePath -cne (Join-Path $fixture '[relative].json')) {
+            throw 'Relative Forever paths changed the candidate or its destination'
+        }
+        [void](Read-StatsProForeverReleaseCandidate $relative 'owner/repo' '123' '1' $relativeArchive $relativeCandidate $created.CandidateSha256 $archive.Sha256)
+    }
+    finally { Pop-Location }
     $candidateText = [System.IO.File]::ReadAllText($candidatePath)
     [System.IO.File]::WriteAllText($candidatePath, $candidateText.Replace('"schemaVersion": 1', '"schemaVersion": 1, "schemaVersion": 1'))
     $duplicateHash = (Get-FileHash $candidatePath -Algorithm SHA256).Hash.ToLowerInvariant()

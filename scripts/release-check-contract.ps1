@@ -26,6 +26,18 @@ function ConvertFrom-JsonCompat {
     return ($Json | ConvertFrom-Json)
 }
 
+# Resolve relative paths against the PowerShell location, including outputs that don't exist yet.
+function Resolve-StatsProReleaseFileSystemPath {
+    param([string]$Path)
+
+    $provider = $null
+    $drive = $null
+    $providerPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+        $Path, [ref]$provider, [ref]$drive)
+    if ($provider.Name -ne 'FileSystem') { throw 'Release paths must use the filesystem provider.' }
+    return [System.IO.Path]::GetFullPath($providerPath)
+}
+
 function Resolve-RequiredFile {
     param([string]$Path, [string]$Description)
 
@@ -55,12 +67,13 @@ function Assert-Sha256 {
 function Write-Utf8NoBom {
     param([string]$Path, [string]$Text)
 
-    $parent = Split-Path -Parent ([System.IO.Path]::GetFullPath($Path))
+    $Path = Resolve-StatsProReleaseFileSystemPath $Path
+    $parent = Split-Path -Parent $Path
     if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
         [void](New-Item -ItemType Directory -Path $parent -Force)
     }
     [System.IO.File]::WriteAllText(
-        [System.IO.Path]::GetFullPath($Path),
+        $Path,
         $Text,
         [System.Text.UTF8Encoding]::new($false))
 }
@@ -75,7 +88,7 @@ function Add-OutputValue {
         throw "Output '$Name' contains a newline."
     }
     [System.IO.File]::AppendAllText(
-        [System.IO.Path]::GetFullPath($Path),
+        (Resolve-StatsProReleaseFileSystemPath $Path),
         "$Name=$Value`n",
         [System.Text.UTF8Encoding]::new($false))
 }

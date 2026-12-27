@@ -389,22 +389,14 @@ function Assert-StatsProPackageManifestDestination {
 
     if ([string]::IsNullOrWhiteSpace($Path)) { return }
 
-    $provider = $null
-    $drive = $null
-    $providerPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
-        $Path, [ref]$provider, [ref]$drive)
-    if ($provider.Name -ne 'FileSystem') {
-        throw 'Package manifest output must be a filesystem path.'
-    }
-
     $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
     $separator = [System.IO.Path]::DirectorySeparatorChar
-    $destination = [System.IO.Path]::GetFullPath($providerPath).TrimEnd($separator)
-    $package = [System.IO.Path]::GetFullPath($PackageRoot).TrimEnd($separator)
+    $destination = (Resolve-StatsProReleaseFileSystemPath $Path).TrimEnd($separator)
+    $package = (Resolve-StatsProReleaseFileSystemPath $PackageRoot).TrimEnd($separator)
     if ($destination.Equals($package, $comparison) -or $destination.StartsWith($package + $separator, $comparison)) {
         throw 'Package manifest output must be outside the package tree.'
     }
-    if ($destination.Equals([System.IO.Path]::GetFullPath($ArchivePath), $comparison)) {
+    if ($destination.Equals((Resolve-StatsProReleaseFileSystemPath $ArchivePath), $comparison)) {
         throw 'Package manifest output must not overwrite the package archive.'
     }
 }
@@ -697,6 +689,15 @@ steps:
                     Assert-StatsProPackageManifestDestination -Path $path -ArchivePath $fixtureZip -PackageRoot $packageRoot
                 } "overwrite the package archive"
             }
+            Assert-ThrowsMatch "relative package root also protects its contents" {
+                Assert-StatsProPackageManifestDestination -Path 'StatsPro/manifest.tsv' -ArchivePath 'package-tree.zip' -PackageRoot 'StatsPro'
+            } "outside the package tree"
+            Assert-ThrowsMatch "relative archive cannot receive manifest output" {
+                Assert-StatsProPackageManifestDestination -Path $fixtureZip -ArchivePath 'package-tree.zip' -PackageRoot 'StatsPro'
+            } "overwrite the package archive"
+            Assert-ThrowsMatch "manifest rejects non-filesystem output" {
+                Assert-StatsProPackageManifestDestination -Path 'Variable:manifest' -ArchivePath $fixtureZip -PackageRoot $packageRoot
+            } "filesystem"
             Assert-StatsProPackageManifestDestination -Path 'StatsPro-logs/manifest.tsv' -ArchivePath $fixtureZip -PackageRoot $packageRoot
         }
         finally { Pop-Location }

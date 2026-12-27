@@ -1,6 +1,14 @@
+# This contract is also loaded on its own when selecting artifacts from a tagged checkout.
+function Resolve-StatsProFlavorRoot {
+    param([string]$SourceRoot)
+    $resolved = Resolve-Path -LiteralPath $SourceRoot -ErrorAction Stop
+    if ($resolved.Provider.Name -ne 'FileSystem') { throw 'Flavor source must use the filesystem provider.' }
+    return $resolved.ProviderPath
+}
+
 function Get-StatsProFlavorReleaseContract {
     param([Parameter(Mandatory)][string]$SourceRoot, [Parameter(Mandatory)][string]$ExpectedTag)
-    $path = Join-Path $SourceRoot 'StatsPro_Forever.toc'
+    $path = Join-Path (Resolve-StatsProFlavorRoot $SourceRoot) 'StatsPro_Forever.toc'
     $text = if (Test-Path -LiteralPath $path -PathType Leaf) { [System.IO.File]::ReadAllText($path) } else { $null }
     Get-StatsProFlavorReleaseContractFromTocText -TocText $text -ExpectedTag $ExpectedTag
 }
@@ -38,7 +46,8 @@ function Invoke-StatsProFlavorGitRead {
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    foreach ($argument in @('-C', [System.IO.Path]::GetFullPath($SourceRoot), '--no-replace-objects') + $Arguments) { $start.ArgumentList.Add($argument) }
+    $root = Resolve-StatsProFlavorRoot $SourceRoot
+    foreach ($argument in @('-C', $root, '--no-replace-objects') + $Arguments) { $start.ArgumentList.Add($argument) }
     $process = [System.Diagnostics.Process]::new()
     $process.StartInfo = $start
     try {
@@ -58,6 +67,7 @@ function Get-StatsProFlavorReleaseContractFromGit {
     param([Parameter(Mandatory)][string]$SourceRoot, [Parameter(Mandatory)][string]$ExpectedCommitSha, [Parameter(Mandatory)][string]$ExpectedTag)
     if ($ExpectedCommitSha -cnotmatch '^[0-9a-f]{40}$') { throw 'Flavor selection requires an exact expected commit SHA' }
     Assert-StatsProReleaseTag -Value $ExpectedTag
+    $SourceRoot = Resolve-StatsProFlavorRoot $SourceRoot
     $resolved = (Invoke-StatsProFlavorGitRead -SourceRoot $SourceRoot -Arguments @('rev-parse','--verify',"$ExpectedCommitSha^{commit}")).Trim()
     if ($resolved -cne $ExpectedCommitSha) { throw 'Flavor selection commit does not resolve to the expected object' }
     $paths = @('scripts/flavor-release-contract.ps1', 'StatsPro_Forever.toc')

@@ -287,7 +287,8 @@ $context = [pscustomobject]@{ Repository = $Repository; Tag = $ExpectedTag; Comm
     Version = $contract.Version; IsPrerelease = $contract.IsPrerelease; RunId = $ExpectedRunId; RunAttempt = $ExpectedRunAttempt }
 if ($Mode -ne 'RefuseExisting') {
     [void](Read-StatsProForeverReleaseCandidate -Contract $contract -Repository $Repository -RunId $ExpectedRunId -RunAttempt $ExpectedRunAttempt -ArchivePath $ArchivePath -CandidatePath $ReleaseJsonPath -ExpectedCandidateSha256 $ExpectedCandidateSha256 -ExpectedArchiveSha256 $ExpectedArchiveSha256)
-    if ([IO.Path]::GetFullPath($NotesPath) -cne [IO.Path]::GetFullPath($contract.ChangelogPath)) { throw 'NotesPath must be the validated cumulative Forever changelog.' }
+    $NotesPath = Resolve-StatsProReleaseFileSystemPath $NotesPath
+    if ($NotesPath -cne $contract.ChangelogPath) { throw 'NotesPath must be the validated cumulative Forever changelog.' }
     $context | Add-Member -NotePropertyMembers @{ Notes = ([IO.File]::ReadAllText($NotesPath).Replace("`r`n", "`n").Replace("`r", "`n")).TrimEnd([char[]]"`n")
         ArchivePath = (Resolve-Path -LiteralPath $ArchivePath).Path; ArchiveName = $contract.ArchiveName
         ArchiveSize = (Get-Item -LiteralPath $ArchivePath).Length; ArchiveSha256 = $ExpectedArchiveSha256; CandidateSha256 = $ExpectedCandidateSha256 }

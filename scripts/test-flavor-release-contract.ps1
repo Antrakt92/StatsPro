@@ -47,7 +47,19 @@ try {
     [void](Invoke-StatsProFlavorGitRead $root @('-c','core.hooksPath=/dev/null','-c','commit.gpgSign=false','-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','--quiet','-m','Independent channel fixture'))
     $commit = (Invoke-StatsProFlavorGitRead $root @('rev-parse','HEAD')).Trim()
     if ((Get-StatsProFlavorReleaseContractFromGit $root $commit $tag).IncludeForever) { throw 'Immutable independent channel included Forever' }
-    [IO.File]::WriteAllText($tocPath, $legacyToc)
+    Push-Location -LiteralPath $root
+    try {
+        if ((Invoke-StatsProFlavorGitRead . @('rev-parse','HEAD')).Trim() -cne $commit) {
+            throw 'Relative Git read used another checkout'
+        }
+        $relative = Get-StatsProFlavorReleaseContractFromGit -SourceRoot . -ExpectedCommitSha $commit -ExpectedTag $tag
+        if ($relative.IncludeForever) { throw 'Relative source selected a different release policy' }
+        [IO.File]::WriteAllText($tocPath, $legacyToc)
+        if (-not (Get-StatsProFlavorReleaseContract -SourceRoot . -ExpectedTag $tag).IncludeForever) {
+            throw 'Relative checkout did not read the edited legacy TOC'
+        }
+    }
+    finally { Pop-Location }
     Assert-ThrowsMatch 'checkout cannot re-enable independently released Forever' {
         Get-StatsProFlavorReleaseContractFromGit $root $commit $tag
     } 'Checkout flavor contract differs'

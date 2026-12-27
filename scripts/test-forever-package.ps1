@@ -1,21 +1,11 @@
 [CmdletBinding()]
 param([string]$ArchivePath, [string]$SourceRoot = (Join-Path $PSScriptRoot '..'), [switch]$LibraryOnly, [switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'release-check-contract.ps1')
 . (Join-Path $PSScriptRoot 'saved-variables-contract.ps1')
 . (Join-Path $PSScriptRoot 'marketplace-version-contract.ps1')
 . (Join-Path $PSScriptRoot 'third-party-contract.ps1')
 . (Join-Path $PSScriptRoot 'release-tag-contract.ps1')
-
-function Resolve-ForeverPackageFileSystemPath {
-    param([string]$Path)
-
-    $provider = $null
-    $drive = $null
-    $providerPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
-        $Path, [ref]$provider, [ref]$drive)
-    if ($provider.Name -ne 'FileSystem') { throw 'Forever package paths must use the filesystem provider.' }
-    return [System.IO.Path]::GetFullPath($providerPath)
-}
 
 function Get-ForeverPackageMap {
     $map = [ordered]@{
@@ -43,7 +33,7 @@ function Get-ForeverPackageMap {
     return $map
 }
 function Assert-ForeverToc {
-    param([string]$Text, [string]$Version)
+    param([string]$Text, [string]$Version, [switch]$RequireMarketplaceIds)
     Assert-StatsProSavedVariablesContract -TocText $Text -Description 'Forever TOC'
     if ([regex]::Matches($Text, '(?m)^##[ \t]+X-StatsPro-Flavor[ \t]*:').Count -ne 1 -or
         [regex]::Matches($Text, '(?m)^##[ \t]+X-StatsPro-Flavor[ \t]*:[ \t]*forever[ \t]*\r?$').Count -ne 1) {
@@ -59,16 +49,13 @@ function Assert-ForeverToc {
         throw 'Forever TOC must reference its single packaged Forever icon'
     }
     if ($Text -match '(?i)Archon|X-WoWI-ID') { throw 'Forever TOC contains unsupported publication or Archon metadata' }
-    $marketplaceKeys = @('X-Curse-Project-ID', 'X-Wago-ID')
-    $marketplaceIds = @('1525100', 'EGPemEN1')
-    $hasMarketplaceMetadata = $Text -match '(?m)^##\s+X-(Curse-Project-ID|Wago-ID)\s*:'
-    if ($hasMarketplaceMetadata) {
-        for ($index = 0; $index -lt $marketplaceKeys.Count; $index++) {
-            $prefix = '(?m)^##[ \t]+' + [regex]::Escape($marketplaceKeys[$index]) + '[ \t]*:'
-            if ([regex]::Matches($Text, $prefix).Count -ne 1 -or
-                [regex]::Matches($Text, $prefix + '[ \t]*' + $marketplaceIds[$index] + '[ \t]*\r?$').Count -ne 1) {
-                throw 'Forever marketplace metadata must identify the configured StatsPro projects exactly'
-            }
+    # Local packages may omit both IDs. Once present, use the same validation as the uploader.
+    $marketplaceHeader = '(?m)^##[ \t]+X-(?:Curse-Project-ID|Wago-ID)[ \t]*:'
+    if ($RequireMarketplaceIds -or $Text -match $marketplaceHeader) {
+        [void](Get-StatsProMarketplaceProjectIdsFromToc -Text $Text -Flavor Forever)
+        # Shared parsing detects duplicates regardless of case. The TOC also requires canonical keys.
+        if ([regex]::Matches($Text, $marketplaceHeader).Count -ne 2) {
+            throw 'Forever marketplace headers must use their canonical capitalization'
         }
     }
     $refs = @($Text -split '\r?\n' | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') } | ForEach-Object { $_.Trim().Replace('\', '/') })
@@ -77,8 +64,8 @@ function Assert-ForeverToc {
 }
 function Get-ForeverSourceVersion {
     param([string]$Root)
-    # Flavor metadata is independent: Retail-only data updates must not bump
-    # this beta's version or change its generated build identifier.
+    # Retail-only updates must not change the Forever build identifier.
+    $Root = Resolve-StatsProReleaseFileSystemPath $Root
     $text = [System.IO.File]::ReadAllText((Join-Path $Root 'StatsPro_Forever.toc'))
     $versions = [regex]::Matches($text, '(?m)^## Version:\s*((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))\s*$')
     if ($versions.Count -ne 1 -or [regex]::Matches($text, '(?m)^## Version:').Count -ne 1) { throw 'Forever TOC version is missing, noncanonical or ambiguous' }
@@ -88,8 +75,8 @@ function Get-ForeverSourceVersion {
 }
 function Assert-ForeverArchive {
     param([string]$Path, [string]$Root)
-    $Root = Resolve-ForeverPackageFileSystemPath $Root
-    $Path = Resolve-ForeverPackageFileSystemPath $Path
+    $Root = Resolve-StatsProReleaseFileSystemPath $Root
+    $Path = Resolve-StatsProReleaseFileSystemPath $Path
     Assert-StatsProThirdPartyMaterials -Root $Root
     $version = Get-ForeverSourceVersion $Root
     $map = Get-ForeverPackageMap
@@ -148,7 +135,10 @@ if ($SelfTest) {
             $publishedToc.Replace('1525100', '123'),
             $publishedToc.Replace('EGPemEN1', 'Wrong123'),
             $publishedToc.Replace("## X-Wago-ID: EGPemEN1`n", ''),
-            ($publishedToc + "## X-Wago-ID: EGPemEN1`n")
+            ($publishedToc + "## X-Wago-ID: EGPemEN1`n"),
+            ($publishedToc + "## x-wago-id: Wrong123`n"),
+            ($publishedToc + "## x-curse-project-id: 1525100`n"),
+            $publishedToc.Replace('X-Wago-ID', 'x-wago-id')
         )) {
             $rejected = $false
             try { Assert-ForeverToc $badMarketplaceToc '1.17.21' } catch { $rejected = $true }
@@ -170,6 +160,9 @@ if ($SelfTest) {
         $relativeSource = Split-Path -Leaf $fixture
         Push-Location -LiteralPath $tempBase
         try {
+            if ((Get-ForeverSourceVersion $relativeSource) -cne '1.17.21') {
+                throw 'Relative Forever source used another TOC'
+            }
             $relativeOutput = Join-Path $relativeSource '[relative-output]'
             $relativeArchive = Join-Path $relativeOutput 'StatsPro-v1.17.21-Forever-beta.zip'
             & (Join-Path $PSScriptRoot 'build-forever-package.ps1') -SourceRoot $relativeSource -OutputRoot $relativeOutput

@@ -1,6 +1,6 @@
 -- StatsPro's Forever stat sources. Composite values require clean inputs.
 local _, addon = ...
-local F = { rows = { character = {}, offensive = {}, defensive = {}, utility = {} }, defaults = {}, presets = {} }
+local F = { rows = { character = {}, offensive = {}, defensive = {}, utility = {} } }
 addon.forever = F
 local buildOK, _, _, _, interface = pcall(GetBuildInfo)
 F.enabled = buildOK and interface == 16001 and WOW_PROJECT_ID == 18
@@ -521,7 +521,6 @@ local function Row(group, key, label, reader, kind, color)
     local row = { key = key, label = label, showKey = "show" .. key,
         kind = kind or "number", colorKey = color or "mainStat", Read = reader }
     F.rows[group][#F.rows[group] + 1] = row
-    F.defaults[row.showKey] = false
     return row
 end
 
@@ -583,11 +582,6 @@ for _, seconds in ipairs({ 1, 5 }) do
 end
 Row("utility", "MovementSpeed", "Movement Speed", MovementSpeed, "movement", "speed")
 
-F.defaults.showMainStat = false
-F.defaults.showItemLevel = false
-F.defaults.showMastery = false
-F.defaults.showVersatility = false
-F.defaults.showStagger = false
 -- These are display choices, not stat weights or inferred talent roles.
 local classSchools = {
     MAGE = { "Fire", "Frost", "Arcane" }, WARLOCK = { "Fire", "Shadow" },
@@ -658,11 +652,15 @@ function F.BuildPresets(class)
     end
     return presets
 end
-function F.BuildDefaults(class)
-    local values = F.BuildPresets(class).definitions.compact.values
+
+local function CopyCompactDefaults(presets)
     local defaults = {}
-    for key, value in pairs(values) do defaults[key] = value end
+    for key, value in pairs(presets.definitions.compact.values) do defaults[key] = value end
     return defaults
+end
+
+function F.BuildDefaults(class)
+    return CopyCompactDefaults(F.BuildPresets(class))
 end
 
 -- Reset can target an offline character in the profile manager. Never
@@ -741,18 +739,19 @@ function F.ApplyClassStarter(settings)
     end
 end
 
-local initialClass = CurrentClass()
-F.classToken = compactSelections[initialClass] and initialClass or nil
-F.presets = F.BuildPresets(initialClass)
-F.defaults = F.BuildDefaults(initialClass)
+local function SetClassPresets(class)
+    F.presets = F.BuildPresets(class)
+    F.defaults = CopyCompactDefaults(F.presets)
+    F.classToken = compactSelections[class] and class or nil
+end
+
+SetClassPresets(CurrentClass())
 
 function F.RefreshInitialClass()
     if F.classToken then return false end
     local class = CurrentClass()
     if not compactSelections[class] then return false end
-    F.presets = F.BuildPresets(class)
-    F.defaults = F.BuildDefaults(class)
-    F.classToken = class
+    SetClassPresets(class)
     return true
 end
 

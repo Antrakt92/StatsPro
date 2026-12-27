@@ -501,6 +501,8 @@ assert(F.BuildDefaults("ROGUE").showAgility and not F.BuildDefaults("ROGUE").sho
 UnitClass = function() return "Mage", "MAGE", 8 end
 local loadedMage = Load()
 assert(loadedMage.defaults.showIntellect and not loadedMage.defaults.showStrength)
+loadedMage.defaults.showIntellect = false
+assert(loadedMage.presets.definitions.compact.values.showIntellect, "editing defaults must not change Compact")
 local classReads = 0
 UnitClass = function()
     classReads = classReads + 1
@@ -513,6 +515,19 @@ assert(classReads == 1, "class should be resolved once")
 UnitClass = function() return "Unknown", secret end
 local restrictedClass = Load()
 assert(restrictedClass.defaults.showStamina and not restrictedClass.defaults.showIntellect)
+do
+    local build, builds = restrictedClass.BuildPresets, 0
+    restrictedClass.BuildPresets = function(class)
+        builds = builds + 1
+        return build(class)
+    end
+    UnitClass = function() return "Mage", "MAGE", 8 end
+    assert(restrictedClass.RefreshInitialClass() and builds == 1, "late class data needs only one preset build")
+    local compact = restrictedClass.presets.definitions.compact.values
+    assert(compact.showIntellect and restrictedClass.defaults.showIntellect)
+    compact.showIntellect = false
+    assert(restrictedClass.defaults.showIntellect, "editing refreshed Compact must not change defaults")
+end
 UnitClass = nil
 for _, class in ipairs({ "DRUID", "SHAMAN", "PALADIN" }) do
     local compact = F.BuildDefaults(class)

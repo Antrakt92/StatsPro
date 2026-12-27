@@ -1,5 +1,10 @@
 -- Shared Appearance services under a cold Forever client and sparse media registry.
 local fixtures = assert(loadfile("scripts/smoke.lua"))("fixtures")
+local function fire(control, event, ...)
+    local callback = control:GetScript(event)
+    if callback then callback(control, ...) end
+    for _, hook in ipairs(control.hooks[event] or {}) do hook(control, ...) end
+end
 local activated = {}
 local env, addon, test = fixtures.loadStatsPro("enUS", {
     forever = true,
@@ -734,11 +739,6 @@ for _, forever in ipairs({ false, true }) do
     -- must survive movement to another tile after an explicit click.
     do
         local ui = appearance.ui
-        local function fire(control, event, ...)
-            local callback = control:GetScript(event)
-            if callback then callback(control, ...) end
-            for _, hook in ipairs(control.hooks[event] or {}) do hook(control, ...) end
-        end
         local function enter(id)
             fire(ui.buttons[id], "OnEnter")
             game.__flushTimers(.2)
@@ -1293,6 +1293,27 @@ for _, forever in ipairs({ false, true }) do
     local function openProfile()
         return open({ forever = forever, unitGUID = function() return "Player-1-Draft" end, specID = 73, specIndex = 1 })
     end
+    for _, key in ipairs({ "ruRU", "koKR", "zhCN", "zhTW" }) do
+        local game, product, api, ui = open()
+        local ctrl = game.StatsProFontDropdownButton
+        local default = api.panelFontState().mainAppliedFont
+        local glyphs = api.registrySnapshot().localeGlyphReq[key]
+        click(game.StatsProLanguageDropdownButton)
+        for _, row in ipairs(product.settingsUI.dropdownMenu.buttons) do
+            if row.info and row.info.value == key then fire(row, "OnEnter"); click(row); break end
+        end
+        click(ctrl)
+        click(product.settingsUI.fontPicker.buttons[1])
+        click(ui.apply)
+        assert(api.getDB("forceLocale") == key and api.profileState().settings.font ~= default)
+        fire(ctrl, "OnMouseDown", "RightButton")
+        fire(ctrl, "OnMouseUp", "RightButton")
+        click(ui.apply)
+        game.StatsProConfigFrame:Hide()
+        assert(product:RunUpdateStatsSafe())
+        assert(api.profileState().settings.font == default and api.fontSupports(api.panelFontState().mainAppliedFont, glyphs, key),
+            key .. " uses a readable face after resetting the saved font")
+    end
     do
         -- Profiles is movable. A player can edit the underlying tab before
         -- choosing an operation in an already-open manager.
@@ -1451,6 +1472,218 @@ for _, forever in ipairs({ false, true }) do
     end
     do
         local game, product, api, ui = open()
+        local ctx, styles = product.settingsUI.context, product.appearancePresets
+        ctx.setGallery(true)
+        click(ui.buttons.runic)
+        click(ui.apply)
+        ctx.setGallery(false)
+        local check, alpha = game.StatsProMatchColorCheck, game.StatsProTextAlphaSlider
+        local function setMatch(enabled)
+            check:SetChecked(enabled)
+            click(check)
+        end
+        local original = game.CopyTable(game.StatsProDB)
+        setMatch(true)
+        alpha:SetValue(55)
+        alpha:SetValue(100)
+        assert(ctx.layoutDraft:ChangeCount() == 1, "only the color choice remains")
+        setMatch(false)
+        assert(not ctx.layoutDraft:HasPending() and not ui.apply:IsEnabled(), "restoring values keeps the theme")
+        click(game.StatsProLayoutEditorundo)
+        assert(check:GetChecked() and ctx.layoutDraft:ChangeCount() == 1)
+        click(game.StatsProLayoutEditorredo)
+        assert(not ctx.layoutDraft:HasPending() and styles.CurrentID() == "runic")
+        assert(product.presetRuntime.ValuesEqual(original, game.StatsProDB))
+        assert(api.profileState().settings.appearancePresetID == "runic")
+    end
+    do
+        local game, product, api, ui = open()
+        local ctx, styles = product.settingsUI.context, product.appearancePresets
+        local draft = ctx.layoutDraft
+        ctx.setGallery(true)
+        click(ui.buttons.runic)
+        local before = styles.session
+        ctx.setGallery(false)
+        local size = game.StatsProFontSlider
+        fire(size, "OnMouseDown", "LeftButton")
+        size:SetValue(24)
+        size:SetValue(before.candidate.fontSize)
+        fire(size, "OnMouseUp", "LeftButton")
+        assert(styles.session.presetID == "runic", "returning the slider to its starting point keeps the selected frame")
+        click(game.StatsProLayoutEditorundo)
+        assert(not draft:HasPending(), "a round-trip slider drag has no Undo step")
+        click(game.StatsProLayoutEditorredo)
+        click(ui.apply)
+        local saved = game.CopyTable(game.StatsProDB)
+        local rgb = draft:Color("stamina")
+        ctx.setGallery(true)
+        click(ui.buttons.arcane)
+        assert(draft:SetSwatch("stamina", rgb))
+        click(ui.buttons.runic)
+        assert(not draft:HasPending() and draft:ChangeCount() == 0 and not ui.apply:IsEnabled(),
+            "a manual color that matches the restored palette cannot turn it into Custom")
+        click(game.StatsProLayoutEditorundo)
+        assert(styles.session.presetID == "arcane" and product.presetRuntime.ValuesEqual(draft:Color("stamina"), rgb))
+        click(game.StatsProLayoutEditorredo)
+        assert(not draft:HasPending() and api.profileState().settings.appearancePresetID == "runic")
+        assert(product.presetRuntime.ValuesEqual(saved, game.StatsProDB))
+    end
+    for _, action in ipairs({ "hide", "show" }) do
+        local game, product, api, ui = open()
+        local route = product.settingsUI.context.layoutDraft
+        click(ui.buttons.arcane)
+        game.StatsProConfigFrame.SwitchToTab(2)
+        click(game.StatsProLayoutMode3)
+        game.__fireEvent("PLAYER_REGEN_DISABLED")
+        game.SlashCmdList.STATSPRO(action)
+        assert(not product.appearancePresets.session and route.pausedStyle, "visibility keeps the combat pause")
+        game.__fireEvent("PLAYER_REGEN_ENABLED")
+        assert(route:Get("isVisible") == (action == "show"))
+        click(ui.apply)
+        local settings = api.profileState().settings
+        assert(product.appearancePresets.CurrentID() == "arcane" and settings.displayMode == "split")
+        assert(api.getDB("isVisible") == (action == "show"), "resuming cannot undo a visibility command")
+    end
+    for _, action in ipairs({ "hide", "show" }) do
+        local game, product, api, ui = open()
+        local route, visible = product.settingsUI.context.layoutDraft, action == "show"
+        game.SlashCmdList.STATSPRO(action)
+        click(ui.buttons.arcane)
+        game.StatsProConfigFrame.SwitchToTab(2)
+        click(game.StatsProLayoutMode3)
+        local check = game.StatsProVisibleCheck
+        check:SetChecked(not visible)
+        click(check)
+        assert(route:Get("isVisible") ~= visible)
+        game.__fireEvent("PLAYER_REGEN_DISABLED")
+        game.SlashCmdList.STATSPRO(action)
+        game.__fireEvent("PLAYER_REGEN_ENABLED")
+        assert(route:Get("isVisible") == visible and check:GetChecked() == visible,
+            "an explicit command supersedes the pending checkbox, even when the saved value is unchanged")
+        click(ui.apply)
+        assert(api.getDB("isVisible") == visible and product.appearancePresets.CurrentID() == "arcane")
+    end
+    for _, reason in ipairs({ "position", "close", "validate", "commit", "apply" }) do
+        local game, product, api, ui = openProfile()
+        click(ui.buttons.arcane)
+        local draft = product.settingsUI.context.layoutDraft
+        assert(draft:Set("matchValueColorToStat", true))
+        assert(draft:EditText("forceLocale", "deDE"))
+        game.StatsProConfigFrame.SwitchToTab(2)
+        click(game.StatsProLayoutMode3)
+        local before = game.CopyTable(game.StatsProDB)
+        local frame, runtime = game.StatsProFrame, product.profileRuntime
+        local getPoint, close = frame.GetPoint, runtime.CloseOwnedSettingsModals
+        if reason == "position" then frame.GetPoint = function() error("unavailable") end
+        elseif reason == "close" then runtime.CloseOwnedSettingsModals = function() return false end
+        else api.profileOps.setFailureStage(reason) end
+        click(ui.apply)
+        frame.GetPoint, runtime.CloseOwnedSettingsModals = getPoint, close
+        api.profileOps.setFailureStage(nil)
+        assert(product.presetRuntime.ValuesEqual(before, game.StatsProDB) and product.appearancePresets.session,
+            "preparation failure keeps the pinned style and layout: " .. reason)
+        assert(draft:Get("matchValueColorToStat") and api.getDB("forceLocale") == "deDE",
+            "restoring the font cannot lose a manual color override after " .. reason)
+        click(ui.apply)
+        local settings = api.profileState().settings
+        assert(settings.matchValueColorToStat and settings.displayMode == "split"
+            and settings.colors.crit.r == product.appearancePresets.definitions.arcane.colors.crit.r)
+    end
+    do
+        local game, product, _, ui = open()
+        local ctx, styles = product.settingsUI.context, product.appearancePresets
+        ctx.setGallery(true)
+        click(ui.buttons.runic)
+        click(ui.apply)
+        ctx.setGallery(false)
+        local slider = game.StatsProFontSlider
+        local original = slider:GetValue()
+        slider:SetValue(24)
+        click(ui.apply)
+        slider:SetValue(original)
+        click(ui.apply)
+        assert(styles.CurrentID() == "custom")
+        ctx.setGallery(true)
+        click(ui.buttons.runic)
+        ctx.setGallery(false)
+        fire(slider, "OnMouseDown", "LeftButton")
+        slider:SetValue(24)
+        slider:SetValue(original)
+        fire(slider, "OnMouseUp", "LeftButton")
+        assert(styles.session and styles.session.presetID == "runic",
+            "an explicit style choice survives a drag even if the saved values already match")
+        click(ui.apply)
+        assert(styles.CurrentID() == "runic")
+    end
+    for _, scenario in ipairs({ "resume", "combat", "abandon", "stale", "discard", "no-spec", "new-character", "no-api" }) do
+        local noSpec = scenario == "no-spec" or scenario == "new-character" or scenario == "no-api"
+        local guid = "Player-Draft"
+        local game, product, api, ui = open({ forever = forever, unitGUID = function() return guid end,
+            getSpecialization = function() if not noSpec then return 1 end end, specID = 73 })
+        if noSpec then game.__flushTimers(.4) end
+        local route, runtime = product.settingsUI.context.layoutDraft, product.profileRuntime
+        click(ui.buttons.arcane)
+        assert(product.appearancePresets.EditValue("fontSize", 24))
+        if scenario == "combat" then assert(route:EditText("forceLocale", "deDE")) end
+        game.StatsProConfigFrame.SwitchToTab(2)
+        click(game.StatsProLayoutMode3)
+        assert(route:Set("scale", 1.5))
+        assert(route:SetSwatch("stamina", { r = .1234, g = .2, b = .3 }))
+        local saved = game.CopyTable(game.StatsProDB)
+        local apply, calls = runtime.applyActiveSettings, 0
+        runtime.applyActiveSettings = function()
+            calls = calls + 1
+            if calls <= 2 then error("failed activation and rollback") end
+            return apply()
+        end
+        click(ui.apply)
+        assert(calls == 2 and runtime.forceReapply and product.presetRuntime.ValuesEqual(saved, game.StatsProDB))
+        if scenario == "resume" then
+            local undo = game.StatsProLayoutEditorundo
+            assert((not undo:IsVisible() or not undo:IsEnabled()) and not ui.apply:IsEnabled(),
+                "history and Apply wait for the pending rollback")
+            undo:GetScript("OnClick")(undo, "LeftButton")
+            assert(route:Get("displayMode") == "split", "a late Undo cannot interrupt recovery")
+        end
+        if scenario == "discard" then click(ui.cancel) end
+        if scenario == "new-character" then guid = "Player-Other" end
+        if scenario == "no-api" and not forever then game.UnitGUID = nil end
+        if scenario == "abandon" then game.StatsProConfigFrame:Hide() end
+        if scenario == "stale" then api.profileState().settings.textAlpha = 47 end
+        if scenario == "combat" then
+            game.__fireEvent("PLAYER_REGEN_DISABLED")
+            game.__flushTimers(.3)
+            assert(calls == 2 and not product.appearancePresets.session and api.getDB("forceLocale") == "auto",
+                "recovery waits for the combat-end event even if the lockdown API lags")
+            game.__fireEvent("PLAYER_REGEN_ENABLED")
+        end
+        game.__flushTimers(.3)
+        runtime.applyActiveSettings = apply
+        assert((calls == 3 or (noSpec and calls == 4)) and not runtime.forceReapply)
+        if scenario == "new-character" or (scenario == "no-api" and not forever) then
+            assert(product:RunUpdateStatsSafe())
+            if scenario == "new-character" then assert(runtime.currentGUID == guid) end
+            assert(not product.appearancePresets.session and not route:HasPending() and not ui.apply:IsEnabled(),
+                "characters without a specialization cannot inherit each other's pending edits")
+        elseif scenario == "abandon" or scenario == "discard" then
+            assert(not product.appearancePresets.session and not route:HasPending(), "never revive a closed draft")
+        elseif scenario == "stale" then
+            assert(not product.appearancePresets.session and route.styleConflict)
+            click(ui.apply)
+            assert(api.profileState().settings.textAlpha == 47 and api.profileState().settings.displayMode ~= "split",
+                "a conflicting edit cannot be partially committed")
+        else
+            assert(product.appearancePresets.session and not route.styleConflict, "recover the complete draft")
+            click(ui.apply)
+            local settings = api.profileState().settings
+            if scenario == "combat" then assert(game.StatsProDB.account.forceLocale == "deDE") end
+            assert(settings.fontSize == 24 and settings.displayMode == "split" and settings.scale == 1.5)
+            assert(settings.colors.stamina.r == .1234 and settings.colors.crit.r ==
+                product.appearancePresets.definitions.arcane.colors.crit.r, "keep palette and manual color together")
+        end
+    end
+    do
+        local game, product, api, ui = open()
         local picker = product.settingsUI.fontPicker
         local original, oldFace = game.CopyTable(game.StatsProDB), api.panelFontState().mainLabelFont
         local function pick(path)
@@ -1478,7 +1711,39 @@ for _, forever in ipairs({ false, true }) do
         for _, row in ipairs(menu.dropdownEntries) do
             if row.value == "deDE" then row.func(); break end
         end
+        local function checkTransition(event, textOnly)
+            local update, calls = product.RunUpdateStatsSafe, 0
+            product.RunUpdateStatsSafe = function(...)
+                calls = calls + 1
+                return update(...)
+            end
+            game.__fireEvent(event)
+            if textOnly then
+                assert(calls == 0, "a text-only combat transition must wait for the HUD ticker")
+                for _, frame in ipairs(game.__frames) do
+                    if frame.scripts and frame.scripts.OnUpdate then
+                        frame.scripts.OnUpdate(frame, 0)
+                        break
+                    end
+                end
+                assert(calls == 1, "the next HUD tick must refresh the translated rows")
+            end
+            product.RunUpdateStatsSafe = update
+            assert(calls <= 1, "restoring text and theme must share one HUD update on " .. event)
+        end
+        local function combatCycle(textOnly)
+            checkTransition("PLAYER_REGEN_DISABLED", textOnly)
+            assert(product:RunUpdateStatsSafe())
+            assert(api.panelFontState().mainLabelFont == oldFace and api.getDB("forceLocale") == "auto",
+                "the live HUD uses the saved language and font in combat")
+            assert(product.presetRuntime.ValuesEqual(original, game.StatsProDB))
+            checkTransition("PLAYER_REGEN_ENABLED", textOnly)
+            assert(api.panelFontState().mainLabelFont == path and api.getDB("forceLocale") == "deDE",
+                "leaving combat restores both text choices")
+        end
+        combatCycle(true)
         click(ui.buttons.arcane)
+        combatCycle(false)
         pick(other)
         click(game.StatsProLayoutEditorundo)
         assert(api.panelFontState().mainLabelFont == path and api.getDB("forceLocale") == "deDE"

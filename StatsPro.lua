@@ -8057,14 +8057,11 @@ function addon.profileRuntime.ResolveCurrent(initializing, combatEnded)
         addon.profileUI.RefreshSafe()
         return false
     end
-    local combat
-    if combatEnded then
-        combat = false
-    else
-        combat = runtime.ReadCombatState()
-    end
     initializing = runtime.bootstrapPending or initializing == true
-    if combat ~= false then
+    -- A rollback can repaint all frames, unlike a same-owner metadata
+    -- refresh. Even one tick of lockdown API lag must not resume a draft.
+    if not combatEnded and (runtime.ReadCombatState() ~= false
+        or (runtime.forceReapply and addon.hudPresets.combatState == true)) then
         runtime.pendingResolution = true
         addon.profileUI.RefreshSafe()
         return false
@@ -8166,6 +8163,11 @@ function addon.profileRuntime.ResolveCurrent(initializing, combatEnded)
                 runtime.ScheduleContextRetry()
             end
         end
+        if terminal then
+            -- A character without a specialization uses the account fallback.
+            -- Only a successful GUID read on this pass identifies its owner.
+            runtime.ResumePendingDraft(contextStatus == "no-spec" and runtime.currentGUID or nil)
+        end
         addon.profileUI.RefreshSafe()
         if terminal and runtime.bootstrapPending
             and type(runtime.CompleteBootstrap) == "function" then
@@ -8224,6 +8226,7 @@ function addon.profileRuntime.ResolveCurrent(initializing, combatEnded)
         runtime.ResetContextRetry()
         runtime.activeContextValid = true
         runtime.pendingResolution = false
+        runtime.ResumePendingDraft(context.guid)
         addon.profileUI.RefreshSafe()
         if addon.fontRuntime.pendingSavedFont
             and not addon.fontRuntime.pendingRetryScheduled
@@ -8296,6 +8299,18 @@ function addon.profileRuntime.RequestResolution(immediate)
         runtime.QueueContextTickRetry(token, 0)
     end
     return scheduled
+end
+
+function addon.profileRuntime.ResumePendingDraft(guid)
+    local draft = addon.hudLayout.CurrentDraft(true)
+    if not draft or not draft.recovery then return end
+    local runtime = addon.profileRuntime
+    if runtime.forceReapply or runtime.pendingResolution then return end
+    if guid and draft.recovery.guid == guid and draft.recovery.specID == runtime.activeSpecID then
+        draft:ResumeDraft()
+    else
+        draft.Sync()
+    end
 end
 
 function addon.profileRuntime.ResolvePending(combatEnded)
@@ -9797,6 +9812,12 @@ do
     end
 end
 
+-- All labels share immutable locale tables, including transient previews.
+function addon.CacheLabels(locale)
+    cached.activeLabels = LABELS_BY_LOCALE[locale] or LABELS_BY_LOCALE.enUS
+    cached.activeLabelsLocale = LABELS_BY_LOCALE[locale] and locale or "enUS"
+end
+
 local function CacheSettings()
     local wasMovementVisible = addon.forever.enabled and cached.isVisible
         and cached.showTertiary and cached.showMovementSpeed
@@ -9833,13 +9854,7 @@ local function CacheSettings()
     cached.panelBackgroundAlpha = GetNumberDB("panelBackgroundAlpha") / 100
     cached.textOutlineStyle = addon.readabilityConfig.getTextOutlineStyleDB()
 
-    -- Resolve labels for the active output locale.
-    -- WHY reference, not copy: LABELS_BY_LOCALE entries are never mutated; reference
-    -- assignment is O(1) vs O(n) deep copy. WARNING: never mutate cached.activeLabels —
-    -- it is a REFERENCE to the LABELS_BY_LOCALE entry.
-    local activeLocale = ResolveActiveLocale()
-    cached.activeLabels = LABELS_BY_LOCALE[activeLocale] or LABELS_BY_LOCALE.enUS
-    cached.activeLabelsLocale = LABELS_BY_LOCALE[activeLocale] and activeLocale or "enUS"
+    addon.CacheLabels(ResolveActiveLocale())
 
     -- Color → hex string lookup. Iterate defaults.colors (single source of truth) to
     -- guarantee non-nil colorStrings for every key — eliminates the need for `or "ffffff"`
@@ -19218,7 +19233,7 @@ function addon.presetRuntime.StartPreview(service, presetID, choices, bookmark)
     local prior = draft and draft:CaptureStyle()
     local ok, reason = addon.presetRuntime.TryPreview(service, presetID, choices, bookmark)
     if ok and draft then
-        draft:RecordStyle(prior)
+        draft:RecordStyle(prior, bookmark and bookmark.manualEdit)
     elseif draft and prior and prior.theme and not service.session and addon.presetRuntime.SessionIsCurrent(service, prior.theme) then
         -- Closing modals can unpin the last valid choice before painting its replacement.
         draft:RestoreStyle(prior)
@@ -19375,30 +19390,42 @@ function addon.presetRuntime.ApplyPreview(service)
         if draft and not draft:WriteTo(transaction, settings, profile.settings, visiblePins) then return nil, "stale" end
         return transaction, profileID
     end)
-    if draft then
-        draft.publishing = nil
-        if ok then
-            draft.Sync()
-            addon.profileRuntime.RefreshConfigControls()
-            addon.hudLayout.RefreshPreview()
-        end
-    end
+    local delayed = draft and result == "rollback-apply-failed"
     local retryable = result == "validate-failed" or result == "commit-failed"
         or result == "apply-failed" or result == "profile-capacity"
-    if not ok and retryable
+        or result == "position-failed" or result == "close-failed" or result == "activate-failed"
+    if not ok and (retryable or delayed)
         and addon.presetRuntime.SessionIsCurrent(service, session, true) then
         -- Rollback restored every identity checked above; only the DB generation
         -- changed. Do not re-read and silently adopt a different transaction graph.
         session.expected.generation = addon.dbRuntime.generation
-        if draft then draft:ResumeDraft(visiblePins) end
         if draft then
-            if not service.RestoreDraftStyle(session) then result = "preview-resume-failed" end
+            -- Snapshot before allowing the saved font to rebase the draft's
+            -- color switches. A failed rollback must first repaint the HUD.
+            local recovery = draft:CaptureStyle()
+            recovery.theme, recovery.visiblePins = session, visiblePins
+            recovery.guid = addon.profileRuntime.activeGUID or addon.profileRuntime.currentGUID
+            recovery.specID = addon.profileRuntime.activeSpecID
+            draft.recovery = recovery
         else
             service.session = session
             if not addon.presetRuntime.ApplyRuntimeSafe(service) then
                 service.ForceCancelPreview()
                 result = "preview-resume-failed"
             end
+        end
+    end
+    if draft then
+        draft.publishing = nil
+        if ok then
+            draft.Sync()
+            addon.profileRuntime.RefreshConfigControls()
+            addon.hudLayout.RefreshPreview()
+        elseif draft.recovery and not delayed then
+            if not draft:ResumeDraft() then result = "preview-resume-failed" end
+        elseif delayed or draft:IsDirty() then
+            -- Never let Apply silently save just one half of a combined edit.
+            draft.styleConflict = true
         end
     end
     service.RefreshUI()
@@ -19534,11 +19561,8 @@ function addon.appearancePresets.EditValue(key, value)
     if not payload then return false end
     if payload[key] == value then return true end
     payload[key] = value
-    local context = addon.settingsUI.context
-    if context and context.frame:IsVisible() then
-        context.layoutDraft:ProjectColors(payload)
-        payload.appearancePresetID = nil
-    end
+    -- Manual colors belong to the layout draft until WriteTo. Baking them
+    -- into the font/opacity preview makes a reverted slider change the theme.
     return addon.presetRuntime.StartPreview(service, "custom", nil, { payload = payload, manualEdit = true })
 end
 
@@ -25435,13 +25459,20 @@ addon.InstallLayoutEditor({
     PushLocalizedLabel = PushLocalizedLabel, PushRefresher = PushRefresher,
     BuildRenderBlocks = BuildRenderBlocks, NewRenderBucket = NewRenderBucket, RenderBucket = RenderBucket,
     WithDraft = addon.hudLayout.WithDraft, NormalizeNumberSetting = NormalizeNumberSetting,
-    RestoreDraftText = function()
-        CacheSettings()
+    RestoreDraftText = function(repaint)
+        -- Combat transitions only change the active text here. The theme
+        -- pass or the next normal tick will collect the live stats once.
+        if repaint then addon.CacheLabels(ResolveActiveLocale()) else CacheSettings() end
         MaybeAutoSwitchFont()
         addon.settingsUI.fontPicker.RefreshCaption(addon)
         RefreshConfigLocalization()
+        if repaint == "style" then return end
         ReflowAllPanels()
-        addon:RunUpdateStatsSafe()
+        if repaint == "tick" then
+            timeSinceLastUpdate = cached.updateInterval
+        else
+            addon:RunUpdateStatsSafe()
+        end
     end,
     ApplyDraftSettings = function()
         local refreshGear = cached.showDurability ~= GetBoolDB("showDurability")
@@ -26676,11 +26707,11 @@ function addon.settingsUI.fontPicker.ScheduleHoverExit(self)
     end)
 end
 
-function addon.settingsUI.fontPicker.Pick(self, font)
+function addon.settingsUI.fontPicker.Pick(self, font, resetToDefault)
     local picker = self.settingsUI.fontPicker
     if not self.fontRuntime.canMutateDB(true) then return false end
     local applied = self.fontRuntime.applyCommittedTextStyle(
-        font.path, GetNumberDB("fontSize"), false, false)
+        font.path, GetNumberDB("fontSize"), false, resetToDefault == true)
     if not applied then return false end
     local settings = self.dbRuntime.GetWritableSettings(false)
     if not settings then return false end
@@ -27176,8 +27207,7 @@ function addon.settingsUI.localization.Preview(self, value)
     -- Dedup repeated hover events without comparing or caching rendered strings.
     if locale == state.previewLocale then return end
     state.previewLocale = locale
-    cached.activeLabels = LABELS_BY_LOCALE[locale] or LABELS_BY_LOCALE.enUS
-    cached.activeLabelsLocale = LABELS_BY_LOCALE[locale] and locale or "enUS"
+    self.CacheLabels(locale)
 
     -- A temporary fallback for one script must not become the preference
     -- used for the next language, including when a new font is still pending.
@@ -27210,13 +27240,8 @@ function addon.settingsUI.localization.CancelPreview(self)
     end
 
     local active = ResolveActiveLocale()
-    cached.activeLabels = LABELS_BY_LOCALE[active] or LABELS_BY_LOCALE.enUS
-    cached.activeLabelsLocale = LABELS_BY_LOCALE[active] and active or "enUS"
-    local restoreFont = state.previewSwappedFont
-    state.previewSwappedFont = false
-    state.previewActive = false
-    state.previewLocale = nil
-    if restoreFont then self.fontRuntime.RestoreCommittedPreviewFont() end
+    self.CacheLabels(active)
+    state.CommitPreview(self)
     self.fontRuntime.ApplyCommittedConfigFont(active)
     RefreshConfigLocalization()
     self:RunUpdateStatsSafe()
@@ -27914,7 +27939,7 @@ function addon.settingsUI.BuildAppearanceTab(self, context)
         addon.settingsDesign.StyleDropdown(fontDropdown, fontLabel, true)
         self.settingsUI.fontPicker.Initialize(self, context, fontDropdown)
         self.settingsUI.BindDefault(fontDropdown.statsProTrigger, function()
-            self.settingsUI.fontPicker.Pick(self, { path = defaults.font })
+            self.settingsUI.fontPicker.Pick(self, { path = defaults.font }, true)
         end, function(route)
             local current = route:TextValue("font") or self.fontRuntime.savedPreference(self.dbRuntime.GetActiveSettings())
             return not SameFontPath(current, defaults.font)
@@ -32268,9 +32293,9 @@ local function SetVisible(visible)
     -- Visibility is not part of a role. Preserve a choice pinned in Settings
     -- through the same handoff used when the player edits a checkbox.
     if draft and hud.session and not preview and not draft:AdoptSetup() then return false end
-    if draft then draft:PauseStyle() end
+    local pinned = draft and draft:CaptureStyle(true)
     local closed = addon.profileRuntime.CloseOwnedSettingsModals()
-    if draft then draft:ResumeStyle() end
+    if pinned then draft:RestoreStyle(pinned) end
     if not closed then return false end
     local db = addon.dbRuntime.GetWritableSettings(true)
     if not db then
@@ -32284,7 +32309,7 @@ local function SetVisible(visible)
     if not addon.dbRuntime.StoreField(db, "isVisible", visible, true) then return false end
     CacheSettings()
     if draft then
-        draft.Sync()
+        draft.Sync("isVisible")
         local context = addon.settingsUI.context
         if context and context.refreshStats then context.refreshStats() end
     end

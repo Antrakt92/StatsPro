@@ -4069,20 +4069,29 @@ function addon.InstallLayoutEditor(runtime)
         end
 
         local function finishSlider()
-            if sliderGesture then remember(sliderGesture.before) end
+            if not sliderGesture then return end
+            local gesture = sliderGesture
             sliderGesture = nil
+            local prior, active = gesture.before.theme, currentStyle()
+            if gesture.kind == "style" and prior and prior ~= active
+                and addon.presetRuntime.ValuesEqual(prior.candidate, active and active.candidate or prior.baseline) then
+                -- A drag back to the original value keeps the named skin.
+                route:RestoreStyle(gesture.before)
+                return
+            end
+            remember(gesture.before)
         end
 
         local function spacingGesture()
             return sliderGesture and sliderGesture.kind == "spacing" and sliderGesture or nil
         end
 
-        local function writable()
-            return not model.comparing and (context.frame:IsVisible() or model.canvasActive) and not addon.hudPresets.session and addon.hudPresets.combatState ~= true
-                and addon.profileRuntime.ReadCombatState() == false
+        local function writable(discard)
+            return (not route.recovery or discard == true) and not model.comparing and (context.frame:IsVisible() or model.canvasActive)
+                and not addon.hudPresets.session and not addon.profileRuntime.CombatBlocksUI()
         end
 
-        local function syncOwner()
+        local function syncOwner(explicitKey)
             if route.publishing or model.comparing then return false end
             local current = addon.dbRuntime.GetActiveSettings()
             local count = addon.profileRuntime.activationCount
@@ -4102,13 +4111,20 @@ function addon.InstallLayoutEditor(runtime)
                 for _, key in ipairs(model.routingKeys) do
                     local old = committed[key]
                     local preview = themes.session or addon.hudPresets.session
-                    if old ~= cached[key] and not (preview and (preview.hover or addon.hudPresets.session)) then
+                    -- /ss show and hide override even a conflicting draft of
+                    -- the same saved value, without erasing any other edits.
+                    local explicit = key == explicitKey
+                    if explicit or (old ~= cached[key] and not (preview and (preview.hover or addon.hudPresets.session))) then
                         committed[key] = cached[key]
-                        if routing[key] == old then routing[key] = cached[key] end
+                        if explicit or routing[key] == old then routing[key] = cached[key] end
                         if not themes.allowlist[key] then
-                            history.Visit(function(entry)
-                                if entry.routing[key] == old then entry.routing[key] = cached[key] end
-                            end)
+                            local function rebase(entry)
+                                if explicit or entry.routing[key] == old then entry.routing[key] = cached[key] end
+                            end
+                            history.Visit(rebase)
+                            if route.pausedStyle then rebase(route.pausedStyle) end
+                            if route.recovery then rebase(route.recovery) end
+                            if sliderGesture then rebase(sliderGesture.before) end
                         end
                         blocks = nil
                     end
@@ -4118,7 +4134,7 @@ function addon.InstallLayoutEditor(runtime)
             owner, activation, baseline = current, count, fingerprint
             layouts[1], layouts[2], keepSide = main, side, independent
             brush, moves, route.pausedStyle, textEdits = nil, {}, nil, {}
-            route.styleConflict = nil
+            route.styleConflict, route.recovery = nil, nil
             if route.CloseStyles then route:CloseStyles() end
             for _, key in ipairs(model.routingKeys) do committed[key] = cached[key] end
             pinRoleDefaults = nil
@@ -4134,8 +4150,8 @@ function addon.InstallLayoutEditor(runtime)
             return true
         end
 
-        route.Sync = function()
-            if owner and (context.frame:IsVisible() or model.canvasActive) then syncOwner() end
+        route.Sync = function(explicitKey)
+            if owner and (context.frame:IsVisible() or model.canvasActive) then syncOwner(explicitKey) end
         end
         function route:Get(key)
             if owner then return routing[key] end
@@ -4145,6 +4161,7 @@ function addon.InstallLayoutEditor(runtime)
         -- An explicit font is profile-local. Language is account-wide. Keep
         -- both out of saved data and exports while the chooser previews them.
         function route:TextValue(key)
+            if addon.hudPresets.combatState == true then return end
             local profile = addon.profileRuntime
             if owner and rawequal(owner, addon.dbRuntime.activeSettings) and not self.publishing
                 and activation == profile.activationCount and not profile.applyingResolvedContext then
@@ -4165,7 +4182,7 @@ function addon.InstallLayoutEditor(runtime)
             return (readChanges())
         end
         function route:HasPending()
-            return self:IsDirty() or currentStyle() ~= nil
+            return self:IsDirty() or currentStyle() ~= nil or self.recovery ~= nil
         end
         -- One setting per switch, color, panel position or text preference.
         -- A panel layout is one compound value, regardless of drag distance.
@@ -4180,7 +4197,7 @@ function addon.InstallLayoutEditor(runtime)
             for _ in pairs(moves) do count = count + 1 end
             for _ in pairs(textEdits) do count = count + 1 end
             local setup = addon.hudPresets.session
-            local theme = setup and not setup.hover and setup or currentStyle()
+            local theme = setup and not setup.hover and setup or currentStyle() or (self.recovery and self.recovery.theme)
             if theme then
                 local different = false
                 for field, value in pairs(theme.candidate) do
@@ -4205,8 +4222,16 @@ function addon.InstallLayoutEditor(runtime)
             return owner ~= nil and (pending or history.CanUndo() or history.CanRedo())
         end
 
-        function route:ResumeDraft(visiblePins)
-            if not rawequal(owner, addon.dbRuntime.GetActiveSettings()) then return end
+        function route:ResumeDraft()
+            local recovery = self.recovery
+            self.recovery = nil
+            if not rawequal(owner, addon.dbRuntime.GetActiveSettings()) then return false end
+            if not addon.presetRuntime.SessionIsCurrent(themes, recovery.theme) then
+                self.styleConflict = true
+                refresh()
+                return false
+            end
+            self.styleConflict = nil
             activation = addon.profileRuntime.activationCount
             history.Visit(function(state)
                 local theme = state.theme
@@ -4217,20 +4242,25 @@ function addon.InstallLayoutEditor(runtime)
             end)
             -- Activation rollback repaints the saved font, which may not
             -- cover the script selected in the draft we are resuming.
-            if next(textEdits) then runtime.RestoreDraftText() end
+            if next(textEdits) then runtime.RestoreDraftText("style") end
             for panel, fields in pairs(moves) do
-                panel.topPin = visiblePins[panel]
+                panel.topPin = recovery.visiblePins[panel]
                 panel:RestoreEditorPosition(fields)
             end
+            return self:RestoreStyle(recovery)
         end
 
         function route:PauseStyle()
-            self.pausedStyle = currentStyle() and self:CaptureStyle() or nil
+            if self.pausedStyle or not (currentStyle() or next(textEdits)) then return end
+            -- A failed transaction already holds the original style for recovery.
+            if not self.recovery then self.pausedStyle = self:CaptureStyle() end
+            if next(textEdits) then runtime.RestoreDraftText(themes.session and "style" or "tick") end
         end
         function route:ResumeStyle()
             local state = self.pausedStyle
             self.pausedStyle = nil
-            self:RestoreStyle(state)
+            if next(textEdits) then runtime.RestoreDraftText(state and state.theme and "style" or "tick") end
+            if state and state.theme then self:RestoreStyle(state) end
         end
         local function restoreStyle(state)
             -- A genuine conflict (different saved colors, sharing, or
@@ -4242,22 +4272,42 @@ function addon.InstallLayoutEditor(runtime)
                 PrintMsg(addon.profileUI.OperationErrorText(route.styleConflict and "style-conflict" or "stale"))
                 return
             end
-            if not themes.RestoreDraftStyle(state.theme) then PrintMsg(L("Could not apply the HUD layout.")) end
+            local restored = themes.RestoreDraftStyle(state.theme)
+            if not restored then PrintMsg(L("Could not apply the HUD layout.")) end
             if syncOwner() then return end
             restoreRouting(state.routing)
             themes.RefreshUI()
+            return restored
         end
         function route:RestoreStyle(state)
             if not state or not (context.frame:IsVisible() or model.canvasActive) or syncOwner() then return end
-            restoreStyle(state)
+            local restored = restoreStyle(state)
             refresh()
+            return restored
         end
-        function route:CaptureStyle()
+        function route:CaptureStyle(onlyPinned)
+            if onlyPinned and not currentStyle() then return end
             syncOwner()
             return snapshot()
         end
-        function route:RecordStyle(before)
-            syncOwner()
+        function route:RecordStyle(before, manualEdit)
+            if syncOwner() then return end
+            -- Repainting a typography edit temporarily unpins the old theme.
+            -- Preserve the switches the user set on top of it.
+            if manualEdit then
+                for _, key in ipairs(model.routingKeys) do
+                    if themes.allowlist[key] then routing[key] = before.routing[key] end
+                end
+            end
+            -- A color picked against one theme may already be supplied by
+            -- the next palette. Keep Undo's snapshot immutable.
+            for key, choice in pairs(colors) do
+                local base = runtime.getColor(key)
+                if choice.r == base.r and choice.g == base.g and choice.b == base.b then
+                    if colors == before.colors then colors = addon.profileRuntime.ShallowCopy(colors) end
+                    colors[key] = nil
+                end
+            end
             if currentStyle() then self.styleConflict = nil end
             if not sliderGesture or sliderGesture.kind ~= "style" then remember(before) end
             blocks = nil
@@ -4540,11 +4590,11 @@ function addon.InstallLayoutEditor(runtime)
             return surface.editGeometry, surface.editPositions or {}
         end
 
-        local function beginEdit()
+        local function beginEdit(discard)
             local initialized = owner ~= nil
             if syncOwner() and initialized then refresh(); return false end
             finishSlider()
-            return writable()
+            return writable(discard)
         end
 
         function route:EditText(key, value)
@@ -5075,7 +5125,8 @@ function addon.InstallLayoutEditor(runtime)
             end
             wheel(button)
             button:SetScript("OnClick", function(control)
-                if not control:IsVisible() or not style.IsControlEnabled(control) or board.IsDragging() or not beginEdit() then return end
+                if not control:IsVisible() or not style.IsControlEnabled(control)
+                    or board.IsDragging() or not beginEdit(key == "cancel") then return end
                 if parent == context.layoutActions and route.ClosePalette then
                     route:ClosePalette()
                     route:CloseStyles()
@@ -5338,7 +5389,7 @@ function addon.InstallLayoutEditor(runtime)
             if currentStyle() and not themes.CancelPreview(true) then return end
             restoreMoves({})
             layouts[1], layouts[2], keepSide = readLayout(baseline)
-            route.styleConflict = nil
+            route.styleConflict, route.recovery = nil, nil
             pinRoleDefaults = nil
             restoreRouting(committed)
             restoreText({})
@@ -5654,7 +5705,8 @@ function addon.InstallLayoutEditor(runtime)
                 or board:GetHeight() + spacingPad + spacing:GetHeight()
         end
         local function updateActions(dirty, edited, layoutChanged)
-            local canUndo, canRedo = history.CanUndo(), history.CanRedo()
+            local recovering = route.recovery ~= nil
+            local canUndo, canRedo = not recovering and history.CanUndo(), not recovering and history.CanRedo()
             local dot = context.frame.layoutPending
             if edited then dot:Show() else dot:Hide() end
             if editor:IsVisible() or model.canvasActive then buttons.reset:Show() else buttons.reset:Hide() end
@@ -5662,7 +5714,9 @@ function addon.InstallLayoutEditor(runtime)
             if canUndo then buttons.undo:Show() else buttons.undo:Hide() end
             style.SetControlBlocked(buttons.redo, "dependency", not canRedo)
             if canRedo then buttons.redo:Show() else buttons.redo:Hide() end
-            style.SetControlBlocked(buttons.apply, "dependency", not dirty, "message", "No layout changes to apply.")
+            style.SetControlBlocked(buttons.reset, "dependency", recovering)
+            style.SetControlBlocked(buttons.apply, "dependency", not dirty or recovering, "message",
+                recovering and "Could not apply the HUD layout." or "No layout changes to apply.")
             style.SetControlBlocked(buttons.cancel, "dependency", not dirty)
             if dirty then buttons.before:Show() else buttons.before:Hide() end
             style.SetChangeCount(buttons.apply, dirty and route:ChangeCount(layoutChanged) or 0)
@@ -5682,7 +5736,7 @@ function addon.InstallLayoutEditor(runtime)
             -- Share this reading within a single paint. Never cache it
             -- across input, profile changes or a later refresh.
             local edited, layoutChanged = readChanges()
-            local dirty = edited or currentStyle() ~= nil
+            local dirty = edited or currentStyle() ~= nil or route.recovery ~= nil
             updateActions(dirty, edited, layoutChanged)
             local editing = editor:IsVisible() or model.canvasActive
             if not editing and not nextBlocks and context.refreshAppearance then context.refreshAppearance() end
@@ -5777,7 +5831,7 @@ function addon.InstallLayoutEditor(runtime)
         local function clearDraft()
             if model.canvasActive then return end
             context.frame.layoutPending:Hide()
-            route.pausedStyle, route.wearPreview, sliderGesture = nil, nil, nil
+            route.pausedStyle, route.recovery, route.wearPreview, sliderGesture = nil, nil, nil, nil
             if rawequal(owner, addon.dbRuntime.GetActiveSettings()) then restoreMoves({}) end
             history.Clear()
             owner, activation, baseline, selectedCell, pinRoleDefaults = nil, nil, nil, nil, nil

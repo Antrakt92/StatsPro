@@ -855,6 +855,48 @@ for _, forever in ipairs({ false, true }) do
             and (db.hudLayout or "") == (savedLayout or ""))
     end
 
+    -- Narrow windows replace the dock with a compact copy of the same HUD.
+    -- Conditional rows and empty readings still belong on the editing board.
+    for mode = 4, 5 do
+        ui.switchToTab(3)
+        assert(addon.appearancePresets.StartPreview("tiles"))
+        ui.switchToTab(2)
+        click(env["StatsProLayoutMode" .. mode])
+        assert(route:SetRule("showStamina", "combat"))
+        assert(route:SetMany({ showDefensive = true, showParry = true, hideZeroDefensive = true }))
+        route:SetIncludeHidden(true)
+        assert(addon:RunUpdateStatsSafe() and main.frame:IsVisible())
+        local draft = model.screenPanels[1]
+        local w, h = draft.frame:GetWidth(), draft.frame:GetHeight()
+        assert(main.frame:GetWidth() == w and main.frame:GetHeight() == h)
+        local function resize(wide)
+            env.UIParent:SetWidth(wide)
+            env.__fireEvent("DISPLAY_SIZE_CHANGED")
+            env.__flushTimers(0)
+            env.__flushTimers(.1)
+            assert(addon:RunUpdateStatsSafe())
+        end
+        local render = model.RenderFlow
+        local inline
+        model.RenderFlow = function(panel, bucket)
+            if panel.frame == env.StatsProLayoutProjection then inline = panel end
+            return render(panel, bucket)
+        end
+        resize(650)
+        model.RenderFlow = render
+        assert(inline.frame:IsVisible() and not dock:IsVisible() and #route:FlowRows() == 3)
+        assert(inline.frame:GetWidth() == w and inline.frame:GetHeight() == h and #inline.flowBucket.labels == 1,
+            "a narrow preview must exclude combat-only rows and empty placeholders")
+        assert(inline.statTiles and inline.statTiles[1].base:IsShown(), "the inline preview keeps the Tiles style")
+        assert(route:SetRule(primary, "combat"))
+        assert(not inline.frame:IsVisible() and not draft.frame:IsVisible() and #route:FlowRows() == 3)
+        assert(route:SetRule(primary, nil) and inline.frame:IsVisible())
+        assert(route:Set("isVisible", false) and not inline.frame:IsVisible() and env.StatsProSplitBoard:IsVisible())
+        route:SetIncludeHidden(false)
+        click(cancel)
+        resize(1600)
+    end
+
     local saved = db.hudLayout
     click(env.StatsProLayoutMode3)
     assert(route:InsertStat("showStamina", { showStamina = true }, 2))

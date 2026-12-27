@@ -6159,7 +6159,17 @@ function addon.InstallWorkspace(runtime)
         local reserved = 0
         return function(mode, top)
             local rows, layout, routing, adjusting = route:FlowRows()
-            if not model.IsFlow(mode) or #rows == 0 or model.useDock then
+            local show = model.IsFlow(mode) and not model.useDock and routing.isVisible ~= false
+            if show and #rows > 0 then
+                -- Keep hidden rows editable on the board, but preview only
+                -- actual readings that pass the same rules as the live HUD.
+                local readings = {}
+                for _, row in ipairs(rows) do
+                    if not row.block.placeholder then readings[#readings + 1] = row end
+                end
+                rows = model.VisibleRows(readings, layout.rules)
+            end
+            if not show or #rows == 0 then
                 if preview then preview.frame:Hide() end
                 if not adjusting then reserved = 0 end
                 return reserved
@@ -6168,24 +6178,19 @@ function addon.InstallWorkspace(runtime)
             if not preview then
                 source = runtime.panel
                 preview = model.NewGridMeasurement(parent, "StatsProLayoutProjection")
-                addon.settingsDesign.SetTextureSurfaceColor(preview.backgroundTexture, "raised", 0.85)
             end
-            preview.previewLayout = layout
-            preview.appliedFont, preview.appliedSize, preview.appliedFontFlags =
-                source.appliedFont, source.appliedSize, source.appliedFontFlags
-            preview.requestedScale = routing.scale
             local bucket = runtime.bucket()
             model.WithDraft(routing, function()
                 model.BuildBucket(rows, nil, bucket)
                 bucket.rowStyle = layout
-                if layout.visuals then
+                if layout.visuals or cached.tactical then
                     bucket.readings = {}
                     for _, row in ipairs(rows) do
                         local labels = row.block.labels
                         if labels and labels.readings then bucket.readings[row.id] = labels.readings[row.id] end
                     end
                 end
-                model.RenderFlow(preview, bucket)
+                model.DrawPreviewPanel(preview, source, bucket, layout, routing, width)
             end)
             local w, h = preview:PreviewSize()
             if not w or w <= 0 or h <= 0 then preview.frame:Hide(); return reserved end

@@ -40,6 +40,71 @@ local function start(forever, root, locale)
 end
 
 for _, forever in ipairs({ false, true }) do
+    do
+        local game, product = start(forever)
+        local function owner(name)
+            local found = {}
+            for _, key in ipairs(game.UISpecialFrames) do
+                if key:match("^StatsPro") then found[#found+1] = key end
+            end
+            assert(#found == 1 and found[1] == name, name .. " expected, got " .. table.concat(found, ", "))
+        end
+        local function escape()
+            for _, key in pairs(game.UISpecialFrames) do
+                local frame = game[key]
+                if frame and frame:IsShown() then frame:Hide() end
+            end
+            game.__flushTimers(.1)
+        end
+        product:OpenConfigMenu()
+        local host = game.StatsProConfigFrame
+        host.SwitchToTab(3)
+        for _, name in ipairs({ "Language", "Font" }) do
+            local control = game["StatsPro" .. name .. "DropdownButton"]
+            local popup = name == "Font" and "StatsProFontPicker" or "StatsProSettingsMenu"
+            game.SlashCmdList.STATSPRO("compare")
+            local input = game.StatsProCompareName
+            input:SetText("PvP")
+            input:SetFocus()
+            table.insert(game.UISpecialFrames, "OtherAddon")
+            click(control)
+            owner(popup)
+            assert(not input:HasFocus())
+            escape()
+            assert(host:IsVisible() and input:IsVisible() and input:GetText() == "PvP")
+            owner("StatsProCompare")
+            escape()
+            owner("StatsProConfigFrame")
+            click(control)
+            game[popup]:Hide()
+            game.SlashCmdList.STATSPRO("compare")
+            game.__flushTimers(.1)
+            owner("StatsProCompare")
+            escape()
+            click(control)
+            game.SlashCmdList.STATSPRO("compare")
+            assert(not game[popup]:IsVisible())
+            game.__flushTimers(.1)
+            owner("StatsProCompare")
+            escape()
+            owner("StatsProConfigFrame")
+            game.SlashCmdList.STATSPRO("compare")
+            click(control)
+            game[popup]:Hide()
+            host:Hide()
+            game.__flushTimers(.1)
+            owner("StatsProCompare")
+            escape()
+            product:OpenConfigMenu()
+            host.SwitchToTab(3)
+        end
+        host:Hide()
+        game.SlashCmdList.STATSPRO("compare")
+        product:OpenConfigMenu()
+        owner("StatsProCompare")
+        escape()
+        owner("StatsProConfigFrame")
+    end
     local env, addon, test, tick, state = start(forever)
     local compare = addon.smartCompare
     env.SlashCmdList.STATSPRO("help")

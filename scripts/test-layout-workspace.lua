@@ -1610,7 +1610,25 @@ for _, forever in ipairs({ false, true }) do
     assert(strip:IsVisible() and route:IsDirty())
     escapeReport()
     assert(strip:IsVisible() and route:IsDirty() and env.UISpecialFrames[#env.UISpecialFrames] == "StatsProCanvasBar")
+    click(env.StatsProLayoutEditorreset)
+    local reset = env.StatsProSettingsPrompt
+    assert(reset:IsVisible() and addon.profileUI.ShowSelfTestExport("TEST", "TEST"))
+    escapeReport()
+    assert(reset:IsVisible() and env.UISpecialFrames[#env.UISpecialFrames] == "StatsProSettingsPrompt",
+        "Escape returns to the reset prompt before the canvas")
+    assert(addon.profileUI.ShowSelfTestExport("TEST", "TEST"))
+    click(env.StatsProProfileOperationCancelButton)
+    reset:Hide()
     click(env.StatsProCanvasBack)
+    click(env.StatsProLayoutEditorreset)
+    env.__flushTimers(.1)
+    assert(reset:IsVisible() and reset:GetParent() == ui.frame)
+    for _, name in ipairs(env.UISpecialFrames) do
+        assert(name ~= "StatsProSettingsPrompt", "the canvas cannot reclaim Escape after the prompt changed owners")
+    end
+    reset:Hide()
+    env.__flushTimers(.1)
+    assert(ui.frame:IsVisible() and route:IsDirty() and env.UISpecialFrames[#env.UISpecialFrames] == "StatsProSettingsEscape")
     ui.frame:Hide()
     assert(addon.profileUI.ShowSelfTestExport("TEST", "TEST"))
     env.SlashCmdList.STATSPRO("edit")

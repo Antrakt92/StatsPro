@@ -21559,6 +21559,16 @@ function addon.profileUI.PushSpecialFrame(frameName)
     local dialog = addon.profileUI.operationDialog
     if frameName ~= "StatsProProfileOperationDialog" and dialog and dialog:IsShown()
         and dialog:GetParent() == UIParent then return end
+    local compare = addon.smartCompare
+    if compare.open and frameName ~= "StatsProCompare" then
+        if frameName == "StatsProConfigFrame" then
+            -- A picker can return to Compare, including its unsaved name.
+            frameName = "StatsProCompare"
+            addon.profileUI.RemoveSpecialFrame(frameName)
+        else
+            compare.YieldEscape(frameName == "StatsProSettingsMenu" or frameName == "StatsProFontPicker")
+        end
+    end
     local context = addon.settingsUI.context
     if frameName == "StatsProConfigFrame" and context and context.escapeGuard then
         frameName = context.escapeGuard.target or frameName
@@ -21580,6 +21590,22 @@ function addon.profileUI.DeferSpecialFrameRestore(frameName, shouldRestore)
         addon.profileUI.specialFrameTickRestores = retries
         retries[frameName] = retry
     end
+end
+
+-- Defer until Blizzard finishes walking UISpecialFrames. A picker may
+-- have reopened or handed input to another dialog in the same frame.
+function addon.profileUI.DeferSettingsEscape()
+    local ui = addon.profileUI
+    local host = addon.settingsUI.frame
+    if not addon.smartCompare.open and not (host and host:IsShown()) then return end
+    ui.DeferSpecialFrameRestore("StatsProConfigFrame", function()
+        local settings = addon.settingsUI
+        local menu, fonts = settings.dropdownMenu.frame, settings.fontPicker.frame
+        return (addon.smartCompare.open or (host and host:IsShown()))
+            and not (menu and menu:IsShown()) and not (fonts and fonts:IsShown())
+            and not (ui.manager and ui.manager:IsShown()) and not (ui.operationDialog and ui.operationDialog:IsShown())
+            and not addon.hudLayout.canvasActive
+    end)
 end
 
 do
@@ -23083,7 +23109,7 @@ function profileControls.CreateDialog(ui, manager, actionScroll)
     -- visible StatsPro window should receive Escape while it owns input.
     local reportLayers = {
         "StatsProSettingsMenu", "StatsProFontPicker", "StatsProQuickSetupWelcome",
-        "StatsProCanvasBar", "StatsProConfigFrame",
+        "StatsProSettingsPrompt", "StatsProCanvasBar", "StatsProConfigFrame",
     }
     function ui.ShowDialogBase(title, owner)
         owner = owner or manager
@@ -23243,10 +23269,13 @@ function profileControls.CreateDialog(ui, manager, actionScroll)
             if dialog:GetParent() == UIParent then
                 for _, name in ipairs(reportLayers) do
                     local frame = _G[name]
-                    if frame and frame:IsShown() then
-                        ui.DeferSpecialFrameRestore(name, function()
-                            return frame:IsShown() and not dialog:IsShown() and not manager:IsShown()
-                        end)
+                    -- In Settings the prompt is handled by the window's Escape guard.
+                    local function ownsEscape()
+                        return frame and frame:IsVisible() and not dialog:IsShown() and not manager:IsShown()
+                            and (name ~= "StatsProSettingsPrompt" or frame:GetParent() ~= addon.settingsUI.frame)
+                    end
+                    if ownsEscape() then
+                        ui.DeferSpecialFrameRestore(name, ownsEscape)
                         break
                     end
                 end
@@ -23844,15 +23873,7 @@ function addon.settingsUI.dropdownMenu.BuildFrame(self)
             self.settingsUI.localization.CancelPreview(self)
         end
         self.profileUI.RemoveSpecialFrame("StatsProSettingsMenu")
-        local owner = self.settingsUI.context and self.settingsUI.context.frame
-        if owner and owner:IsShown() then
-            self.profileUI.DeferSpecialFrameRestore("StatsProConfigFrame", function()
-                return owner:IsShown() and not menu.frame:IsShown()
-                    and not (self.settingsUI.fontPicker.frame and self.settingsUI.fontPicker.frame:IsShown())
-                    and not (self.profileUI.manager and self.profileUI.manager:IsShown())
-                    and not (self.profileUI.operationDialog and self.profileUI.operationDialog:IsShown())
-            end)
-        end
+        self.profileUI.DeferSettingsEscape()
     end)
 end
 
@@ -24634,6 +24655,7 @@ function addon.settingsUI.BuildShell(self)
         if self.settingsUI.CloseColorPicker then self.settingsUI.CloseColorPicker() end
         self.settingsUI.fontPicker.Hide(self)
         self.profileUI.HideManager()
+        if self.smartCompare.open then self.profileUI.DeferSettingsEscape() end
         self.profileRuntime.ResumeDeferredForeverStarter()
     end)
 
@@ -25775,7 +25797,7 @@ do
             return (labels[cached.activeLabelsLocale] or labels.enUS)[i]
         end
 
-        local dialog, toast, previous, pending, lastSwap
+        local dialog, input, toast, previous, pending, lastSwap
         local function read(main, side, guid, spec, now)
             local data, order = {}, {}
             local function collect(bucket)
@@ -25911,6 +25933,14 @@ do
                 or (addon.profileUI.manager and addon.profileUI.manager:IsShown())
         end
 
+        function compare.YieldEscape(picker)
+            if not compare.open then return end
+            -- Profiles, the canvas and reports already invalidate a comparison.
+            if not picker then return dialog:Hide() end
+            input:ClearFocus()
+            addon.profileUI.RemoveSpecialFrame("StatsProCompare")
+        end
+
         function compare.Reset()
             previous, pending, lastSwap = nil, nil, nil
             if toast then toast:Hide() end
@@ -25987,7 +26017,7 @@ do
             local diff = caption(frame, "metadata", 356, 65, 84, "RIGHT")
             local status = caption(frame, "metadata", 14, 267, 424)
             local count = caption(frame, "metadata", 14, 65, 170)
-            local input = CreateFrame("EditBox", "StatsProCompareName", frame)
+            input = CreateFrame("EditBox", "StatsProCompareName", frame)
             input:SetSize(206, 26)
             input:SetPoint("TOPLEFT", 14, -306)
             input:EnableMouse(true)
@@ -26143,6 +26173,7 @@ do
                 local host = addon.settingsUI.frame
                 if host and host:IsShown() then
                     frame:SetFrameLevel(host:GetFrameLevel()+80)
+                    addon.profileUI.CancelSpecialFrameRestore("StatsProConfigFrame")
                     addon.profileUI.RemoveSpecialFrame("StatsProConfigFrame")
                 end
                 addon.profileUI.PushSpecialFrame("StatsProCompare")
@@ -26151,13 +26182,7 @@ do
                 input:ClearFocus()
                 compare.open, frame.start, refs, expected = nil, nil, nil, nil
                 addon.profileUI.RemoveSpecialFrame("StatsProCompare")
-                local host = addon.settingsUI.frame
-                if host and host:IsShown() then
-                    addon.profileUI.DeferSpecialFrameRestore("StatsProConfigFrame", function()
-                        return host:IsShown() and not compare.open and not addon.hudLayout.canvasActive
-                            and not (addon.profileUI.manager and addon.profileUI.manager:IsShown())
-                    end)
-                end
+                addon.profileUI.DeferSettingsEscape()
             end)
             return frame
         end
@@ -26168,6 +26193,7 @@ do
                 local hint = comparisonHint()
                 return PrintMsg(hint and L(hint) or text(13))
             end
+            addon.settingsUI.CloseTransientPickers()
             if toast then toast:Hide() end
             if not dialog then dialog = build() end
             compare.open = true
@@ -26753,23 +26779,7 @@ function addon.settingsUI.fontPicker.BuildFrame(self)
             self.settingsDesign.RefreshControl(trigger)
         end
         picker.CancelPreview(self, true)
-        local owner = self.settingsUI.context and self.settingsUI.context.frame
-        if owner and owner:IsShown()
-            and not (self.profileUI.manager and self.profileUI.manager:IsShown())
-            and not (self.profileUI.operationDialog
-                and self.profileUI.operationDialog:IsShown()) then
-            -- Blizzard walks UISpecialFrames live. Restore Settings on the next tick
-            -- so one Escape cannot close both the picker and its owner.
-            self.profileUI.DeferSpecialFrameRestore("StatsProConfigFrame", function()
-                return owner:IsShown() and not picker.frame:IsShown()
-                    and not (self.profileUI.manager and self.profileUI.manager:IsShown())
-                    and not (self.profileUI.operationDialog
-                        and self.profileUI.operationDialog:IsShown())
-            end)
-        else
-            self.profileUI.CancelSpecialFrameRestore("StatsProConfigFrame")
-            self.profileUI.RemoveSpecialFrame("StatsProConfigFrame")
-        end
+        self.profileUI.DeferSettingsEscape()
     end)
 end
 

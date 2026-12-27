@@ -57,6 +57,35 @@ for _, forever in ipairs({ false, true }) do
     local crit = forever and env.StatsProForeverMeleeCrit or env.StatsProCritCheck
     local stamina = forever and env.StatsProForeverStamina or env.StatsProStaminaCheck
     do
+        local frame = env.StatsProConfigFrame
+        for _, pasted in ipairs({ "critical strike", "critical\194\160strike", "critical\226\128\175strike",
+            "\239\187\191crit", "crit\226\128\139", "critical\227\128\128strike",
+            "critical\194\133strike", "critical\226\128\168strike", "critical\226\128\169strike" }) do
+            query(input, pasted)
+            assert(crit:IsVisible(), "Stats finds pasted " .. pasted)
+            fire(env.StatsProFindSettings, "OnClick")
+            query(env.StatsProSettingsQuery, pasted)
+            assert(env.StatsProFindResult1:IsVisible(), "Finder finds pasted " .. pasted)
+            fire(env.StatsProFinderClose, "OnClick")
+            frame.SwitchToTab(2)
+            fire(env.StatsProLayoutAdd, "OnClick")
+            query(env.StatsProLayoutFilter, pasted)
+            assert(env.StatsProLayoutStat1:IsVisible(), "Add stats finds pasted " .. pasted)
+            fire(env.StatsProLayoutFilter, "OnEscapePressed")
+            frame.SwitchToTab(1)
+        end
+        query(input, "\194\160\226\128\175")
+        assert(stamina:IsVisible() and not empty:IsVisible(), "blank paste clears the filter")
+        assert(searchKey("A\226\128\141B") == "a\226\128\141b", "preserve joined text")
+        query(input, "")
+        fire(env.StatsProFindSettings, "OnClick")
+        for _, tag in ipairs({ "%s", "%d", "\194" }) do
+            query(env.StatsProSettingsQuery, tag)
+            assert(not env.StatsProFindResult1:IsVisible(), "Finder excludes placeholders and partial glyphs")
+        end
+        fire(env.StatsProFinderClose, "OnClick")
+    end
+    do
         -- A search result owns one full row. An unusually long translated
         -- name may need more space than the normal two-column layout.
         local text = crit.statsProText

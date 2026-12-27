@@ -28594,7 +28594,13 @@ do
 end
 
 do
-    local latin = {
+    local folded = {
+        -- Rich text can carry a BOM, a zero-width space or a non-ASCII
+        -- separator. Fold these for matching only, preserving script joiners.
+        ["\239\187\191"]="", ["\226\128\139"]="",
+        ["\194\133"]=" ", ["\226\128\168"]=" ", ["\226\128\169"]=" ",
+        ["\194\160"]=" ", ["\225\154\128"]=" ", ["\226\128\175"]=" ",
+        ["\226\129\159"]=" ", ["\227\128\128"]=" ",
         ["à"]="a", ["á"]="a", ["â"]="a", ["ã"]="a", ["ä"]="a",
         ["À"]="a", ["Á"]="a", ["Â"]="a", ["Ã"]="a", ["Ä"]="a",
         ["è"]="e", ["é"]="e", ["ê"]="e", ["ë"]="e",
@@ -28608,12 +28614,13 @@ do
         ["Ç"]="c", ["ç"]="c", ["Ñ"]="n", ["ñ"]="n",
         ["Æ"]="ae", ["æ"]="ae", ["Œ"]="oe", ["œ"]="oe", ["ß"]="ss", ["ẞ"]="ss",
     }
+    for i = 128, 138 do folded["\226\128" .. string.char(i)] = " " end -- U+2000..U+200A
     local uppercase = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
     local lowercase = "абвгдеежзийклмнопрстуфхцчшщъыьэюя"
     for index = 1, #uppercase, 2 do
-        latin[uppercase:sub(index, index + 1)] = lowercase:sub(index, index + 1)
+        folded[uppercase:sub(index, index + 1)] = lowercase:sub(index, index + 1)
     end
-    latin["ё"] = "е"
+    folded["ё"] = "е"
 
     local decomposed = { ["е\204\136"] = "е", ["и\204\134"] = "й" }
     for mark, letters in pairs({
@@ -28627,11 +28634,14 @@ do
     -- Fold the same letters whether pasted as one code point or with a
     -- combining accent, while leaving other scripts and marks intact.
     function addon.settingsUI.StatsSearchKey(value)
-        local key = addon.fontRuntime.asciiLower(value):gsub("[\194-\244][\128-\191]+", latin)
+        local key = addon.fontRuntime.asciiLower(value):gsub("[\194-\244][\128-\191]+", folded)
         if key:find("\204", 1, true) then
             key = key:gsub("[a-z\194-\244][\128-\191]*\204[\128-\191]", decomposed)
         end
         return key
+    end
+    function addon.settingsUI.StatsQuery(value)
+        return addon.settingsUI.StatsSearchKey(value):match("^%s*(.-)%s*$")
     end
     local aliases = {
         showCrit = "Critical Strike", showVersatility = "Versatility",
@@ -28666,21 +28676,31 @@ do
             .. (key:find("Regen") and (" " .. extra[3] .. " " .. synonyms.enUS[3]) or "")
     end
     function addon.settingsUI.SearchWords(query)
+        -- A truncated multibyte character must not match the first byte
+        -- of an unrelated character in a localized caption.
+        local index = query:find("[\128-\255]")
+        while index do
+            local length = addon.profileOps.ReadUTF8Character(query, index)
+            if not length then return nil end
+            index = query:find("[\128-\255]", index + length)
+        end
         local words = {}
         for word in query:gmatch("%S+") do words[#words + 1] = word end
         return words
     end
     function addon.settingsUI.MatchesSearch(words, text)
-        if not text then return false end
+        if not words or not text then return false end
         for _, word in ipairs(words) do
             if not text:find(word, 1, true) then return false end
         end
         return true
     end
     local function searchText(label, alias, short, englishShort)
-        local normalize = addon.settingsUI.StatsSearchKey
-        return normalize(table.concat(
-            { L(label), label, alias and L(alias) or "", alias or "", short or "", englishShort or "" }, "\0"))
+        -- Only built-in captions carry format slots. Keep literal user
+        -- names and queries searchable, including names containing "%".
+        local terms = table.concat(
+            { L(label), label, alias and L(alias) or "", alias or "", short or "", englishShort or "" }, "\0")
+        return addon.settingsUI.StatsSearchKey((terms:gsub("%%[ds]", "")))
     end
     addon.settingsUI.StatsSearchText = searchText
     function addon.settingsUI.StatSearchMain()
@@ -29217,10 +29237,10 @@ do
             if not shade:IsVisible() then return end
             local text = input:GetText()
             if not addon.dbRuntime.IsCleanType(text, "string") then return end
-            raw = text:match("^%s*(.-)%s*$")
+            local query = ui.StatsQuery(text)
+            raw = query ~= "" and text:match("^%s*(.-)%s*$") or ""
             main = raw ~= "" and ui.StatSearchMain()
             hint:SetText(raw == "" and L("Stats and settings") or "")
-            local query = ui.StatsSearchKey(raw)
             local words = ui.SearchWords(query)
             local partial = {}
             results = {}
@@ -29469,7 +29489,7 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
         local raw = input:GetText()
         if addon.dbRuntime.IsCleanType(raw, "nil") then raw = "" end
         if not addon.dbRuntime.IsCleanType(raw, "string") then return end
-        local query = self.settingsUI.StatsSearchKey(raw:match("^%s*(.-)%s*$"))
+        local query = self.settingsUI.StatsQuery(raw)
         local only = enabled:GetChecked() == true
         local absent = hidden:GetChecked() == true
         local detailed = query ~= "" or absent

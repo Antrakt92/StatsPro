@@ -6508,7 +6508,7 @@ function addon.InstallCatalogue(runtime)
             markChoice(hidden, route:IncludeHidden(), "field")
             local raw = input:GetText()
             if not addon.dbRuntime.IsCleanType(raw, "string") then return end
-            local query = ui.StatsSearchKey(raw:match("^%s*(.-)%s*$"))
+            local query = ui.StatsQuery(raw)
             hint:SetText(raw == "" and L("Search stats") or "")
             if raw == "" then clear:Hide() else clear:Show() end
             wipe(matches)

@@ -1080,6 +1080,20 @@ local function checkLateSwap(delay)
             env.__fireEvent(delay.refresh)
             settle()
         end
+        if name == "quote changed during scan" or name == "oscillating final price" then
+            -- The event probe sees the final price before the full scan does.
+            -- Repeated disagreements must not keep rearming the same slot.
+            local wakes = 0
+            for _ = 1, name == "quote changed during scan" and 1 or 20 do
+                cost = 220
+                env.__fireEvent("GET_ITEM_INFO_RECEIVED", 320, true)
+                if test.durabilityState().dirty then wakes = wakes + 1 end
+                cost = 640
+                settle()
+            end
+            assert(wakes > 0 and wakes <= 2, "a lost final quote has one bounded retry")
+            if name == "oscillating final price" then return end
+        end
         if name == "unstable tooltip" then
             unstableReads = 0
             local wakes = 0
@@ -1193,6 +1207,8 @@ for _, delay in ipairs({ "missing", "zeros", "throw", "invalid", "uncached", "un
         { "missing price", { 60 }, { 60, 640 } },
         { "double miss", { 60 }, { 60 } },
         { "unstable tooltip", { 60 } },
+        { "quote changed during scan", { 60, 640 } },
+        { "oscillating final price", { 60, 640 } },
         { "old price after durability update", { 60, 640 }, refresh = "UPDATE_INVENTORY_DURABILITY" },
         { "zero price at merchant", { 60, 0 }, refresh = "MERCHANT_SHOW" },
         { "zero then old", { 60 }, { 60, 0 }, { 60, 640 } },
@@ -1242,6 +1258,13 @@ for _, swap in ipairs({ "new", "replacement", "combat", "removed", "zeroQuote", 
     if swap == "uncached" then itemID, cold = 320, true end
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, swap ~= "removed")
     assert(addon:RunUpdateStatsSafe())
+    if swap == "stalePair" then
+        assert(addon.durabilityRuntime.ConfirmedRepairCost() == nil,
+            "an equipped slot whose identity is still loading cannot report free repairs")
+    elseif swap == "firstPair" then
+        assert(addon.durabilityRuntime.ConfirmedRepairCost() == cost,
+            "a fresh pair with a known price needs no previous item identity")
+    end
     if swap == "removed" then
         assert(not test.durabilityState().durabilityRetryScheduled, "a confirmed removal needs no retry")
     end

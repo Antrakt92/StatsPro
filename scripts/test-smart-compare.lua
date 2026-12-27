@@ -206,9 +206,10 @@ end
 -- After a swap, the old durability pair and the old repair quote can
 -- outlive their item independently. Only settled readings belong in a save.
 for _, forever in ipairs({ false, true }) do
-    for _, lag in ipairs({ "pair", "quote", "zero", "idAndQuote", "id" }) do
+    for _, lag in ipairs({ "pair", "quote", "zero", "idAndQuote", "id", "undamaged" }) do
         local env, addon, test, tick = start(forever)
         local id, current, cost = 415, 25, 750
+        if lag == "undamaged" then current = 100 end
         env.GetInventoryItemID = function(_, slot) if slot == 1 then return id end end
         env.GetInventoryItemDurability = function(slot) if slot == 1 then return current, 100 end end
         env.C_TooltipInfo.GetInventoryItem = function() return { repairCost = cost } end
@@ -218,12 +219,12 @@ for _, forever in ipairs({ false, true }) do
         addon.durabilityRuntime.MarkDirty()
         tick(0, 50)
         local function wear() return test.buildRenderBlocks()[6].targetRows[1] end
-        assert(wear().value == 25 and wear().detail.cost == 750)
+        assert(wear().value == current and wear().detail.cost == (current == 100 and 0 or 750))
         local lateID = lag == "idAndQuote" or lag == "id"
         if not lateID then id = 417 end
-        if lag ~= "pair" then current = 85 end
+        if lag ~= "pair" and lag ~= "undamaged" then current = 85 end
         if lag == "zero" then cost = 0 end
-        if lag == "id" then cost = 150 end
+        if lag == "id" or lag == "undamaged" then cost = 150 end
         env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 1, true)
         if lateID then
             tick(.05, 50)
@@ -239,17 +240,25 @@ for _, forever in ipairs({ false, true }) do
         local saved = refs[forever and 1 or 64][1].data
         assert(saved["showStamina.number"] == 50)
         local stored = saved["showDurability.pct1.average"]
-        if lag == "pair" then
+        if lag == "pair" or lag == "undamaged" then
             assert(stored == nil and wear().state == "stale", "the old helmet cannot seed a new snapshot")
         else
             assert(stored == 850 and wear().state == "clean", lag .. " cannot hide fresh durability")
         end
         local expectedQuote = lag == "id" and 150 or nil
         assert(wear().detail.cost == expectedQuote, lag .. " must only show a confirmed quote")
+        local function repairText()
+            for _, block in ipairs(test.buildRenderBlocks()) do
+                if block.splitKey == "splitRepairCost" then return block.repairStr end
+            end
+        end
+        assert(repairText() == (expectedQuote and test.formatRepairCost(expectedQuote, 14) or "—"),
+            lag .. " must not show the old price or hide a pending repair")
         current, cost = 85, 150
         env.__flushTimers(1)
         tick(.7, 50)
         assert(wear().value == 85 and wear().state == "clean" and wear().detail.cost == 150)
+        assert(repairText() == test.formatRepairCost(150, 14))
     end
 end
 

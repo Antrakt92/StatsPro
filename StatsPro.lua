@@ -1979,7 +1979,13 @@ function addon.durabilityRuntime.RepairWakeup(slot, itemID)
         waiting.restored = true
         return true, false
     end
-    if quote ~= 0 and quote ~= waiting.prior then return true, true end
+    if quote ~= 0 and quote ~= waiting.prior then
+        -- Only a full scan confirms the new quote. If it sees the old price
+        -- again, allow one more notification for this swap, never a loop.
+        local repeated = waiting.finalProbe == true
+        waiting.finalProbe = true
+        return true, repeated
+    end
     if waiting.rechecked then return false, false end
     waiting.rechecked = true
     return true, false
@@ -5335,10 +5341,17 @@ local function FormatRepairCost(copper, fontSize)
     return text or "—"
 end
 
+function addon.durabilityRuntime.ConfirmedRepairCost()
+    if cached.showRepairCost and not durabilityDirty and not addon.durabilityRuntime.hasQuoteConflict
+        and cached.repairCostComplete and IsCleanNonNegativeNumber(cached.repairCost) then
+        return cached.repairCost
+    end
+end
+
 function addon.durabilityRuntime.GetRepairCostText()
     if not cached.showRepairCost then return "" end
-    local amount = cached.repairCost
-    if durabilityDirty or cached.repairCostComplete ~= true or not IsCleanNonNegativeNumber(amount) then
+    local amount = addon.durabilityRuntime.ConfirmedRepairCost()
+    if amount == nil then
         return addon.durabilityRuntime.auctionOpen and "" or "—"
     end
     return amount > 0 and FormatRepairCost(amount, cached.fontSize) or ""
@@ -10560,7 +10573,7 @@ local function ScanDurabilityAndCost()
     local durabilityIncomplete = false
     local repairCostPending, repairCostRetryable, repairCostRestricted = false, false, false
     local runtime = addon.durabilityRuntime
-    runtime.hasIdentityConflict, runtime.hasDurabilityConflict = false, false
+    runtime.hasIdentityConflict, runtime.hasDurabilityConflict, runtime.hasQuoteConflict = false, false, false
     local pendingItemSlots, pendingRepairItemSlots = {}, {}
     runtime.pendingItemSlots = pendingItemSlots
     runtime.pendingRepairItemSlots = pendingRepairItemSlots
@@ -10578,6 +10591,11 @@ local function ScanDurabilityAndCost()
             -- It no longer contributes to the total or invalidates other slots.
             if identityConflict and (state ~= "empty" or not exhausted) then
                 runtime.hasIdentityConflict, runtime.hasDurabilityConflict = true, true
+                -- Missing identity and a stale full pair both skip the quote.
+                -- Don't publish the other slots' subtotal as the repair bill.
+                if (state == "empty" and runtime.pendingEquips[slot]) or (state == "readable" and not damaged) then
+                    runtime.hasQuoteConflict = true
+                end
             end
             if state == "readable" then
                 sum = sum + pct
@@ -10593,7 +10611,9 @@ local function ScanDurabilityAndCost()
                         if waiting and waiting.id ~= itemID then waiting = nil end
                         local suspect = cost == 0 or cost == (waiting and waiting.prior or sample.cost)
                         if (sample.checkCost or (waiting and waiting.missing)) and suspect and not exhausted then
-                            sample.quotePending, runtime.hasIdentityConflict = true, true
+                            -- A new quote can arrive even if the durability pair
+                            -- hasn't changed. Suppress only the suspect amount.
+                            sample.quotePending, runtime.hasQuoteConflict, runtime.hasIdentityConflict = true, true, true
                         end
                         if waiting then waiting.missing = nil end
                         sample.awaitCost = suspect and waiting or nil
@@ -14815,8 +14835,7 @@ do
                 display = display,
                 detail = { average = cached.durabilityLastCompleteAverage, worst = cached.durabilityLastCompleteWorst,
                     slot = cached.durabilityLastCompleteSlot,
-                    cost = current and cached.showRepairCost and not addon.durabilityRuntime.hasIdentityConflict
-                        and cached.repairCostComplete and cached.repairCost or nil,
+                    cost = current and addon.durabilityRuntime.ConfirmedRepairCost() or nil,
                     showsWorst = cached.useWorstDurability },
             }
         end

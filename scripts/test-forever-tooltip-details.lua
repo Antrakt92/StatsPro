@@ -202,6 +202,8 @@ local haste, hasteState, hasteSuffix, hasteDetail = rows.RangedHaste.Read()
 assert(haste == 18 and hasteState == "clean" and hasteSuffix == nil and hasteReads == 1)
 local hasteEntries = build("RangedHaste", hasteState, haste, hasteDetail)
 assert(hasteEntries["Base Ranged Haste"] == "11.00%" and hasteEntries["Ammo Haste"] == "7.00%")
+local rounded = build("RangedHaste", "clean", -0.007, { base = -0.001, ammo = -0.006 })
+assert(rounded["Base Ranged Haste"] == "0.00%" and rounded["Ammo Haste"] == "-0.01%")
 assert(hasteReads == 1, "hover does not resample ranged haste")
 env.GetRangedHaste = function() return secret, 0 end
 local protected, protectedState, _, protectedDetail = rows.RangedHaste.Read()
@@ -303,8 +305,26 @@ assert(armor["Damage Reduction at Your Level"] == "10.00%" and not armor["Damage
 assert(next(build("Armor", "clean", 1705)) == nil)
 local defense = build("Defense", "clean", 307)
 assert(defense["Base Defense"] == "300" and defense["Defense Modifier"] == "+7")
+do
+    local original = env.UnitDefenseSkill
+    env.UnitDefenseSkill = function() return 2147483749, 2147483749 end
+    local large = build("Defense", "clean", 4294967498)
+    assert(large["Base Defense"] == "2147483749" and large["Defense Modifier"] == "+2147483749")
+    env.UnitDefenseSkill = original
+end
 assert(build("FrostResistance", "clean", 60)["Expected Resistance at Your Level"] == "15%")
 assert(next(build("FrostResistance", "clean", 45)) == nil)
+do
+    local original = env.UnitResistance
+    -- Frozen level-60 character sheet results on both sides of rounding boundaries.
+    for _, sample in ipairs({ { 115, "28%" }, { 116, "28%" }, { 117, "29%" },
+        { 228, "56%" }, { 232, "57%" }, { 300, "75%" }, { 500, "125%" } }) do
+        env.UnitResistance = function() return 0, 0, sample[1] end
+        assert(build("FrostResistance", "clean", sample[1])["Expected Resistance at Your Level"] == sample[2],
+            "expected character sheet resistance for " .. sample[1])
+    end
+    env.UnitResistance = original
+end
 
 -- A form, equipment or buff change can make the hovered row stale part way
 -- through reading its related values. No half-built breakdown should escape.

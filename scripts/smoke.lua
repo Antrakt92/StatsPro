@@ -10487,6 +10487,20 @@ end
 do
     local itemLevelFloorCases = {
         {
+            name = "signed_zero",
+            overall = -1 / math.huge,
+            equipped = -1 / math.huge,
+            expectedOverall = 0,
+            expectedEquipped = 0,
+        },
+        {
+            name = "large_clean_levels",
+            overall = 2147483750.9,
+            equipped = 2147483749.9,
+            expectedOverall = 2147483750,
+            expectedEquipped = 2147483749,
+        },
+        {
             name = "fraction_49",
             overall = 273.49,
             equipped = 271.49,

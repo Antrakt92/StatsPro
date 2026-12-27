@@ -2092,9 +2092,19 @@ do
         if state == "clean" then return value end
     end
 
+    local function formatDetail(number, format)
+        if not format or format == "%+.0f" then
+            -- Truncate like %d without a platform-dependent integer cast.
+            number = number < 0 and math.ceil(number) or math.floor(number)
+        end
+        local text = string.format(format or "%.0f", number == 0 and 0 or number)
+        if number < 0 and text:match("^%-0[.,]00%%?$") then return text:sub(2) end
+        return text
+    end
+
     local function addNumber(add, label, value, format)
         local number, state = Classify(value)
-        if state == "clean" then add(label, string.format(format or "%d", number)) end
+        if state == "clean" then add(label, formatDetail(number, format)) end
     end
 
     local function addPercent(add, label, value)
@@ -2126,7 +2136,7 @@ do
         local contribution = readClean(critAttributes[index].api, 1, index, attribute)
         if not contribution or readClean("UnitStat", 2, "player", index) ~= attribute then return end
         local percent, state = Classify(contribution * 100)
-        if state == "clean" then return string.format("%.2f%%", percent) end
+        if state == "clean" then return formatDetail(percent, "%.2f%%") end
     end
 
     local function addArmorFromAgility(add, agility)
@@ -2271,7 +2281,7 @@ do
             local useSecond = key:match("^Casting") or meta.rate == ":casting" or meta.rate == ":combat"
             if (useSecond and active or normal) ~= value or normal == active
                 or math.abs(normal) == math.huge or math.abs(active) == math.huge then return end
-            local normalText, activeText = string.format("%.2f", normal), string.format("%.2f", active)
+            local normalText, activeText = formatDetail(normal, "%.2f"), formatDetail(active, "%.2f")
             if normalText == activeText then return end
             add(health and "Out of combat" or "Normal", normalText, not useSecond and "active" or nil)
             add(health and "In combat" or "While casting", activeText, useSecond and "active" or nil)
@@ -2335,7 +2345,7 @@ do
             if ok and baseState == "clean" and modifierState == "clean"
                 and math.max(0, cleanBase + cleanModifier) == value then
                 addNumber(add, "Base Defense", cleanBase)
-                if cleanModifier ~= 0 then addNumber(add, "Defense Modifier", cleanModifier, "%+d") end
+                if cleanModifier ~= 0 then addNumber(add, "Defense Modifier", cleanModifier, "%+.0f") end
             end
         elseif key:match("Resistance$") then
             local school = key:match("^(.+)Resistance$")
@@ -2344,7 +2354,10 @@ do
             local level = readClean("UnitLevel", 1, "player")
             resistance, resistanceState = ReadResistance(school)
             if level and level > 0 and resistanceState == "clean" and resistance == value then
-                addNumber(add, "Expected Resistance at Your Level", math.floor(15 * value / level), "%d%%")
+                -- Match the character sheet's operation order before flooring.
+                -- Algebraic simplification shifts some results by one point.
+                local expected = 0.75 * value / (level * 5)
+                addNumber(add, "Expected Resistance at Your Level", math.floor(expected * 100), "%.0f%%")
             end
         elseif key:match("Expertise$") then
             readExpertise(key, value, add)

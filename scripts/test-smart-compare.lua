@@ -41,6 +41,65 @@ end
 
 for _, forever in ipairs({ false, true }) do
     do
+        local game, _, api = start(forever)
+        local account = api.profileState().account
+        for _, changes in ipairs({ true, false }) do
+            account.showStatChanges = changes
+            api.cacheSettings()
+            if not changes then game.SlashCmdList.STATSPRO("compare") end
+            game.SlashCmdList.STATSPRO("debug routing")
+            assert(game.__prints[#game.__prints]:find("debug routing: PASS", 1, true))
+        end
+    end
+    do
+        local game, product, api, update = start(forever)
+        local function stamina(value, expected)
+            game.UnitStat = function(_, id) if id == 3 then return value, value end end
+            update(.5, value)
+            local text = api.panelFontState().mainFontRegions[3]:GetText()
+            assert(text:find(expected .. "|r", 1, true), "unexpected Stamina " .. text)
+        end
+        stamina(2147483647, "2147483647")
+        stamina(2147483749.5, "2147483749")
+        stamina(-2147483749.5, "-2147483749")
+        stamina(-2.9, "-2")
+        stamina(107, "107")
+        product.smartCompare.Open()
+        game.UnitStat = function(_, id) if id == 3 then return 80, nil, 30, -3 end end
+        update(1, 80)
+        assert(api.panelFontState().mainFontRegions[3]:GetText():find("107|r", 1, true),
+            "incomplete modified stat should retain its last clean display")
+        game.StatsProCompareName:SetText("Incomplete")
+        click(game.StatsProCompareSave)
+        local refs = api.profileState().characters["Player-1"].statReferences
+        local saved = refs and refs[forever and 1 or 64]
+        assert(not (saved and saved[1] and saved[1].data["showStamina.number"]),
+            "neither base nor stale display is a fresh snapshot")
+        if not forever then
+            game.UnitStat = function(_, id) if id == 3 then return 83 end end
+            update(1.5, 83)
+            assert(api.panelFontState().mainFontRegions[3]:GetText():find("83|r", 1, true),
+                "base-only compatibility")
+        end
+        stamina(110, "110")
+    end
+    do
+        local _, _, api, update, sample = start(forever)
+        local settings = api.profileState().settings
+        settings.showDefensive, settings.showDodge, settings.hideZeroDefensive = true, true, false
+        api.cacheSettings()
+        local function dodge(time, value, expected)
+            sample.dodge = value
+            update(time, 50)
+            local fonts = api.panelFontState().mainFontRegions
+            local text = fonts[2]:GetText() .. fonts[3]:GetText()
+            assert(text:find(expected .. "|r", 1, true)
+                and not text:find(forever and "-0.00%|r" or "-0.0%|r", 1, true), text)
+        end
+        dodge(1, forever and -.0049 or -.049, forever and "0.00%" or "0.0%")
+        dodge(2, forever and -.0051 or -.051, forever and "-0.01%" or "-0.1%")
+    end
+    do
         local game, product = start(forever)
         local function owner(name)
             local found = {}

@@ -5093,9 +5093,20 @@ function SAFE_NUM.HasFormattedNumberText(text)
     return type(text) == "string" and (issecretvalue(text) or text ~= "")
 end
 
--- One formatter for every display-only numeric path. Restricted values go only
--- through Blizzard's C formatter; the returned clean flag is separate so callers
--- never have to compare or branch on the possibly secret result string.
+-- Lua 5.1 can narrow %d to a signed 32-bit integer. Keep truncation
+-- toward zero for clean readings outside that range, without wrapping.
+function SAFE_NUM.FormatCleanNumber(format, value)
+    if format == "%d" and (value >= 2147483648 or value < -2147483648) then
+        return string.format("%.0f", value < 0 and math.ceil(value) or math.floor(value))
+    end
+    local text = string.format(format, value)
+    -- Match Compare at the displayed precision without rounding twice.
+    if value <= 0 and text:match("^%-0[.,]0+%%?$") then return text:sub(2) end
+    return text
+end
+
+-- Restricted values go only through Blizzard's C formatter. The separate
+-- status flag lets callers avoid inspecting the possibly secret string.
 function SAFE_NUM.FormatDisplayNumber(value, cleanFormat, secretSuffix)
     if issecretvalue(value) then
         local formatter = SAFE_NUM.secretFormatter
@@ -5129,7 +5140,7 @@ function SAFE_NUM.FormatDisplayNumber(value, cleanFormat, secretSuffix)
         return "?" .. suffix, true, true
     end
     if not SAFE_NUM.IsCleanFiniteNumber(value) then return nil, false end
-    return string.format(cleanFormat, value), true
+    return SAFE_NUM.FormatCleanNumber(cleanFormat, value), true
 end
 
 function SAFE_NUM.SafeDisplayPercent(fn, ...)
@@ -5228,14 +5239,18 @@ end
 -- includes raid/food/flask/cooldown buffs. Blizzard's own CharacterFrame
 -- displays `effectiveStat`, so users expect the same. `safeCall` only returns
 -- the first value (stat), which would silently understate Primary stats for
--- any buffed player. Fall back to base only when effectiveStat is genuinely nil;
--- restricted or malformed values remain unavailable instead of becoming fake 0.
+-- any buffed player. Accept a base-only result, but never mix the base
+-- with a missing total when modifiers could change that total.
 local function GetEffectiveStat(statId)
-    local ok, stat, effectiveStat = pcall(UnitStat, "player", statId)
+    local ok, stat, effectiveStat, positive, negative = pcall(UnitStat, "player", statId)
     if not ok then return nil end
     if issecretvalue(effectiveStat) then return effectiveStat end
     if effectiveStat ~= nil then
         if SAFE_NUM.IsCleanFiniteNumber(effectiveStat) then return effectiveStat end
+        return nil
+    end
+    if issecretvalue(positive) or issecretvalue(negative)
+        or (positive ~= nil and positive ~= 0) or (negative ~= nil and negative ~= 0) then
         return nil
     end
     if issecretvalue(stat) then return stat end
@@ -5265,8 +5280,9 @@ local function RefreshItemLevelCache()
         end
         return
     end
-    cached.itemLevelOverall = overall
-    cached.itemLevelEquipped = equipped
+    -- Canonicalize signed zero before rendering with floating-point formats.
+    cached.itemLevelOverall = overall == 0 and 0 or overall
+    cached.itemLevelEquipped = equipped == 0 and 0 or equipped
     cached.itemLevelComplete = true
     itemLevelDirty = false
     addon.itemLevelRuntime.ScheduleRetry(false)
@@ -11602,7 +11618,8 @@ function addon.archonTargets.AddRatingOverview(tooltip, meta)
         local signed = delta == 0 and "0" or addon.archonTargets.FormatSignedRatingDelta(delta)
         largest = math.max(largest, rating, target)
         rows[i] = { key = key, label = L(def and def.label or "Vers"), rating = rating, target = target,
-            text = string.format("%d  /  %d   (%s)", rating, target, signed) }
+            text = SAFE_NUM.FormatCleanNumber("%d", rating) .. "  /  "
+                .. SAFE_NUM.FormatCleanNumber("%d", target) .. "   (" .. signed .. ")" }
     end
     local title = "|cff5cdcf0" .. L("Current:"):gsub("%s*:$", "") .. "|r  /  |cfff7ba6b"
         .. L("Reference:"):gsub("%s*:$", "") .. "|r"
@@ -14181,7 +14198,7 @@ do
                 equippedColor = ITEM_LEVEL_ALERT.warnColor
             end
         end
-        local numberFormat = "|cff%s%d|r"
+        local numberFormat = "|cff%s%.0f|r"
         local equippedText = string.format(numberFormat, equippedColor, equipped)
         local overallText = string.format(numberFormat, valueColor, overall)
         local label = ""
@@ -14394,7 +14411,7 @@ do
                 tooltipRows[#labels] = {
                     key = "ItemLevel", statKey = "forever:ItemLevel", label = "ItemLevel",
                     state = cached.itemLevelComplete and "clean" or "stale",
-                    display = string.format("%d / %d", math.floor(cached.itemLevelEquipped),
+                    display = string.format("%.0f / %.0f", math.floor(cached.itemLevelEquipped),
                         math.floor(cached.itemLevelOverall)),
                     detail = { equipped = cached.itemLevelEquipped, overall = cached.itemLevelOverall },
                 }
@@ -15026,7 +15043,10 @@ end
 local function AddBlockToBucket(bucket, block)
     if bucket.collectIDs then
         local first = #bucket.labels
-        for i = 1, #block.labels do bucket.layoutIDs[first + i] = block.layoutIDs[i] or false end
+        -- As in CollectRows, plain rows without an editor ID still occupy a slot.
+        for i = 1, #block.labels do
+            bucket.layoutIDs[first + i] = block.layoutIDs and block.layoutIDs[i] or false
+        end
     end
     AppendRows(bucket.labels, bucket.ratings, bucket.values, block.labels, block.ratings, block.values)
     if bucket.targetRows then
@@ -17669,7 +17689,7 @@ function addon.settingsDesign.AddForeverStatDetails(definition, group, add)
     if state ~= "clean" or not SAFE_NUM.IsCleanFiniteNumber(value) then return end
     local format = definition.kind == "percent" and "%.2f%%"
         or (group == "utility" and "%.2f" or "%d")
-    add("Current:", string.format(format, value))
+    add("Current:", SAFE_NUM.FormatCleanNumber(format, value))
     addon.statTooltips.AddDetails({
         key = definition.key, state = state, value = value, rate = rate, detail = detail,
     }, add)
@@ -17729,7 +17749,7 @@ do
             if id then value = GetEffectiveStat(id) end
             if SAFE_NUM.IsCleanFiniteNumber(value) then
                 add(PRIMARY_STATS_BY_ID[id] and PRIMARY_STATS_BY_ID[id].label or "Stamina",
-                    string.format("%d", value))
+                    SAFE_NUM.FormatCleanNumber("%d", value))
                 addon.statTooltips.Attribute(id, value, add)
             end
             return
@@ -17738,13 +17758,13 @@ do
         local percent, cr, coefficient = readRetail(key)
         local _, rating
         if cr then _, rating = SAFE_NUM.ReadRatingValue(GetCombatRating, cr) end
-        local percentText = SAFE_NUM.IsCleanFiniteNumber(percent) and string.format("%.2f%%", percent)
+        local percentText = SAFE_NUM.IsCleanFiniteNumber(percent) and SAFE_NUM.FormatCleanNumber("%.2f%%", percent)
         if rating and percentText then
-            add("Current:", string.format("%d | %s", rating, percentText))
+            add("Current:", SAFE_NUM.FormatCleanNumber("%d", rating) .. " | " .. percentText)
             local example = ratingExample(key, cr, rating, percent, coefficient)
             if example then add("With +100 rating", example, "active") end
         elseif rating or percentText then
-            add("Current:", percentText or string.format("%d", rating))
+            add("Current:", percentText or SAFE_NUM.FormatCleanNumber("%d", rating))
         end
     end
 end
@@ -30227,7 +30247,7 @@ end
 
 function SAFE_NUM.DumpNumber(value, fmt, fallback)
     if issecretvalue(value) or not SAFE_NUM.IsCleanFiniteNumber(value) then return fallback or "?" end
-    return string.format(fmt, value)
+    return SAFE_NUM.FormatCleanNumber(fmt, value)
 end
 
 function addon.DebugStatCall(fn, fmt, ...)
@@ -30235,7 +30255,7 @@ function addon.DebugStatCall(fn, fmt, ...)
     local ok, value = pcall(fn, ...)
     if not ok then return "error" end
     if issecretvalue(value) then return "secret" end
-    if SAFE_NUM.IsCleanFiniteNumber(value) then return string.format(fmt or "%.2f", value) end
+    if SAFE_NUM.IsCleanFiniteNumber(value) then return SAFE_NUM.FormatCleanNumber(fmt or "%.2f", value) end
     if value == nil then return "nil" end
     return type(value)
 end
@@ -32045,7 +32065,7 @@ function addon.selfTest.SaveToSV()
 end
 
 function addon.selfTest.FormatCount(value)
-    if addon.IsCleanFiniteNumber(value) then return string.format("%d", value) end
+    if addon.IsCleanFiniteNumber(value) then return SAFE_NUM.FormatCleanNumber("%d", value) end
     return "0"
 end
 

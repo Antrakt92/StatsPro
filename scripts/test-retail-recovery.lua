@@ -14,6 +14,52 @@ local function loadStatsPro(locale, options)
         "recovery fixture loads the requested flavor")
     return env, addon, test
 end
+-- The combat event and the lockdown query need not change on the same frame.
+-- Exercise the HUD background and the layer above a stat independently.
+for _, overlay in ipairs({ false, true }) do
+    local env, addon, test = loadStatsPro("enUS", {
+        statsProDB = { isLocked = false, showDurability = true, showMainStat = false, showStamina = false,
+            showOffensive = false, showTertiary = false, showDefensive = false, showItemLevel = false,
+            showRepairCost = false },
+        getInventoryItemDurability = function(slot) if slot == 1 then return 75, 100 end end,
+        inCombatLockdown = function() return false end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    assert(addon:RunUpdateStatsSafe())
+    local frame = env.StatsProFrame
+    local function fire(name, key)
+        if overlay then test.firePanelTooltipOverlayForSmoke("main", 1, name, key)
+        else frame.scripts[name](frame, key) end
+    end
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    fire("OnMouseUp", "RightButton")
+    assert(not env.StatsProConfigFrame, "combat entry must block HUD settings")
+    fire("OnDragStart")
+    assert(not frame.moving, "combat entry must block dragging")
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    fire("OnDragStart")
+    assert(frame.moving, "dragging resumes outside combat")
+    fire("OnDragStop")
+    env.__flushTimers(.2)
+    fire("OnMouseUp", "RightButton")
+    assert(env.StatsProConfigFrame:IsShown(), "right-click resumes outside combat")
+end
+
+if not forever then
+    local index, calls = 3, 0
+    local env, addon = loadStatsPro("enUS", {
+        getSpecialization = function() return index end,
+        getSpecializationInfo = function()
+            calls = calls + 1
+            return 64, "Frost", "", 0, "DAMAGER", 4
+        end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    assert(addon.archonTargets.GetCurrentSpecKey())
+    index, calls = math.huge, 0
+    assert(not addon.archonTargets.GetCurrentSpecKey() and calls == 0, "invalid index reached specialization lookup")
+end
+
 -- Retail may report THICKOUTLINE with its implied OUTLINE bit set.
 do
     local secret={}

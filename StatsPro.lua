@@ -10885,6 +10885,12 @@ function Panel:New(globalName, dbKeyPrefix)
     local repairLabelText = frame:CreateFontString(nil, "OVERLAY")
     repairLabelText:Hide()  -- shown only when hasRepair
 
+    -- Both the background and the row overlays forward clicks to this panel.
+    local function openFromPanel(_, button)
+        if button == "RightButton" and not frame.wasDragging and not addon.profileRuntime.CombatBlocksUI() then
+            addon:OpenConfigMenu()
+        end
+    end
     local tooltipOverlays = {}
     local function makeTooltipOverlay()
         local overlay = CreateFrame("Frame", nil, frame)
@@ -10893,9 +10899,8 @@ function Panel:New(globalName, dbKeyPrefix)
         overlay:Hide()
         overlay:RegisterForDrag("LeftButton")
         overlay:SetScript("OnDragStart", function()
-            if panel.draftSuppressed or addon.profileRuntime.ReadCombatState() ~= false or cached.isLocked then return end
-            panel:StartMouseDrag()
-            if addon.forever.enabled and panel.dragActive then
+            if panel.draftSuppressed or not panel:StartMouseDrag() then return end
+            if addon.forever.enabled then
                 panel.foreverHoverOwner = nil
                 local tooltip = addon.archonTargets.tooltip
                 if tooltip and tooltip:GetOwner() == overlay then tooltip:Hide() end
@@ -10904,11 +10909,7 @@ function Panel:New(globalName, dbKeyPrefix)
         overlay:SetScript("OnDragStop", function()
             panel:FinishMouseDrag()
         end)
-        overlay:SetScript("OnMouseUp", function(_, button)
-            if button == "RightButton" and not frame.wasDragging and addon.profileRuntime.ReadCombatState() == false then
-                addon:OpenConfigMenu()
-            end
-        end)
+        overlay:SetScript("OnMouseUp", openFromPanel)
         overlay:SetScript("OnLeave", function(f)
             if addon.focus.hover == f then addon.focus.hover = nil end
             if panel.foreverHoverOwner == f then panel.foreverHoverOwner = nil end
@@ -11019,12 +11020,11 @@ function Panel:New(globalName, dbKeyPrefix)
     -- RegisterForDrag honors WoW's system drag-distance threshold — single clicks
     -- without movement do NOT fire OnDragStart, so wasDragging stays false on pure
     -- right-clicks and the OnMouseUp guard below correctly opens Settings.
-    -- Lock state gates drag inside OnDragStart via cached.isLocked; mouse-enable is
+    -- Lock state gates drag inside StartMouseDrag via cached.isLocked; mouse-enable is
     -- permanently true (Panel:New) so right-click → Settings works regardless of lock.
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", function()
-        if panel.draftSuppressed or addon.profileRuntime.ReadCombatState() ~= false or cached.isLocked then return end
-        panel:StartMouseDrag()
+        if not panel.draftSuppressed then panel:StartMouseDrag() end
     end)
     frame:SetScript("OnDragStop", function()
         -- 100ms guard absorbs the OnMouseUp that fires immediately after a drag, so
@@ -11033,11 +11033,7 @@ function Panel:New(globalName, dbKeyPrefix)
         panel:FinishMouseDrag()
     end)
     -- Right-click -> Settings while out of combat (drag-aware via wasDragging guard).
-    frame:SetScript("OnMouseUp", function(f, button)
-        if button == "RightButton" and not f.wasDragging and addon.profileRuntime.ReadCombatState() == false then
-            addon:OpenConfigMenu()
-        end
-    end)
+    frame:SetScript("OnMouseUp", openFromPanel)
 
     return panel
 end
@@ -13184,7 +13180,7 @@ do
     local function canAlign(panel, mode)
         return panel.editAffordanceShown and not cached.isLocked and addon.panelEditRuntime.draftMode == mode
             and not addon.dbRuntime.readOnly and not addon.profileRuntime.BlocksUserWrites()
-            and addon.profileRuntime.ReadCombatState() == false
+            and not addon.profileRuntime.CombatBlocksUI()
     end
 
     local function measure(panel, mode)
@@ -13908,11 +13904,6 @@ local function MaybeAutoSwitchFont(retryOnFailure)
         applied = addon.fontRuntime.applyCommittedTextStyle(font, size, false, true)
     end
     return applied
-end
-
-local function LoadAllPositions()
-    mainPanel:LoadPosition()
-    defensivePanel:LoadPosition()
 end
 
 function addon.panelEditRuntime.RefreshViewport()
@@ -15960,7 +15951,7 @@ addon.profileRuntime.CompleteBootstrap = function()
     -- WHY here: forceLocale is migrated + cached.activeLabels resolved; if active
     -- locale needs glyphs db.font lacks, auto-switch before the first panel style pass.
     if not MaybeAutoSwitchFont(true) then addon.fontRuntime.ScheduleStyleRestore(1) end
-    LoadAllPositions()
+    addon.profileRuntime.restoreActivePositions()
     SetAllPanelsScale(GetNumberDB("scale"))
     ApplyTextAlphaToAllPanels(cached.textAlpha)
     addon.readabilityConfig.applyPanelBackgroundAlphaToAllPanels(cached.panelBackgroundAlpha)
@@ -21077,7 +21068,7 @@ addon.profileRuntime.applyActiveSettings = function()
     if not MaybeAutoSwitchFont(true) then error("profile font apply failed") end
     ApplyTextAlphaToAllPanels(cached.textAlpha)
     addon.readabilityConfig.applyPanelBackgroundAlphaToAllPanels(cached.panelBackgroundAlpha)
-    LoadAllPositions()
+    addon.profileRuntime.restoreActivePositions()
     if addon.panelEditRuntime.Refresh then addon.panelEditRuntime.Refresh() end
     SetAllPanelsScale(GetNumberDB("scale"))
     addon.durabilityRuntime.MarkDirty()

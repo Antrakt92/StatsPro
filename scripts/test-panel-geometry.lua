@@ -1532,13 +1532,14 @@ do
         equal(reason .. " leaves the profile unchanged", db.point == "TOPRIGHT" and db.relativePoint == db.point
             and db.xOfs == -175 and db.yOfs == -125, true)
     end
-    for _, boundary in ipairs({ "combat", "lock" }) do
+    for _, boundary in ipairs({ "combat", "release before combat event", "lock" }) do
         main.scripts.OnDragStart(main)
         assert(main.moving)
         main:ClearAllPoints()
         main:SetPoint("CENTER", root, "CENTER", 42, -55)
-        if boundary == "combat" then
+        if boundary ~= "lock" then
             combat = true
+            if boundary == "release before combat event" then main.scripts.OnDragStop(main) end
             e.__fireEvent("PLAYER_REGEN_DISABLED")
         else
             db.isLocked = true
@@ -1547,7 +1548,7 @@ do
         end
         expectDrop(boundary)
         combat, db.isLocked = false, false
-        if boundary == "combat" then e.__fireEvent("PLAYER_REGEN_ENABLED") end
+        if boundary ~= "lock" then e.__fireEvent("PLAYER_REGEN_ENABLED") end
         t.cacheSettings()
         a.panelEditRuntime.Refresh()
         main.scripts.OnDragStop(main)

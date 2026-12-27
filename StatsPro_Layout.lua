@@ -781,8 +781,7 @@ function addon.InstallPanelPositions(Panel, cached, defaults, issecretvalue)
     end
 
     function Panel:StartEditDrag(surface)
-        if not self.editAffordanceShown or cached.isLocked then return end
-        if addon.profileRuntime.ReadCombatState() ~= false then return end
+        if not self.editAffordanceShown then return end
         if not addon.dbRuntime.GetWritableSettings(false) then return end
         if self:StartMouseDrag() then
             self.editDragging = true
@@ -804,8 +803,7 @@ function addon.InstallPanelPositions(Panel, cached, defaults, issecretvalue)
     end
 
     function Panel:StartMouseDrag()
-        if self.dragActive or cached.isLocked
-            or addon.profileRuntime.ReadCombatState() ~= false then return false end
+        if self.dragActive or cached.isLocked or addon.profileRuntime.CombatBlocksUI() then return false end
         local settings = addon.dbRuntime.GetWritableSettings(false)
         -- WHY: Always start from the mouse so named-frame layout state cannot create
         -- a cursor offset on the first drag of a fresh install.
@@ -833,6 +831,10 @@ function addon.InstallPanelPositions(Panel, cached, defaults, issecretvalue)
     function Panel:FinishMouseDrag(savePosition, releasedHandle)
         if not self.dragActive then return end
         local settings, draft = self.dragSettings, self.dragDraft
+        -- Lockdown can precede PLAYER_REGEN_DISABLED by a frame. Roll
+        -- back this drop just as the event would, including the live anchor.
+        local interrupted = savePosition ~= false and addon.profileRuntime.CombatBlocksUI()
+        if interrupted then savePosition, releasedHandle = false, false end
         -- An interrupted draft can leave its invisible source beyond the screen.
         -- Only a completed gesture can replace the last valid draft position.
         if draft and self.editDragging and self.editDragMode and (not releasedHandle or not self.alignDrop
@@ -853,8 +855,9 @@ function addon.InstallPanelPositions(Panel, cached, defaults, issecretvalue)
             align()
         end
         local host = addon.settingsUI.frame
-        if draft and (savePosition == false or not (addon.hudLayout.canvasActive or (host and host:IsVisible()))) then
-            self:RestoreEditorPosition(draft:PendingPosition(self, settings))
+        local editorOpen = addon.hudLayout.canvasActive or (host and host:IsVisible())
+        if interrupted or (draft and (savePosition == false or not editorOpen)) then
+            self:RestoreEditorPosition(draft and draft:PendingPosition(self, settings))
             settings = nil
         elseif savePosition ~= false and settings then
             self:SavePosition(settings)
@@ -3616,7 +3619,7 @@ function addon.InstallLayoutEditor(runtime)
             style.SetControlBlocked(buttons.redo, "editInput", pending)
             style.SetControlBlocked(buttons.before, "editInput", pending)
             if not model.canvasActive then return end
-            if addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false then
+            if addon.profileRuntime.CombatBlocksUI() then
                 model.PauseCanvas()
                 return
             end
@@ -3668,7 +3671,7 @@ function addon.InstallLayoutEditor(runtime)
             if model.canvasActive or not host:IsVisible()
                 or (addon.profileUI.manager and addon.profileUI.manager:IsShown())
                 or (addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown())
-                or addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false then return end
+                or addon.profileRuntime.CombatBlocksUI() then return end
             if not addon.appearancePresets.EndTryOn() or not route:AdoptSetup() then
                 PrintMsg(L("Apply or cancel the preview first."))
                 return

@@ -24,7 +24,7 @@ function shared.Guidance()
     local guidance = shared.status ~= 'available' and message(packageKey()) or nil
     local preferred = addon.fontRuntime.preferredPath()
     local record = shared.Lookup(preferred)
-    if record and record ~= shared.baseline then
+    if record then
         local usable = addon.fontRuntime.usablePath(preferred)
         if not usable then
             if shared.status == 'available' then return message('assetUnavailable') .. ' ' .. record.name, true end
@@ -130,18 +130,16 @@ function shared.ShowNotice(confirm, suspend)
         local close = addon.settingsDesign.CreateShellButton(frame, nil, 'primary')
         close:SetPoint('BOTTOMRIGHT', -22, 20)
         close:SetSize(120, 28)
-        close:SetScript('OnClick', function()
+        local function dismiss()
             if frame.confirm then frame.confirm() end
             frame:Hide()
-        end)
+        end
+        close:SetScript('OnClick', dismiss)
         frame.close = close
         local x = CreateFrame('Button', nil, frame, 'UIPanelCloseButton')
         x:SetPoint('TOPRIGHT', -12, -12)
         addon.settingsDesign.StyleCloseButton(x)
-        x:SetScript('OnClick', function()
-            if frame.confirm then frame.confirm() end
-            frame:Hide()
-        end)
+        x:SetScript('OnClick', dismiss)
         frame.x = x
         local copy = addon.settingsDesign.CreateShellButton(frame, nil, 'field')
         copy:SetPoint('BOTTOMLEFT', 22, 20)

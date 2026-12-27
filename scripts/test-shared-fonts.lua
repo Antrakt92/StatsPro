@@ -116,6 +116,25 @@ for _, forever in ipairs({false, true}) do
     check(shared.Resolve(legacy) == canonical and shared.Resolve(canonical) == canonical,
         'both saved baseline paths resolve to the provider')
     check(shared.Identity(legacy) == shared.Identity(canonical), 'legacy baseline favorites retain their identity')
+    local failed, failedHost, failedTest = fixtures.loadStatsPro('enUS', {
+        forever = forever, sharedBaseline = true, testSharedFontsNotice = true,
+        statsProDB = {font = canonical},
+        setFontResult = function(_, path) return path ~= canonical end,
+    })
+    failed.__fireEvent('PLAYER_ENTERING_WORLD')
+    failed.__flushTimers(.6)
+    local fonts = failedHost.sharedFonts
+    check(fonts.status == 'available' and failedTest.panelFontState().mainAppliedFont:match('^Fonts')
+        and failedTest.profileState().settings.font == canonical, 'a rejected baseline falls back without changing the saved choice')
+    local warning = fonts.notice.body:GetText()
+    check(warning:find(fonts.Message('enUS', 'assetUnavailable'), 1, true)
+        and warning:find(snapshot.baseline.name, 1, true), 'the notice identifies the selected baseline that failed to load')
+    fonts.notice.close.scripts.OnClick()
+    failedHost:OpenConfigMenu()
+    failedHost.settingsUI.frame.SwitchToTab(3)
+    check(fonts.marker:IsVisible() and fonts.marker.statsProSharedFontText == warning,
+        'Appearance keeps the same warning after the notice is acknowledged')
+
     for _, hasProvider in ipairs({false, true}) do
         local env, consumer, test = fixtures.loadStatsPro('enUS', {
             forever = forever, sharedBaseline = hasProvider, statsProDB = {font = legacy},
@@ -125,6 +144,13 @@ for _, forever in ipairs({false, true}) do
         check(hasProvider and font == canonical or not hasProvider and font:match('^Fonts'),
             'existing profiles render with the shared baseline or a game font')
         check(test.profileState().settings.font == legacy, 'fallback preserves the saved baseline')
+        local guidance, unavailable = consumer.sharedFonts.Guidance()
+        if hasProvider then
+            check(not guidance and not unavailable, 'a usable baseline needs no warning')
+        else
+            check(unavailable and guidance:find(consumer.sharedFonts.Message('enUS', 'selectedMissing', snapshot.baseline.name), 1, true),
+                'manual installs without the provider explain the temporary fallback for an old baseline choice')
+        end
         local account = env.StatsProDB.account
         account.fontFavorites = {[legacy:lower()] = true}
         check(consumer.settingsUI.fontPicker.Favorites(consumer)[consumer.sharedFonts.Identity(canonical)],

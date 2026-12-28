@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.5 - 28-Dec-2026 — Archon stat target refresh
+
+- Updated Retail Mythic+ and raid stat targets from the December 28 Archon check.
+
 ## 2.5.4 - 27-Dec-2026 — HUD editing, gear changes and stat comparisons
 
 ### Gear and stats

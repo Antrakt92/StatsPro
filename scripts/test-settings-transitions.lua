@@ -92,6 +92,99 @@ for _, forever in ipairs({ false, true }) do
         assert(not ui.frame:IsVisible())
     end
 
+    for _, first in ipairs({ false, true }) do
+        for _, command in ipairs({ "compare", "edit", "setup", "reset", "wipe", "import" }) do
+            local env, addon = loadStatsPro({ testSharedFontsNotice = true, statsProDB = { fontSize = 14 },
+                swiftStatsDB = { fontSize = 22 }, unitGUID = function() return "Player-Notice" end, specIndex = 1, specID = 73 })
+            env.__fireEvent("PLAYER_ENTERING_WORLD")
+            if first then
+                env.__flushTimers(.6)
+                assert(addon.sharedFonts.notice:IsVisible())
+            end
+            env.SlashCmdList.STATSPRO(command)
+            local surface = command == "edit" and env.StatsProCanvasBar
+                or command == "setup" and env.StatsProQuickSetupWelcome or command == "compare" and env.StatsProCompare
+                or env.__lastStaticPopup
+            if env.__lastStaticPopup then env.StaticPopup1 = env.__lastStaticPopup end
+            assert(surface and surface:IsVisible(), command)
+            env.__flushTimers(.6)
+            local notice = addon.sharedFonts.notice
+            assert(not (notice and notice:IsVisible()), "automatic font notice interrupted " .. command)
+            if command == "edit" then
+                local after = env.C_Timer.After
+                env.C_Timer.After = function(delay, callback)
+                    if first and delay == 0 then error("timer unavailable") end
+                    return after(delay, callback)
+                end
+                addon.hudLayout.ReturnToLayout()
+                env.C_Timer.After = after
+                assert(not (notice and notice:IsVisible()), "notice raced the return to Settings")
+                for _, frame in ipairs(env.__frames) do
+                    local update = frame:GetScript("OnUpdate")
+                    if update and frame:IsVisible() then update(frame, .05) end
+                end
+                assert(not addon.sharedFonts.noticeTickRetry)
+                assert(not (notice and notice:IsVisible()), "notice overlapped Settings on retry")
+                env.__flushTimers(.1)
+                assert(env.StatsProConfigFrame:IsVisible())
+                env.StatsProConfigFrame:Hide()
+            elseif env.__lastStaticPopup then
+                env.__cancelStaticPopup()
+            else
+                surface:Hide()
+            end
+            env.__flushTimers(.1)
+            assert(addon.sharedFonts.notice and addon.sharedFonts.notice:IsVisible(),
+                "a deferred notice returns after closing " .. command)
+        end
+    end
+
+    do
+        local env, addon, test = loadStatsPro({ testSharedFontsNotice = true,
+            unitGUID = function() return "Player-FontReload" end, specIndex = 1, specID = 73 })
+        local enabled, saves = 0, 0
+        local api = env.C_AddOns
+        rawset(api, "DoesAddOnExist", function() return true end)
+        rawset(api, "IsAddOnLoaded", function() return false, false end)
+        rawset(api, "GetAddOnEnableState", function() return enabled end)
+        rawset(api, "EnableAddOn", function() enabled = 2 end)
+        rawset(api, "SaveAddOns", function() saves = saves + 1 end)
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        addon:OpenConfigMenu()
+        local ui, shared = addon.settingsUI.context, addon.sharedFonts
+        local previous = test.profileState().settings.showStamina
+        local function changeStat()
+            ui.switchToTab(1)
+            local stamina = forever and env.StatsProForeverStamina or env.StatsProStaminaCheck
+            stamina:SetChecked(not stamina:GetChecked())
+            click(stamina)
+            ui.switchToTab(3)
+            assert(ui.layoutDraft:HasPending())
+            click(shared.marker)
+            assert(shared.notice:IsVisible())
+            local button = shared.notice.copy
+            assert(not button:IsEnabled() and shared.notice.body:GetText():find("Apply or discard", 1, true))
+            click(button)
+            assert(ui.layoutDraft:HasPending() and test.profileState().settings.showStamina == previous)
+        end
+        changeStat()
+        assert(enabled == 0 and saves == 0 and env.__reloadUICalls == 0)
+        click(ui.actions.cancel)
+        assert(shared.notice.copy:IsEnabled() and not ui.layoutDraft:HasPending(),
+            "Discard unlocks the button in the open notice")
+        assert(ui.layoutDraft:Set("showStamina", not previous))
+        assert(not shared.notice.copy:IsEnabled())
+        click(ui.actions.apply)
+        previous = test.profileState().settings.showStamina
+        local button = shared.notice.copy
+        assert(button:IsEnabled() and shared.notice.body:GetText():lower():find("reload", 1, true))
+        click(button)
+        assert(enabled == 2 and saves == 1 and env.__reloadUICalls == 1)
+        click(shared.notice.close)
+        changeStat()
+        assert(saves == 1 and env.__reloadUICalls == 1, "an explicit retry also respects the pending draft")
+    end
+
     -- A first-run timer must yield to the task opened by the player.
     for _, command in ipairs({ "compare", "reset", "wipe", "import" }) do
         local env, addon = loadStatsPro({ testWelcomeEnabled = true,

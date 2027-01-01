@@ -94,7 +94,7 @@ local function currentEnableState()
     if ok and clean(state, 'number') and (state == 0 or state == 1 or state == 2) then return state, guid end
 end
 local function actionSafe()
-    if addon.profileRuntime.CombatBlocksUI() then return false end
+    if addon.profileRuntime.CombatBlocksUI() or shared.ReloadBlocked() then return false end
     local list = rawget(_G, 'AddonList')
     if clean(list, 'nil') then return true end
     local ok, shown = pcall(function() return list:IsShown() end)

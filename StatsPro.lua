@@ -15996,6 +15996,9 @@ CreateFrame("Frame"):SetScript("OnUpdate", function(self, elapsed)
         addon.AdvanceTickerFallback(settingsDesign, "updateIntervalTickRetry", elapsed)
         addon.AdvanceTickerFallback(settingsDesign, "responsiveFrameSizeTickRetry", elapsed)
     end
+    if addon.sharedFonts.noticeTickRetry then
+        addon.AdvanceTickerFallback(addon.sharedFonts, "noticeTickRetry", elapsed)
+    end
     if addon.hudPresets.welcomeTickRetry then
         addon.AdvanceTickerFallback(addon.hudPresets, "welcomeTickRetry", elapsed)
     end
@@ -21103,7 +21106,7 @@ function addon.hudPresets.OpenSetup(collections)
         PrintMsg(L("Apply or cancel the preview first."))
         return false
     end
-    addon.sharedFonts.HideNotice()
+    addon.sharedFonts.SuspendNotice()
     local frame = hud.BuildWelcome()
     frame:Show()
     if collections == true and frame:IsShown() then frame.statsProExpandCollections() end
@@ -21428,6 +21431,7 @@ for _, runtime in ipairs({ addon.legacyImport, addon.resetRuntime, addon.wipeRun
     end
     _G.StaticPopupDialogs[runtime.popupKey] = {
         text = "", button1 = "", button2 = "",
+        OnShow = addon.sharedFonts.SuspendNotice,
         OnAccept = function(popup, data)
             if consume(popup, data) and addon.profileRuntime.CanReplaceDraft() then runtime.CommitConfirmed(data) end
         end,
@@ -24293,7 +24297,10 @@ do
         local setup = addon.hudPresets.session
         if setup and not setup.hover then return true end
         if pending ~= nil then return pending end
-        return context.layoutDraft and context.layoutDraft:HasPending()
+        return context and context.layoutDraft and context.layoutDraft:HasPending()
+    end
+    function addon.sharedFonts.ReloadBlocked(pending)
+        return needsConfirmation(ui.context, pending) == true
     end
     local function updateEscape(context, pending)
         local guard = context.escapeGuard
@@ -24467,6 +24474,10 @@ function addon.settingsUI.UpdateFooter(pending)
     end
     if shared then actions:Show() else actions:Hide() end
     addon.settingsUI.UpdateEscape(context, pending)
+    local fonts = addon.sharedFonts
+    if fonts.notice and fonts.notice:IsVisible() and fonts.notice.reloadBlocked ~= fonts.ReloadBlocked(pending) then
+        fonts.UpdateNoticeAction()
+    end
     local height = setup and quick:GetHeight() or shared and actions:GetHeight() or 0
     if height == (context.footerHeight or 0) then return end
     context.footerHeight = height
@@ -26325,6 +26336,7 @@ do
                 return PrintMsg(hint and L(hint) or text(13))
             end
             addon.settingsUI.CloseTransientPickers()
+            addon.sharedFonts.SuspendNotice()
             if toast then toast:Hide() end
             if not dialog then dialog = build() end
             compare.open = true
@@ -30053,7 +30065,7 @@ end
 
 function addon:OpenConfigMenu()
     if self.hudLayout.canvasActive then return self.hudLayout.ReturnToLayout() end
-    self.sharedFonts.HideNotice()
+    self.sharedFonts.SuspendNotice()
     self.fontRuntime.RefreshSharedCatalog(false)
     self.sharedFonts.RefreshPackageState()
     -- Opening Settings is discovery enough. Keep navigation zero-write; the delayed

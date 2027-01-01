@@ -3681,6 +3681,7 @@ function addon.InstallLayoutEditor(runtime)
             if host.activeTabIndex ~= 2 or not allowed() or not addon.dbRuntime.GetWritableSettings(false, "hudLayout") then return end
             if not route:Get("isVisible") then PrintMsg(L("Show Stats Panel")); return end
             if not bar then build() end
+            addon.sharedFonts.SuspendNotice()
             model.CancelEditorInput()
             model.canvasActive = true
             host:Hide()

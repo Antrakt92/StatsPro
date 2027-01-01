@@ -7,6 +7,29 @@ local function locale()
     return shared.snapshot.messages[chosen] and chosen or GetLocale()
 end
 local function message(key, value) return shared.Message(locale(), key, value) end
+local activationHint = {
+    enUS = { "Enabling Antrakt Fonts will reload the interface immediately.",
+        "Apply or discard your StatsPro changes first." },
+    ruRU = { "При включении Antrakt Fonts интерфейс сразу перезагрузится.",
+        "Сначала примените или отмените изменения в StatsPro." },
+    deDE = { "Beim Aktivieren von Antrakt Fonts wird die Oberfläche sofort neu geladen.",
+        "Übernimm oder verwirf zuerst deine Änderungen in StatsPro." },
+    frFR = { "L’activation d’Antrakt Fonts recharge immédiatement l’interface.",
+        "Appliquez ou annulez d’abord vos modifications dans StatsPro." },
+    esES = { "Al activar Antrakt Fonts se recargará la interfaz de inmediato.",
+        "Primero aplica o descarta tus cambios en StatsPro." },
+    itIT = { "Attivando Antrakt Fonts, l’interfaccia verrà ricaricata subito.",
+        "Prima applica o annulla le modifiche a StatsPro." },
+    ptBR = { "Ao ativar Antrakt Fonts, a interface será recarregada imediatamente.",
+        "Primeiro, aplique ou descarte suas alterações no StatsPro." },
+    koKR = { "Antrakt Fonts를 활성화하면 인터페이스가 즉시 다시 로드됩니다.",
+        "먼저 StatsPro 변경 사항을 적용하거나 취소하세요." },
+    zhCN = { "启用 Antrakt Fonts 后会立即重新加载界面。",
+        "请先应用或放弃对 StatsPro 的更改。" },
+    zhTW = { "啟用 Antrakt Fonts 後會立即重新載入介面。",
+        "請先套用或捨棄 StatsPro 的變更。" },
+}
+activationHint.esMX = activationHint.esES
 local function packageKey(body)
     if shared.status == 'available' then return 'ready' end
     if shared.status == 'provider-disabled' then return shared.actionResult == 'failed' and 'enableFailed' or 'disabled' end
@@ -66,6 +89,16 @@ end
 function shared.HideNotice()
     if shared.notice then shared.notice:Hide() end
 end
+-- Defer until the new window is built, so the coordinator can observe
+-- its close and resume any unacknowledged notification.
+local function deferNotice()
+    shared.noticeTickRetry = addon.ArmTickerFallback(0, shared.RequestNotice)
+end
+function shared.SuspendNotice()
+    if not visible(shared.notice) then return end
+    shared.HideNotice()
+    deferNotice()
+end
 function shared.UpdateNoticeAction()
     local frame = shared.notice
     if not frame or not frame.sharedFontsReady then return end
@@ -76,7 +109,6 @@ function shared.UpdateNoticeAction()
         local guidance, warning = shared.Guidance()
         if warning then body = guidance end
     end
-    frame.body:SetText(body)
     local links = shared.snapshot.links
     local hasLink = links.curseforge or links.wago or links.github
     frame.action = nil
@@ -86,10 +118,14 @@ function shared.UpdateNoticeAction()
         and (shared.actionResult == 'reload-required' or shared.actionResult == 'save-required') then
         frame.action = 'reload'
     end
+    frame.reloadBlocked = shared.ReloadBlocked()
     if frame.action then
+        local hint = activationHint[locale()] or activationHint.enUS
+        if frame.action == 'enable' then body = body .. '\n\n' .. hint[1] end
+        if frame.reloadBlocked then body = body .. '\n\n' .. hint[2] end
         frame.copy:SetText(message(frame.action))
         frame.copy:Show()
-        frame.copy:Enable()
+        if frame.reloadBlocked then frame.copy:Disable() else frame.copy:Enable() end
     elseif shared.status == 'provider-not-loaded' or shared.status == 'available' then
         frame.copy:Hide()
         frame.copy:Disable()
@@ -99,6 +135,7 @@ function shared.UpdateNoticeAction()
         frame.copy:Show()
         if hasLink then frame.copy:Enable() else frame.copy:Disable() end
     end
+    frame.body:SetText(body)
 end
 function shared.ShowNotice(confirm, suspend)
     local frame = shared.notice
@@ -207,9 +244,6 @@ function shared.PersistAcknowledgement()
     if not root or addon.profileRuntime.CombatBlocksUI() then return false end
     return addon.dbRuntime.StoreField(root.account, "sharedFontsNotice", "acknowledged")
 end
-local function scheduleNotice(delay)
-    if not pcall(C_Timer.After, delay, shared.RequestNotice) then shared.RequestNotice() end
-end
 function shared.InitializeNotice()
     shared.noticeInitialized = true
     shared.coordinator = addon.AntraktFontNotice.GetCoordinator()
@@ -221,12 +255,13 @@ function shared.InitializeNotice()
             shared.noticeHooks = shared.noticeHooks or {}
             local surfaces = { welcome=addon.hudPresets.welcome,
                 settings=not shared.manualRequest and addon.settingsUI.frame or nil,
+                canvas=rawget(_G, 'StatsProCanvasBar'), compare=rawget(_G, 'StatsProCompare'),
                 manager=addon.profileUI.manager, operation=addon.profileUI.operationDialog }
             for index = 1, 4 do surfaces['popup' .. index] = rawget(_G, 'StaticPopup' .. index) end
             for _, surface in pairs(surfaces) do
                 if not shared.noticeHooks[surface] then
                     shared.noticeHooks[surface] = true
-                    surface:HookScript('OnHide', function() scheduleNotice(0) end)
+                    surface:HookScript('OnHide', deferNotice)
                 end
                 if visible(surface) then return false end
             end
@@ -239,7 +274,7 @@ function shared.InitializeNotice()
     }
     shared.RefreshNoticeState()
     if not addon.__statsproSmoke or addon.__testSharedFontsNoticeEnabled then
-        scheduleNotice(0.6)
+        if not pcall(C_Timer.After, 0.6, shared.RequestNotice) then shared.RequestNotice() end
     end
 end
 function shared.AttachGuidance(dropdown)

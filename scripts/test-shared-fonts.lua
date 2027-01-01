@@ -550,7 +550,11 @@ for _,forever in ipairs({false,true}) do
         end
         local notice=assert(host.sharedFonts.notice,case.name..': manual information opens')
         local bodyKey=case.key=='settingsMissing' and 'missing' or case.key
-        check(notice.body:GetText()==host.sharedFonts.Message('enUS',bodyKey),case.name..' uses the same state in the information window')
+        local body=host.sharedFonts.Message('enUS',bodyKey)
+        if case.expected=='provider-disabled' then
+            body=body..'\n\nEnabling Antrakt Fonts will reload the interface immediately.'
+        end
+        check(notice.body:GetText()==body,case.name..' uses the same state in the information window')
         if case.expected=='provider-not-loaded' then
             check(not notice.copy:IsShown(),case.name..' never asks for an unnecessary download')
         elseif case.expected=='provider-disabled' then

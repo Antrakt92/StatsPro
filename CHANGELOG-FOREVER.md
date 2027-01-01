@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.5.3 - 01-Jan-2027 — Steadier HUD panels, repair prices and profile edits
+
+### HUD and gear
+
+- Fixed Repair briefly turning into a dash after you equipped an item in an empty slot. The total now picks up late price corrections even when two items finish loading in a different order.
+- Kept the HUD, draft and gear checks in sync when equipment changes around combat.
+- Fixed Split panels shifting when you changed the scale or alignment of one panel. Cancelling a style preview or undoing a move restores the previous position.
+- Adjusted the HUD and open editors when the game reports the final window size shortly after loading.
+
+### Stats and settings
+
+- Stats Search now explains hidden rows using the current area and the columns you chose. Its MP5 reading follows the same mana regeneration mode as the HUD.
+- Refreshed stat readings when your effective level changes. Explicit preset choices also survive late class information.
+- Kept unsaved appearance changes through combat. Switching profiles clears the previous profile's edit count and undo history. Resetting a character keeps its settings separate from the shared template.
+- Preserved typed names when fonts load and improved support for names in a different alphabet from the interface. Font prompts wait for combat and open dialogs to finish.
+- Hid label alignment controls on panels with no visible labels.
+
 ## 2.5.2 - 27-Dec-2026 — HUD editing, gear changes and resistance tooltips
 
 ### Gear and stats

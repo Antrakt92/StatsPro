@@ -7251,24 +7251,18 @@ function addon.dbRuntime.GetWritableRoot(showGuidance)
 end
 
 function addon.dbRuntime.GetWritableSettings(showGuidance, key)
-    addon.dbRuntime.Refresh()
+    local root = addon.dbRuntime.GetWritableRoot(showGuidance)
     -- A deliberate action can resume an exhausted lookup on a hidden HUD.
     local crit = addon.critRuntime
     if showGuidance and crit.specWatchElapsed and (crit.specIdentityDirty or addon.profileRuntime.waitForIdentity) then
         crit.specWatchElapsed = 0
     end
-    if addon.dbRuntime.registryReady and not addon.dbRuntime.readOnly
-        and not addon.profileRuntime.BlocksUserWrites() then
-        if not addon.profileRuntime.transitioning and addon.profileRuntime.SpecWriteBlocked() then
-            if showGuidance then PrintMsg(L("Waiting for a safe profile context.")) end
-            return nil
-        end
-        return addon.dbRuntime.GetSettingStore(key)
+    if not root then return nil end
+    if not addon.profileRuntime.transitioning and addon.profileRuntime.SpecWriteBlocked() then
+        if showGuidance then PrintMsg(L("Waiting for a safe profile context.")) end
+        return nil
     end
-    if addon.dbRuntime.readOnly or not addon.dbRuntime.registryReady then
-        addon.dbRuntime.ShowReadOnlyGuidance(showGuidance)
-    end
-    return nil
+    return addon.dbRuntime.GetSettingStore(key)
 end
 
 function addon.dbRuntime.BuildRegistry(flat, quickSetupSeen)
@@ -7830,13 +7824,11 @@ function addon.profileRuntime.FinalizeContextRetryPositions()
 end
 
 function addon.profileRuntime.ScheduleContextRetry()
+    -- The resolver repaints once after finishing its transaction or rollback.
     local runtime = addon.profileRuntime
     runtime.pendingResolution = true
     if runtime.contextRetryToken ~= nil then return true end
-    if runtime.contextRetryCount >= 3 then
-        addon.profileUI.RefreshSafe()
-        return false
-    end
+    if runtime.contextRetryCount >= 3 then return false end
     runtime.contextRetryCount = runtime.contextRetryCount + 1
     local retryToken = {}
     local requestGeneration = runtime.requestGeneration
@@ -7852,7 +7844,6 @@ function addon.profileRuntime.ScheduleContextRetry()
         runtime.contextRetryToken = nil
         runtime.QueueContextTickRetry(requestGeneration, delay)
     end
-    addon.profileUI.RefreshSafe()
     return scheduled
 end
 
@@ -7931,7 +7922,9 @@ function addon.profileRuntime.ActivateResolvedContext(
     local oldDisplayName, oldSpecName, oldRole =
         runtime.activeDisplayName, runtime.activeSpecName, runtime.activeRole
     local preBoundaryJournal = addon.profileOps.CaptureMutationJournal(oldSettings)
-    local function RestorePublishedBinding()
+    local function RestorePublishedBinding(journal)
+        runtime.RollbackTransaction(transaction)
+        addon.profileOps.RestoreMutationJournal(journal)
         -- The backing registry may already contain a different valid assignment or
         -- account-wide binding. Re-resolving oldAssignedProfileID against that graph
         -- can select the failed target again, so rollback restores the exact payload
@@ -7941,6 +7934,22 @@ function addon.profileRuntime.ActivateResolvedContext(
         addon.dbRuntime.activeAccount = oldActiveAccount
         addon.dbRuntime.activeSettings = oldSettings
         addon.dbRuntime.validatedActiveProfileRef = oldActiveProfileRef
+        runtime.activeGUID, runtime.activeSpecID = oldGUID, oldSpecID
+        runtime.activeDisplayName, runtime.activeSpecName, runtime.activeRole =
+            oldDisplayName, oldSpecName, oldRole
+    end
+
+    local function RetryAfterFailure(reapply)
+        if reapply then
+            runtime.forceReapply = true
+            runtime.forceReapplyRetryCount = 0
+            runtime.forceReapplyRetryToken = nil
+        end
+        runtime.suppressIntermediateRefresh = false
+        runtime.transitioning = false
+        runtime.ScheduleContextRetry()
+        addon.profileUI.RefreshSafe()
+        return false
     end
 
     runtime.transitioning = true
@@ -7950,23 +7959,12 @@ function addon.profileRuntime.ActivateResolvedContext(
             or pcall(runtime.saveActivePositions, oldSettings)
         if not saveOK then
             addon.profileOps.RestoreMutationJournal(preBoundaryJournal)
-            runtime.suppressIntermediateRefresh = false
-            runtime.transitioning = false
-            runtime.ScheduleContextRetry()
-            addon.profileUI.RefreshSafe()
-            return false
+            return RetryAfterFailure(false)
         end
         runtime.RememberContextRetryPositions(oldSettings)
         if not runtime.CloseOwnedSettingsModals() then
             addon.profileOps.RestoreMutationJournal(preBoundaryJournal)
-            runtime.forceReapply = true
-            runtime.forceReapplyRetryCount = 0
-            runtime.forceReapplyRetryToken = nil
-            runtime.suppressIntermediateRefresh = false
-            runtime.transitioning = false
-            runtime.ScheduleContextRetry()
-            addon.profileUI.RefreshSafe()
-            return false
+            return RetryAfterFailure(true)
         end
 
         -- The preflight candidate was built before the outgoing UI boundary was
@@ -7975,15 +7973,8 @@ function addon.profileRuntime.ActivateResolvedContext(
         if contextValid ~= false then
             local freshTransaction, freshProfileID = runtime.PrepareContextTransaction(context)
             if not addon.dbRuntime.IsCleanType(freshProfileID, "string") then
-                runtime.forceReapply = true
-                runtime.forceReapplyRetryCount = 0
-                runtime.forceReapplyRetryToken = nil
                 runtime.pendingResolution = true
-                runtime.suppressIntermediateRefresh = false
-                runtime.transitioning = false
-                runtime.ScheduleContextRetry()
-                addon.profileUI.RefreshSafe()
-                return false
+                return RetryAfterFailure(true)
             end
             transaction, profileID = freshTransaction, freshProfileID
         end
@@ -7997,19 +7988,8 @@ function addon.profileRuntime.ActivateResolvedContext(
     local targetJournal = addon.dbRuntime.IsCleanTable(targetSettings)
         and addon.profileOps.CaptureMutationJournal(targetSettings) or nil
     if not targetJournal then
-        runtime.RollbackTransaction(transaction)
-        addon.profileOps.RestoreMutationJournal(oldSettingsJournal)
-        RestorePublishedBinding()
-        runtime.activeGUID, runtime.activeSpecID = oldGUID, oldSpecID
-        runtime.activeDisplayName, runtime.activeSpecName, runtime.activeRole =
-            oldDisplayName, oldSpecName, oldRole
-        runtime.forceReapply = true
-        runtime.forceReapplyRetryCount = 0
-        runtime.forceReapplyRetryToken = nil
-        runtime.transitioning = false
-        runtime.ScheduleContextRetry()
-        addon.profileUI.RefreshSafe()
-        return false
+        RestorePublishedBinding(oldSettingsJournal)
+        return RetryAfterFailure(true)
     end
 
     runtime.capacityFallback = capacityFallback == true
@@ -8024,12 +8004,7 @@ function addon.profileRuntime.ActivateResolvedContext(
     if not applied then
         runtime.capacityFallback = previousCapacityFallback
         addon.profileOps.RestoreMutationJournal(targetJournal)
-        runtime.RollbackTransaction(transaction)
-        addon.profileOps.RestoreMutationJournal(oldSettingsJournal)
-        RestorePublishedBinding()
-        runtime.activeGUID, runtime.activeSpecID = oldGUID, oldSpecID
-        runtime.activeDisplayName, runtime.activeSpecName, runtime.activeRole =
-            oldDisplayName, oldSpecName, oldRole
+        RestorePublishedBinding(oldSettingsJournal)
         local rollbackJournal = addon.dbRuntime.IsCleanTable(oldSettings)
             and addon.profileOps.CaptureMutationJournal(oldSettings) or nil
         local rollbackApplied = false
@@ -8038,16 +8013,8 @@ function addon.profileRuntime.ActivateResolvedContext(
             rollbackApplied = pcall(runtime.applyActiveSettings)
             runtime.restoringPublishedBinding = false
         end
-        if not rollbackApplied then
-            addon.profileOps.RestoreMutationJournal(rollbackJournal)
-            runtime.forceReapply = true
-            runtime.forceReapplyRetryCount = 0
-            runtime.forceReapplyRetryToken = nil
-        end
-        runtime.transitioning = false
-        runtime.ScheduleContextRetry()
-        addon.profileUI.RefreshSafe()
-        return false
+        if not rollbackApplied then addon.profileOps.RestoreMutationJournal(rollbackJournal) end
+        return RetryAfterFailure(not rollbackApplied)
     end
 
     runtime.activeGUID = context.guid

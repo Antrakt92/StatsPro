@@ -1901,6 +1901,7 @@ local durabilityDirty = true
 function addon.durabilityRuntime.MarkDirty(preserveItemWakeups)
     local runtime = addon.durabilityRuntime
     runtime.generation = runtime.generation + 1
+    runtime.waitForCombatState = nil
     runtime.pendingRepairItemSlots = {}
     if not preserveItemWakeups then
         runtime.durabilityItemWakeups = {}
@@ -2076,21 +2077,23 @@ function addon.durabilityRuntime.ScheduleRetry(kind, pending)
                 or state.scheduledAttempt ~= attempt then return end
         state.scheduledGeneration = nil
         state.scheduledAttempt = nil
-        local outsideCombat = addon.profileRuntime.ReadCombatState() == false
-        local canRecover = outsideCombat or runtime.postCombatRecovery
         local shouldRetry
         if kind == "durability" then
             shouldRetry = (addon.hudLayout.WantsGearRow("showDurability") or addon.hudLayout.WantsGearRow("showRepairCost"))
-                and (cached.durabilityComplete == false or runtime.hasIdentityConflict) and canRecover
+                and (cached.durabilityComplete == false or runtime.hasIdentityConflict)
         else
             shouldRetry = addon.hudLayout.WantsGearRow("showRepairCost") and cached.repairCostComplete == false
-                and canRecover
         end
         if shouldRetry then
-            if kind == "durability" and outsideCombat and attempt == #runtime.retryDelays then
+            local combat = addon.profileRuntime.ReadUICombatState()
+            if kind == "durability" and combat ~= true and attempt == #runtime.retryDelays then
                 runtime.durabilityFinalRetryGeneration = generation
             end
-            durabilityDirty = true
+            if combat == nil then
+                runtime.waitForCombatState = true
+            elseif not combat or runtime.postCombatRecovery then
+                durabilityDirty = true
+            end
         end
     end)
     if not scheduled and runtime.generation == generation
@@ -10719,7 +10722,10 @@ end
 
 local function RefreshDurabilityCache()
     local runtime = addon.durabilityRuntime
-    local inCombat = addon.profileRuntime.ReadCombatState()
+    local inCombat = addon.profileRuntime.ReadUICombatState()
+    -- An unreadable lockdown query need not be followed by a combat event.
+    -- Resume the same generation once, without scanning slots while we wait.
+    if runtime.waitForCombatState and not durabilityDirty and inCombat ~= false then return end
     local avg, mn, durabilityComplete, cost,
         repairCostPending, repairCostRetryable, durabilityCleanEmpty, repairCostRestricted, worstSlot = ScanDurabilityAndCost()
     if durabilityComplete then
@@ -10749,8 +10755,11 @@ local function RefreshDurabilityCache()
     local recoveringAuction = runtime.postAuctionRecovery and inCombat == false
     local repairRetryPending = repairCostPending
         and (repairCostRetryable or (repairCostRestricted and (recoveringAuction or runtime.postCombatRecovery)))
-    runtime.ScheduleRetry("durability", durabilityRetryPending)
-    runtime.ScheduleRetry("repair", repairRetryPending)
+    runtime.waitForCombatState = inCombat == nil
+        and (not durabilityComplete or runtime.hasIdentityConflict or repairCostPending)
+    runtime.ScheduleRetry("durability", durabilityRetryPending and not runtime.waitForCombatState)
+    runtime.ScheduleRetry("repair", repairRetryPending and not runtime.waitForCombatState)
+    if runtime.waitForCombatState then return end
     if runtime.postAuctionRecovery and not durabilityDirty
             and runtime.retryStates.repair.scheduledGeneration == nil then
         runtime.postAuctionRecovery = nil
@@ -15000,7 +15009,8 @@ do
             return addon.hudLayout.WithDraft(routing, function()
                 if armor then refreshArmor() end
                 if level and itemLevelDirty then RefreshItemLevelCache() end
-                if (gear and durabilityDirty) or (repair and not addon.durabilityRuntime.sampledRepair) then
+                if (gear and (durabilityDirty or addon.durabilityRuntime.waitForCombatState))
+                    or (repair and not addon.durabilityRuntime.sampledRepair) then
                     RefreshDurabilityCache()
                 end
                 return BuildRenderBlocks()
@@ -15817,7 +15827,7 @@ local function UpdateStats()
 
     -- Gear cache: event-driven (avoid scanning 19 slots every 0.5s). Repair Cost can
     -- now render independently from Durability, so either visible gear block needs data.
-    if (cached.showDurability or cached.showRepairCost) and durabilityDirty then
+    if (cached.showDurability or cached.showRepairCost) and (durabilityDirty or addon.durabilityRuntime.waitForCombatState) then
         RefreshDurabilityCache()
     end
 

@@ -363,6 +363,83 @@ for _, costReadyOnWake in ipairs({ true, false }) do
 end
 print(flavor .. " late repair tooltip recovery regressions passed")
 
+-- If lockdown cannot be read at a swap or on a retry, wait for a clean
+-- tick. There may be no combat or item event left to wake the old quote.
+for _, mode in ipairs({ "swap", "timer", "missing", "newer" }) do
+    local item, wear, cost, combat, reads = 317, 30, 640, false, 0
+    local env, addon, test = loadStatsPro("enUS", {
+        statsProDB = { showDurability = true, showRepairCost = true },
+        inCombatLockdown = function() return combat end,
+        getInventoryItemDurability = function(slot) if slot == 16 then return wear, 100 end end,
+        getTooltipInventoryItem = function()
+            reads = reads + 1
+            if cost then return { repairCost = cost } end
+        end,
+    })
+    env.GetInventoryItemID = function(_, slot) if slot == 16 then return item end end
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local gear = addon.durabilityRuntime
+    assert(gear.ConfirmedRepairCost() == 640)
+    item, wear = 320, 60
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+    if mode == "swap" then combat = nil end
+    if mode == "missing" then cost = nil end
+    assert(addon:RunUpdateStatsSafe() and gear.ConfirmedRepairCost() == nil)
+    combat = nil
+    local generation, before = gear.generation, reads
+    local function step()
+        env.__flushTimers(30)
+        assert(addon:RunUpdateStatsSafe())
+    end
+    for _ = 1, 8 do step() end
+    assert(reads == before and not test.durabilityState().dirty, "unknown combat cannot poll the tooltip")
+    combat, cost = false, 220
+    if mode == "newer" then
+        item, wear, cost = 321, 50, 180
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+        generation = generation + 1
+    end
+    step()
+    assert(gear.ConfirmedRepairCost() == cost and gear.generation == generation,
+        "resume the correct repair generation on the first readable tick: " .. mode)
+    for _ = 1, 6 do step() end
+    assert(reads == before + 1, "stable gear stops the delayed work")
+end
+
+do
+    local worn, combat, reads = true, false, 0
+    local env, addon, test = loadStatsPro("enUS", {
+        statsProDB = { showDurability = true, showRepairCost = true },
+        inCombatLockdown = function() return combat end,
+        getInventoryItemDurability = function(slot)
+            if slot == 16 then
+                reads = reads + 1
+                if worn then return 45, 100 end
+            end
+        end,
+        getTooltipInventoryItem = function() return { repairCost = 321 } end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    worn = false
+    env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+    local limit = test.durabilityState().retryLimit
+    for _ = 1, limit do
+        assert(addon:RunUpdateStatsSafe())
+        if test.durabilityState().durabilityRetryAttempt < limit then env.__flushTimers(30) end
+    end
+    assert(test.durabilityState().durabilityScheduledAttempt == limit)
+    combat = nil
+    local before = reads
+    env.__flushTimers(30)
+    assert(addon:RunUpdateStatsSafe() and reads == before and test.durabilityState().durabilityValue == 45)
+    combat = false
+    assert(addon:RunUpdateStatsSafe())
+    local state = test.durabilityState()
+    assert(reads == before + 1 and not state.durabilityHasItems and state.repairCost == 0
+        and state.durabilityRetryAttempt == limit and not state.durabilityRetryScheduled,
+        "the last elapsed backoff can still confirm a genuinely empty slot")
+end
+
 for _, hideWear in ipairs({ true, false }) do
     local combat, restricted, wear, cost = false, false, 90, 300
     local secret = {}

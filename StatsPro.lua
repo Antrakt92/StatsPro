@@ -1534,7 +1534,7 @@ function addon.archonTargets.ResolveAvailableSnapshotKey(value)
     -- profile when a player's specialization changes or a saved choice returns.
     if type(root) == "table" and root.schemaVersion == 6 and type(root.snapshots) == "table"
         and type(root.snapshots[requested]) == "table" then return requested end
-    local available, first = {}
+    local available, first = {}, nil
     for _, option in ipairs(addon.archonTargets.GetAvailableSnapshotOptions()) do
         first = first or option.value
         available[option.value] = true
@@ -19677,21 +19677,10 @@ function addon.appearancePresets.RefreshUI()
     end
     -- Leave the current marker, scroll range and sticky footer in place.
     if hovering then return end
-    local warningVisible = false
-    if session then
-        local impact = addon.profileUI.ProfileImpactText(addon.dbRuntime.activeProfileID)
-        if impact ~= "" then
-            warningVisible = true
-            ui.warning:SetText(impact)
-            addon.settingsDesign.SetWarningVisible(ui.warning, true)
-        else
-            ui.warning:SetText("")
-            addon.settingsDesign.SetWarningVisible(ui.warning, false)
-        end
-    else
-        ui.warning:SetText("")
-        addon.settingsDesign.SetWarningVisible(ui.warning, false)
-    end
+    local impact = session and addon.profileUI.ProfileImpactText(addon.dbRuntime.activeProfileID) or ""
+    local warningVisible = impact ~= ""
+    ui.warning:SetText(impact)
+    addon.settingsDesign.SetWarningVisible(ui.warning, warningVisible)
     if ui.refreshLayout then
         ui.refreshLayout(session ~= nil, warningVisible)
     end
@@ -19848,12 +19837,8 @@ function addon.hudPresets.RefreshUI()
     local displayID = session and session.presetID or draft and draft:SetupID() or addon.hudPresets.CurrentID()
     local definition = addon.hudPresets.definitions[displayID]
     local displayLabel = definition and L(definition.label) or L("Custom")
-    local warningVisible = false
-    local impact = ""
-    if session then
-        impact = addon.profileUI.ProfileImpactText(addon.dbRuntime.activeProfileID)
-        warningVisible = impact ~= ""
-    end
+    local impact = session and addon.profileUI.ProfileImpactText(addon.dbRuntime.activeProfileID) or ""
+    local warningVisible = impact ~= ""
     local summary, counts = addon.hudPresets.PreviewImpact(session)
     for _, ui in ipairs(addon.hudPresets.views) do
         addon.hudPresets.RefreshWelcomeChoices(ui, session)
@@ -19881,13 +19866,8 @@ function addon.hudPresets.RefreshUI()
                     and L(session and "Preview" or "Current") or "")
             end
         end
-        if session and warningVisible then
-            ui.warning:SetText(impact)
-            addon.settingsDesign.SetWarningVisible(ui.warning, true)
-        else
-            ui.warning:SetText("")
-            addon.settingsDesign.SetWarningVisible(ui.warning, false)
-        end
+        ui.warning:SetText(impact)
+        addon.settingsDesign.SetWarningVisible(ui.warning, warningVisible)
         if ui.alwaysShowActions or session then
             ui.apply:Show()
             ui.cancel:Show()
@@ -25556,7 +25536,7 @@ end
 function addon.hudLayout.IsDruid() return SafeGetPlayerClassToken() == "DRUID" end
 addon.InstallWorkspace({ cached = cached, measure = MeasuredOrCached, panel = mainPanel, bucket = NewRenderBucket })
 addon.InstallWorkspace = nil
-addon.InstallCatalogue({ L = L, labels = LABELS_BY_LOCALE, font = RegisterConfigFont, swatch = CreateColorSwatch,
+addon.InstallCatalogue({ L = L, registerLabels = RegisterLabels, font = RegisterConfigFont, swatch = CreateColorSwatch,
     locale = function() return cached.activeLabelsLocale or GetLocale() end,
     yOffset = CONFIG_DROPDOWN_Y_OFFSET })
 addon.InstallCatalogue = nil
@@ -26804,7 +26784,8 @@ function addon.settingsUI.fontPicker.RefreshCaption(self)
     local picker = self.settingsUI.fontPicker
     if picker.dropdown then
         local name = picker.CurrentFontName(self)
-        self.settingsDesign.NameFont(_G.StatsProFontDropdownText, name)
+        local trigger = picker.dropdown.statsProTrigger
+        if trigger then self.settingsDesign.NameFont(trigger.statsProText, name) end
         UIDropDownMenu_SetText(picker.dropdown, name)
     end
     addon.sharedFonts.UpdateGuidance()
@@ -29779,8 +29760,8 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
 
     function api.finish(height)
         originalHeight = height
-        input:SetScript("OnTextChanged", function(self)
-            style.UpdateNameInput(self)
+        input:SetScript("OnTextChanged", function(box)
+            style.UpdateNameInput(box)
             update(false)
         end)
         input:SetScript("OnEditFocusGained", function() update(false) end)

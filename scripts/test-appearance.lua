@@ -493,7 +493,7 @@ for _, forever in ipairs({ false, true }) do
     product.hudPresets.welcome:Hide()
     product:OpenConfigMenu()
     game.StatsProConfigFrame.SwitchToTab(3)
-    local picker, visible = product.settingsUI.fontPicker
+    local picker, visible = product.settingsUI.fontPicker, nil
     picker.Show(product)
     for _, button in ipairs(picker.buttons) do
         if button.fontPath == path then visible = button.text end

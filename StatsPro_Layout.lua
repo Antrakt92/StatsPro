@@ -6300,10 +6300,7 @@ function addon.InstallCatalogue(runtime)
         zhCN = { "横向", "网格", "添加属性", "总是", "战斗中", "非战斗", "地下城", "团队副本", "竞技场 / 战场", "装备受损", "当前形态", "显示 %", "隐藏", "在此拖动行来排序，拖动 HUD 调整位置。", "拖动以移动，双击重命名。", "单击切换或拖到面板上。", "形态", "选择属性", "自动换行", "两列", "Ctrl / Shift 多选。", "账号" },
         zhTW = { "橫向", "格線", "新增屬性", "永遠", "戰鬥中", "非戰鬥", "地城", "團隊副本", "競技場 / 戰場", "裝備受損", "目前形態", "顯示 %", "隱藏", "在此拖曳列來排序，拖曳 HUD 調整位置。", "拖曳移動，按兩下重新命名。", "點擊切換或拖曳至面板。", "形態", "選擇屬性", "自動換行", "兩欄", "Ctrl / Shift 多選。", "帳號" },
     }
-    strings.esMX = strings.esES
-    for locale, entries in pairs(strings) do
-        for index, key in ipairs(strings.enUS) do runtime.labels[locale][key] = entries[index] end
-    end
+    runtime.registerLabels(strings, strings.enUS)
 
     local sizing = {
         enUS = { "Redo", "Column width", "Drag to resize. Right-click for automatic width." },
@@ -6317,10 +6314,7 @@ function addon.InstallCatalogue(runtime)
         zhCN = { "重做", "列宽", "拖动调整列宽。右键单击恢复自动宽度。" },
         zhTW = { "重做", "欄寬", "拖曳調整欄寬。按右鍵恢復自動寬度。" },
     }
-    sizing.esMX = sizing.esES
-    for locale, entries in pairs(sizing) do
-        for index, key in ipairs(sizing.enUS) do runtime.labels[locale][key] = entries[index] end
-    end
+    runtime.registerLabels(sizing, sizing.enUS)
 
     local actions = {
         enUS = { "Rename", "Stat color", "Rating and percentage", "Percentage", "Discard" },
@@ -6334,10 +6328,7 @@ function addon.InstallCatalogue(runtime)
         zhCN = { "重命名", "属性颜色", "等级和百分比", "百分比", "放弃" },
         zhTW = { "重新命名", "屬性顏色", "等級和百分比", "百分比", "捨棄" },
     }
-    actions.esMX = actions.esES
-    for locale, entries in pairs(actions) do
-        for index, key in ipairs(actions.enUS) do runtime.labels[locale][key] = entries[index] end
-    end
+    runtime.registerLabels(actions, actions.enUS)
 
     local catalogue = {
         enUS = { "Hidden rows", "Include enabled stats with no visible reading in the editor.", "Show or hide this row.", "Drop rows here" },
@@ -6351,50 +6342,41 @@ function addon.InstallCatalogue(runtime)
         zhCN = { "隐藏行", "在编辑器中也显示已启用但当前没有可见数值的属性。", "显示或隐藏此行。", "将行拖到这里" },
         zhTW = { "隱藏列", "在編輯器中也顯示已啟用但目前沒有可見數值的屬性。", "顯示或隱藏此列。", "將列拖到這裡" },
     }
-    catalogue.esMX = catalogue.esES
-    for locale, entries in pairs(catalogue) do
-        for index, key in ipairs(catalogue.enUS) do runtime.labels[locale][key] = entries[index] end
-    end
+    runtime.registerLabels(catalogue, catalogue.enUS)
 
     local looks = {
         enUS = { "Row style", "Auto style", "Number only", "Bar", "Target", "Change", "Card", "Icon", "Ring", "Fill", "Border",
-            "Copy style", "Paste style", "Align to grid", "Mirror" },
+            "Copy style", "Paste style", "Align to grid", "Mirror",
+            "Move the selected panel away from the screen center." },
         ruRU = { "Стиль строки", "Авто", "Только число", "Полоса", "Цель", "Изменение", "Карточка", "Значок", "Кольцо", "Фон", "Рамка",
-            "Копировать стиль", "Вставить стиль", "Выровнять по сетке", "Зеркало" },
+            "Копировать стиль", "Вставить стиль", "Выровнять по сетке", "Зеркало",
+            "Отодвинь выбранную панель от центра экрана." },
         deDE = { "Zeilenstil", "Automatisch", "Nur Zahl", "Balken", "Ziel", "Änderung", "Karte", "Symbol", "Ring", "Farbe", "Rand",
-            "Stil kopieren", "Stil einfügen", "Am Raster ausrichten", "Spiegeln" },
+            "Stil kopieren", "Stil einfügen", "Am Raster ausrichten", "Spiegeln",
+            "Schiebe das gewählte Panel von der Bildschirmmitte weg." },
         esES = { "Estilo de fila", "Automático", "Solo número", "Barra", "Objetivo", "Cambio", "Tarjeta", "Icono", "Anillo", "Fondo", "Borde",
-            "Copiar estilo", "Pegar estilo", "Alinear a la cuadrícula", "Reflejar" },
+            "Copiar estilo", "Pegar estilo", "Alinear a la cuadrícula", "Reflejar",
+            "Aleja el panel seleccionado del centro de la pantalla." },
         frFR = { "Style de ligne", "Automatique", "Nombre seul", "Barre", "Objectif", "Variation", "Carte", "Icône", "Anneau", "Fond", "Bordure",
-            "Copier le style", "Coller le style", "Aligner sur la grille", "Miroir" },
+            "Copier le style", "Coller le style", "Aligner sur la grille", "Miroir",
+            "Éloignez le panneau sélectionné du centre de l’écran." },
         itIT = { "Stile della riga", "Automatico", "Solo numero", "Barra", "Obiettivo", "Variazione", "Scheda", "Icona", "Anello", "Sfondo", "Bordo",
-            "Copia stile", "Incolla stile", "Allinea alla griglia", "Specchia" },
+            "Copia stile", "Incolla stile", "Allinea alla griglia", "Specchia",
+            "Allontana il pannello selezionato dal centro dello schermo." },
         ptBR = { "Estilo da linha", "Automático", "Só número", "Barra", "Meta", "Mudança", "Cartão", "Ícone", "Anel", "Fundo", "Borda",
-            "Copiar estilo", "Colar estilo", "Alinhar à grade", "Espelhar" },
+            "Copiar estilo", "Colar estilo", "Alinhar à grade", "Espelhar",
+            "Afaste o painel selecionado do centro da tela." },
         koKR = { "행 스타일", "자동", "숫자만", "막대", "목표", "변화", "카드", "아이콘", "원형", "배경", "테두리",
-            "스타일 복사", "스타일 붙여넣기", "격자에 맞춤", "대칭" },
+            "스타일 복사", "스타일 붙여넣기", "격자에 맞춤", "대칭",
+            "선택한 패널을 화면 중앙에서 더 멀리 옮겨 주세요." },
         zhCN = { "行样式", "自动", "仅数字", "条形", "目标", "变化", "卡片", "图标", "圆环", "背景", "边框",
-            "复制样式", "粘贴样式", "对齐网格", "镜像" },
+            "复制样式", "粘贴样式", "对齐网格", "镜像",
+            "请将所选面板移离屏幕中央。" },
         zhTW = { "列樣式", "自動", "僅數字", "長條", "目標", "變化", "卡片", "圖示", "圓環", "背景", "邊框",
-            "複製樣式", "貼上樣式", "對齊格線", "鏡像" },
+            "複製樣式", "貼上樣式", "對齊格線", "鏡像",
+            "請將所選面板移離螢幕中央。" },
     }
-    looks.esMX = looks.esES
-    local mirrorHint = {
-        enUS = "Move the selected panel away from the screen center.",
-        ruRU = "Отодвинь выбранную панель от центра экрана.",
-        deDE = "Schiebe das gewählte Panel von der Bildschirmmitte weg.",
-        esES = "Aleja el panel seleccionado del centro de la pantalla.",
-        frFR = "Éloignez le panneau sélectionné du centre de l’écran.",
-        itIT = "Allontana il pannello selezionato dal centro dello schermo.",
-        ptBR = "Afaste o painel selecionado do centro da tela.",
-        koKR = "선택한 패널을 화면 중앙에서 더 멀리 옮겨 주세요.",
-        zhCN = "请将所选面板移离屏幕中央。",
-        zhTW = "請將所選面板移離螢幕中央。",
-    }
-    for locale, entries in pairs(looks) do
-        for index, key in ipairs(looks.enUS) do runtime.labels[locale][key] = entries[index] end
-        runtime.labels[locale][mirrorHint.enUS] = mirrorHint[locale] or mirrorHint.esES
-    end
+    runtime.registerLabels(looks, looks.enUS)
 
     local masters = { Offensive = "showOffensive", Tertiary = "showTertiary",
         Utility = "showTertiary", Defensive = "showDefensive" }

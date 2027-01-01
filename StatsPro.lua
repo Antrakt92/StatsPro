@@ -6362,6 +6362,7 @@ function addon.profileRuntime.SpecWriteBlocked()
         return false
     end
     crit.specIdentityDirty = true
+    crit.specWatchElapsed = 0
     return true
 end
 
@@ -7257,6 +7258,9 @@ end
 
 function addon.dbRuntime.GetWritableSettings(showGuidance, key)
     addon.dbRuntime.Refresh()
+    -- A deliberate action can resume an exhausted lookup on a hidden HUD.
+    local crit = addon.critRuntime
+    if showGuidance and crit.specWatchElapsed and crit.specIdentityDirty then crit.specWatchElapsed = 0 end
     if addon.dbRuntime.registryReady and not addon.dbRuntime.readOnly
         and not addon.profileRuntime.BlocksUserWrites() then
         if not addon.profileRuntime.transitioning and addon.profileRuntime.SpecWriteBlocked() then
@@ -15829,7 +15833,7 @@ local function UpdateStats()
     end
 
     local showHUD = cached.isVisible ~= false
-    if not addon.forever.enabled and (showHUD or addon.critRuntime.specWatchElapsed) then
+    if not addon.forever.enabled and (showHUD or (context and context.frame:IsVisible())) then
         addon.critRuntime.ReconcileObservedSpec(false)
     end
     if not showHUD then

@@ -3436,6 +3436,21 @@ if not forever then
         assert(test.profileState().profileID == first and not addon.profileRuntime.pendingResolution
             and not addon.profileRuntime.BlocksUserWrites(), "restore original spec after " .. problem)
     end
+    env.SlashCmdList.STATSPRO("hide")
+    failure = "error"
+    signal()
+    env.__flushTimers(1)
+    for _ = 1, 10 do step(.5) end
+    settled = reads
+    for _ = 1, 5 do step(.5) end
+    assert(reads == settled, "a hidden HUD cannot poll an unavailable specialization indefinitely")
+    failure = nil
+    env.SlashCmdList.STATSPRO("show")
+    step(.5)
+    assert(not addon.profileRuntime.pendingResolution and not addon.profileRuntime.BlocksUserWrites(),
+        "a manual action must wake the lookup after the client recovers")
+    env.SlashCmdList.STATSPRO("show")
+    assert(test.profileState().settings.isVisible)
 end
 
 if not forever then

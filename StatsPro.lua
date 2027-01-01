@@ -6360,6 +6360,9 @@ end
 function addon.profileRuntime.SpecWriteBlocked()
     local crit, profile = addon.critRuntime, addon.profileRuntime
     if not crit.specWatchElapsed then return false end
+    -- With no GUID API and no bound owner there is only one fallback.
+    -- A temporary nil/error from an existing API still needs reconciliation.
+    if not profile.activeGUID and type(UnitGUID) ~= "function" then return false end
     local idx = SafeGetSpecIndex()
     local id = idx and SafeGetSpecInfo(idx)
     if SAFE_NUM.IsCleanFiniteNumber(id) then

@@ -1141,21 +1141,18 @@ end
 
 addon.archonTargets = addon.archonTargets or {}
 addon.archonTargets.defaultSnapshotKey = "mythicPlusCurrent"
+-- Keep menu order and the matching difficulty details in one place.
 addon.archonTargets.snapshotOptions = {
     { value = "mythicPlusCurrent",  label = "M+ Current" },
-    { value = "mythicPlusHighKeys", label = "M+ High Keys" },
-    { value = "raidNormal",         label = "Raid Normal" },
-    { value = "raidHeroic",         label = "Raid Heroic" },
-    { value = "raidMythic",         label = "Raid Mythic" },
+    { value = "mythicPlusHighKeys", label = "M+ High Keys", redundantDetail = "High Keys" },
+    { value = "raidNormal",         label = "Raid Normal",  redundantDetail = "Normal" },
+    { value = "raidHeroic",         label = "Raid Heroic",  redundantDetail = "Heroic" },
+    { value = "raidMythic",         label = "Raid Mythic",  redundantDetail = "Mythic" },
 }
--- One source for localized profile names and redundant difficulty metadata.
-addon.archonTargets.snapshotTexts = {
-    mythicPlusCurrent = { label = "M+ Current" },
-    mythicPlusHighKeys = { label = "M+ High Keys", redundantDetail = "High Keys" },
-    raidNormal = { label = "Raid Normal", redundantDetail = "Normal" },
-    raidHeroic = { label = "Raid Heroic", redundantDetail = "Heroic" },
-    raidMythic = { label = "Raid Mythic", redundantDetail = "Mythic" },
-}
+addon.archonTargets.snapshotTexts = {}
+for _, option in ipairs(addon.archonTargets.snapshotOptions) do
+    addon.archonTargets.snapshotTexts[option.value] = option
+end
 -- Session-local by design: a character change reloads addon Lua, while zoning into
 -- Mythic+ does not. Context and effective-level changes clear entries so switching
 -- away and back cannot revive a comparison captured before the transition.
@@ -1499,36 +1496,33 @@ function addon.archonTargets.GetAvailableSnapshotOptions()
     if addon.forever.enabled then return {} end
     local root = _G.StatsProArchonTargets
     local options = {}
+    local function add(option, detail)
+        options[#options + 1] = { value = option.value, label = option.label, detail = detail }
+    end
     if type(root) == "table" and (root.schemaVersion == 4 or root.schemaVersion == 5 or root.schemaVersion == 6)
         and type(root.snapshots) == "table" then
         for _, option in ipairs(addon.archonTargets.snapshotOptions) do
             local snapshot = root.snapshots[option.value]
             if type(snapshot) == "table"
                 and addon.archonTargets.IsSnapshotAvailableForCurrentSpec(option.value, snapshot, root) then
-                options[#options + 1] = {
-                    value = option.value,
-                    label = option.label,
-                    detail = addon.archonTargets.GetSnapshotDetail(option.value, snapshot),
-                }
+                add(option, addon.archonTargets.GetSnapshotDetail(option.value, snapshot))
             end
         end
     elseif type(root) == "table" and root.schemaVersion == 3
         and type(root.snapshots) == "table" then
         for _, option in ipairs(addon.archonTargets.snapshotOptions) do
-            if type(root.snapshots[option.value]) == "table" then
-                options[#options + 1] = option
-            end
+            if type(root.snapshots[option.value]) == "table" then add(option) end
         end
     elseif type(root) == "table" and root.schemaVersion == 2
         and type(root.snapshots) == "table" then
         if type(root.snapshots.mythicPlus) == "table" then
-            options[#options + 1] = addon.archonTargets.snapshotOptions[2]
+            add(addon.archonTargets.snapshotTexts.mythicPlusHighKeys)
         end
         if type(root.snapshots.raid) == "table" then
-            options[#options + 1] = addon.archonTargets.snapshotOptions[5]
+            add(addon.archonTargets.snapshotTexts.raidMythic)
         end
     elseif type(root) == "table" and root.schemaVersion == 1 then
-        options[#options + 1] = addon.archonTargets.snapshotOptions[2]
+        add(addon.archonTargets.snapshotTexts.mythicPlusHighKeys)
     end
     return options
 end
@@ -1540,8 +1534,9 @@ function addon.archonTargets.ResolveAvailableSnapshotKey(value)
     -- profile when a player's specialization changes or a saved choice returns.
     if type(root) == "table" and root.schemaVersion == 6 and type(root.snapshots) == "table"
         and type(root.snapshots[requested]) == "table" then return requested end
-    local available = {}
+    local available, first = {}
     for _, option in ipairs(addon.archonTargets.GetAvailableSnapshotOptions()) do
+        first = first or option.value
         available[option.value] = true
     end
     if available[requested] then return requested end
@@ -1561,10 +1556,7 @@ function addon.archonTargets.ResolveAvailableSnapshotKey(value)
     for _, key in ipairs(fallbackOrder) do
         if available[key] then return key end
     end
-    for _, option in ipairs(addon.archonTargets.GetAvailableSnapshotOptions()) do
-        if available[option.value] then return option.value end
-    end
-    return addon.archonTargets.defaultSnapshotKey
+    return first or addon.archonTargets.defaultSnapshotKey
 end
 
 function addon.archonTargets.GetRootSnapshot(snapshotKey)

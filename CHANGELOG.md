@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.9 - 01-Jan-2027 — HUD, profile and repair fixes
+
+- Updated Retail Mythic+ and raid stat targets from the January 1 Archon check.
+- Kept HUD panels within the screen as the game window settles, preserved each Split panel's position while zooming, and restored the original position when cancelling a preview.
+- Kept profile edits and Archon comparisons in sync when a specialization loads late or changes. Fixed stale edit indicators and kept role templates separate when resetting the current character.
+- Made Settings keep drafts and typed names when switching panels or loading fonts. Font activation waits for unsaved edits, and font guidance and confirmation dialogs respect combat and other open dialogs.
+- Made Stats Search and visibility hints follow the current area and selected columns, and kept explicit preset choices through class information changes.
+- Fixed Retail Critical Strike fallback totals and kept repair prices visible as gear loads, with late corrections applied when the game confirms them.
+
 ## 2.5.8 - 31-Dec-2026 — Archon stat target refresh
 
 - Updated Retail Mythic+ and raid stat targets from the December 31 Archon check.

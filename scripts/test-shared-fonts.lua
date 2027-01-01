@@ -651,8 +651,12 @@ for _,forever in ipairs({false,true}) do
     end}
     env.__fireEvent('ADDON_LOADED','OtherAddon')
     check(calls==0,'unrelated addon loads do not discover the font provider')
+    env.__fireEvent('PLAYER_REGEN_DISABLED')
     env.__fireEvent('ADDON_LOADED','AntraktFonts')
     check(calls==0,'provider loading event only marks coalesced work')
+    host:RunUpdateStatsSafe()
+    check(calls==0,'a combat entry event defers catalogue reads even if the API lags')
+    env.__fireEvent('PLAYER_REGEN_ENABLED')
     host:RunUpdateStatsSafe()
     check(host.sharedFonts.status=='available','provider event refreshes an already open Settings window without LSM callbacks')
     check(not host.sharedFonts.marker:IsShown(),'late compatible provider removes the install marker immediately on the safe tick')

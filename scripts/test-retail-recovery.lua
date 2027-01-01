@@ -2825,9 +2825,15 @@ for _, ownedAlias in ipairs({ false, true }) do
         and not test.fontRuntimeState().pendingRetryScheduled, "unrelated registration cannot restart the same retry budget")
 
     ready = true
+    if ownedAlias then env.__fireEvent("PLAYER_REGEN_DISABLED") end
     env.__registerLSMFont("Late Ready", path)
     env.__flushTimers(0)
     assert(addon:RunUpdateStatsSafe())
+    if ownedAlias then
+        assert(test.currentRuntimeFontPath() ~= path, "catalogue recovery waits for combat exit")
+        env.__fireEvent("PLAYER_REGEN_ENABLED")
+        assert(addon:RunUpdateStatsSafe())
+    end
     assert(test.currentRuntimeFontPath() == path, "a ready catalogue font recovers after its initial retry window")
     assert(test.fontRuntimeState().pendingSavedFont == nil
         and test.profileState().settings.font == savedPath, "recovery preserves the saved selection and clears pending state")
@@ -2977,7 +2983,7 @@ do
 end
 print(flavor .. " rejected Escape handoff timer recovery passed")
 
-for _, mode in ipairs({ "preview", "locale", "combat" }) do
+for _, mode in ipairs({ "preview", "locale", "combat", "combat-event" }) do
     local path = "Interface\\AddOns\\SharedMedia_MyMedia\\fonts\\DelayedLatinFixture.ttf"
     local ready, combat = false, false
     local function canApply(_, font) return font ~= path or ready end
@@ -3008,7 +3014,7 @@ for _, mode in ipairs({ "preview", "locale", "combat" }) do
         env.StatsProLayoutEditorapply:GetScript("OnClick")(env.StatsProLayoutEditorapply)
         assert(test.profileState().root.account.forceLocale == "ruRU")
     else
-        combat = true
+        combat = mode == "combat"
         env.__fireEvent("PLAYER_REGEN_DISABLED")
     end
     local before = test.panelFontState()
@@ -3020,7 +3026,7 @@ for _, mode in ipairs({ "preview", "locale", "combat" }) do
     assert(test.profileState().settings.font == path, "saved preference must survive " .. mode)
     if mode == "preview" then
         addon.settingsUI.fontPicker.CancelPreview(addon)
-    elseif mode == "combat" then
+    elseif mode == "combat" or mode == "combat-event" then
         combat = false
         env.__fireEvent("PLAYER_REGEN_ENABLED")
     end

@@ -144,6 +144,10 @@ for _, forever in ipairs({ false, true }) do
     check(not picker.ToggleFavorite(addon, path), 'combat blocks favorite changes')
     check(account.fontFavorites == favorites, 'combat preserves favorite table identity')
     combat = false
+    env.__fireEvent('PLAYER_REGEN_DISABLED')
+    check(not picker.ToggleFavorite(addon, path) and account.fontFavorites == favorites,
+        'combat entry also blocks favorite writes while the API still reports false')
+    env.__fireEvent('PLAYER_REGEN_ENABLED')
     check(not picker.ToggleFavorite(addon, 'Interface\\AddOns\\Missing\\Absent.ttf'),
         'unoffered font cannot be starred')
     check(account.fontFavorites == favorites, 'unavailable font leaves preferences untouched')

@@ -395,7 +395,7 @@ addon.fontRuntime.RefreshSharedCatalog(false)
 
 function addon.fontRuntime.ReconcileProvider()
     local runtime, profile = addon.fontRuntime, addon.profileRuntime
-    if not runtime.providerRefreshPending or profile.ReadCombatState() ~= false
+    if not runtime.providerRefreshPending or profile.CombatBlocksUI()
         or profile.transitioning or profile.forceReapply or profile.suppressIntermediateRefresh
         or addon.settingsUI.fontPicker.previewedPath or addon.settingsUI.localization.previewActive then return end
     runtime.providerRefreshPending = nil
@@ -13526,7 +13526,7 @@ function addon.fontRuntime.SavedFontRetryBlocked()
         or profile.BlocksUserWrites() or addon.profileOps.inProgress
         or addon.settingsUI.fontPicker.previewedPath or addon.settingsUI.localization.previewActive
         or addon.appearancePresets.session or addon.hudPresets.session
-        or profile.ReadCombatState() ~= false
+        or profile.CombatBlocksUI()
 end
 
 function addon.ArmTickerFallback(delay, callback)
@@ -15768,8 +15768,8 @@ local function UpdateStats()
     updateCount = updateCount + 1
     -- The regen event can repaint an open profile manager while the API
     -- still blocks changes. Refresh once when that last restriction lifts.
-    local model = addon.profileUI.currentModel
-    if model and model.combat ~= false and addon.settingsUI.frame:IsVisible()
+    local model, context = addon.profileUI.currentModel, addon.settingsUI.context
+    if model and model.combat ~= false and context and context.frame:IsVisible()
         and not addon.profileRuntime.CombatBlocksUI() then
         addon.profileUI.RefreshSafe()
     end
@@ -15786,7 +15786,6 @@ local function UpdateStats()
             local ok, applied = pcall(styles.ApplyStyle)
             if ok and applied then ReflowAllPanels() end
         end
-        local context = addon.settingsUI.context
         if context and context.refreshSearch and context.frame:IsVisible() then context.refreshSearch() end
     end
 
@@ -16556,7 +16555,7 @@ function addon.fontRuntime.ReconcileCatalogLocale()
     if not isLoaded or addon.dbRuntime.readOnly or addon.profileOps.inProgress
         or profile.transitioning or profile.suppressIntermediateRefresh
         or profile.forceReapply or profile.BlocksUserWrites()
-        or profile.ReadCombatState() ~= false
+        or profile.CombatBlocksUI()
         or (runtime.pendingSavedFont and (runtime.pendingRetryScheduled
             or runtime.pendingRetryAttempt < #runtime.pendingRetryDelays))
         or addon.settingsUI.fontPicker.previewedPath
@@ -26550,7 +26549,7 @@ function addon.settingsUI.fontPicker.Favorites(self)
 end
 
 function addon.settingsUI.fontPicker.ToggleFavorite(self, path)
-    if self.profileRuntime.ReadCombatState() ~= false then return false end
+    if self.profileRuntime.CombatBlocksUI() then return false end
     local root = self.dbRuntime.GetWritableRoot(true)
     if not root then return false end
     local account = root.account
@@ -31462,8 +31461,8 @@ end
 
 function addon.selfTest.ReadCombat()
     local runtime = addon.profileRuntime
-    if type(runtime) ~= "table" or type(runtime.ReadCombatState) ~= "function" then return nil end
-    local ok, combat = pcall(runtime.ReadCombatState)
+    if type(runtime) ~= "table" or type(runtime.ReadUICombatState) ~= "function" then return nil end
+    local ok, combat = pcall(runtime.ReadUICombatState)
     if not ok or not addon.dbRuntime.IsCleanType(combat, "boolean") then return nil end
     return combat
 end

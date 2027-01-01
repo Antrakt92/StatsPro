@@ -12,6 +12,24 @@ local function loadStatsPro(forever, options)
     return env, addon, test
 end
 
+for _, forever in ipairs({ false, true }) do
+    -- The event can lead the API both on entry and near the end of a fight.
+    local env, addon = loadStatsPro(forever, { inCombatLockdown = function() return false end })
+    local guided = addon.selfTest
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    assert(not guided.Start() and not guided.IsActive(), "combat event blocks the start of a diagnosis")
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    assert(guided.Start())
+    for _ = 1, guided.oocTarget do guided.OnTick() end
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    for _ = 1, guided.recoveryNeeded + 1 do guided.OnTick() end
+    assert(guided.state == "combat-collect" and guided.combatCount > 0 and not env.__lastStaticPopup)
+    guided.Finish("timeout")
+    assert(guided.deferredWindow and not env.__lastStaticPopup, "report waits for the combat-end event")
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    assert(not guided.deferredWindow and env.__lastStaticPopup.key == "STATSPRO_SELFTEST_COPY")
+end
+
 local function expectProbe(probe, wantedStatus, wantedValue, label)
     local status, value = probe()
     assert(status == wantedStatus and value == wantedValue, label)
@@ -355,7 +373,8 @@ for _, forever in ipairs({ false, true }) do
         pending = callback
         error("timer rejected after enqueuing")
     end
-    assert(pcall(guided.OnCombatEnd), "a rejected deferred-report timer cannot abort combat-end handling")
+    assert(pcall(env.__fireEvent, "PLAYER_REGEN_ENABLED"),
+        "a rejected deferred-report timer cannot abort combat-end handling")
     env.C_Timer.After = schedule
     local ticker
     for _, frame in ipairs(env.__frames) do

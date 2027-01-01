@@ -176,6 +176,19 @@ for _, forever in ipairs({ false, true }) do
         assert(addon:RunUpdateStatsSafe() and state.reads == before + 1)
         assert(not db.showDurability and not db.showRepairCost and not route:IsDirty())
     end
+    state.missingWear = true
+    env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+    assert(addon:RunUpdateStatsSafe() and test.durabilityState().durabilityRetryScheduled)
+    state.combat = nil
+    local pending = state.reads
+    env.__flushTimers(30)
+    assert(addon:RunUpdateStatsSafe() and state.reads == pending)
+    state.missingWear, state.combat, state.wear = false, false, 100
+    assert(addon:RunUpdateStatsSafe() and state.reads == pending + 1 and test.durabilityState().durabilityComplete,
+        "the gear-only preview resumes when combat state becomes readable")
+    local rows = list(addon, route, "contextRest", false)
+    assert(rows.showDurability:find("Gear damaged") and rows.showRepairCost:find("Gear damaged"))
+    assert(addon:RunUpdateStatsSafe() and state.reads == pending + 1)
     click(env.StatsProAutoRows)
     local before = state.reads
     env.__fireEvent("UPDATE_INVENTORY_DURABILITY")

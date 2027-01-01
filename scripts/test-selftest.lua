@@ -72,6 +72,17 @@ for _, forever in ipairs({ false, true }) do
     local guided = addon.selfTest
     expectProbe(guided.ProbeDurability, 0, 70, "valid wear is clean")
     expectProbe(guided.ProbeRepair, 0, 300, "read repair is clean")
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    expectProbe(guided.ProbeRepair, 2, nil, "combat entry clears a stale price before lockdown catches up")
+    env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+    assert(addon:RunUpdateStatsSafe())
+    expectProbe(guided.ProbeRepair, 0, 300, "clean quote belongs to the event's combat phase")
+    mode = "restricted-cost"
+    env.__fireEvent("UPDATE_INVENTORY_DURABILITY")
+    assert(addon:RunUpdateStatsSafe())
+    expectProbe(guided.ProbeRepair, 1, nil, "restricted quote is identified even with a late combat API")
+    mode = "normal"
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
     combat = true
     env.__fireEvent("PLAYER_REGEN_DISABLED")
     expectProbe(guided.ProbeRepair, 2, nil, "out-of-combat price is unknown in a new phase")

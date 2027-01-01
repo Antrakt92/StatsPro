@@ -10473,7 +10473,7 @@ function addon.durabilityRuntime.ReadPair(slot)
 end
 
 -- Both the cached HUD and the self-test classify the same live durability pair.
-function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
+function addon.durabilityRuntime.ReadSlot(slot, probeOnly, wantRepair)
     local runtime = addon.durabilityRuntime
     local equip = runtime.pendingEquips[slot]
     local state, current, maximum = runtime.ReadPair(slot)
@@ -10549,7 +10549,7 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly)
         if itemID or emptySlot then runtime.knownDurableItemIDs[slot] = itemID end
         if not sample then sample = {}; runtime.durabilitySamples[slot] = sample end
         sample.current, sample.maximum, sample.changed = current, maximum, settling
-        if not cached.showRepairCost or current == maximum then
+        if not wantRepair or current == maximum then
             sample.cost, sample.awaitCost = nil, nil
         elseif checkSwap and itemID and (not sample.awaitCost or sample.awaitCost.id ~= itemID) then
             -- Preserve the pre-swap quote even if the tooltip is still missing
@@ -10613,7 +10613,7 @@ function addon.durabilityRuntime.ReadSlotRepairCost(slot)
     return nil, "retryable"
 end
 
-local function ScanDurabilityAndCost()
+local function ScanDurabilityAndCost(wantRepair)
     local sum, count, totalCost = 0, 0, 0
     local minPct, worstSlot
     local durabilityIncomplete = false
@@ -10626,7 +10626,7 @@ local function ScanDurabilityAndCost()
     local exhausted = runtime.retryStates.durability.attempt >= #runtime.retryDelays
     for slot = DURABILITY_SCAN.slotMin, DURABILITY_SCAN.slotMax do
         if not DURABILITY_SCAN.skipSlots[slot] then
-            local state, pct, damaged, itemID, identityConflict = addon.durabilityRuntime.ReadSlot(slot)
+            local state, pct, damaged, itemID, identityConflict = runtime.ReadSlot(slot, false, wantRepair)
             if runtime.TrackEquip(slot, state, itemID, exhausted) then identityConflict = true end
             -- The first readable pair after a swap may still describe the
             -- previous item. Retain its comparison sample while the ID loads.
@@ -10647,7 +10647,7 @@ local function ScanDurabilityAndCost()
                 sum = sum + pct
                 count = count + 1
                 if not minPct or pct < minPct then minPct, worstSlot = pct, slot end
-                if cached.showRepairCost and damaged then
+                if wantRepair and damaged then
                     local cost, costState = runtime.ReadSlotRepairCost(slot)
                     if costState == "clean" then
                         -- The repair tooltip may still quote the previous item
@@ -10690,7 +10690,7 @@ local function ScanDurabilityAndCost()
                         restartOnLoad = state == "uncached" and runtime.knownDurableItemIDs[slot] ~= itemID,
                     }
                 end
-                if cached.showRepairCost then
+                if wantRepair then
                     repairCostPending = true
                     repairCostRestricted = repairCostRestricted or state == "restricted"
                     repairCostRetryable = repairCostRetryable or state == "invalid"
@@ -10720,14 +10720,21 @@ function addon.durabilityRuntime.DisplayValue()
     return cached.durabilityLastCompleteAverage
 end
 
+function addon.durabilityRuntime.NeedsScan()
+    return durabilityDirty or addon.durabilityRuntime.waitForCombatState
+end
+
 local function RefreshDurabilityCache()
     local runtime = addon.durabilityRuntime
     local inCombat = addon.profileRuntime.ReadUICombatState()
     -- An unreadable lockdown query need not be followed by a combat event.
     -- Resume the same generation once, without scanning slots while we wait.
     if runtime.waitForCombatState and not durabilityDirty and inCombat ~= false then return end
+    -- Sample wear and price together. A wear-only scan would consume the
+    -- slot change before the draft can reject the previous item's quote.
+    local wantRepair = addon.hudLayout.WantsGearRow("showRepairCost")
     local avg, mn, durabilityComplete, cost,
-        repairCostPending, repairCostRetryable, durabilityCleanEmpty, repairCostRestricted, worstSlot = ScanDurabilityAndCost()
+        repairCostPending, repairCostRetryable, durabilityCleanEmpty, repairCostRestricted, worstSlot = ScanDurabilityAndCost(wantRepair)
     if durabilityComplete then
         cached.durabilityLastCompleteAverage = avg
         cached.durabilityLastCompleteWorst = mn
@@ -10735,11 +10742,11 @@ local function RefreshDurabilityCache()
         cached.durabilityHasItems = true
     end
     cached.durabilityComplete = durabilityComplete
-    runtime.sampledRepair = cached.showRepairCost
+    runtime.sampledRepair = wantRepair
     -- An empty durability read can mean equipment is still loading. Both gear
     -- rows share that hydration budget before an empty inventory proves zero cost.
     cached.repairCostComplete = not repairCostPending
-        and not (cached.showRepairCost and durabilityCleanEmpty)
+        and not (wantRepair and durabilityCleanEmpty)
     cached.repairCost = cached.repairCostComplete and cost or nil
     cached.repairCostRestricted = repairCostRestricted
     cached.repairCostCombat = inCombat
@@ -10748,7 +10755,7 @@ local function RefreshDurabilityCache()
     -- A cold/incomplete out-of-combat durability read must recover without requiring
     -- a vendor, gear swap, or combat transition. Restricted combat reads keep the
     -- last complete aggregate and rely on PLAYER_REGEN_ENABLED instead of polling.
-    local durabilityRetryPending = (cached.showDurability or cached.showRepairCost)
+    local durabilityRetryPending = (cached.showDurability or wantRepair)
         and (not durabilityComplete or runtime.hasIdentityConflict)
         and (inCombat == false or runtime.postCombatRecovery)
     -- The auction can close before tooltip fields become readable again.
@@ -15004,7 +15011,7 @@ do
             return addon.hudLayout.WithDraft(routing, function()
                 if armor then refreshArmor() end
                 if level and itemLevelDirty then RefreshItemLevelCache() end
-                if (gear and (durabilityDirty or addon.durabilityRuntime.waitForCombatState))
+                if (gear and addon.durabilityRuntime.NeedsScan())
                     or (repair and not addon.durabilityRuntime.sampledRepair) then
                     RefreshDurabilityCache()
                 end
@@ -15822,7 +15829,7 @@ local function UpdateStats()
 
     -- Gear cache: event-driven (avoid scanning 19 slots every 0.5s). Repair Cost can
     -- now render independently from Durability, so either visible gear block needs data.
-    if (cached.showDurability or cached.showRepairCost) and (durabilityDirty or addon.durabilityRuntime.waitForCombatState) then
+    if (cached.showDurability or cached.showRepairCost) and addon.durabilityRuntime.NeedsScan() then
         RefreshDurabilityCache()
     end
 
@@ -25631,8 +25638,8 @@ do
             route.wearPreview = needsWear and preview:IsVisible() and preview or nil
             -- A retry can expire while this is the only consumer and hidden.
             -- Recheck an incomplete scan once on entry, never on every tick.
-            if route.wearPreview and (durabilityDirty or (not wasVisible and not cached.durabilityComplete
-                and addon.profileRuntime.ReadCombatState() == false)) then
+            if route.wearPreview and (addon.durabilityRuntime.NeedsScan() or (not wasVisible
+                and not cached.durabilityComplete and not addon.profileRuntime.CombatBlocksUI())) then
                 model.WithDraft({ showDurability = true }, RefreshDurabilityCache)
             end
         end
@@ -31537,7 +31544,7 @@ end
 
 function addon.selfTest.ProbeRepair()
     if not cached.showRepairCost or durabilityDirty then return 2, nil end
-    local inCombat = addon.profileRuntime.ReadCombatState()
+    local inCombat = addon.selfTest.ReadCombat()
     if inCombat == nil or cached.repairCostCombat ~= inCombat then return 2, nil end
     if cached.repairCostRestricted then return 1, nil end
     if addon.durabilityRuntime.hasIdentityConflict then return 2, nil end

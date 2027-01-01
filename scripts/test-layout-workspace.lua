@@ -475,10 +475,10 @@ for _, forever in ipairs({ false, true }) do
     -- Unapplied gear rows must recover with the real dock open, even when
     -- their live HUD checkboxes are off.
     do
-        local wear, quote, reads = 75, 120, 0
+        local wear, quote, reads, item = 75, 120, 0, 101
         local oldID, oldWear, oldTooltip = env.GetInventoryItemID, env.GetInventoryItemDurability,
             env.C_TooltipInfo.GetInventoryItem
-        env.GetInventoryItemID = function(_, slot) if slot == 1 then return 101 end end
+        env.GetInventoryItemID = function(_, slot) if slot == 1 then return item end end
         env.GetInventoryItemDurability = function(slot)
             if slot == 1 then
                 reads = reads + 1
@@ -513,7 +513,7 @@ for _, forever in ipairs({ false, true }) do
             and not db.showDurability and not db.showRepairCost and not route:IsDirty(),
             "Discard hides both draft rows and stops pending gear reads")
 
-        -- If only the quote is new, the live scan still skips tooltip reads.
+        -- Only the draft shows the quote. Both views share the same equipment.
         wear = 60
         assert(route:Set("showDurability", true))
         click(apply)
@@ -524,6 +524,17 @@ for _, forever in ipairs({ false, true }) do
         tick()
         assert(main.repairText:GetText():find("coin:420:", 1, true),
             "draft-only repair must recover when the tooltip becomes readable")
+        local previousReads = reads
+        item, wear = 102, 30
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 1, true)
+        assert(addon:RunUpdateStatsSafe())
+        assert(not main.repairText:GetText():find("coin:420:", 1, true),
+            "a stale quote from the previous item cannot populate the draft")
+        assert(reads == previousReads + 1, "the current HUD and preview share one wear scan")
+        quote = 680
+        tick()
+        assert(main.repairText:GetText():find("coin:680:", 1, true) and not db.showRepairCost,
+            "a draft quote follows the equipped item without applying the layout")
         quote = nil
         refreshGear()
         for _ = 1, test.durabilityState().retryLimit + 1 do tick() end

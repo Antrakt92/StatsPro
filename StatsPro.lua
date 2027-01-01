@@ -13556,12 +13556,16 @@ function addon.fontRuntime.repairSavedPaths()
     end
 end
 
+function addon.settingsUI.HasStylePreview()
+    return addon.settingsUI.fontPicker.previewedPath or addon.settingsUI.localization.previewActive
+        or addon.appearancePresets.session or addon.hudPresets.session
+end
+
 function addon.fontRuntime.SavedFontRetryBlocked()
     local profile = addon.profileRuntime
     return profile.transitioning or profile.suppressIntermediateRefresh or profile.forceReapply
         or profile.BlocksUserWrites() or addon.profileOps.inProgress
-        or addon.settingsUI.fontPicker.previewedPath or addon.settingsUI.localization.previewActive
-        or addon.appearancePresets.session or addon.hudPresets.session
+        or addon.settingsUI.HasStylePreview()
         or profile.CombatBlocksUI()
 end
 
@@ -13878,9 +13882,7 @@ function addon.fontRuntime.ScheduleStyleRestore(attempt)
         runtime.previewRestoreToken = nil
         if profile.activationCount ~= activation or profile.suppressIntermediateRefresh
             or profile.transitioning or profile.forceReapply
-            or addon.settingsUI.fontPicker.previewedPath
-            or addon.settingsUI.localization.previewActive
-            or addon.appearancePresets.session or addon.hudPresets.session then return end
+            or addon.settingsUI.HasStylePreview() then return end
         if runtime.RestoreCommittedPreviewFont(attempt) then ReflowAllPanels() end
     end)
 end
@@ -16613,9 +16615,7 @@ function addon.fontRuntime.ReconcileCatalogLocale()
         or profile.CombatBlocksUI()
         or (runtime.pendingSavedFont and (runtime.pendingRetryScheduled
             or runtime.pendingRetryAttempt < #runtime.pendingRetryDelays))
-        or addon.settingsUI.fontPicker.previewedPath
-        or addon.settingsUI.localization.previewActive
-        or addon.appearancePresets.session or addon.hudPresets.session then return end
+        or addon.settingsUI.HasStylePreview() then return end
 
     -- Consume before applying: callbacks may announce another catalogue generation.
     local generation = runtime.catalogLocaleGeneration

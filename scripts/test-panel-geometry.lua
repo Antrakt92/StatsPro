@@ -2160,6 +2160,45 @@ for _, withTheme in ipairs({ false, true }) do
     end
 end
 
+-- Trying a look must not turn a center or bottom anchor into a permanent
+-- top anchor, even when the player logs out with the preview still visible.
+for _, action in ipairs({ "hover", "undo", "cancel", "logout" }) do
+    local game, product, api = bootZoom({ isVisible = true, scale = 1, displayMode = "split",
+        point = "CENTER", relativePoint = "CENTER", xOfs = 185, yOfs = -160,
+        defensive_point = "BOTTOMRIGHT", defensive_relativePoint = "CENTER",
+        defensive_xOfs = -225, defensive_yOfs = -120, showDurability = true, splitDurability = true })
+    local main, side = game.StatsProFrame, game.StatsProDefensiveFrame
+    local first, second = main:GetHeight(), side:GetHeight()
+    product:OpenConfigMenu()
+    local ui = product.settingsUI.context
+    if action == "undo" then assert(ui.layoutDraft:Set("scale", 1.6)) end
+    ui.switchToTab(3)
+    if action == "hover" then
+        ui.setGallery(true)
+        local card = game.StatsProAppearancePresetcompact
+        for _, fn in ipairs(card.hooks.OnEnter) do fn(card) end
+        game.__flushTimers(.25)
+        assert(product.appearancePresets.session and main:GetHeight() ~= first and side:GetHeight() ~= second)
+        for _, fn in ipairs(card.hooks.OnLeave) do fn(card) end
+    else
+        assert(product.appearancePresets.StartPreview("compact"))
+        if action ~= "logout" then
+            ui.switchToTab(2)
+            clickLayout(game, action)
+        end
+    end
+    if action ~= "logout" then
+        equal(action .. " restores the main anchor", main:GetPoint() == "CENTER"
+            and select(5, main:GetPoint()) == -160 and main:GetHeight() == first, true)
+        equal(action .. " restores the side anchor", side:GetPoint() == "BOTTOMRIGHT"
+            and select(5, side:GetPoint()) == -120 and side:GetHeight() == second, true)
+    end
+    game.__fireEvent("PLAYER_LOGOUT")
+    local saved = api.profileState().settings
+    equal(action .. " keeps both saved anchors", saved.point == "CENTER" and saved.yOfs == -160
+        and saved.defensive_point == "BOTTOMRIGHT" and saved.defensive_yOfs == -120, true)
+end
+
 -- Compare the visible HUD at Apply with both saved positions. Changing the
 -- theme before or after a drop can anchor the preview at a different edge.
 for _, scenario in ipairs({ "wide", "sparse", "dropFirst", "dropLast" }) do

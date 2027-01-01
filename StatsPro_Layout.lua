@@ -745,7 +745,8 @@ function addon.InstallPanelPositions(Panel, cached, defaults, issecretvalue)
         -- A style/profile transaction must not copy a temporary projection into
         -- the profile. Logout can persist the visible top for the next login.
         local pin = self.topPin
-        if not fromDrag and not logout and pin and point == pin.anchor and relativePoint == pin.rp
+        if not fromDrag and pin and (not logout or (pin.previewHeight and addon.settingsUI.HasStylePreview()))
+            and point == pin.anchor and relativePoint == pin.rp
             and math.abs(yOfs - pin.top) < .001 then
             point, yOfs = pin.point, pin.y
         end
@@ -988,24 +989,31 @@ function addon.InstallPanelPositions(Panel, cached, defaults, issecretvalue)
         local frame = self.frame
         local ok, point, relative, rp, x, y = pcall(self.ReadAnchor, self)
         if not ok or not point then return end
+        local pin, factor = self.topPin, self.viewportOffsetFactor or 1
+        local anchor, offset, projection
         local _, vertical = anchors.AnchorFractions(point)
         if vertical > 0 then
-            local anchor = anchors.TopAnchor(point)
-            local top = y + old * vertical
-            local factor = self.viewportOffsetFactor or 1
-            if not anchors.IsValidOffset(top / factor, "y") then return end
+            anchor, offset = anchors.TopAnchor(point), y + old * vertical
+            if not anchors.IsValidOffset(offset / factor, "y") then return end
+            -- A temporary look can change the height of both panels. Remember
+            -- the starting height so cancelling can restore their native anchors.
+            projection = { profileID = addon.dbRuntime.activeProfileID, point = point, rp = rp,
+                y = y / factor, anchor = anchor, top = offset / factor,
+                previewHeight = addon.settingsUI.HasStylePreview() and old or nil }
+        elseif pin and pin.previewHeight == height and not pin.viewportOnly
+            and pin.profileID == addon.dbRuntime.activeProfileID and point == pin.anchor
+            and rp == pin.rp and math.abs(y / factor - pin.top) < .001 then
+            anchor, offset = pin.point, pin.y * factor
+        end
+        if anchor then
             frame:ClearAllPoints()
-            if not pcall(frame.SetPoint, frame, anchor, relative, rp, x, top)
+            if not pcall(frame.SetPoint, frame, anchor, relative, rp, x, offset)
                 or not pcall(frame.SetUserPlaced, frame, true) then
                 frame:ClearAllPoints()
                 frame:SetPoint(point, relative, rp, x, y)
                 return
             end
-            -- A same-profile style refresh reloads the position. Reuse this
-            -- projection until the normal position save, without writing the
-            -- profile from a combat update or an appearance preview.
-            self.topPin = { profileID = addon.dbRuntime.activeProfileID, point = point, rp = rp,
-                y = y / factor, anchor = anchor, top = top / factor }
+            self.topPin = projection
         end
         self.anchorHeight = height
     end

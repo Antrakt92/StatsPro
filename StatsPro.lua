@@ -15766,6 +15766,13 @@ local function UpdateStats()
     -- WARNING: skip until init complete; cached.colorStrings is empty until CacheSettings runs
     if not isLoaded then return end
     updateCount = updateCount + 1
+    -- The regen event can repaint an open profile manager while the API
+    -- still blocks changes. Refresh once when that last restriction lifts.
+    local model = addon.profileUI.currentModel
+    if model and model.combat ~= false and addon.settingsUI.frame:IsVisible()
+        and not addon.profileRuntime.CombatBlocksUI() then
+        addon.profileUI.RefreshSafe()
+    end
     addon.contextHUD.Refresh()
     if not addon.hudLayout.comparing then
         addon.fontRuntime.ReconcileProvider()
@@ -18000,6 +18007,11 @@ function addon.settingsDesign.RefreshMutationControls()
     -- Undo, Discard and layout tools edit the draft only. Keep their existing
     -- dependency and edit-input blockers independent of profile write access.
     local context = addon.settingsUI.context
+    local prompt = context and context.prompt
+    if prompt then
+        addon.settingsDesign.SetControlBlocked(prompt.secondary, "combat",
+            combatBlocked and prompt.secondaryEdits, "message", "Profile changes are unavailable during combat.")
+    end
     for _, control in pairs(context and context.actions or {}) do
         if not control.statsProMutationRegistered then
             addon.settingsDesign.SetControlBlocked(control, "combat", combatBlocked,
@@ -20904,8 +20916,8 @@ function addon.hudPresets.BuildWelcome()
 
     local function commit(edit)
         local hud = addon.hudPresets
-        if not hud.EndTryOn() then return end
-        if not frame:IsVisible() or hud.CombatIsBlocked() or (edit and not GetBoolDB("isVisible"))
+        if not frame:IsVisible() or addon.profileRuntime.CombatBlocksUI() or not hud.EndTryOn() then return end
+        if (edit and not GetBoolDB("isVisible"))
             or (addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown()) then return end
         if hud.session then
             local ok, reason = hud.ApplyPreview()
@@ -20999,22 +21011,18 @@ function addon.hudPresets.MaybeShowWelcome()
     if addon.__statsproSmoke == true and addon.__testWelcomeEnabled ~= true then
         return false
     end
-    if addon.hudPresets.CombatIsBlocked() or addon.smartCompare.open
-        or addon.profileRuntime.HasPendingMutationPopup()
+    if addon.hudPresets.CombatIsBlocked()
         or (addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown()) then return false end
     local root = addon.dbRuntime.Refresh()
     local account = root and rawget(root, "account") or nil
     if not addon.dbRuntime.IsCleanTable(account)
         or rawget(account, "quickSetupSeen") ~= false then return false end
-    if addon.hudPresets.settingsDiscovered == true then
-        addon.hudPresets.MarkWelcomeSeen()
-        return false
-    end
     local settingsFrame = addon.settingsUI.frame
-    if settingsFrame and settingsFrame:IsShown() then
+    if addon.hudPresets.settingsDiscovered or (settingsFrame and settingsFrame:IsShown()) then
         addon.hudPresets.MarkWelcomeSeen()
         return false
     end
+    if addon.smartCompare.open or addon.profileRuntime.HasPendingMutationPopup() then return false end
     local frame = addon.hudPresets.BuildWelcome()
     frame.statsProFirstRun = true
     frame:Show()
@@ -24303,8 +24311,8 @@ do
             end)
             choices[index] = choice
         end
+        shade.secondary = choices[2]
         style.RegisterDraftControl(choices[3])
-        style.RefreshMutationControls()
         shade:SetScript("OnHide", function(control)
             control.choose = nil
             if control:IsShown() then control:Hide() end
@@ -24319,7 +24327,7 @@ do
             end
             updateEscape(context)
         end)
-        function shade:Open(question, description, secondary, primary, choose)
+        function shade:Open(question, description, secondary, primary, choose, secondaryEdits)
             box:SetSize(426, description and 160 or 92)
             title:SetText(L(question))
             body:SetText(description and L(description) or "")
@@ -24327,6 +24335,9 @@ do
             choices[2]:SetText(L(secondary))
             choices[3]:SetText(L(primary))
             self.choose = choose
+            -- Spacing only edits the draft. Discard must still work in combat.
+            self.secondaryEdits = secondaryEdits == true
+            style.RefreshMutationControls()
             self:Show()
             updateEscape(context)
         end

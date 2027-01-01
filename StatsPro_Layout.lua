@@ -5389,7 +5389,7 @@ function addon.InstallLayoutEditor(runtime)
                     remember(before)
                     refresh()
                     if context.refreshStats then context.refreshStats() end
-                end)
+                end, true)
         end)
         action("cancel", "Discard", context.layoutActions, 254, -8, 86, function()
             if currentStyle() and not themes.CancelPreview(true) then return end

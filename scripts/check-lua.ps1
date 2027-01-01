@@ -1185,6 +1185,7 @@ $RegressionScripts = @(
     "scripts/test-font-favorites.lua"
     "scripts/test-shared-fonts.lua"
     "scripts/test-settings-menus.lua"
+    "scripts/test-settings-transitions.lua"
     "scripts/test-layout-board.lua"
     "scripts/test-layout-workspace.lua"
     "scripts/test-context-hud.lua"

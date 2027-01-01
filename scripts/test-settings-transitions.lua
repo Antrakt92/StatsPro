@@ -25,6 +25,36 @@ for _, forever in ipairs({ false, true }) do
         return fixtures.loadStatsPro("enUS", options)
     end
 
+    -- The draft indicator is shared by every tab, including when My HUD
+    -- skips its board refresh because a profile switch cleared all edits.
+    for _, tab in ipairs({ 1, 3 }) do
+        local id = 1
+        local env, addon, test = loadStatsPro({
+            unitGUID = function() return forever and ("Player-" .. id) or "Player-1" end,
+            getSpecialization = function() return id end,
+            getSpecializationInfo = function(index) return 61 + index, "Mage", "", 0, "DAMAGER", 4 end,
+        })
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        addon:OpenConfigMenu()
+        local ui = addon.settingsUI.context
+        local first, draft, apply = test.profileState().profileID, ui.layoutDraft, ui.actions.apply
+        env.StatsProLayoutEditorrowGap:SetValue(8)
+        ui.switchToTab(tab)
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        env.__flushTimers(.04)
+        assert(test.profileState().profileID == first and draft:HasPending())
+        assert(ui.frame.layoutPending:IsVisible() and apply.changes == 1 and apply:IsVisible(),
+            "a world entry with the same owner keeps the pending edit available")
+        id = 2
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        env.__flushTimers(.04)
+        assert(test.profileState().profileID ~= first and not draft:HasPending() and draft:ChangeCount() == 0)
+        assert(not ui.frame.layoutPending:IsVisible() and not ui.actions.undo:IsShown()
+            and not ui.layoutActions:IsVisible(), "no previous editor status on a new profile")
+        assert(apply.changes == 0 and not apply.countText:IsShown() and not addon.settingsDesign.IsControlEnabled(apply),
+            "Apply no longer targets the previous draft")
+    end
+
     -- A paused theme still belongs to the editor. Closing Settings must offer
     -- the same choice as before combat, without applying the saved preview.
     for _, discard in ipairs({ false, true }) do

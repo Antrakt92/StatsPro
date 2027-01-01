@@ -4154,9 +4154,6 @@ function addon.InstallLayoutEditor(runtime)
             return true
         end
 
-        route.Sync = function(explicitKey)
-            if owner and (context.frame:IsVisible() or model.canvasActive) then syncOwner(explicitKey) end
-        end
         function route:Get(key)
             if owner then return routing[key] end
             return GetDB(key)
@@ -5724,7 +5721,10 @@ function addon.InstallLayoutEditor(runtime)
             return rail and math.max(board:GetHeight(), spacing:GetHeight())
                 or board:GetHeight() + spacingPad + spacing:GetHeight()
         end
-        local function updateActions(dirty, edited, layoutChanged)
+        local function updateActions()
+            -- Share this reading within a single paint, never across input or profile changes.
+            local edited, layoutChanged = readChanges()
+            local dirty = route:HasPending(edited)
             local recovering = route.recovery ~= nil
             local canUndo, canRedo = not recovering and history.CanUndo(), not recovering and history.CanRedo()
             local dot = context.frame.layoutPending
@@ -5741,6 +5741,13 @@ function addon.InstallLayoutEditor(runtime)
             if dirty then buttons.before:Show() else buttons.before:Hide() end
             style.SetChangeCount(buttons.apply, dirty and route:ChangeCount(layoutChanged) or 0)
             addon.settingsUI.UpdateFooter(dirty)
+            return dirty, edited, layoutChanged
+        end
+        function route.Sync(explicitKey)
+            if not owner or not (context.frame:IsVisible() or model.canvasActive) then return end
+            -- A new owner clears the draft and history. Other tabs skip the editor
+            -- paint once the draft is empty, but still display its status.
+            if syncOwner(explicitKey) and not (editor:IsVisible() or model.canvasActive) then updateActions() end
         end
         refresh = function(nextBlocks)
             if route.publishing then return end
@@ -5753,11 +5760,7 @@ function addon.InstallLayoutEditor(runtime)
             -- A tab can hide the entire parent before its controls receive OnHide.
             local control = sliderGesture and sliderGesture.control
             if control and not control:IsVisible() then finishSlider() end
-            -- Share this reading within a single paint. Never cache it
-            -- across input, profile changes or a later refresh.
-            local edited, layoutChanged = readChanges()
-            local dirty = route:HasPending(edited)
-            updateActions(dirty, edited, layoutChanged)
+            local dirty, edited, layoutChanged = updateActions()
             local editing = editor:IsVisible() or model.canvasActive
             if not editing and not nextBlocks and context.refreshAppearance then context.refreshAppearance() end
             if not editing and not edited then

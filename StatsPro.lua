@@ -1100,7 +1100,9 @@ local function SafeGetSpecIndex()
     local ok, idx = pcall(fn)
     if not ok then return nil end
     local secretOK, secret = pcall(issecretvalue, idx)
-    if not secretOK or secret or type(idx) ~= "number"
+    if not secretOK or secret then return nil end
+    if type(idx) == "nil" then return nil, true end
+    if type(idx) ~= "number"
         or idx ~= idx or idx <= 0 or idx == math.huge or idx ~= math.floor(idx) then
         return nil
     end
@@ -1358,11 +1360,16 @@ function addon.archonTargets.GetCurrentClassToken()
     return classToken
 end
 
-function addon.archonTargets.GetCurrentSpecKey()
+function addon.critRuntime.ReadSpecID()
     local idx = SafeGetSpecIndex()
-    if type(idx) ~= "number" or issecretvalue(idx) then return nil end
-    local specID = SafeGetSpecInfo(idx)
-    if type(specID) ~= "number" or issecretvalue(specID) then return nil end
+    local id = idx and SafeGetSpecInfo(idx)
+    if addon.IsCleanFiniteNumber(id) and id > 0 and id == math.floor(id) then return id end
+    return nil
+end
+
+function addon.archonTargets.GetCurrentSpecKey()
+    local specID = addon.critRuntime.renderSpecID
+    if specID == nil then specID = addon.critRuntime.ReadSpecID() end
     return addon.archonTargets.specKeyByID[specID]
 end
 
@@ -1763,10 +1770,7 @@ do
 
     local function IsBrewmasterSpec()
         if SafeGetPlayerClassToken() ~= "MONK" then return false end
-        local idx = SafeGetSpecIndex()
-        if not idx then return false end
-        local specID = SafeGetSpecInfo(idx)
-        return specID == 268
+        return addon.critRuntime.ReadSpecID() == 268
     end
 
     local function GetStaggerChance()
@@ -6343,11 +6347,12 @@ function addon.profileRuntime.SpecWriteBlocked()
     -- With no GUID API and no bound owner there is only one fallback.
     -- A temporary nil/error from an existing API still needs reconciliation.
     if not profile.activeGUID and type(UnitGUID) ~= "function" then return false end
-    local idx = SafeGetSpecIndex()
+    local idx, unassigned = SafeGetSpecIndex()
     local id = idx and SafeGetSpecInfo(idx)
     if SAFE_NUM.IsCleanFiniteNumber(id) then
         if id == profile.activeSpecID then return false end
-    elseif not profile.activeContextValid then
+    elseif unassigned and not profile.activeContextValid then
+        -- Only a clean nil index proves that the account fallback owns the edit.
         return false
     end
     crit.specIdentityDirty = true
@@ -7249,7 +7254,9 @@ function addon.dbRuntime.GetWritableSettings(showGuidance, key)
     addon.dbRuntime.Refresh()
     -- A deliberate action can resume an exhausted lookup on a hidden HUD.
     local crit = addon.critRuntime
-    if showGuidance and crit.specWatchElapsed and crit.specIdentityDirty then crit.specWatchElapsed = 0 end
+    if showGuidance and crit.specWatchElapsed and (crit.specIdentityDirty or addon.profileRuntime.waitForIdentity) then
+        crit.specWatchElapsed = 0
+    end
     if addon.dbRuntime.registryReady and not addon.dbRuntime.readOnly
         and not addon.profileRuntime.BlocksUserWrites() then
         if not addon.profileRuntime.transitioning and addon.profileRuntime.SpecWriteBlocked() then
@@ -8084,6 +8091,7 @@ end
 
 function addon.profileRuntime.ResolveCurrent(initializing, combatEnded)
     local runtime = addon.profileRuntime
+    runtime.waitForCombat, runtime.waitForIdentity = nil, nil
     local root = addon.dbRuntime.Refresh()
     if addon.dbRuntime.readOnly or not addon.dbRuntime.registryReady then
         if runtime.bootstrapPending and type(runtime.CompleteBootstrap) == "function" then
@@ -8098,8 +8106,10 @@ function addon.profileRuntime.ResolveCurrent(initializing, combatEnded)
     initializing = runtime.bootstrapPending or initializing == true
     -- A rollback can repaint all frames, unlike a same-owner metadata
     -- refresh. Even one tick of lockdown API lag must not resume a draft.
-    if not combatEnded and (runtime.ReadCombatState() ~= false
-        or (runtime.forceReapply and addon.hudPresets.combatState == true)) then
+    local eventInCombat = not combatEnded and addon.hudPresets.combatState == true
+    if not combatEnded and (runtime.ReadCombatState() ~= false or (runtime.forceReapply and eventInCombat)) then
+        -- No event is guaranteed after an unreadable API or an early unlock.
+        runtime.waitForCombat = 0
         runtime.pendingResolution = true
         addon.profileUI.RefreshSafe()
         return false
@@ -8158,7 +8168,20 @@ function addon.profileRuntime.ResolveCurrent(initializing, combatEnded)
     end
 
     local context, contextStatus = runtime.ReadPlayerContext()
+    -- If the event led the API, only allow metadata for this exact owner.
+    if eventInCombat and (not context or context.guid ~= runtime.activeGUID or context.specID ~= runtime.activeSpecID
+        or runtime.bindingReconciliationPending) then
+        runtime.pendingResolution = true
+        addon.profileUI.RefreshSafe()
+        return false
+    end
     if not context then
+        -- The first specialization may become readable after login without
+        -- a separate change event. Leave the settled no-spec fallback usable.
+        if contextStatus == "no-spec" and not addon.critRuntime.specWatchElapsed then
+            addon.critRuntime.specWatchElapsed = 0
+        end
+        runtime.waitForIdentity = addon.critRuntime.specWatchElapsed and contextStatus ~= "unavailable"
         local terminal = false
         if contextStatus == "unavailable"
             or (contextStatus == "no-spec" and runtime.settlingNoSpec) then
@@ -14495,11 +14518,7 @@ do
         if addon.forever.enabled then return end
         local runtime = addon.critRuntime
         if not invalidate and (not runtime.specIdentityDirty or runtime.specRecheckDelay) then return end
-        local specID = confirmedSpecID
-        if specID == nil then
-            local index = SafeGetSpecIndex()
-            specID = index and SafeGetSpecInfo(index)
-        end
+        local specID = confirmedSpecID or runtime.ReadSpecID()
         if not SAFE_NUM.IsCleanFiniteNumber(specID) or specID <= 0 or specID ~= math.floor(specID) then
             runtime.specIdentityDirty = true
             return nil
@@ -14510,7 +14529,6 @@ do
         end
         runtime.specIdentityDirty = false
         runtime.specRecheckDelay = nil
-        runtime.specWatchElapsed = nil
         if runtime.specID then
             runtime.InvalidateArmorFallback()
             addon.archonTargets.InvalidateComparisonCache()
@@ -14526,6 +14544,8 @@ do
         local runtime = addon.critRuntime
         local previousSpecID = runtime.specID
         local specID = runtime.RefreshSpecIdentity(true)
+        -- The ID seen here and the next profile read can still disagree.
+        if previousSpecID or type(UnitGUID) == "function" then runtime.specWatchElapsed = 0 end
         if previousSpecID == nil or (specID ~= nil and specID ~= previousSpecID) then return end
 
         -- An unreadable or apparently unchanged ID can outlast the first deferred profile read.
@@ -14533,20 +14553,39 @@ do
         -- up for two seconds without adding timers or holding caches.
         runtime.specIdentityDirty = true
         runtime.specRecheckDelay = 0.1
-        runtime.specWatchElapsed = 0
+    end
+
+    function addon.critRuntime.WantsTargetRows()
+        return cached.showOffensive and (cached.showRating or cached.showPercentage)
+            and (cached.showCrit or cached.showHaste or cached.showMastery or cached.showVersatility)
     end
 
     function addon.critRuntime.ReconcileObservedSpec(force)
         local crit = addon.critRuntime
-        local previousSpecID = crit.specID
-        local recovering = crit.specWatchElapsed and crit.specIdentityDirty and not crit.specRecheckDelay
-        local specID = crit.RefreshSpecIdentity(force)
-        if not previousSpecID or not specID or (specID == previousSpecID and not recovering) then return end
         local profile = addon.profileRuntime
+        local previousSpecID = crit.specID
+        -- The real change may arrive after the bounded timer has stopped.
+        -- A visible render can share its Archon lookup with the profile guard.
+        -- Never let one unreadable sample evict a confirmed specialization.
+        local observed
+        if not force and crit.specWatchElapsed and not crit.WantsTargetRows() then return end
+        if crit.specWatchElapsed and not crit.specIdentityDirty then
+            observed = crit.ReadSpecID()
+            if not force then crit.renderSpecID = observed or false end
+            if not observed or (observed == previousSpecID and not profile.waitForIdentity) then return end
+            force = true
+        end
+        local recovering = crit.specWatchElapsed and (crit.specIdentityDirty or profile.waitForIdentity)
+            and not crit.specRecheckDelay
+        local specID = crit.RefreshSpecIdentity(force, observed)
+        if not specID or (not previousSpecID and not crit.specWatchElapsed)
+            or (specID == previousSpecID and not recovering) then return end
+        if profile.waitForIdentity and not addon.profileOps.ReadCurrentGUID() then return end
         -- Even the original ID may need rebinding after a transient no-spec
         -- fallback or an exhausted lookup. Never restart an active retry.
         if (specID ~= profile.activeSpecID or (recovering and profile.pendingResolution))
-            and not profile.scheduledToken and not profile.contextRetryToken and not profile.noSpecRetryToken then
+            and not profile.scheduledToken and not profile.contextRetryToken and not profile.noSpecRetryToken
+            and not profile.waitForCombat and not profile.transitioning and not profile.contextTickRetry then
             profile.RequestResolution(false)
         end
     end
@@ -15848,9 +15887,6 @@ local function UpdateStats()
     end
 
     local showHUD = cached.isVisible ~= false
-    if not addon.forever.enabled and (showHUD or (context and context.frame:IsVisible())) then
-        addon.critRuntime.ReconcileObservedSpec(false)
-    end
     if not showHUD then
         addon.smartCompare.Reset()
         addon.focus.Stop()
@@ -15869,6 +15905,7 @@ local function UpdateStats()
     end
 
     if not addon.forever.enabled then
+        addon.critRuntime.ReconcileObservedSpec(false)
         -- Keep the Armor API chain out of the ticker when its row is hidden.
         if cached.showDefensive and cached.showArmor then
             addon.hudLayout.RefreshArmor()
@@ -15917,10 +15954,11 @@ end
 function addon:RunUpdateStatsSafe()
     -- Both the editor and an area's hidden-stat filter can project different
     -- MP5 rates in one update. Share only clean readings for this call.
-    local previous = addon.forever.searchMana
+    local previousMana, previousSpec = addon.forever.searchMana, addon.critRuntime.renderSpecID
+    addon.critRuntime.renderSpecID = nil
     if addon.forever.enabled and addon.settingsUI.searching then addon.forever.searchMana = {} end
     local ok, err = pcall(UpdateStats)
-    addon.forever.searchMana = previous
+    addon.forever.searchMana, addon.critRuntime.renderSpecID = previousMana, previousSpec
     if not ok then
         cached.updateErrorCount = (cached.updateErrorCount or 0) + 1
         if issecretvalue(err) then
@@ -15956,6 +15994,16 @@ end
 
 CreateFrame("Frame"):SetScript("OnUpdate", function(self, elapsed)
     local profile = addon.profileRuntime
+    if profile.waitForCombat then
+        profile.waitForCombat = profile.waitForCombat - elapsed
+        if profile.waitForCombat <= 0 then
+            profile.waitForCombat = 0.25
+            if not profile.CombatBlocksUI() then
+                profile.waitForCombat = nil
+                profile.ResolvePending(true)
+            end
+        end
+    end
     local retry = profile.contextTickRetry
     if retry then
         -- A rejected native timer gets one turn on the ticker, even before the
@@ -16041,14 +16089,16 @@ CreateFrame("Frame"):SetScript("OnUpdate", function(self, elapsed)
         addon.profileUI.specialFrameTickRestores = nil
         for _, restore in pairs(specialFrameRestores) do restore.run() end
     end
-    local crit = addon.critRuntime
+    local crit, context = addon.critRuntime, addon.settingsUI.context
     if crit.specRecheckDelay then
         crit.specRecheckDelay = crit.specRecheckDelay - elapsed
         if crit.specRecheckDelay <= 0 then
             crit.specRecheckDelay = nil
             crit.ReconcileObservedSpec(true)
         end
-    elseif crit.specWatchElapsed and crit.specWatchElapsed < 2 then
+    elseif crit.specWatchElapsed and (crit.specWatchElapsed < 2
+        or (cached.isVisible ~= false and not crit.WantsTargetRows())
+        or (cached.isVisible == false and context and context.frame:IsVisible())) then
         -- Forced redraws can occur every frame. Sample at most twice a
         -- second, and keep the write guard until the spec actually changes.
         local previous = crit.specWatchElapsed

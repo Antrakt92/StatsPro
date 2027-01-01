@@ -3355,12 +3355,66 @@ if not forever then
     print("Retail Archon Haste projection regressions passed")
 end
 
+-- A new character can choose their first specialization before its index is
+-- available. The shared fallback stays editable only while the player has none.
+local function checkFirstSpec(signal)
+    local ready, failure = false, nil
+    local env, addon, test = loadStatsPro("enUS", {
+        unitGUID = function() return "Player-1-FIRST-SPEC" end,
+        getSpecialization = function()
+            if failure == "index" then error("not ready") end
+            if failure == "restricted" then return -9 end
+            if ready then return 2 end
+        end,
+        getSpecializationInfo = function()
+            if failure == "missing" then return nil end
+            if failure == "ID" then return -9 end
+            return 63, "Fire", nil, nil, "DAMAGER", 4
+        end,
+        issecretvalue = function(value) return value == -9 end,
+        unitClassToken = "MAGE", statsProDB = { isVisible = true, showHaste = true },
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    env.__flushTimers(2)
+    if signal then
+        env.__fireEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
+        env.__flushTimers(2)
+    end
+    local fallback = env.StatsProDB.profiles.p1.settings
+    env.SlashCmdList.STATSPRO("hide")
+    assert(not fallback.isVisible)
+    env.SlashCmdList.STATSPRO("show")
+    ready = true
+    for _, problem in ipairs(signal and { "index", "restricted", "missing", "ID" } or {}) do
+        failure = problem
+        env.SlashCmdList.STATSPRO("hide")
+        assert(env.StatsProDB.profiles.p1.settings.isVisible, "unconfirmed " .. problem .. " cannot change the fallback")
+    end
+    failure = nil
+    for _ = 1, 4 do
+        assert(addon:RunUpdateStatsSafe())
+        env.__flushTimers(1)
+    end
+    env.SlashCmdList.STATSPRO("hide")
+    assert(test.profileState().profileID ~= "p1" and addon.profileRuntime.activeSpecID == 63
+        and env.StatsProDB.profiles.p1.settings.isVisible and not test.profileState().settings.isVisible,
+        "the first real spec must own edits after a delayed index")
+end
+
+if not forever then
+    checkFirstSpec(false)
+    checkFirstSpec(true)
+end
+
 if not forever then
     -- PLAYER_SPECIALIZATION_CHANGED can arrive before both the zero-delay
     -- lookup and the first confirmation would see a different spec.
     local spec, failure, reads = 62, nil, 0
+    local ratingReady = true
     local env, addon, test = loadStatsPro("enUS", {
-        unitClassToken = "MAGE", unitGUID = function() return "Player-1-SPEC-LAG" end,
+        unitClassToken = "MAGE",
+        unitGUID = function() if failure ~= "guid" then return "Player-1-SPEC-LAG" end end,
+        inCombatLockdown = function() if failure ~= "lockdown" then return false end end,
         getSpecialization = function()
             if failure == "no-index" then return nil end
             return spec - 61
@@ -3373,7 +3427,18 @@ if not forever then
             return index + 61, "Mage", nil, nil, "DAMAGER", 4
         end,
         issecretvalue = function(value) return value == -8 end,
-        statsProDB = { isVisible = true },
+        getHaste = function() if ratingReady then return spec == 62 and 33 or 12 end end,
+        getCombatRating = function() if ratingReady then return 800 end end,
+        statsProDB = { isVisible = true, showHaste = true, showOffensive = true,
+            showCrit = false, showMastery = false, showVersatility = false },
+        statsProArchonTargets = {
+            schemaVersion = 6, snapshots = { mythicPlusCurrent = {
+                capturedAt = "2026-11-11", specs = { MAGE = {
+                    arcane = { targets = { haste = 1000 } },
+                    fire = { targets = { haste = 2000 } },
+                } },
+            } },
+        },
     })
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     local ticker
@@ -3405,8 +3470,74 @@ if not forever then
     step(.5)
     assert(test.profileState().profileID == second and addon.critRuntime.specID == 63,
         "an apparently unchanged ID must settle on the actual specialization")
-    env.SlashCmdList.STATSPRO("hide")
+    spec = 62
+    signal()
+    signal()
+    for _ = 1, 6 do step(.5) end
+    local arcane = test.buildRenderBlocks()[2]
+    assert(arcane.targetRows[1].target == 1000 and arcane.values[1]:find("33.0%", 1, true))
+    for _, problem in ipairs({ "nil", "error", "restricted" }) do
+        failure = problem
+        step(.5)
+        assert(test.profileState().profileID == first and not addon.critRuntime.HasUnsettledSpecIdentity(),
+            "one bad reading after confirmation cannot invalidate the active specialization")
+    end
+    failure, spec, ratingReady = nil, 63, false
+    step(.5)
+    assert(test.profileState().profileID == second and addon.critRuntime.specID == 63
+        and #test.buildRenderBlocks()[2].labels == 0,
+        "a late change must not combine the new target with the previous haste")
+    ratingReady = true
+    step(.5)
+    local fire = test.buildRenderBlocks()[2]
+    assert(fire.targetRows[1].target == 2000 and fire.values[1]:find("12.0%", 1, true))
+
+    -- The zero-delay profile read can still contradict the HUD, or be
+    -- unavailable until all scheduled attempts have been spent.
     local profiles = env.StatsProDB.profiles
+    for _, problem in ipairs({ "bounce", "no-index", "error", "restricted", "guid", "lockdown", "entry" }) do
+        spec = 62
+        signal()
+        signal()
+        for _ = 1, 6 do step(.5) end
+        spec = 63
+        ticker.scripts.OnUpdate(ticker, .5)
+        if problem == "bounce" then spec = 62 else failure = problem end
+        if problem == "entry" then env.__fireEvent("PLAYER_REGEN_DISABLED") end
+        env.__flushTimers(3)
+        for _ = 1, 5 do step(1) end
+        if problem == "entry" then
+            assert(test.profileState().profileID == first, "combat event precedes the API")
+            env.__fireEvent("PLAYER_REGEN_ENABLED")
+        end
+        failure, spec = nil, 63
+        for _ = 1, 4 do step(.5) end
+        assert(test.profileState().profileID == second and not addon.profileRuntime.pendingResolution,
+            "a temporary " .. problem .. " cannot strand a visible HUD on the old profile")
+        env.SlashCmdList.STATSPRO("hide")
+        assert(profiles.p1.settings.isVisible and profiles[first].settings.isVisible
+            and not profiles[second].settings.isVisible, "wrong owner after " .. problem)
+        env.SlashCmdList.STATSPRO("show")
+    end
+    local current = test.profileState().settings
+    current.showHaste, current.showMainStat = false, false
+    test.cacheSettings()
+    signal()
+    for _ = 1, 5 do step(.5) end
+    for _, problem in ipairs({ "ok", "error" }) do
+        failure = problem
+        local before = reads
+        for _ = 1, 80 do
+            env.__fireEvent("COMBAT_RATING_UPDATE")
+            step(.01)
+        end
+        assert(reads - before <= 2, "forced redraws cannot poll for an unused Archon reference")
+        assert(not addon.critRuntime.HasUnsettledSpecIdentity(), "a missed check must preserve other HUD readings")
+    end
+    failure = nil
+    current.showHaste = true
+    test.cacheSettings()
+    env.SlashCmdList.STATSPRO("hide")
     assert(profiles[first].settings.isVisible and not profiles[second].settings.isVisible)
     signal()
     for _ = 1, 10 do step(.5) end

@@ -1197,6 +1197,7 @@ function addon.InstallLayoutEditor(runtime)
     function addon.hudLayout.BuildRowBoard(editor, width, wheel, point, writable, actions)
         local model, style = addon.hudLayout, addon.settingsDesign
         local board = CreateFrame("Frame", "StatsProSplitBoard", editor)
+        board.pinContentOrigin = {}
         board:SetPoint("TOPLEFT", editor, "TOPLEFT", 0, -toolbarHeight)
         wheel(board)
         local half = math.floor((width - 14) / 2)
@@ -3407,7 +3408,7 @@ function addon.InstallLayoutEditor(runtime)
             -- A cell edit keeps the content origin. A taller or shorter
             -- routed draft follows the same top edge as the live panel.
             local anchor = "TOPLEFT"
-            panel.trackSourceAnchor = not source:IsShown() or not board.pinContentOrigin
+            panel.trackSourceAnchor = not source:IsShown() or not board.pinContentOrigin[side]
             if source.editDragging and panel.projectAnchor then
                 anchor = panel.projectAnchor
             elseif panel.trackSourceAnchor then
@@ -3989,23 +3990,19 @@ function addon.InstallLayoutEditor(runtime)
             return model.EncodePanels(layouts[1], layouts[2], keepSide)
         end
 
-        -- A cell edit in the current layout keeps its top-left origin. A
-        -- different mode can be much wider than the live panel. Keep its
-        -- projected anchor when editing, and when applying the same draft.
-        -- A spacing edit must also keep the anchor. Otherwise the left
-        -- grip on a right-anchored panel jumps to the right mid-drag.
-        local function samePlacement(layout, saved)
-            if not saved then return false end
-            local copy = addon.profileRuntime.ShallowCopy(saved)
-            copy.rowGap, copy.columnGap = layout.rowGap, layout.columnGap
-            return addon.presetRuntime.ValuesEqual(layout, copy)
-        end
-        local function pinContentOrigin(changed)
-            if not changed or routing.displayMode ~= committed.displayMode or routing.displayMode == "horizontal" then
+        -- Only direct cell and column placement needs a fixed top-left origin.
+        -- Row styles and names live on Main for both panels. They must not
+        -- move either anchor. Theme transactions always keep the saved anchor.
+        local function pinContentOrigin(changed, side)
+            if not changed or currentStyle() or routing.displayMode ~= committed.displayMode
+                or model.IsFlow(routing.displayMode) or (side == 2 and routing.displayMode ~= "split") then
                 return false
             end
-            return not samePlacement(layouts[1], cached.hudLayout)
-                or (routing.displayMode == "split" and not samePlacement(layouts[2], cached.sideHUDLayout))
+            local layout, saved = layouts[side], side == 1 and cached.hudLayout or cached.sideHUDLayout
+            return layout.labelOffset ~= saved.labelOffset or layout.ratingOffset ~= saved.ratingOffset
+                or layout.valueOffset ~= saved.valueOffset
+                or not addon.presetRuntime.ValuesEqual(layout.widths, saved.widths)
+                or not addon.presetRuntime.ValuesEqual(layout.cells, saved.cells)
         end
 
         local function routingDiffers(previous)
@@ -5178,12 +5175,24 @@ function addon.InstallLayoutEditor(runtime)
             end
         end
 
+        local function hasLabelColumn(rows)
+            local labelStyle = NormalizeLabelStyle(routing.labelStyle)
+            if labelStyle == "hidden" then return false end
+            if labelStyle == "full" and model.GroupsRows(routing.displayMode, routing) then return true end
+            local visuals = layouts[1].visuals
+            if not visuals then return true end
+            for _, row in ipairs(rows) do
+                if not model.HidesRowLabel(visuals[row.id]) then return true end
+            end
+            return false
+        end
+
         -- Both columns stay actionable even when a row on the opposite
         -- panel is selected. Omit a strip only if it cannot affect this HUD.
         local function updateAlignment(side, visible)
             local controls = alignmentButtons[side]
             local rows = visibleRows[side]
-            local numbersOnly = NormalizeLabelStyle(routing.labelStyle) == "hidden"
+            local numbersOnly = not hasLabelColumn(rows)
             -- Repair coins are anchored independently of the numeric columns.
             local coinsOnly = #rows == 1 and rows[1].id == "showRepairCost"
             if not visible or #rows == 0 or (numbersOnly and coinsOnly) then
@@ -5437,9 +5446,8 @@ function addon.InstallLayoutEditor(runtime)
             local previousRouting, oldCommitted = {}, committed
             local positionsBefore = addon.profileOps.CapturePositionFields(db)
             local zoomRatio = committed.scale ~= routing.scale and committed.scale / routing.scale
-            local pin = pinContentOrigin(geometryChanged)
-            local mainOrigin = pin and mainPanel:CaptureLayoutOrigin()
-            local sideOrigin = pin and defensivePanel:CaptureLayoutOrigin()
+            local mainOrigin = pinContentOrigin(geometryChanged, 1) and mainPanel:CaptureLayoutOrigin()
+            local sideOrigin = pinContentOrigin(geometryChanged, 2) and defensivePanel:CaptureLayoutOrigin()
             local account = addon.dbRuntime.GetAccount()
             local oldLanguage = account.forceLocale
             for _, key in ipairs(model.routingKeys) do
@@ -5797,7 +5805,7 @@ function addon.InstallLayoutEditor(runtime)
                 if not remaining[selectedCell.anchor] then selectedCell.anchor = selectedCell.id end
                 if not remaining[selectedCell.id] then selectedCell = nil end
             end
-            board.pinContentOrigin = pinContentOrigin(layoutChanged)
+            for side = 1, 2 do board.pinContentOrigin[side] = pinContentOrigin(layoutChanged, side) end
             routing.previewCustomStyle = next(colors) ~= nil or routing.matchValueColorToStat ~= committed.matchValueColorToStat
             if model.PreviewDraft then model.PreviewDraft(previewSample, routing, layouts, not editing) end
             if not editing then return end

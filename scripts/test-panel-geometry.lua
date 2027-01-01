@@ -2122,6 +2122,44 @@ local function bootZoom(settings)
     return game, product, api
 end
 
+-- Zoom scales around each saved anchor. Other edits in the same draft
+-- must not switch either mirror to the top-left corner at Apply.
+for _, withTheme in ipairs({ false, true }) do
+    for _, action in ipairs({ "alignLeft", "alignSideLeft" }) do
+        local game, product = bootZoom({ isVisible = true, scale = 1, displayMode = "split",
+            point = "CENTER", relativePoint = "CENTER", xOfs = 185, yOfs = -160,
+            defensive_point = "CENTER", defensive_relativePoint = "CENTER",
+            defensive_xOfs = -225, defensive_yOfs = -120, showDurability = true, splitDurability = true })
+        product:OpenConfigMenu()
+        local ui = product.settingsUI.context
+        assert(ui.layoutDraft:Set("scale", 1.6))
+        if withTheme then
+            ui.switchToTab(3)
+            assert(product.appearancePresets.StartPreview("compact"))
+            ui.switchToTab(2)
+        end
+        clickLayout(game, action)
+        local m, s = game.StatsProHUDMainDraft, game.StatsProHUDSideDraft
+        local function centered(f)
+            local p = f:GetPoint()
+            return p == "CENTER" or p == "TOP"
+        end
+        assert(m:IsVisible() and s:IsVisible() and centered(m) and centered(s),
+            action .. " keeps the draft on each panel's own anchor")
+        local function left(f, center)
+            return center - f:GetWidth() * f:GetScale() / 2
+        end
+        local first, second = left(m, 185), left(s, -225)
+        clickLayout(game, "apply")
+        local function matches(panel, edge)
+            local x = select(4, panel:GetPoint()) * panel:GetScale()
+            return centered(panel) and math.abs(left(panel, x) - edge) < .001
+        end
+        assert(not ui.layoutDraft:IsDirty() and matches(game.StatsProFrame, first)
+            and matches(game.StatsProDefensiveFrame, second), action .. " shifted the applied Split HUD")
+    end
+end
+
 -- Compare the visible HUD at Apply with both saved positions. Changing the
 -- theme before or after a drop can anchor the preview at a different edge.
 for _, scenario in ipairs({ "wide", "sparse", "dropFirst", "dropLast" }) do

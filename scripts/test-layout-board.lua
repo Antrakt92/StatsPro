@@ -165,6 +165,21 @@ for _, forever in ipairs({ false, true }) do
     assert(route:Set("displayMode", "split"))
     assert(main.pitch == side.pitch, "returning to Split reuses the changed main spacing when only rules differed")
     button("cancel")
+    do
+        -- A placement edit fixes the origin of just that panel, even when
+        -- the same draft also zooms both panels.
+        db.displayMode = "split"
+        test.cacheSettings()
+        assert(addon:RunUpdateStatsSafe() and route:Set("scale", 1.6))
+        local row = main.pool[1]
+        local cell = row.handles.v:IsShown() and row.handles.v or row.handles.r
+        start(cell, cell.cellX, row.boardTop + 5)
+        move(cell.cellX - 35, row.boardTop + 5)
+        fire(cell, "OnDragStop")
+        assert(env.StatsProHUDMainDraft:GetPoint() == "TOPLEFT"
+            and env.StatsProHUDSideDraft:GetPoint() == env.StatsProDefensiveFrame:GetPoint())
+        button("cancel")
+    end
     -- Both panels can look identical whether or not they share geometry.
     -- Restoring an edit with unequal gaps must preserve that distinction.
     for _, independent in ipairs({ true, false }) do
@@ -651,6 +666,39 @@ for _, forever in ipairs({ false, true }) do
     end
     button("undo")
 
+    do
+        -- The editor still needs the name to select a row whose HUD visual
+        -- hides it. Offer alignment only where there is text to align.
+        local function selectLook(panel, i, id, visual)
+            fire(panel.pool[i], "OnClick")
+            assert(route:SetVisual(id, visual))
+        end
+        local function strips(showMain, showSide)
+            assert(env.StatsProLayoutEditoralignLeft:IsVisible() == showMain)
+            assert(env.StatsProLayoutEditoralignValueLeft:IsVisible())
+            if showSide ~= nil then
+                assert(env.StatsProLayoutEditoralignSideLeft:IsVisible() == showSide)
+                assert(env.StatsProLayoutEditoralignValueSideLeft:IsVisible())
+            end
+        end
+        selectLook(main, 1, primary, "number")
+        selectLook(main, 2, stamina, "number")
+        strips(true)
+        assert(route:Set("displayMode", "split"))
+        strips(false, true)
+        selectLook(side, 1, level, "icon")
+        selectLook(side, 2, gear, "icon")
+        strips(false, false)
+        assert(route:Set("splitSectionHeaders", true))
+        strips(true, true)
+        assert(route:Set("labelStyle", "short"))
+        strips(false, false)
+        assert(route:Set("displayMode", "flat"))
+        strips(false)
+        selectLook(main, 1, primary, "card")
+        strips(true)
+        button("cancel")
+    end
     do
         assert(route:Set("labelStyle", "hidden"))
         local function check(panel, suffix)

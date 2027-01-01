@@ -16142,6 +16142,11 @@ do
         return interactionType == auctioneer
     end
 
+    local function onForeverStatContextChanged()
+        addon.forever.InvalidateStatContext()
+        timeSinceLastUpdate = cached.updateInterval or 0.5
+    end
+
     local EVENT_HANDLERS = {
         ADDON_LOADED = function(name)
             if not addon.dbRuntime.IsCleanType(name, "string") or name ~= "AntraktFonts" then return end
@@ -16162,17 +16167,15 @@ do
             if tooltip then tooltip:Hide() end
             addon.profileRuntime.RequestResolution(false)
         end,
-        -- Rating conversion is player-level dependent. PLAYER_LEVEL_CHANGED covers
-        -- both real and effective-level transitions in current Retail FrameXML.
+        -- Scaling can change the effective level without PLAYER_LEVEL_UP.
         PLAYER_LEVEL_CHANGED         = function(oldLevel, newLevel)
             if SAFE_NUM.IsCleanFiniteNumber(oldLevel) and SAFE_NUM.IsCleanFiniteNumber(newLevel)
                 and oldLevel == newLevel then return end
+            if addon.forever.enabled then return onForeverStatContextChanged() end
             addon.archonTargets.InvalidateComparisonCache()
-            if not addon.forever.enabled then
-                addon.critRuntime.InvalidateVersatilityPercentFallback()
-                cached.retailStatValues = {}
-                addon.critRuntime.InvalidateArmorFallback()
-            end
+            addon.critRuntime.InvalidateVersatilityPercentFallback()
+            cached.retailStatValues = {}
+            addon.critRuntime.InvalidateArmorFallback()
         end,
         -- UnitFullName may be unavailable during the initial cache warmup; retry the
         -- existing same-context metadata path when Blizzard reports the player name ready.
@@ -16335,10 +16338,6 @@ do
 
     if addon.forever.enabled then
         -- These are the talent changes consumed by the Forever character sheet.
-        local function onForeverStatContextChanged()
-            addon.forever.InvalidateStatContext()
-            timeSinceLastUpdate = cached.updateInterval or 0.5
-        end
         EVENT_HANDLERS.PLAYER_TALENT_UPDATE = onForeverStatContextChanged
         EVENT_HANDLERS.ACTIVE_TALENT_GROUP_CHANGED = onForeverStatContextChanged
         EVENT_HANDLERS.PLAYER_LEVEL_UP = onForeverStatContextChanged

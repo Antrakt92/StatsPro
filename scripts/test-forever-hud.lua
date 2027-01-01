@@ -751,6 +751,35 @@ local function hasStat(block, label, expected)
     return false
 end
 do
+    local restricted, protected, power = false, {}, 777
+    local levelEnv, _, levelTest = fixtures.loadStatsPro("enUS", {
+        forever = true,
+        statsProDB = { showOffensive = true, showAttackPower = true,
+            hideZeroOffensive = true, showMeleeHaste = true },
+        issecretvalue = function(n) return rawequal(n, protected) end,
+        setFormattedText = function(_, format) return string.format(format, 33) end,
+        foreverAPIs = {
+            GetOverrideAPBySpellPower = function() return 0 end,
+            UnitAttackPower = function() return restricted and protected or 100, 0, 0 end,
+            PlayerEffectiveAttackPower = function() return 200, 140, 100, restricted and power or 100, 90 end,
+            GetMeleeHaste = function() return restricted and protected or 0 end,
+        },
+    })
+    levelEnv.__fireEvent("PLAYER_ENTERING_WORLD")
+    local offense = levelTest.buildRenderBlocks()[2]
+    check(hasStat(offense, "Attack Power", "100") and not contains(offense, "Melee Haste"), "level seed")
+    restricted = true
+    levelEnv.__fireEvent("PLAYER_LEVEL_CHANGED", 40, 40, false)
+    offense = levelTest.buildRenderBlocks()[2]
+    check(hasStat(offense, "Attack Power", "777") and not contains(offense, "Melee Haste"),
+        "same-level notification retains validated attack power and zero visibility")
+    power = 999
+    levelEnv.__fireEvent("PLAYER_LEVEL_CHANGED", 40, 35, false)
+    offense = levelTest.buildRenderBlocks()[2]
+    check(hasStat(offense, "Attack Power", "777"), "a scaled level requires fresh attack power validation")
+    check(hasStat(offense, "Melee Haste", "33.00%"), "old zero cannot hide a new live value after scaling")
+end
+do
     local inCombat, resting, fighting = false, 18.25, 2.50
     local reads = 0
     local restricted, nextRestricted = {}, {}

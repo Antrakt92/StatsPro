@@ -61,7 +61,8 @@ do
         unitGUID = function() return "Player-1-Late" end,
         foreverAPIs = { UnitClass = unitClass, UnitStat = stat },
     })
-    env.IsInInstance = function() return true, "raid" end
+    local raid = true
+    env.IsInInstance = function() return raid, raid and "raid" or "none" end
     env.__fireEvent("PLAYER_ENTERING_WORLD")
     local db = test.profileState().settings
     db.contextRaid = "physical"
@@ -73,7 +74,7 @@ do
     addon.profileRuntime.ResolvePending()
     assert(addon.forever.classToken == "HUNTER" and addon:RunUpdateStatsSafe())
     assert(has(test, "showAgility") and not has(test, "showStrength"), "Physical must use Agility when the Hunter resolves")
-    env.IsInInstance = function() return false, "none" end
+    raid = false
     assert(addon:RunUpdateStatsSafe())
     assert(has(test, "showIntellect") and not has(test, "showAgility") and not has(test, "showStrength"),
         "leaving the raid restores the character's own rows")

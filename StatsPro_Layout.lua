@@ -1006,7 +1006,7 @@ function addon.InstallPanelPositions(Panel, cached, defaults, issecretvalue)
             projection = { profileID = addon.dbRuntime.activeProfileID, point = point, rp = rp,
                 y = y / factor, anchor = anchor, top = offset / factor,
                 previewHeight = addon.settingsUI.HasStylePreview() and old or nil }
-        elseif restore and pin.profileID == addon.dbRuntime.activeProfileID and point == pin.anchor
+        elseif pin and restore and pin.profileID == addon.dbRuntime.activeProfileID and point == pin.anchor
             and rp == pin.rp and math.abs(y / factor - pin.top) < .001 then
             anchor, offset = pin.point, pin.y * factor
         end

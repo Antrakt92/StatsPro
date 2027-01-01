@@ -11713,10 +11713,9 @@ function addon.archonTargets.ShowTooltip(anchor, meta)
         deltaBonus = meta.targetPct - meta.currentPct
     end
     local isHaste = meta.statKey == "haste"
-    -- Crit can compare rating bonuses alone only when no total is displayed.
-    -- A partial conversion must never put a rating bonus beside a full percentage.
-    local ratingOnly = meta.statKey == "crit" and not hasCleanCurrentPct and not hasCurrentPctDisplay
-    if not meta.masterySampled and (hasCleanCurrentPct or ratingOnly) then
+    -- Rating bonuses exclude base chance and other sources. Only use
+    -- them to project a change from a known total.
+    if not meta.masterySampled and hasCleanCurrentPct then
         currentBonus, targetBonus = addon.archonTargets.GetRatingBonusesForValues(
             meta.ratingCR,
             hasComparison and deltaBonus == nil and meta.current or nil,
@@ -11733,14 +11732,10 @@ function addon.archonTargets.ShowTooltip(anchor, meta)
         currentDisplayBonus = meta.currentPctDisplay
     elseif hasCleanCurrentPct then
         currentDisplayBonus = meta.currentPct
-    else
-        currentDisplayBonus = currentBonus
     end
     local targetDisplayBonus
     if hasTargetPct then
         targetDisplayBonus = meta.targetPct
-    elseif ratingOnly then
-        targetDisplayBonus = targetBonus
     elseif hasCleanCurrentPct and SAFE_NUM.IsCleanFiniteNumber(deltaBonus) then
         targetDisplayBonus = meta.currentPct + deltaBonus
     end

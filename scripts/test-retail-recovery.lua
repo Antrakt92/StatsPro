@@ -3250,14 +3250,18 @@ if not forever then
     local fixture = archonTargetsFixture()
     fixture.snapshots.mythicPlusCurrent.specs.MAGE.frost.targets.crit = 1000
     local phase, protected = "clean", {}
-    local function crit() return 30 end
+    local function crit()
+        if phase ~= "no-total" and phase ~= "no-data" then return 30 end
+    end
     local env, addon, test = loadStatsPro("enUS", {
         unitClassToken = "MAGE", specIndex = 1, specID = 64,
         statsProArchonTargets = fixture,
         statsProDB = { showOffensive = true, showCrit = true, showHaste = false,
             showMastery = false, showVersatility = false, matchValueColorToStat = false },
         getCritChance = crit, getRangedCritChance = crit, getSpellCritChance = crit,
-        getCombatRating = function() return phase == "live" and protected or 800 end,
+        getCombatRating = function()
+            if phase ~= "no-data" then return phase == "live" and protected or 800 end
+        end,
         issecretvalue = function(value) return rawequal(value, protected) end,
         setFormattedText = function() return "800" end,
         getCombatRatingBonusForCombatRatingValue = function(_, rating)
@@ -3270,13 +3274,17 @@ if not forever then
         end,
     })
     env.__fireEvent("PLAYER_ENTERING_WORLD")
-    for _, mode in ipairs({ "clean", "missing", "restricted", "failed", "live", "clean" }) do
+    for _, mode in ipairs({ "clean", "missing", "restricted", "failed", "live", "no-total", "no-data", "clean" }) do
         phase = mode
-        local meta = test.buildRenderBlocks()[2].targetRows[1]
+        local block = test.buildRenderBlocks()[2]
+        local meta = block.targetRows[1]
         assert(addon.archonTargets.ShowTooltip(env.UIParent, meta))
         local rows = {}
         for _, row in ipairs(test.getArchonTooltip().lines) do rows[row.left] = row.right end
-        assert(rows["Current:"] == "800 (~30.0%)", "a missing conversion cannot change live Crit")
+        local noTotal = mode == "no-total" or mode == "no-data"
+        assert(plain(block.values[1]) == "30.0%", mode .. ": retain the last total on the HUD")
+        assert(rows["Current:"] == (noTotal and "800" or "800 (~30.0%)"),
+            mode .. ": a rating bonus alone cannot stand in for total Crit")
         local reference = mode == "clean" and "1000 (~32.0%)" or "1000"
         assert(rows["Reference:"] == reference, mode .. ": rating alone does not give total Crit")
         local delta = mode == "clean" and "-200 (~-2.0%)" or "-200"

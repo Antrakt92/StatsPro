@@ -395,7 +395,7 @@ local function ReadRegenPair(fn, index, sample)
 end
 
 local function ReadManaRegen(index, sample)
-    return ReadRegenPair(_G.GetManaRegen, index, sample)
+    return ReadRegenPair(_G.GetManaRegen, index, F.searchMana or sample)
 end
 
 local function ReadManaRegenMP5(index, sample)
@@ -421,6 +421,7 @@ function F.NoteRegenCombatTransition(inCombat)
 end
 
 local function ReadRegenCombatState(sample)
+    sample = F.searchMana or sample
     -- One decision per render pass, including the clean out-of-combat false.
     -- A fixed mana row never chooses the mode of an adaptive health row.
     if sample and sample.regenCombat ~= nil then return sample.regenCombat end

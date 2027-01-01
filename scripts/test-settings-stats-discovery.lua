@@ -1064,6 +1064,54 @@ for _, ratingOnly in ipairs({ true, false }) do
     end
 end
 
+-- A single MP5 is adaptive in combat. With both rows, the first is fixed
+-- at the resting rate. Area choices and unsaved edits may disagree on this.
+for _, master in ipairs({ true, false }) do
+    for _, paired in ipairs({ true, false }) do
+        for _, raidPaired in ipairs({ true, false }) do
+            local combat, normal, casting, reads = false, 5, 0, 0
+            local env, addon, test = fixtures.loadStatsPro("enUS", {
+                forever = true, unitClassToken = "DRUID", classID = 11,
+                inCombatLockdown = function() return combat end,
+                foreverAPIs = { GetManaRegen = function()
+                    reads = reads + 1
+                    return normal, casting
+                end },
+            })
+            env.IsInInstance = function() return true, "raid" end
+            env.__fireEvent("PLAYER_ENTERING_WORLD")
+            local db = test.profileState().settings
+            db.showTertiary, db.hideZeroTertiary = master, true
+            db.showManaRegenMP5, db.showCastingManaRegenMP5 = true, paired
+            db.contextRaid = "+showTertiary,hideZeroTertiary,showManaRegenMP5"
+                .. (raidPaired and ",showCastingManaRegenMP5" or "")
+            test.cacheSettings()
+            local draft = openStats(addon, env)
+            query(env.StatsProStatsSearch, "MP5")
+            toggle(env.StatsProStatsOnlyHidden, true)
+            local function check(hidden)
+                reads = 0
+                assert(addon:RunUpdateStatsSafe())
+                assert(env.StatsProForeverManaRegenMP5:IsVisible() == hidden, "MP5 must match the combat HUD")
+                assert(reads == 1, "share clean mana readings across the HUD, draft and search for one tick")
+            end
+            check(false)
+            combat = true
+            env.__fireEvent("PLAYER_REGEN_DISABLED")
+            check(not raidPaired)
+            combat = false
+            env.__fireEvent("PLAYER_REGEN_ENABLED")
+            draft:Set("showTertiary", not master)
+            check(false)
+            combat = true
+            env.__fireEvent("PLAYER_REGEN_DISABLED")
+            check(not raidPaired)
+            normal, casting = 0, 5
+            check(raidPaired)
+        end
+    end
+end
+
 -- An unavailable component is not a measured zero. With Hide Zero off a
 -- partial row (or a Forever placeholder) can still appear in the area's HUD.
 for _, forever in ipairs({ false, true }) do

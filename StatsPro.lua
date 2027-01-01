@@ -15915,7 +15915,12 @@ local function UpdateStats()
 end
 
 function addon:RunUpdateStatsSafe()
+    -- Both the editor and an area's hidden-stat filter can project different
+    -- MP5 rates in one update. Share only clean readings for this call.
+    local previous = addon.forever.searchMana
+    if addon.forever.enabled and addon.settingsUI.searching then addon.forever.searchMana = {} end
     local ok, err = pcall(UpdateStats)
+    addon.forever.searchMana = previous
     if not ok then
         cached.updateErrorCount = (cached.updateErrorCount or 0) + 1
         if issecretvalue(err) then
@@ -29004,11 +29009,15 @@ do
                 if override then
                     local rating, percent = view:Get("showRating"), view:Get("showPercentage")
                     local sameColumns = rating == cached.showRating and percent == cached.showPercentage
+                    local paired = override.showCastingManaRegenMP5 == true
                     for _, row in ipairs(results) do
                         local master, issue = row.group.masterKey, causes[row.key]
-                        if master and not view:Get(master) and issue and not issue.reason then
+                        -- MP5 follows the combat rate only if its casting sibling is off.
+                        local mp5 = row.key == "showManaRegenMP5"
+                        local otherRate = mp5 and view:Get("showCastingManaRegenMP5") ~= paired
+                        if master and (not view:Get(master) or otherRate) and issue and not issue.reason then
                             local format = layout and layout.formats and layout.formats[row.key]
-                            if base and cached[master] and cached[row.key] and (not addon.hudLayout.IsRated(row.key)
+                            if base and cached[master] and cached[row.key] and not mp5 and (not addon.hudLayout.IsRated(row.key)
                                 or (sameColumns and format == addon.hudLayout.RowFormat(row.key))) then
                                 -- The draft disabled a section that this tick already measured.
                                 reuse = reuse or {}
@@ -29016,6 +29025,7 @@ do
                             else
                                 needed = needed or { showRating = rating, showPercentage = percent, hudLayout = layout }
                                 needed[master], needed[row.key] = true, true
+                                if mp5 then needed.showCastingManaRegenMP5 = paired end
                             end
                         end
                     end

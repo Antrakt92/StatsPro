@@ -1974,6 +1974,12 @@ function addon.durabilityRuntime.RepairWakeup(slot, itemID)
     local sample = runtime.durabilitySamples[slot]
     local waiting = sample and sample.awaitCost
     if not waiting or waiting.id ~= itemID then return true, true end
+    -- A scan for a different slot may eventually confirm this item's
+    -- first price. Skip exhausted probes without consuming that correction.
+    local probes = waiting.firstPriceProbes or 0
+    if probes >= 2 and not waiting.provisional and not waiting.missing and sample.cost == 0 then
+        return false, false
+    end
     local quote = runtime.ReadSlotRepairCost(slot)
     local restored = waiting.missing and not waiting.restored
     if not quote or (not restored and quote == sample.cost) then return false, false end
@@ -1988,12 +1994,7 @@ function addon.durabilityRuntime.RepairWakeup(slot, itemID)
     -- In an empty slot the first price may arrive late or return after zero.
     -- A mismatched tooltip probe must not consume the final correction.
     if quote ~= 0 and waiting.prior == nil and (not waiting.provisional or quote == waiting.provisional) then
-        local probes = waiting.firstPriceProbes or 0
-        if probes >= 2 then
-            -- Only a full scan can confirm the first price. Once it keeps
-            -- returning zero, further probes cannot change the result.
-            return false, not waiting.provisional and sample.cost == 0
-        end
+        if probes >= 2 then return false, false end
         waiting.firstPriceProbes = probes + 1
         return true, false
     end

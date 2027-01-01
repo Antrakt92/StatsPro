@@ -1357,15 +1357,18 @@ local function emptyRepairSlot()
         statsProDB = { showDurability = true, showRepairCost = true },
         getInventoryItemDurability = function(slot)
             if slot == 1 then return 100, 100 end
+            if slot == 5 and slotData.secondCost then return 70, 100 end
             if slot == 16 and slotData.wear then return slotData.wear, 100 end
         end,
-        getTooltipInventoryItem = function()
+        getTooltipInventoryItem = function(_, slot)
+            if slot == 5 then return { repairCost = slotData.secondCost } end
             slotData.reads = slotData.reads + 1
             return { repairCost = slotData.cost }
         end,
     })
     env.GetInventoryItemID = function(_, slot)
         if slot == 1 then return 123 end
+        if slot == 5 and slotData.secondCost then return 231 end
         if slot == 16 then
             if slotData.unavailable then error("temporarily unavailable") end
             return slotData.itemID
@@ -1415,10 +1418,14 @@ end
 
 -- A first quote seen only by the event probe must not keep the tooltip
 -- active forever when the full scans consistently see zero.
-for _, settles in ipairs({ false, true }) do
+for _, scenario in ipairs({ "zero", "settles", "neighbor" }) do
     local env, addon, test, slotData = emptyRepairSlot()
     slotData.itemID, slotData.wear, slotData.cost = 230, 30, 0
     env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+    if scenario == "neighbor" then
+        slotData.secondCost = 100
+        env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 5, true)
+    end
     assert(addon:RunUpdateStatsSafe())
     for _ = 1, test.durabilityState().retryLimit * 2 + 1 do
         if not env.__flushNextTimer() then break end
@@ -1428,10 +1435,10 @@ for _, settles in ipairs({ false, true }) do
     for i = 1, 60 do
         slotData.cost = 9900
         env.__fireEvent("ITEM_DATA_LOAD_RESULT", slotData.itemID, true)
-        if not settles or i == 1 then slotData.cost = 0 end
+        if scenario ~= "settles" or i == 1 then slotData.cost = 0 end
         assert(addon:RunUpdateStatsSafe())
     end
-    if settles then
+    if scenario == "settles" then
         slotData.cost = 220
         env.__fireEvent("GET_ITEM_INFO_RECEIVED", slotData.itemID, true)
         assert(addon:RunUpdateStatsSafe() and addon.durabilityRuntime.ConfirmedRepairCost() == slotData.cost,
@@ -1439,7 +1446,17 @@ for _, settles in ipairs({ false, true }) do
     else
         assert(slotData.reads > 0 and slotData.reads <= 5,
             "a persistent zero after two failed probes must stop reading the tooltip")
-        assert(addon.durabilityRuntime.ConfirmedRepairCost() == 0)
+        assert(addon.durabilityRuntime.ConfirmedRepairCost() == (slotData.secondCost or 0))
+    end
+    if scenario == "neighbor" then
+        -- Another slot can force a complete scan and confirm a first quote.
+        -- The stalled slot must then accept its own final correction.
+        slotData.cost, slotData.secondCost = 900, 110
+        env.__fireEvent("ITEM_DATA_LOAD_RESULT", 231, true)
+        assert(addon:RunUpdateStatsSafe() and addon.durabilityRuntime.ConfirmedRepairCost() == 1010)
+        slotData.cost = 750
+        env.__fireEvent("GET_ITEM_INFO_RECEIVED", slotData.itemID, true)
+        assert(addon:RunUpdateStatsSafe() and addon.durabilityRuntime.ConfirmedRepairCost() == 860)
     end
     assert(not test.durabilityState().repairRetryScheduled)
 end

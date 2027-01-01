@@ -45,6 +45,44 @@ for _, overlay in ipairs({ false, true }) do
     assert(env.StatsProConfigFrame:IsShown(), "right-click resumes outside combat")
 end
 
+-- Combat entry cancels old confirmation dialogs. Reissuing the command
+-- before the lockdown API catches up must not open another one.
+for _, damaged in ipairs({ false, true }) do
+    local env, addon, test = loadStatsPro("enUS", {
+        statsProDB = damaged and { dbVersion = 11, account = {} } or { fontSize = 19 },
+        swiftStatsDB = { fontSize = 22 },
+        unitGUID = function() return "Player-Popup" end,
+        specIndex = 1, specID = 73,
+        inCombatLockdown = function() return false end,
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local root = env.StatsProDB
+    assert((addon.dbRuntime.mode == "corrupt") == damaged)
+    local commands = damaged and { "wipe" } or { "reset", "import", "wipe" }
+    for _, command in ipairs(commands) do
+        env.__fireEvent("PLAYER_REGEN_DISABLED")
+        local count = env.__staticPopupShows
+        env.SlashCmdList.STATSPRO(command)
+        assert(env.__staticPopupShows == count and not env.__lastStaticPopup,
+            command .. " must respect combat entry before the API updates")
+        local pending = test.destructivePromptState()
+        assert(not pending.wipePending and not pending.importPending and not pending.resetPending)
+        assert(test.profileViewModel().canMutate == false)
+        if not damaged then
+            local allowed, reason = test.hudPresets.startPreview("tank")
+            assert(not allowed and reason == "combat", "a preview must also wait for combat exit")
+        end
+        env.__fireEvent("PLAYER_REGEN_ENABLED")
+        env.__flushTimers()
+        assert(env.__staticPopupShows == count, "combat exit must not replay the command")
+        env.SlashCmdList.STATSPRO(command)
+        assert(env.__staticPopupShows == count + 1 and env.__lastStaticPopup,
+            command .. " can be confirmed outside combat")
+        env.__cancelStaticPopup()
+        assert(env.StatsProDB == root)
+    end
+end
+
 if not forever then
     local index, calls = 3, 0
     local env, addon = loadStatsPro("enUS", {

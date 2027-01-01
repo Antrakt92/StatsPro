@@ -27883,6 +27883,7 @@ do
     assertDeepEqual("hud.presets.gates.cancel_in_combat_zero_writes",
         presetTest.profileState().root, before)
     inCombat = false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
 
     service.setRuntimeFailureCount(1)
     ok, reason = service.startPreview("dps")

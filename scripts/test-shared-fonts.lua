@@ -311,7 +311,13 @@ for _,forever in ipairs({false,true}) do
     })
     combat=true;marker.scripts.OnClick()
     check(not host.sharedFonts.notice:IsVisible(),'manual details are blocked in combat')
-    combat=false;marker.scripts.OnClick()
+    combat=false
+    env.__fireEvent('PLAYER_REGEN_DISABLED')
+    marker.scripts.OnClick()
+    check(not host.sharedFonts.notice:IsVisible(),'the combat event blocks manual details before the API updates')
+    env.__fireEvent('PLAYER_REGEN_ENABLED')
+    marker.scripts.OnClick()
+    check(host.sharedFonts.notice:IsVisible(),'manual details resume when both combat signals clear')
     host.sharedFonts.notice.x.scripts.OnClick()
     check(not host.sharedFonts.notice:IsVisible(),'window close glyph dismisses font information')
     check(env.StatsProDB.account.sharedFontsNotice=='acknowledged','manual acknowledgement persists for a fresh account')
@@ -657,7 +663,7 @@ end
 for _,forever in ipairs({false,true}) do
     for _,case in ipairs({'reload','enable-error','enable-ignored','save-error','missing-save',
         'missing-enable','modern-invalid','combat','unknown-combat','addon-list','unknown-list','missing',
-        'unsafe-guid','legacy','combat-during-query','save-disables','save-combat',
+        'unsafe-guid','legacy','combat-during-query','save-disables','save-combat','event-enable','event-save',
         'unreadable-after-enable','unreadable-after-save','reload-error','missing-reload'}) do
         local combat=false
         local env,host,test=fixtures.loadStatsPro('enUS',{
@@ -676,6 +682,7 @@ for _,forever in ipairs({false,true}) do
             enableCalls=enableCalls+1
             if case=='enable-error' then error('enable failed') end
             if case~='enable-ignored' then enabled=2 end
+            if case=='event-enable' then env.__fireEvent('PLAYER_REGEN_DISABLED') end
             if case=='unreadable-after-enable' then unreadable=true end
         end
         local function state(name,guid)
@@ -692,6 +699,7 @@ for _,forever in ipairs({false,true}) do
             if case=='save-error' and saveCalls==1 then error('save failed') end
             if case=='save-disables' then enabled=0 end
             if case=='save-combat' then combat=true end
+            if case=='event-save' then env.__fireEvent('PLAYER_REGEN_DISABLED') end
             if case=='unreadable-after-save' and saveCalls==1 then unreadable=true end
         end)
         rawset(env.C_AddOns,'LoadAddOn',function() loadCalls=loadCalls+1;error('ordinary collection requires reload') end)
@@ -774,7 +782,10 @@ for _,forever in ipairs({false,true}) do
             notice.copy.scripts.OnClick()
             check(enableCalls==1 and saveCalls==initialSaves+1 and reloadCalls==1,
                 'recovery never enables the package twice')
-        elseif case=='save-disables' or case=='save-combat' or case=='reload-error' then
+        elseif case=='event-enable' then
+            check(enableCalls==1 and saveCalls==0 and reloadCalls==0,
+                'combat entry while enabling blocks save and reload even if the API lags')
+        elseif case=='save-disables' or case=='save-combat' or case=='event-save' or case=='reload-error' then
             check(saveCalls==1 and loadCalls==0 and reloadCalls==0,'state changed during saving or reload failure never produces a successful reload')
         else
             check(enabled==0 and saveCalls==0 and loadCalls==0,'blocked or failed enable has no save/load effects: '..case)

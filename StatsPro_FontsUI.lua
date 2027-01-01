@@ -49,7 +49,7 @@ function shared.CopyLink(confirm)
     if shared.status == 'available' or shared.status == 'provider-disabled' or shared.status == 'provider-not-loaded' then return false end
     local links = shared.snapshot.links
     local url = links.curseforge or links.wago or links.github
-    if type(url) ~= 'string' or addon.profileRuntime.ReadCombatState() ~= false then return false end
+    if type(url) ~= 'string' or addon.profileRuntime.CombatBlocksUI() then return false end
     addon.developerLinks.sharedFonts = { label = message('copyTitle'), url = url, key = 'sharedFonts' }
     local shown, dialog = addon.developerLinks.Show('sharedFonts')
     local function failedCopy()
@@ -164,7 +164,7 @@ function shared.ShowNotice(confirm, suspend)
         frame:SetPropagateKeyboardInput(true)
         frame:EnableKeyboard(true)
         frame:SetScript('OnKeyDown', function(_, key)
-            if key == 'ESCAPE' and addon.profileRuntime.ReadCombatState() == false then
+            if key == 'ESCAPE' and not addon.profileRuntime.CombatBlocksUI() then
                 frame:SetPropagateKeyboardInput(false)
                 if frame.confirm then frame.confirm() end
                 frame:Hide()
@@ -204,7 +204,7 @@ function shared.RequestNotice()
 end
 function shared.PersistAcknowledgement()
     local root = addon.dbRuntime.GetWritableRoot(false)
-    if not root or addon.profileRuntime.ReadCombatState() ~= false then return false end
+    if not root or addon.profileRuntime.CombatBlocksUI() then return false end
     return addon.dbRuntime.StoreField(root.account, "sharedFontsNotice", "acknowledged")
 end
 local function scheduleNotice(delay)
@@ -216,7 +216,7 @@ function shared.InitializeNotice()
     shared.noticeRegistered = false
     shared.noticeCallbacks = {
         canShow = function()
-            if addon.profileRuntime.ReadCombatState() ~= false then return false end
+            if addon.profileRuntime.CombatBlocksUI() then return false end
             if not shared.manualRequest and not addon.dbRuntime.GetWritableRoot(false) then return false end
             shared.noticeHooks = shared.noticeHooks or {}
             local surfaces = { welcome=addon.hudPresets.welcome,
@@ -247,7 +247,7 @@ function shared.AttachGuidance(dropdown)
     marker:SetPoint('LEFT', dropdown, 'RIGHT', 4, 0)
     marker:SetSize(24, 24)
     marker:SetScript('OnClick', function()
-        if addon.profileRuntime.ReadCombatState() ~= false then return end
+        if addon.profileRuntime.CombatBlocksUI() then return end
         if not shared.coordinator or type(shared.coordinator.RequestInfo) ~= 'function' then return end
         local previous = shared.manualRequest
         shared.manualRequest = true

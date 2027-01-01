@@ -6241,7 +6241,7 @@ function addon.profileUI.BuildViewModel(includeRegistryDetails, includeActiveSco
     local runtime = addon.profileRuntime
     local pending = runtime.pendingResolution or runtime.scheduledToken ~= nil
         or runtime.noSpecRetryToken ~= nil or runtime.contextRetryToken ~= nil
-    local combat = runtime.ReadCombatState()
+    local combat = runtime.ReadUICombatState()
     local model = {
         mode = addon.dbRuntime.mode,
         readOnly = addon.dbRuntime.readOnly or not addon.dbRuntime.registryReady,
@@ -7313,9 +7313,14 @@ function addon.profileRuntime.ReadCombatState()
     return addon.profileRuntime.ReadBooleanDecision(InCombatLockdown)
 end
 
--- Events and the combat API can settle on different frames.
+-- Either signal can arrive first. Preserve an unknown API result so profile
+-- operations can distinguish it from a confirmed combat block.
+function addon.profileRuntime.ReadUICombatState()
+    return addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState()
+end
+
 function addon.profileRuntime.CombatBlocksUI()
-    return addon.hudPresets.combatState == true or addon.profileRuntime.ReadCombatState() ~= false
+    return addon.profileRuntime.ReadUICombatState() ~= false
 end
 
 function addon.profileRuntime.ReadPlayerContext()
@@ -8622,7 +8627,7 @@ function addon.profileOps.AcquireOperationRoot(internal, forceFullValidation)
     local runtime = addon.profileRuntime
     if addon.profileOps.inProgress and not internal then return nil, "busy" end
     if runtime.transitioning then return nil, "busy" end
-    local combat = runtime.ReadCombatState()
+    local combat = runtime.ReadUICombatState()
     if combat == true then return nil, "combat" end
     if combat ~= false then return nil, "unsafe-context" end
     return addon.dbRuntime.Refresh(forceFullValidation)
@@ -13091,7 +13096,7 @@ do
         focus.Clear()
         local owner = tooltip:GetOwner()
         if not owner or not tooltip:IsShown() or not tooltip.links or not next(tooltip.links)
-            or addon.hudPresets.combatState or addon.profileRuntime.ReadCombatState() ~= false then return end
+            or addon.profileRuntime.CombatBlocksUI() then return end
         for _, panel in ipairs(panels) do
             if panel:IsShown() and not panel.draftSuppressed then
                 for _, row in pairs(panel.tooltipOverlays) do
@@ -15748,7 +15753,7 @@ do
         addon.contextHUD.UpdateRows(editing)
         local alpha = 1
         if not editing and cached.contextOpacity and cached.contextOpacity < 100
-            and addon.hudPresets.combatState ~= true and addon.profileRuntime.ReadCombatState() == false then
+            and not addon.profileRuntime.CombatBlocksUI() then
             alpha = cached.contextOpacity / 100
         end
         opacity(mainPanel, alpha)
@@ -15767,8 +15772,7 @@ local function UpdateStats()
         addon.fontRuntime.schedulePendingSavedFontRetry()
         addon.fontRuntime.ReconcileCatalogLocale()
         local styles = addon.appearancePresets
-        if styles.pendingRepaint and not addon.hudPresets.combatState
-            and addon.profileRuntime.ReadCombatState() == false
+        if styles.pendingRepaint and not addon.profileRuntime.CombatBlocksUI()
             and not addon.profileRuntime.transitioning and not addon.profileOps.inProgress
             and not addon.settingsUI.fontPicker.previewedPath and not addon.settingsUI.localization.previewActive then
             styles.pendingRepaint = nil
@@ -21374,7 +21378,7 @@ function addon.wipeRuntime.Request()
     local root = addon.dbRuntime.Refresh()
     local prompt
     if addon.dbRuntime.mode == "corrupt" then
-        local combat = addon.profileRuntime.ReadCombatState()
+        local combat = addon.profileRuntime.ReadUICombatState()
         if combat ~= false then
             PrintMsg(addon.profileUI.OperationErrorText(
                 combat == true and "combat" or "unsafe-context"))
@@ -32381,7 +32385,7 @@ function addon:ToggleHUDEditor()
     if addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown() then return end
     if addon.hudLayout.canvasActive then
         addon.hudLayout.ReturnToLayout()
-    elseif addon.profileRuntime.ReadCombatState() == false and addon.hudPresets.combatState ~= true then
+    elseif not addon.profileRuntime.CombatBlocksUI() then
         addon:ShowConfigMenu()
         if addon.hudLayout.EnterCanvas then addon.hudLayout.EnterCanvas() end
     else

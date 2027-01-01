@@ -1351,6 +1351,99 @@ for _, delay in ipairs({ "missing", "zeros", "throw", "invalid", "uncached", "un
 end
 print(flavor .. " equipment and late repair recovery passed")
 
+local function emptyRepairSlot()
+    local slotData = { reads = 0 }
+    local env, addon, test = loadStatsPro("enUS", {
+        statsProDB = { showDurability = true, showRepairCost = true },
+        getInventoryItemDurability = function(slot)
+            if slot == 1 then return 100, 100 end
+            if slot == 16 and slotData.wear then return slotData.wear, 100 end
+        end,
+        getTooltipInventoryItem = function()
+            slotData.reads = slotData.reads + 1
+            return { repairCost = slotData.cost }
+        end,
+    })
+    env.GetInventoryItemID = function(_, slot)
+        if slot == 1 then return 123 end
+        if slot == 16 then
+            if slotData.unavailable then error("temporarily unavailable") end
+            return slotData.itemID
+        end
+    end
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    assert(addon:RunUpdateStatsSafe())
+    return env, addon, test, slotData
+end
+
+-- A delayed durability check must not mistake the first positive quote in
+-- a previously empty slot for the price of an outgoing item.
+for _, delay in ipairs({ "none", "identity", "price", "unreadable", "afterTimers", "earlyZero", "lastRetry" }) do
+    local env, addon, test, slotData = emptyRepairSlot()
+    slotData.wear = 91
+    if delay ~= "identity" then slotData.itemID = 320 end
+    if delay ~= "price" and delay ~= "afterTimers" then slotData.cost = 900 end
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+    assert(addon:RunUpdateStatsSafe() and addon.durabilityRuntime.ConfirmedRepairCost() == slotData.cost)
+    slotData.itemID = 320
+    if delay ~= "afterTimers" then slotData.cost = delay == "earlyZero" and 0 or 900 end
+    local limit = test.durabilityState().retryLimit
+    for tick = 1, limit * 2 + 1 do
+        slotData.unavailable = delay == "unreadable" and tick == 1
+        if not env.__flushNextTimer() then break end
+        if delay == "lastRetry" and tick == limit then slotData.cost = 850 end
+        assert(addon:RunUpdateStatsSafe())
+        assert(not slotData.cost or slotData.cost == 0 or addon.durabilityRuntime.ConfirmedRepairCost() == slotData.cost,
+            delay .. ": the same clean quote must stay visible through every retry")
+    end
+    assert(not test.durabilityState().durabilityRetryScheduled and not test.durabilityState().repairRetryScheduled)
+    -- Tooltip updates may cycle through zero and the provisional price first.
+    local provisional = delay == "lastRetry" and 850 or 900
+    for _, quote in ipairs({ 0, provisional }) do
+        slotData.cost = quote
+        env.__fireEvent("ITEM_DATA_LOAD_RESULT", slotData.itemID, true)
+        assert(addon:RunUpdateStatsSafe())
+    end
+    assert(addon.durabilityRuntime.ConfirmedRepairCost() == provisional, delay .. ": the positive quote reappears after zero")
+    slotData.cost = 750
+    env.__fireEvent("ITEM_DATA_LOAD_RESULT", slotData.itemID, true)
+    assert(addon:RunUpdateStatsSafe() and addon.durabilityRuntime.ConfirmedRepairCost() == slotData.cost,
+        delay .. ": a corrected price may still arrive after the last retry")
+    env.__fireEvent("GET_ITEM_INFO_RECEIVED", slotData.itemID, true)
+    assert(not test.durabilityState().dirty, "a repeat of the final quote cannot reopen the scan")
+end
+
+-- A first quote seen only by the event probe must not keep the tooltip
+-- active forever when the full scans consistently see zero.
+for _, settles in ipairs({ false, true }) do
+    local env, addon, test, slotData = emptyRepairSlot()
+    slotData.itemID, slotData.wear, slotData.cost = 230, 30, 0
+    env.__fireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+    assert(addon:RunUpdateStatsSafe())
+    for _ = 1, test.durabilityState().retryLimit * 2 + 1 do
+        if not env.__flushNextTimer() then break end
+        assert(addon:RunUpdateStatsSafe())
+    end
+    slotData.reads = 0
+    for i = 1, 60 do
+        slotData.cost = 9900
+        env.__fireEvent("ITEM_DATA_LOAD_RESULT", slotData.itemID, true)
+        if not settles or i == 1 then slotData.cost = 0 end
+        assert(addon:RunUpdateStatsSafe())
+    end
+    if settles then
+        slotData.cost = 220
+        env.__fireEvent("GET_ITEM_INFO_RECEIVED", slotData.itemID, true)
+        assert(addon:RunUpdateStatsSafe() and addon.durabilityRuntime.ConfirmedRepairCost() == slotData.cost,
+            "a positive quote on the second scan must remain open to correction")
+    else
+        assert(slotData.reads > 0 and slotData.reads <= 5,
+            "a persistent zero after two failed probes must stop reading the tooltip")
+        assert(addon.durabilityRuntime.ConfirmedRepairCost() == 0)
+    end
+    assert(not test.durabilityState().repairRetryScheduled)
+end
+
 for _, swap in ipairs({ "new", "replacement", "combat", "removed", "zeroQuote", "stalePair", "uncached",
         "firstPair", "firstPrice", "lateInfo" }) do
     local combat, cold = false, false

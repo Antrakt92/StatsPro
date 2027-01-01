@@ -1985,6 +1985,18 @@ function addon.durabilityRuntime.RepairWakeup(slot, itemID)
         waiting.restored = true
         return true, false
     end
+    -- In an empty slot the first price may arrive late or return after zero.
+    -- A mismatched tooltip probe must not consume the final correction.
+    if quote ~= 0 and waiting.prior == nil and (not waiting.provisional or quote == waiting.provisional) then
+        local probes = waiting.firstPriceProbes or 0
+        if probes >= 2 then
+            -- Only a full scan can confirm the first price. Once it keeps
+            -- returning zero, further probes cannot change the result.
+            return false, not waiting.provisional and sample.cost == 0
+        end
+        waiting.firstPriceProbes = probes + 1
+        return true, false
+    end
     if quote ~= 0 and quote ~= waiting.prior then
         -- Only a full scan confirms the new quote. If it sees the old price
         -- again, allow one more notification for this swap, never a loop.
@@ -10553,11 +10565,13 @@ function addon.durabilityRuntime.ReadSlot(slot, probeOnly, wantRepair)
         sample.current, sample.maximum, sample.changed = current, maximum, settling
         if not wantRepair or current == maximum then
             sample.cost, sample.awaitCost = nil, nil
-        elseif checkSwap and itemID and (not sample.awaitCost or sample.awaitCost.id ~= itemID) then
+        elseif checkSwap and (not sample.awaitCost or (itemID and sample.awaitCost.id ~= itemID)) then
             -- Preserve the pre-swap quote even if the tooltip is still missing
             -- when the last timed durability check runs.
             -- The price can transiently be zero before the new ID is visible.
-            sample.awaitCost = { id = itemID, prior = equip and equip.priorCost or sample.cost }
+            local prior = sample.cost
+            if equip then prior = equip.priorCost end
+            sample.awaitCost = { id = itemID, prior = prior }
         end
         -- A late quote alone must not mark an already updated pair as stale.
         sample.checkCost, sample.quotePending = checkSwap or sample.quotePending, nil
@@ -10656,21 +10670,32 @@ local function ScanDurabilityAndCost(wantRepair)
                         -- even after the durability pair has caught up.
                         local sample = runtime.durabilitySamples[slot]
                         local waiting = sample.awaitCost
-                        if waiting and waiting.id ~= itemID then waiting = nil end
-                        local suspect = cost == 0 or cost == (waiting and waiting.prior or sample.cost)
+                        if waiting and itemID and waiting.id ~= itemID then waiting = nil end
+                        -- An empty slot has no prior quote. A durability retry must
+                        -- not compare a new item's price with its own first reading.
+                        local prior = sample.cost
+                        if waiting then prior = waiting.prior end
+                        local suspect = cost == 0 or cost == prior
                         if (sample.checkCost or (waiting and waiting.missing)) and suspect and not exhausted then
                             -- A new quote can arrive even if the durability pair
                             -- hasn't changed. Suppress only the suspect amount.
                             sample.quotePending, runtime.hasQuoteConflict, runtime.hasIdentityConflict = true, true, true
                         end
-                        if waiting then waiting.missing = nil end
-                        sample.awaitCost = suspect and waiting or nil
-                        -- The slot can settle before the tooltip. Keep listening
-                        -- for a corrected price after the last timed retry.
-                        -- An inventory refresh resets the retry counter even if the
-                        -- slot is still waiting for the same final price.
-                        if sample.awaitCost and not sample.quotePending then pendingRepairItemSlots[slot] = itemID end
-                        sample.cost, sample.checkCost = cost, nil
+                        if waiting then
+                            waiting.missing = nil
+                            -- The slot and its first price may settle on separate scans.
+                            if waiting.prior == nil and cost > 0 and (sample.checkCost or not waiting.provisional) then
+                                waiting.provisional = cost
+                            end
+                            -- A later item event can correct a provisional amount
+                            -- even after the last timed retry.
+                            if suspect or cost == waiting.provisional then
+                                if not sample.quotePending then pendingRepairItemSlots[slot] = waiting.id end
+                            elseif not sample.changed then
+                                waiting = nil
+                            end
+                        end
+                        sample.awaitCost, sample.cost, sample.checkCost = waiting, cost, nil
                         totalCost = totalCost + cost
                     else
                         local waiting = runtime.durabilitySamples[slot].awaitCost

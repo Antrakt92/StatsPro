@@ -932,6 +932,52 @@ do
     local function near(actual, want)
         return math.abs(actual - want) < 0.000001
     end
+    -- Entering the world can expose an empty or stale viewport with no
+    -- follow-up size event. Exercise delayed bootstrap and the last retry.
+    for _, ready in ipairs({ false, true }) do
+        inCombat = not ready
+        local game, product, profile = loadViewport(ready and 1280 or 0, ready and 960 or 0, {
+            fontSize = 32, scale = 2, xOfs = 25, yOfs = 30,
+        })
+        if inCombat then
+            inCombat = false
+            game.__fireEvent("PLAYER_REGEN_ENABLED")
+        end
+        product:OpenConfigMenu()
+        local panel, editor = game.StatsProFrame, game.StatsProConfigFrame
+        local function settle()
+            for _, frame in ipairs(game.__frames) do
+                if frame.scripts and frame.scripts.OnUpdate then
+                    frame.scripts.OnUpdate(frame, .25)
+                    return
+                end
+            end
+            error("HUD ticker not found")
+        end
+        renderDense(profile)
+        if not ready then
+            settle()
+            game.__flushTimers(0)
+            game.__flushNextTimer(.1)
+        end
+        game.UIParent:SetSize(390, 330)
+        if ready then settle() end
+        game.__flushTimers(.1)
+        renderDense(profile)
+        equal("late viewport fits HUD", panel:GetHeight() * panel:GetScale() <= 330.001
+            and panel:GetWidth() * panel:GetScale() <= 390.001, true)
+        equal("late viewport fits the open editor", editor:IsVisible() and editor:GetWidth() * editor:GetScale() <= 390.001
+            and editor:GetHeight() * editor:GetScale() <= 330.001, true)
+        equal("late viewport keeps saved size and offset", profile.getDB("scale") == 2
+            and profile.getDB("xOfs") == 25 and near(physicalOffset(panel), 50), true)
+        game.UIParent:SetSize(1280, 960)
+        game.__fireEvent("PLAYER_ENTERING_WORLD")
+        settle()
+        game.__flushTimers(.1)
+        renderDense(profile)
+        equal("next world restores the requested scale", panel:GetScale(), 2)
+    end
+
     view.setPanelMeasurementOverride("side", "label", 40, 32)
     view.setPanelMeasurementOverride("side", "rating", 24, 32)
     view.setPanelMeasurementOverride("side", "value", 25, 32)

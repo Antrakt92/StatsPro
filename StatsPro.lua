@@ -16009,6 +16009,17 @@ CreateFrame("Frame"):SetScript("OnUpdate", function(self, elapsed)
         addon.AdvanceTickerFallback(picker, "hoverExitTickRetry", elapsed)
     end
     local settingsDesign = addon.settingsDesign
+    if settingsDesign.worldSizeDelay then
+        settingsDesign.worldSizeDelay = settingsDesign.worldSizeDelay - elapsed
+        if settingsDesign.worldSizeDelay <= 0 then
+            settingsDesign.worldSizeDelay = nil
+            local panel = addon.panelEditRuntime
+            if not panel.viewportWidth or panel.viewportWidth ~= settingsDesign.ReadUIParentWidth()
+                or panel.viewportHeight ~= settingsDesign.ReadUIParentHeight() then
+                settingsDesign.RequestResponsiveFrameResize()
+            end
+        end
+    end
     if settingsDesign.updateIntervalTickRetry or settingsDesign.responsiveFrameSizeTickRetry then
         addon.AdvanceTickerFallback(settingsDesign, "updateIntervalTickRetry", elapsed)
         addon.AdvanceTickerFallback(settingsDesign, "responsiveFrameSizeTickRetry", elapsed)
@@ -16082,6 +16093,7 @@ addon.profileRuntime.CompleteBootstrap = function()
     addon.readabilityConfig.applyPanelBackgroundAlphaToAllPanels(cached.panelBackgroundAlpha)
     isLoaded = true
     runtime.bootstrapPending = false
+    addon.settingsDesign.CheckWorldSize()
     addon.settingsUI.fontPicker.RegisterLSMCallback(addon)
     addon.fontRuntime.schedulePendingSavedFontRetry()
     if type(runtime.RefreshConfigControls) == "function" then
@@ -16140,6 +16152,7 @@ do
             return
         end
         addon.profileRuntime.RequestResolution(false)
+        addon.settingsDesign.CheckWorldSize()
         -- WHY: UpdateStats handles Show/Hide based on cached.isVisible + line content.
         addon.durabilityRuntime.MarkDirty()
         addon.itemLevelRuntime.MarkDirty()
@@ -18800,6 +18813,7 @@ end
 
 addon.panelEditRuntime.SetRequested = function(requested)
     addon.panelEditRuntime.requested = requested == true
+    if requested and isLoaded then addon.settingsDesign.CheckWorldSize() end
     addon.panelEditRuntime.Refresh()
 end
 
@@ -18925,12 +18939,12 @@ function addon.settingsDesign.RequestResponsiveFrameResize()
         local picker = addon.settingsUI.fontPicker
         local pickerShown = picker.frame and picker.frame:IsVisible()
         local applyManager = addon.profileUI.ApplyManagerSize
-        -- Give each shown window one fresh viewport read after the first pass.
+        -- Refit visible windows if UIParent only settles on the final pass.
         -- The sizing methods already skip the native resize at matching dimensions.
-        if settingsFrame and (attempt == 1 or (attempt == 2 and settingsShown)) then
+        if settingsFrame and (attempt == 1 or settingsShown) then
             pcall(addon.settingsUI.ApplyFrameSize, addon)
         end
-        if type(applyManager) == "function" and (attempt == 1 or (attempt == 2 and profilesShown)) then
+        if type(applyManager) == "function" and (attempt == 1 or profilesShown) then
             pcall(applyManager)
         end
         if welcomeShown then pcall(addon.settingsDesign.FitRootFrame, welcome) end
@@ -18945,6 +18959,12 @@ function addon.settingsDesign.RequestResponsiveFrameResize()
         end
     end
     RunCoalesced("responsiveFrameSize", 0, refresh)
+end
+
+-- A loading screen can expose stale dimensions before UIParent settles and
+-- never send a resize event. Check once more on the existing HUD ticker.
+function addon.settingsDesign.CheckWorldSize()
+    addon.settingsDesign.worldSizeDelay = 0.2
 end
 
 function addon.settingsDesign.ReadUIParentDimension(getterName)

@@ -476,10 +476,45 @@ for _, forever in ipairs({ false, true }) do
         "successful selection removes the warning and restores the compact layout")
     picker.Hide(appearanceAddon)
 end
+-- The name of a third-party font and a snapshot can be multilingual,
+-- even when the selected HUD face is Latin-only.
+for _, forever in ipairs({ false, true }) do
+    local name, path = "PvP 동전", "Interface\\AddOns\\Media\\Mixed.ttf"
+    local game, product, api = fixtures.loadStatsPro("enUS", {
+        forever = forever, sharedBaseline = false, statsProDB = { font = path },
+        unitClassToken = "WARRIOR", unitGUID = function() return "Player-1-FONT" end,
+        getSpecialization = function() return 1 end, specID = 73, specName = "Protection", specRole = "TANK", primaryStat = 1,
+        unitFullName = function() return "Игрок", "Realm" end,
+        lsmFonts = { { name = name, path = path } },
+    })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    game.SlashCmdList.STATSPRO("setup")
+    assert(api.fontSupports(product.hudPresets.welcome.statsProView.identity:GetFont(), "Cyrillic"))
+    product.hudPresets.welcome:Hide()
+    product:OpenConfigMenu()
+    game.StatsProConfigFrame.SwitchToTab(3)
+    local picker, visible = product.settingsUI.fontPicker
+    picker.Show(product)
+    for _, button in ipairs(picker.buttons) do
+        if button.fontPath == path then visible = button.text end
+    end
+    assert(visible and api.fontSupports(visible:GetFont(), "Hangul"))
+    assert(api.fontSupports(game.StatsProFontDropdownText:GetFont(), "Hangul"))
+    picker.Hide(product)
+    game.StatsProConfigFrame:Hide()
+    product.smartCompare.Open()
+    local input = game.StatsProCompareName
+    input:SetText("力量")
+    input:GetScript("OnTextChanged")(input)
+    assert(api.fontSupports(input:GetFont(), "Hans"))
+    assert(api.profileState().settings.font == path, "changing a name must preserve the HUD font")
+end
+
 for _, forever in ipairs({false, true}) do
     local game, product, api = fixtures.loadStatsPro("enUS", {
         forever=forever, unitClassToken="WARRIOR",
         unitGUID=function() return "Player-1-SETUPS" end,
+        unitFullName=function() return "Игрок", "Realm" end,
         getSpecialization=function() return 1 end,
         specID=73, specName="Protection", specRole="TANK", primaryStat=1,
     })
@@ -510,6 +545,10 @@ for _, forever in ipairs({false, true}) do
     local originalSize = initial.settings.fontSize
     local ui = product.profileUI
     local host = game.StatsProConfigFrame
+    assert(api.fontSupports(game.StatsProActiveProfileButton.statsProText:GetFont(), "Cyrillic"))
+    assert(api.fontSupports(ui.managerRows[1].text:GetFont(), "Cyrillic"))
+    assert(api.fontSupports(ui.managerRows[1].initial:GetFont(), "Cyrillic"))
+    assert(api.fontSupports((forever and ui.detailCharacter or ui.detailContext):GetFont(), "Cyrillic"))
     local appearance = product.appearancePresets
     local classSample = appearance.ui.buttons.class.statsProPresetPreview[1]
     assert(classSample.stat:GetText() == (forever and "Agility" or "Crit"))
@@ -526,6 +565,8 @@ for _, forever in ipairs({false, true}) do
     click(accept)
     assert(input:IsShown() and root.account.namedSetups == nil, "invalid setup name leaves input open")
     input:SetText(name)
+    input:GetScript("OnTextChanged")(input)
+    assert(api.fontSupports(input:GetFont(), "Cyrillic"), "setup input uses the name's script")
     input:GetScript("OnEnterPressed")(input)
     assert(not input:IsShown() and not input:HasFocus())
     local code = assert(root.account.namedSetups[name])
@@ -573,6 +614,7 @@ for _, forever in ipairs({false, true}) do
     click(accept)
     assert(product.profileTransfer.Parse(root.account.namedSetups[name]).values.fontSize == 19)
     prepare("delete-setup")
+    assert(api.fontSupports(ui.operationDialogMessage:GetFont(), "Cyrillic"), "readable setup confirmation")
     click(accept)
     assert(root.account.namedSetups == nil and api.profileState().settings.fontSize == 19)
     ui.HideManager()

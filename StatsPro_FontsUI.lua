@@ -386,7 +386,7 @@ function addon.InstallConfigFonts(registry)
     local function RegisterConfigFont(fs, size, flags, roleKey, nameText)
         local entry = localizedConfigFonts[fs]
         if not entry then
-            entry = { fs = fs }
+            entry = { fs = fs, isInput = fs.GetObjectType and fs:GetObjectType() == "EditBox" }
             localizedConfigFonts[fs] = entry
             tinsert(localizedConfigFonts, entry)
         end
@@ -412,7 +412,7 @@ function addon.InstallConfigFonts(registry)
         -- Updating the face inside OnTextChanged must not replace the input,
         -- move its caret, or dispatch another text change.
         local previousText
-        if not fs.statsProAliasInput then previousText = fs:GetText() end
+        if not entry.isInput then previousText = fs:GetText() end
         local registryRollbackFailed = false
 
         local function TryInherit(group, font, effectiveFlags)
@@ -575,7 +575,8 @@ function addon.InstallConfigFonts(registry)
             end
         end
         for i, entry in ipairs(localizedConfigFonts) do
-            previousText[i] = entry.fs:GetText()
+            -- Restoring an EditBox replays OnTextChanged and can move the caret.
+            if not entry.isInput then previousText[i] = entry.fs:GetText() end
             local plan = FontPlan(entry.fs)
             plan.entry = entry
             if entry.group then

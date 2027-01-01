@@ -1174,23 +1174,16 @@ function addon.InstallLayoutEditor(runtime)
     end
 
     local function prepareName(input, initial, size)
-        local function updateFont(self)
-            local locale = addon.hudLayout.LabelLocale(self:GetText())
-            local key = locale and ("alias:" .. locale .. ":statName") or "statName"
-            if self.statsProAliasInput == key then return end
-            self.statsProAliasInput = key
-            RegisterConfigFont(self, size, nil, key, true)
-        end
         if not input.statsProAliasInput then
             RegisterConfigFont(input, size, nil, "statName", true)
-            input.statsProAliasInput = "statName"
+            input.statsProAliasInput = true
             input:SetScript("OnTextChanged", function(self)
-                updateFont(self)
+                addon.settingsDesign.UpdateNameInput(self)
                 addon.settingsDesign.SetTextureSurfaceBorder(self.surface, "accent")
             end)
         end
         input:SetText(initial)
-        updateFont(input)
+        addon.settingsDesign.UpdateNameInput(input)
         addon.settingsDesign.SetTextureSurfaceBorder(input.surface, "accent")
         input:Show()
         input:SetFocus()
@@ -6622,7 +6615,11 @@ function addon.InstallCatalogue(runtime)
             input:SetFocus()
         end
         clear:SetScript("OnClick", reset)
-        input:SetScript("OnTextChanged", function() page = 1; refresh() end)
+        input:SetScript("OnTextChanged", function(self)
+            style.UpdateNameInput(self)
+            page = 1
+            refresh()
+        end)
         input:SetScript("OnEscapePressed", function()
             input:ClearFocus()
             list:Hide()

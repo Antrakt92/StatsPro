@@ -611,6 +611,7 @@ do
     function frame:SetChecked(value) self.checked = value end
     function frame:GetChecked() return self.checked end
     function frame:GetName() return self.name end
+    function frame:GetObjectType() return self.frameType or self.regionType or "Frame" end
     function frame:StartMoving(alwaysStartFromMouse)
         self.startMovingCalls = (self.startMovingCalls or 0) + 1
         self.lastStartMovingFromMouse = alwaysStartFromMouse

@@ -17544,6 +17544,26 @@ function addon.settingsDesign.StyleAlias(text, name, roleName)
     text.statsProAliasLocale = locale
 end
 
+-- A character, setup or catalogue entry may use a different script from
+-- Settings. Keep the original text role when a pooled row changes language.
+function addon.settingsDesign.NameFont(region, value)
+    local entry = configFonts.entries[region]
+    if not entry or not entry.roleKey then return end
+    local locale = addon.hudLayout.LabelLocale(value)
+    local base = entry.roleKey:gsub("^alias:[^:]+:", "")
+    local key = locale and ("alias:" .. locale .. ":" .. base) or base
+    if key ~= entry.roleKey then RegisterConfigFont(region, entry.size, entry.flags, key, true) end
+end
+
+function addon.settingsDesign.SetName(region, value)
+    addon.settingsDesign.NameFont(region, value)
+    region:SetText(value)
+end
+
+function addon.settingsDesign.UpdateNameInput(input)
+    addon.settingsDesign.NameFont(input, input:GetText())
+end
+
 function addon.settingsDesign.ApplySurface(frame, roleName)
     local role = addon.settingsDesign.components.surfaces[roleName]
     if not role then return end
@@ -20658,7 +20678,7 @@ function addon.hudPresets.RefreshWelcomeChoices(ui, session)
         end
         local runtime = addon.profileRuntime
         local who = runtime.activeContextValid and runtime.activeDisplayName
-        ui.identity:SetText(addon.dbRuntime.IsCleanType(who, "string") and who or "")
+        addon.settingsDesign.SetName(ui.identity, addon.dbRuntime.IsCleanType(who, "string") and who or "")
         local role = session and session.presetID or addon.hudPresets.CurrentID()
         ui.tintSample(appearance.definitions[theme], role, mode)
         local themeLabel = appearance.definitions[theme] and appearance.definitions[theme].label or "Custom"
@@ -22138,7 +22158,7 @@ function profileControls.BindTransfer(ui, dialogTitle, choiceScroll, primaryButt
         if state.kind == "selftest" then
             dialogTitle:SetText("StatsPro Self-Test")
             ui.SetTransferSections(nil, nil, false)
-            transferSummary:SetText(state.summary or "")
+            addon.settingsDesign.SetName(transferSummary, state.summary or "")
             transferInputSurface:ClearAllPoints()
             transferInputSurface:SetPoint("TOP", dialog, "TOP", 0, -220)
             ui.SetTransferText(state.text or "", state.selectText == true)
@@ -22172,7 +22192,7 @@ function profileControls.BindTransfer(ui, dialogTitle, choiceScroll, primaryButt
                 state.error = "invalid-sections"
                 ui.SetTransferText("")
             end
-            transferSummary:SetText(
+            addon.settingsDesign.SetName(transferSummary,
                 string.format(L("StatsPro profile: %s"), state.profileName) .. "\n"
                 .. string.format(L("Format version: %d"), addon.profileTransfer.formatVersion)
                 .. "\n" .. string.format(L("Included: %s"),
@@ -22189,7 +22209,7 @@ function profileControls.BindTransfer(ui, dialogTitle, choiceScroll, primaryButt
         dialogTitle:SetText(L("Import profile"))
         if state.kind == "import-entry" then
             ui.SetTransferSections(nil, nil, false)
-            transferSummary:SetText(
+            addon.settingsDesign.SetName(transferSummary,
                 L("Paste a StatsPro profile string, then preview it before importing."))
             transferInputSurface:ClearAllPoints()
             transferInputSurface:SetPoint("TOP", dialog, "TOP", 0, -134)
@@ -22203,7 +22223,7 @@ function profileControls.BindTransfer(ui, dialogTitle, choiceScroll, primaryButt
         local package = state.package
         ui.SetTransferSections(package.sections, state.selected, true)
         local selected = ui.ReadTransferSections()
-        transferSummary:SetText(
+        addon.settingsDesign.SetName(transferSummary,
             string.format(L("StatsPro profile: %s"), package.profileName) .. "\n"
             .. string.format(L("Format version: %d"), package.formatVersion) .. "\n"
             .. string.format(L("Included: %s"), ui.TransferSectionSummary(package.sections)))
@@ -23237,6 +23257,7 @@ function profileControls.CreateDialog(ui, manager, actionScroll)
         setupName:SetMaxLetters(addon.profileOps.maxNameCodepoints)
     end
     RegisterConfigFont(setupName, 12, nil, "setupName", true)
+    setupName:SetScript("OnTextChanged", addon.settingsDesign.UpdateNameInput)
     setupName:Hide()
     setupName:SetScript("OnEnterPressed", function()
         if ui.pendingAction and ui.pendingAction.kind == "save-setup" then ui.RunPendingAction() end
@@ -23337,7 +23358,7 @@ function profileControls.CreateDialog(ui, manager, actionScroll)
             or kind == "replace-setup")
             and "destructive" or "primary"
         addon.settingsDesign.RefreshShellButton(primaryButton)
-        dialogMessage:SetText(message)
+        addon.settingsDesign.SetName(dialogMessage, message)
     end
 
     function ui.EnsureChoiceRow(index)
@@ -23384,9 +23405,9 @@ function profileControls.CreateDialog(ui, manager, actionScroll)
             row.text:ClearAllPoints()
             row.text:SetPoint(choice.detail and "TOPLEFT" or "LEFT", 8, choice.detail and -6 or 0)
             row.text:SetPoint(choice.detail and "TOPRIGHT" or "RIGHT", -8, choice.detail and -6 or 0)
-            row.text:SetText(choice.label)
+            addon.settingsDesign.SetName(row.text, choice.label)
             if choice.detail then
-                row.detail:SetText(choice.detail)
+                addon.settingsDesign.SetName(row.detail, choice.detail)
                 row.detail:Show()
             else
                 row.detail:Hide()
@@ -23733,7 +23754,7 @@ function addon.profileUI.BuildSettingsUI(owner)
         if isCharacter then
             row.mark:SetSize(24, 24)
             style.SetTextureSurfaceColor(row.mark, badge and "positive" or "accent", 0.16)
-            row.initial:SetText(FirstUTF8Char(label))
+            style.SetName(row.initial, FirstUTF8Char(label))
             style.SetRegionColor(row.initial, badge and "positive" or "textAccent")
             row.initial:Show()
             row.text:SetPoint("LEFT", 39, badge and 7 or 0)
@@ -23754,7 +23775,7 @@ function addon.profileUI.BuildSettingsUI(owner)
             isCharacter and "raised" or "window")
         style.SetTextureSurfaceBorder(row.statsProSurface,
             isCharacter and "borderSoft" or "transparent")
-        row.text:SetText(label)
+        style.SetName(row.text, label)
         row.badge:SetText(badge or "")
         style.SetListRowSelected(row, selected)
         style.RefreshOwnedControlTooltip(row)
@@ -23794,6 +23815,7 @@ function addon.profileUI.BuildSettingsUI(owner)
         else
             profileButton:SetText(L("Account default profile"))
         end
+        style.NameFont(profileButton.statsProText, profileButton.statsProText:GetText())
         local nextOffset = scopeLabel and 5 or 0
         if nextOffset ~= nameOffset then
             nameOffset = nextOffset
@@ -23898,11 +23920,11 @@ function addon.profileUI.BuildSettingsUI(owner)
         style.SetRegionColor(detailStatus, active and "positive" or "textAccent")
         style.SetTextureSurfaceColor(detailRail, active and "positive" or "accent")
         if selectedSpec and not addon.forever.enabled then
-            detailCharacter:SetText(ui.FormatSpecName(selectedSpec.specID, selectedSpec.specName))
-            detailContext:SetText(selectedCharacter.displayName)
+            style.SetName(detailCharacter, ui.FormatSpecName(selectedSpec.specID, selectedSpec.specName))
+            style.SetName(detailContext, selectedCharacter.displayName)
         elseif selectedCharacter then
-            detailCharacter:SetText(selectedCharacter.displayName)
-            detailContext:SetText(selectedSpec and not model.accountWideEnabled and L("By character") or "")
+            style.SetName(detailCharacter, selectedCharacter.displayName)
+            style.SetName(detailContext, selectedSpec and not model.accountWideEnabled and L("By character") or "")
         else
             detailCharacter:SetText(model.accountWideEnabled
                 and L("Account-wide settings") or L("No visited characters"))
@@ -26218,6 +26240,7 @@ do
             local placeholder = caption(input, "metadata", 8, 3, 184)
             input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
             input:SetScript("OnTextChanged", function(self)
+                design.UpdateNameInput(self)
                 local value = self:GetText()
                 if not addon.dbRuntime.IsCleanType(value, "string") or value ~= "" then placeholder:Hide()
                 else placeholder:Show() end
@@ -26787,7 +26810,9 @@ end
 function addon.settingsUI.fontPicker.RefreshCaption(self)
     local picker = self.settingsUI.fontPicker
     if picker.dropdown then
-        UIDropDownMenu_SetText(picker.dropdown, picker.CurrentFontName(self))
+        local name = picker.CurrentFontName(self)
+        self.settingsDesign.NameFont(_G.StatsProFontDropdownText, name)
+        UIDropDownMenu_SetText(picker.dropdown, name)
     end
     addon.sharedFonts.UpdateGuidance()
     if picker.populatedLocale ~= picker.cachedFontsListLocale
@@ -27098,7 +27123,7 @@ function addon.settingsUI.fontPicker.Populate(self, centerSelection)
         button:SetPoint("TOPLEFT", column * picker.buttonWidth, -row * picker.rowHeight)
         button.fontName = font.name
         button.fontPath = font.path
-        button.text:SetText(font.name)
+        self.settingsDesign.SetName(button.text, font.name)
         button.favorite.isFavorite = font.favorite
         button.favorite.icon:SetTexture("Interface\\AddOns\\StatsPro\\textures\\font-star-"
             .. (font.favorite and "filled" or "outline") .. ".tga")
@@ -29361,6 +29386,7 @@ do
                 local match = results[(page - 1) * #rows + i]
                 row.match = match
                 if match then
+                    style.StyleAlias(row.statsProText, match.alias, "button")
                     row:SetText(match.label)
                     row.tab:SetText(L(pages[match.tab]))
                     row:Show()
@@ -29429,13 +29455,16 @@ do
             if raw ~= "" then
                 context.findStats(words, function(label, control, alias)
                     local name = alias and (alias .. "  ·  " .. L(label)) or L(label)
-                    collect({ tab = 1, target = control, stat = true, label = name, prefix = ui.StatsSearchKey(name) })
+                    collect({ tab = 1, target = control, stat = true, label = name, alias = alias, prefix = ui.StatsSearchKey(name) })
                 end)
             end
             for _, entry in ipairs(partial) do results[#results + 1] = entry end
             draw()
         end
-        input:SetScript("OnTextChanged", function() find(false) end)
+        input:SetScript("OnTextChanged", function(self)
+            style.UpdateNameInput(self)
+            find(false)
+        end)
         input:SetScript("OnEscapePressed", function() shade:Hide() end)
         input:SetScript("OnEnterPressed", function() choose(rows[1]) end)
         shade:SetScript("OnHide", function()
@@ -29757,7 +29786,10 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
 
     function api.finish(height)
         originalHeight = height
-        input:SetScript("OnTextChanged", function() update(false) end)
+        input:SetScript("OnTextChanged", function(self)
+            style.UpdateNameInput(self)
+            update(false)
+        end)
         input:SetScript("OnEditFocusGained", function() update(false) end)
         input:SetScript("OnEditFocusLost", function() update(false) end)
         input:SetScript("OnEnterPressed", function(box) box:ClearFocus() end)

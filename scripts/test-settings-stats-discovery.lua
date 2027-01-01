@@ -30,6 +30,72 @@ local function point(frame)
     return x, y
 end
 
+-- A custom stat can have a different script from the Settings language.
+-- Reuse each EditBox without rewriting its value, just like live typing.
+for _, forever in ipairs({ false, true }) do
+    local game, product, api = fixtures.loadStatsPro("enUS", { forever = forever, sharedBaseline = false })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    local layout = product.hudLayout.Default()
+    local alias = "Снаряжение"
+    layout.names = { showItemLevel = alias }
+    api.profileState().settings.hudLayout = product.hudLayout.Encode(layout)
+    api.cacheSettings()
+    product:OpenConfigMenu()
+    local function typeName(box, name, glyphs)
+        box:SetText(name)
+        local set = box.SetText
+        box.SetText = function() error("a font change must not rewrite typed text") end
+        fire(box, "OnTextChanged")
+        box.SetText = set
+        assert(api.fontSupports(box:GetFont(), glyphs), "search must display " .. name)
+    end
+    fire(game.StatsProFindSettings, "OnClick")
+    local first = game.StatsProFindResult1
+    local normal = first.statsProText:GetFont()
+    typeName(game.StatsProSettingsQuery, alias, "Cyrillic")
+    assert(first:IsVisible() and first:GetText():find(alias, 1, true)
+        and api.fontSupports(first.statsProText:GetFont(), "Cyrillic"), "result shows the alias")
+    typeName(game.StatsProSettingsQuery, "font", "Latin")
+    assert(first:IsVisible() and first.statsProText:GetFont() == normal, "another result restores its font")
+    fire(game.StatsProSettingsQuery, "OnEscapePressed")
+    game.StatsProConfigFrame.SwitchToTab(1)
+    typeName(game.StatsProStatsSearch, "力量", "Hans")
+    typeName(game.StatsProStatsSearch, "속도", "Hangul")
+    game.StatsProConfigFrame.SwitchToTab(2)
+    fire(game.StatsProLayoutAdd, "OnClick")
+    typeName(game.StatsProLayoutFilter, alias, "Cyrillic")
+end
+
+-- A delayed font can settle after a player has started typing. Replaying a
+-- SetText in that transaction can move the caret or fire another search.
+for _, forever in ipairs({ false, true }) do
+    local ready = false
+    local game, product = fixtures.loadStatsPro("enUS", {
+        forever = forever, sharedBaseline = true,
+        setFontResult = function(_, font)
+            return ready or not font:lower():find("antraktuisans", 1, true)
+        end,
+    })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    product:OpenConfigMenu()
+    fire(game.StatsProFindSettings, "OnClick")
+    local box = game.StatsProSettingsQuery
+    query(box, "Сила")
+    local before, writes = box:GetFont(), 0
+    for _, frame in ipairs(game.__frames) do
+        if frame.frameType == "EditBox" then
+            local set = frame.SetText
+            frame.SetText = function(self, ...)
+                writes = writes + 1
+                return set(self, ...)
+            end
+        end
+    end
+    ready = true
+    assert(product:RunUpdateStatsSafe() and box:GetFont() ~= before)
+    assert(writes == 0 and box:GetText() == "Сила" and box:HasFocus(), "font recovery preserves live inputs")
+end
+
 for _, forever in ipairs({ false, true }) do
     local primaryStat = 4
     local env, addon, test = fixtures.loadStatsPro("enUS", {

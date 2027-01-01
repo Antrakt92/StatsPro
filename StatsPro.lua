@@ -19454,7 +19454,15 @@ function addon.presetRuntime.ApplyPreview(service)
     if not candidate then return false, "clone-failed" end
     -- Freeze the accepted preview baseline through both the temporary rollback
     -- and the final activation. Neither intermediate render is a new editor.
-    local visiblePins = draft and addon.profileOps.CaptureTopPins()
+    local visiblePins = addon.profileOps.CaptureTopPins()
+    -- Reverting for validation must not invalidate the accepted top edge.
+    -- Clear only the temporary height in the copy, so rollback can still undo it.
+    for panel, pin in pairs(visiblePins) do
+        if pin.previewHeight then
+            visiblePins[panel] = addon.profileRuntime.ShallowCopy(pin)
+            visiblePins[panel].previewHeight = nil
+        end
+    end
     if draft then draft.publishing = true end
     if not addon.presetRuntime.RestoreCommittedRuntime(service) then
         if draft then draft.publishing = nil end
@@ -19484,6 +19492,7 @@ function addon.presetRuntime.ApplyPreview(service)
         profiles[profileID] = changedProfile
         local transaction = addon.profileOps.NewTransaction(root)
         transaction.profiles = profiles
+        transaction.topPins = visiblePins
         if draft and not draft:WriteTo(transaction, settings, profile.settings, visiblePins) then return nil, "stale" end
         return transaction, profileID
     end)

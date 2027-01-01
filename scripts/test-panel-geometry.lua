@@ -2162,32 +2162,49 @@ end
 
 -- Trying a look must not turn a center or bottom anchor into a permanent
 -- top anchor, even when the player logs out with the preview still visible.
-for _, action in ipairs({ "hover", "undo", "cancel", "logout" }) do
+for _, action in ipairs({ "hover", "undo", "cancel", "drop", "logout", "apply", "setup" }) do
     local game, product, api = bootZoom({ isVisible = true, scale = 1, displayMode = "split",
         point = "CENTER", relativePoint = "CENTER", xOfs = 185, yOfs = -160,
         defensive_point = "BOTTOMRIGHT", defensive_relativePoint = "CENTER",
         defensive_xOfs = -225, defensive_yOfs = -120, showDurability = true, splitDurability = true })
     local main, side = game.StatsProFrame, game.StatsProDefensiveFrame
     local first, second = main:GetHeight(), side:GetHeight()
-    product:OpenConfigMenu()
-    local ui = product.settingsUI.context
-    if action == "undo" then assert(ui.layoutDraft:Set("scale", 1.6)) end
-    ui.switchToTab(3)
-    if action == "hover" then
-        ui.setGallery(true)
-        local card = game.StatsProAppearancePresetcompact
-        for _, fn in ipairs(card.hooks.OnEnter) do fn(card) end
-        game.__flushTimers(.25)
-        assert(product.appearancePresets.session and main:GetHeight() ~= first and side:GetHeight() ~= second)
-        for _, fn in ipairs(card.hooks.OnLeave) do fn(card) end
+    if action == "setup" then
+        game.SlashCmdList.STATSPRO("setup")
+        assert(product.hudPresets.StartPreview("custom", { keepStats = true, theme = "compact" }))
+        assert(product.hudPresets.ApplyPreview())
     else
-        assert(product.appearancePresets.StartPreview("compact"))
-        if action ~= "logout" then
-            ui.switchToTab(2)
-            clickLayout(game, action)
+        product:OpenConfigMenu()
+        local ui = product.settingsUI.context
+        if action == "undo" then assert(ui.layoutDraft:Set("scale", 1.6)) end
+        ui.switchToTab(3)
+        if action == "hover" then
+            ui.setGallery(true)
+            local card = game.StatsProAppearancePresetcompact
+            for _, fn in ipairs(card.hooks.OnEnter) do fn(card) end
+            game.__flushTimers(.25)
+            assert(product.appearancePresets.session and main:GetHeight() ~= first and side:GetHeight() ~= second)
+            for _, fn in ipairs(card.hooks.OnLeave) do fn(card) end
+        else
+            assert(product.appearancePresets.StartPreview("compact"))
+            if action ~= "logout" then
+                ui.switchToTab(2)
+                if action == "drop" then
+                    api.firePanelEditHandleForSmoke("main", "OnDragStart")
+                    main:ClearAllPoints()
+                    main:SetPoint("BOTTOMLEFT", game.UIParent, "CENTER", -220, -180)
+                    api.firePanelEditHandleForSmoke("main", "OnDragStop")
+                end
+                clickLayout(game, action == "drop" and "cancel" or action)
+            end
         end
     end
-    if action ~= "logout" then
+    local applied = action == "setup" or action == "apply"
+    if applied then
+        -- Applying reverts to the profile for validation. Keep the accepted top edge.
+        equal(action .. " holds both top edges", main:GetPoint() == "TOP" and side:GetPoint() == "TOPRIGHT"
+            and select(5, main:GetPoint()) == -160 + first / 2 and select(5, side:GetPoint()) == -120 + second, true)
+    elseif action ~= "logout" then
         equal(action .. " restores the main anchor", main:GetPoint() == "CENTER"
             and select(5, main:GetPoint()) == -160 and main:GetHeight() == first, true)
         equal(action .. " restores the side anchor", side:GetPoint() == "BOTTOMRIGHT"
@@ -2195,8 +2212,10 @@ for _, action in ipairs({ "hover", "undo", "cancel", "logout" }) do
     end
     game.__fireEvent("PLAYER_LOGOUT")
     local saved = api.profileState().settings
-    equal(action .. " keeps both saved anchors", saved.point == "CENTER" and saved.yOfs == -160
-        and saved.defensive_point == "BOTTOMRIGHT" and saved.defensive_yOfs == -120, true)
+    if not applied then
+        equal(action .. " keeps both saved anchors", saved.point == "CENTER" and saved.yOfs == -160
+            and saved.defensive_point == "BOTTOMRIGHT" and saved.defensive_yOfs == -120, true)
+    end
 end
 
 -- Compare the visible HUD at Apply with both saved positions. Changing the

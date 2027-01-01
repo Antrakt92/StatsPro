@@ -930,6 +930,9 @@ function addon.InstallPanelPositions(Panel, cached, defaults, issecretvalue)
         local fallbackX = anchors.IsPortableOffset(db[xOfsKey]) and db[xOfsKey] ~= xOfs
         local pin = anchors.MatchingTopPin(self.topPin, point, relativePoint, yOfs)
         if pin and pin.viewportOnly and not fallbackX then pin = nil end
+        -- Discard may restore the old height before it unwinds a panel drop.
+        -- Restore the anchor now, even if logout happens before the next tick.
+        if pin and pin.previewHeight and pin.previewHeight == self.lastFrameHeight and not pin.viewportOnly then pin = nil end
         local savedY = yOfs
         if pin then
             point, yOfs = pin.anchor, pin.top
@@ -981,18 +984,21 @@ function addon.InstallPanelPositions(Panel, cached, defaults, issecretvalue)
     function Panel:PrepareHeight(height, fittedScale)
         if not self.positionLoaded or self.positionRestorePending or (self.anchorHeight == height
             and (not fittedScale or fittedScale == (self.effectiveScale or 1))) then return end
-        local old = self.anchorHeight
-        if not old or self.dragActive then
+        local old, pin = self.anchorHeight, self.topPin
+        -- Discarding a drop can reload an earlier projection before the first
+        -- measurement. It still belongs to the preview we are backing out of.
+        local restore = pin and pin.previewHeight == height and not pin.viewportOnly
+        if self.dragActive or (not old and not restore) then
             self.anchorHeight = height
             return
         end
         local frame = self.frame
         local ok, point, relative, rp, x, y = pcall(self.ReadAnchor, self)
         if not ok or not point then return end
-        local pin, factor = self.topPin, self.viewportOffsetFactor or 1
+        local factor = self.viewportOffsetFactor or 1
         local anchor, offset, projection
         local _, vertical = anchors.AnchorFractions(point)
-        if vertical > 0 then
+        if old and vertical > 0 then
             anchor, offset = anchors.TopAnchor(point), y + old * vertical
             if not anchors.IsValidOffset(offset / factor, "y") then return end
             -- A temporary look can change the height of both panels. Remember
@@ -1000,8 +1006,7 @@ function addon.InstallPanelPositions(Panel, cached, defaults, issecretvalue)
             projection = { profileID = addon.dbRuntime.activeProfileID, point = point, rp = rp,
                 y = y / factor, anchor = anchor, top = offset / factor,
                 previewHeight = addon.settingsUI.HasStylePreview() and old or nil }
-        elseif pin and pin.previewHeight == height and not pin.viewportOnly
-            and pin.profileID == addon.dbRuntime.activeProfileID and point == pin.anchor
+        elseif restore and pin.profileID == addon.dbRuntime.activeProfileID and point == pin.anchor
             and rp == pin.rp and math.abs(y / factor - pin.top) < .001 then
             anchor, offset = pin.point, pin.y * factor
         end

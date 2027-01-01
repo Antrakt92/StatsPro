@@ -5820,7 +5820,7 @@ function addon.InstallLayoutEditor(runtime)
             end
             for side = 1, 2 do board.pinContentOrigin[side] = pinContentOrigin(layoutChanged, side) end
             routing.previewCustomStyle = next(colors) ~= nil or routing.matchValueColorToStat ~= committed.matchValueColorToStat
-            if model.PreviewDraft then model.PreviewDraft(previewSample, routing, layouts, not editing) end
+            if model.PreviewDraft then model.PreviewDraft(previewSample, routing, layouts, not editing, nextBlocks) end
             if not editing then return end
             WithDraft(routing, function()
                 board.Refresh(visibleRows[1], visibleRows[2], layouts[1], layouts[2],

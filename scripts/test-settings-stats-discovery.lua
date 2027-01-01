@@ -887,6 +887,124 @@ for _, forever in ipairs({ false, true }) do
     end
 end
 
+-- Settings keeps rendering the base profile. The search must explain the
+-- active area's rows without sampling a stat twice or relying on stale readings.
+for _, forever in ipairs({ false, true }) do
+    for _, master in ipairs({ false, true }) do
+        for _, areaHidesZero in ipairs({ false, true }) do
+            for _, dodge in ipairs({ 0, 14 }) do
+                local reads, value = 0, dodge
+                local function current() reads = reads + 1; return value end
+                local env, addon, test = fixtures.loadStatsPro("enUS", {
+                    forever = forever, unitClassToken = "WARRIOR", classID = 1,
+                    getDodgeChance = current, foreverAPIs = { GetDodgeChance = current },
+                })
+                env.IsInInstance = function() return true, "raid" end
+                env.__fireEvent("PLAYER_ENTERING_WORLD")
+                local db = test.profileState().settings
+                db.showDodge, db.showDefensive, db.hideZeroDefensive = true, master, not areaHidesZero
+                db.contextRaid = areaHidesZero and "tank" or "+showDefensive,showDodge"
+                test.cacheSettings()
+                assert(addon:RunUpdateStatsSafe())
+                local before = reads
+                assert(before > 0)
+                local draft = openStats(addon, env)
+                query(env.StatsProStatsSearch, "Dodge")
+                toggle(env.StatsProStatsOnlyHidden, true)
+                local atTick = reads
+                assert(addon:RunUpdateStatsSafe())
+                local row = forever and env.StatsProForeverDodge or env.StatsProDodgeCheck
+                assert(row:IsVisible() == (areaHidesZero and dodge == 0), "filter should match the raid HUD")
+                assert(reads - atTick == 1, "search must sample a selected row at most once")
+                if not areaHidesZero then
+                    if master then
+                        draft:Set("showDefensive", false)
+                        if not forever then draft:Set("showRating", false) end
+                    end
+                    for _, term in ipairs({ "Crit", "zzzzzz", "Dodge" }) do
+                        query(env.StatsProStatsSearch, term)
+                        assert(not row:IsVisible(), "changing query should not flash a missing reading")
+                        local beforeRefresh = reads
+                        assert(addon:RunUpdateStatsSafe())
+                        assert(reads - beforeRefresh == ((master or term == "Dodge") and 1 or 0),
+                            "unexpected reading count for " .. term)
+                    end
+                end
+                if row:IsVisible() then
+                    local badge = row.statsProReason
+                    assert(badge and badge:IsVisible() and badge.target == "contextRaid")
+                    if master then
+                        fire(badge, "OnClick")
+                        assert(env.StatsProcontextRaid:IsVisible(), "jump to the setting that controls this area")
+                    else
+                        value = 14
+                        assert(addon:RunUpdateStatsSafe() and not row:IsVisible(), "new reading clears the badge")
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- Newly enabled raid rows follow the selected columns even before Apply.
+for _, ratingOnly in ipairs({ true, false }) do
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        getUnitSpeed = function() return 0, ratingOnly and 7 or 0 end,
+        getCombatRating = function() return ratingOnly and 0 or 100 end,
+    })
+    env.IsInInstance = function() return true, "raid" end
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    db.showTertiary, db.showSpeed, db.hideZeroTertiary = false, true, false
+    db.showRating, db.showPercentage = true, true
+    db.contextRaid = "+showTertiary,showSpeed,hideZeroTertiary"
+    test.cacheSettings()
+    local draft = openStats(addon, env)
+    query(env.StatsProStatsSearch, "Movement")
+    toggle(env.StatsProStatsOnlyHidden, true)
+    assert(addon:RunUpdateStatsSafe() and not env.StatsProSpeedCheck:IsVisible())
+    draft:Set(ratingOnly and "showPercentage" or "showRating", false)
+    for step = 1, 2 do
+        assert(addon:RunUpdateStatsSafe())
+        local row = env.StatsProSpeedCheck
+        assert(row:IsVisible() and row.statsProReason.target == "contextRaid", "preview and Apply should agree")
+        if step == 1 then fire(env.StatsProLayoutEditorapply, "OnClick") end
+    end
+end
+
+-- An unavailable component is not a measured zero. With Hide Zero off a
+-- partial row (or a Forever placeholder) can still appear in the area's HUD.
+for _, forever in ipairs({ false, true }) do
+    for _, hide in ipairs({ false, true }) do
+        local env, addon, test = fixtures.loadStatsPro("enUS", {
+            forever = forever, unitClassToken = "WARRIOR", classID = 1,
+            getUnitSpeed = function() return 0, 0 end,
+            getCombatRating = function() return nil end,
+            foreverAPIs = { GetDodgeChance = function() return nil end },
+        })
+        env.IsInInstance = function() return true, "raid" end
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        local db = test.profileState().settings
+        if forever then
+            db.showDefensive, db.showDodge, db.hideZeroDefensive = true, true, not hide
+            db.contextRaid = hide and "tank" or "+showDefensive,showDodge"
+        else
+            db.showRating, db.showPercentage = true, true
+            db.showTertiary, db.showSpeed, db.hideZeroTertiary = true, true, not hide
+            db.contextRaid = "+showTertiary,showSpeed" .. (hide and ",hideZeroTertiary" or "")
+        end
+        test.cacheSettings()
+        assert(addon:RunUpdateStatsSafe())
+        openStats(addon, env)
+        query(env.StatsProStatsSearch, forever and "Dodge" or "Movement")
+        toggle(env.StatsProStatsOnlyHidden, true)
+        assert(addon:RunUpdateStatsSafe())
+        local row = forever and env.StatsProForeverDodge or env.StatsProSpeedCheck
+        assert(row:IsVisible() == hide, "partial reading visibility differs from the active area")
+        if hide then assert(row.statsProReason.reason == "No reading") end
+    end
+end
+
 -- After Apply a selected Movement row can be legitimately filtered out.
 -- A missing rating is not a measured zero. Recheck the live badge in both
 -- directions without changing the saved choice or starting a draft.

@@ -5297,33 +5297,18 @@ local function RefreshItemLevelCache()
     addon.itemLevelRuntime.ScheduleRetry(false)
 end
 
-local function IsRenderablePercentValue(val)
-    return SAFE_NUM.IsRenderableNumberValue(val)
-end
-
--- 12.x: hideZero check on a possibly-secret value.
--- Secret values cannot be compared with 0, so hide-zero rows reuse the last clean
--- visibility decision. Cold secret reads stay hidden rather than surfacing fake 0 rows.
-local function shouldShow(rowKey, val, hideZero, lastValue)
-    if not IsRenderablePercentValue(val) then
-        return lastValue ~= nil and (not hideZero or lastValue ~= 0)
+-- One sample supports both the profile and a different area's Hide Zero setting.
+-- nil means no reading, false means show only with Hide Zero off, true means
+-- show with either setting. Restricted values reuse the last clean decision.
+local function columnVisibility(rowKey, val, lastValue, unknown)
+    if unknown or issecretvalue(val) then return rowKey ~= nil and cached.cleanRowVisibility[rowKey] == true end
+    if not SAFE_NUM.IsCleanFiniteNumber(val) then
+        if lastValue ~= nil then return lastValue ~= 0 end
+        return nil
     end
-    local isSecret = issecretvalue(val)
-    if not isSecret and rowKey then
-        cached.cleanRowVisibility[rowKey] = val ~= 0
-    end
-    if not hideZero then return true end
-    if isSecret then return rowKey and cached.cleanRowVisibility[rowKey] == true end
-    return val ~= 0
-end
-
--- Unknown is not evidence of non-zero. Keep the row visible when Hide Zero is
--- off; otherwise preserve only a prior clean non-zero decision. Rating
--- visibility is evaluated independently by each caller.
-local function shouldShowUnknown(rowKey, isUnknown, hideZero)
-    if not isUnknown then return false end
-    if not hideZero then return true end
-    return rowKey and cached.cleanRowVisibility[rowKey] == true
+    local nonzero = val ~= 0
+    if rowKey then cached.cleanRowVisibility[rowKey] = nonzero end
+    return nonzero
 end
 
 function SAFE_NUM.LastRetailStatValue(rowKey, currentValue)
@@ -14125,21 +14110,38 @@ end
 
 local BuildRenderBlocks
 do
-    -- Only label a missing reading as zero when every displayed column
-    -- actually supplied a clean zero. Never inspect formatted HUD text.
-    local function filteredZero(labels, id, first, second)
+    -- Only a clean zero in every displayed column qualifies as a measured
+    -- zero. Distinguish placeholders and partial readings in the search.
+    local function showRow(labels, id, hideZero, visibility, first, second)
+        if visibility then return true end
+        if visibility == nil then return false end
         local visuals = cached.hudLayout and cached.hudLayout.visuals
-        if not (cached.showStatChanges or (visuals and visuals[id] == "delta") or (addon.settingsUI and addon.settingsUI.searching))
-            or not SAFE_NUM.IsCleanFiniteNumber(first) or first ~= 0
-            or not SAFE_NUM.IsCleanFiniteNumber(second) or second ~= 0 then return end
-        labels.zeroRows = labels.zeroRows or {}
-        labels.zeroRows[id] = true
+        local track = hideZero and (cached.showStatChanges or (visuals and visuals[id] == "delta"))
+        if track or addon.settingsUI.searching then
+            local zero = SAFE_NUM.IsCleanFiniteNumber(first) and first == 0
+                and SAFE_NUM.IsCleanFiniteNumber(second) and second == 0
+            if track and zero then
+                labels.zeroRows = labels.zeroRows or {}
+                labels.zeroRows[id] = true
+            end
+            if addon.settingsUI.searching then
+                labels.hideable = labels.hideable or {}
+                labels.hideable[id] = zero and "zero" or "partial"
+            end
+        end
+        return not hideZero
     end
 
-    local function filteredRating(labels, id, format, percent, rating)
-        if not cached.showRating or format == "v" then rating = 0 end
+    local function showRatedRow(labels, id, hideZero, format, pctState, ratingState, percent, rating)
+        if format == "r" then pctState = nil end
+        if not cached.showRating or format == "v" then ratingState, rating = nil, 0 end
+        -- A percentage can keep a rating-only placeholder visible with
+        -- Hide Zero off. A hidden column cannot prove a nonzero reading.
+        if not cached.showPercentage and pctState then pctState = false end
         if not cached.showPercentage or format == "r" then percent = 0 end
-        filteredZero(labels, id, percent, rating)
+        if pctState or ratingState then return true end
+        if pctState == nil and ratingState == nil then return false end
+        return showRow(labels, id, hideZero, false, percent, rating)
     end
 
     local function FmtColorPct(colorHex, pct, lastPercent)
@@ -14360,9 +14362,9 @@ do
                 end
                 local fallback = lastClean[rowKey]
                 -- A protected value may render live. Only a prior clean zero can hide it.
-                local visible = not hideZero or (fallback ~= nil and fallback ~= 0)
-                    or (state == "secret" and fallback == nil)
-                if not visible and state == "clean" then filteredZero(labels, definition.showKey, value, 0) end
+                local nonzero = (fallback ~= nil and fallback ~= 0) or (state == "secret" and fallback == nil)
+                local visible = showRow(labels, definition.showKey, hideZero, nonzero,
+                    state == "clean" and value or nil, 0)
                 if visible then
                     local color = cached.colorStrings[definition.colorKey] or cached.colorStrings.mainStat
                     local valueColor = cached.matchValueColorToStat and color or cached.colorStrings.percentage
@@ -14405,7 +14407,7 @@ do
                     elseif (placeholder or type(text) ~= "string") and definition.showDashWhenUnavailable then
                         -- An unrenderable protected value cannot establish visibility.
                         text = nil
-                        visible = not hideZero
+                        visible = showRow(labels, definition.showKey, hideZero, false)
                     end
                     if visible then
                         local unavailable = definition.showDashWhenUnavailable and "—" or "?" .. unknownSuffix
@@ -14574,9 +14576,7 @@ do
         local needTargetRating = targetRows ~= nil and not specUnsettled
         -- Share one snapshot lookup across the rows, including a missing snapshot.
         local targetContext = needTargetRating and {} or nil
-        -- Keep recording clean percent visibility for later toggles. Only enabled
-        -- columns can keep a row visible when Hide Zero is active.
-        local percentAffectsVisibility = cached.showPercentage or not cached.hideZeroOffensive
+        -- Refresh both columns' clean visibility even for single-column formats.
         for _, def in ipairs(OFFENSIVE_STATS) do
             if cached[def.showKey] then
                 local val, currentPercent, percentState, sourceLabel
@@ -14607,22 +14607,18 @@ do
                 local ratingVisibilityKey = visibilityKey and visibilityKey .. "Rating"
                 -- A single Crit source is a proxy and cannot replace the total.
                 local lastPercent = SAFE_NUM.LastRetailStatValue(visibilityKey, currentPercent)
-                local percentVisible = shouldShowUnknown(
-                        visibilityKey, forceUnknownPercent or percentIsProxy, cached.hideZeroOffensive)
-                    or (not percentIsProxy and shouldShow(visibilityKey, val, cached.hideZeroOffensive,
-                        cached.showPercentage and lastPercent or nil))
+                local percentVisible = columnVisibility(visibilityKey, val, cached.showPercentage and lastPercent or nil,
+                    forceUnknownPercent or percentIsProxy)
                 local format = addon.hudLayout.RowFormat(def.showKey)
-                local visible = format ~= "r" and percentAffectsVisibility and percentVisible
+                local ratingVisible
                 if cached.showRating then
                     if ratingCR then ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR) end
                     lastRating = SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, targetRating)
                     ratingRead = true
-                    local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroOffensive, lastRating)
-                    visible = visible or (format ~= "v" and ratingVisible)
+                    ratingVisible = columnVisibility(ratingVisibilityKey, ratingDisplay, lastRating)
                 end
-                if not visible then
-                    filteredRating(labels, def.showKey, format, currentPercent, targetRating)
-                else
+                if showRatedRow(labels, def.showKey, cached.hideZeroOffensive, format,
+                    percentVisible, ratingVisible, currentPercent, targetRating) then
                     if needTargetRating and not ratingRead then
                         if ratingCR then ratingDisplay, targetRating = SAFE_NUM.ReadRatingValue(GetCombatRating, ratingCR) end
                         -- A hidden rating can refresh the next Hide Zero decision
@@ -14720,27 +14716,19 @@ do
                     end
                 end
             end
-            local versPercentVisible = shouldShowUnknown(
-                    visibilityKey, versDisplayUnknown or versLastKnown, cached.hideZeroOffensive)
-                or (not versLastKnown and shouldShow(visibilityKey, versDisplay, cached.hideZeroOffensive))
+            local versPercentVisible = columnVisibility(visibilityKey, versDisplay, nil, versDisplayUnknown or versLastKnown)
             local format = addon.hudLayout.RowFormat("showVersatility")
-            local versVisible = format ~= "r" and percentAffectsVisibility and versPercentVisible
-            local rating
-            local ratingLastKnown
+            local rating, ratingLastKnown, versRatingVisible
             if cached.showRating then
                 -- A protected direct rating is live. Only a missing value uses the clean cache.
                 rating = versRatingDisplay
                 ratingLastKnown = not specUnsettled and not SAFE_NUM.IsRenderableNumberValue(rating)
                     and SAFE_NUM.IsCleanFiniteNumber(cached.versTotalRating)
                 if ratingLastKnown then rating = cached.versTotalRating end
-                local versRatingVisible = shouldShowUnknown(
-                        ratingVisibilityKey, ratingLastKnown, cached.hideZeroOffensive)
-                    or (not ratingLastKnown and shouldShow(ratingVisibilityKey, rating, cached.hideZeroOffensive))
-                versVisible = versVisible or (format ~= "v" and versRatingVisible)
+                versRatingVisible = columnVisibility(ratingVisibilityKey, rating, nil, ratingLastKnown)
             end
-            if not versVisible then
-                filteredRating(labels, "showVersatility", format, versClean, targetVersRating)
-            else
+            if showRatedRow(labels, "showVersatility", cached.hideZeroOffensive, format,
+                versPercentVisible, versRatingVisible, versClean, targetVersRating) then
                 local versStr = cs.versatility
                 local lastPercent = not specUnsettled and cached.versTotal or nil
                 local lastRating = not specUnsettled and cached.versTotalRating or nil
@@ -14773,7 +14761,6 @@ do
 
         local needRating = cached.showRating
         local specUnsettled = addon.critRuntime.HasUnsettledSpecIdentity()
-        local percentAffectsVisibility = cached.showPercentage or not cached.hideZeroTertiary
         for _, def in ipairs(TERTIARY_STATS) do
             if cached[def.showKey] then
                 local val, currentPercent
@@ -14799,21 +14786,17 @@ do
                 -- After a clean zero, keep the same Hide Zero decision through restrictions.
                 local percentVisible = (hasFormattedValue and
                         (not visibilityKey or cached.cleanRowVisibility[visibilityKey] == nil))
-                    or shouldShowUnknown(visibilityKey, forceUnknownPercent, cached.hideZeroTertiary)
-                    or shouldShow(visibilityKey, val, cached.hideZeroTertiary,
-                        cached.showPercentage and lastPercent or nil)
+                    or columnVisibility(visibilityKey, val, cached.showPercentage and lastPercent or nil, forceUnknownPercent)
                 local format = addon.hudLayout.RowFormat(def.showKey)
-                local visible = format ~= "r" and percentAffectsVisibility and percentVisible
+                local ratingVisible
                 if needRating then
                     ratingDisplay, cleanRating = SAFE_NUM.ReadRatingValue(GetCombatRating, def.ratingCR)
                     local ratingVisibilityKey = visibilityKey and visibilityKey .. "Rating"
                     lastRating = SAFE_NUM.LastRetailStatValue(ratingVisibilityKey, cleanRating)
-                    local ratingVisible = shouldShow(ratingVisibilityKey, ratingDisplay, cached.hideZeroTertiary, lastRating)
-                    visible = visible or (format ~= "v" and ratingVisible)
+                    ratingVisible = columnVisibility(ratingVisibilityKey, ratingDisplay, lastRating)
                 end
-                if not visible then
-                    filteredRating(labels, def.showKey, format, currentPercent, cleanRating)
-                else
+                if showRatedRow(labels, def.showKey, cached.hideZeroTertiary, format,
+                    percentVisible, ratingVisible, currentPercent, cleanRating) then
                     local rating
                     if needRating then rating = ratingDisplay end
                     local statColor = cs[def.colorKey]
@@ -14846,14 +14829,13 @@ do
                 local val, currentPercent = SAFE_NUM.SafeDisplayPercent(def.api)
                 local visibilityKey = not specUnsettled and def.showKey or nil
                 local lastPercent = SAFE_NUM.LastRetailStatValue(visibilityKey, currentPercent)
-                if shouldShow(visibilityKey, val, cached.hideZeroDefensive, lastPercent) then
+                if showRow(labels, def.showKey, cached.hideZeroDefensive,
+                    columnVisibility(visibilityKey, val, lastPercent), currentPercent, 0) then
                     local statColor = cs[def.colorKey]
                     local rStr, vStr = FmtPctOnly(val, statColor, lastPercent)
                     PushRow(labels, ratings, values,
                         FormatLabel(statColor, def.label),
                         rStr, vStr, def.showKey, visibilityKey and currentPercent, "pct1")
-                else
-                    filteredZero(labels, def.showKey, currentPercent, 0)
                 end
             end
         end
@@ -14867,14 +14849,12 @@ do
             local armor = cached.armorDRCurrent
             local armorLastKnown = armor == nil and not specUnsettled and cached.armorDR ~= nil
             if armorLastKnown then armor = cached.armorDR end
-            if (not armorLastKnown and shouldShow(visibilityKey, armor, cached.hideZeroDefensive))
-                or shouldShowUnknown(visibilityKey, armorLastKnown, cached.hideZeroDefensive) then
+            if showRow(labels, "showArmor", cached.hideZeroDefensive,
+                columnVisibility(visibilityKey, armor, nil, armorLastKnown), cached.armorDRCurrent, 0) then
                 local rCol, vCol = RouteValueOnly(FmtColorPct(valueColor, armor))
                 PushRow(labels, ratings, values,
                     FormatLabel(armorStr, "Armor"),
                     rCol, vCol, "showArmor", visibilityKey and cached.armorDRCurrent, "pct1")
-            else
-                filteredZero(labels, "showArmor", cached.armorDRCurrent, 0)
             end
         end
 
@@ -14983,9 +14963,10 @@ do
 
     local RENDER_BLOCK_DEFS = {
         { splitKey = "splitCharacter",  sectionKey = "Character",  buildFn = BuildCharacterLines },
-        { splitKey = "splitOffensive",  sectionKey = "Offensive",  buildFn = BuildOffensiveLines },
-        { splitKey = "splitTertiary",   sectionKey = addon.forever.enabled and "Utility" or "Tertiary", buildFn = BuildTertiaryLines },
-        { splitKey = "splitDefensive",  sectionKey = "Defensive",  buildFn = BuildDefensiveLines },
+        { splitKey = "splitOffensive", masterKey = "showOffensive", sectionKey = "Offensive",  buildFn = BuildOffensiveLines },
+        { splitKey = "splitTertiary", masterKey = "showTertiary",
+            sectionKey = addon.forever.enabled and "Utility" or "Tertiary", buildFn = BuildTertiaryLines },
+        { splitKey = "splitDefensive", masterKey = "showDefensive", sectionKey = "Defensive",  buildFn = BuildDefensiveLines },
         { splitKey = "splitItemLevel",  sectionKey = "Gear",       buildFn = BuildItemLevelLines },
         { splitKey = "splitDurability", sectionKey = "Gear",       buildFn = BuildDurabilityLines },
         { splitKey = "splitRepairCost", sectionKey = "Gear",       buildRepair = true },
@@ -15039,6 +15020,33 @@ do
         end
     end
     addon.hudLayout.RefreshArmor = refreshArmor
+
+    -- The open editor renders the profile. A location can enable a section
+    -- that the profile skips. Read only missing search results, once, without
+    -- refreshing unrelated stats, gear, or any of the visible HUD rows.
+    function addon.contextHUD.ReadPresence(blocks, rows, needed, base, reuse)
+        local function collect(block)
+            for _, id in ipairs(block.layoutIDs or {}) do rows[id] = true end
+            if block.labels and block.labels.hideable then
+                for id, status in pairs(block.labels.hideable) do rows[id] = status end
+            end
+            if addon.hudLayout.HasCellText(block.repairStr) then rows.showRepairCost = true end
+        end
+        wipe(rows)
+        if reuse then
+            for _, block in ipairs(base) do collect(block) end
+            for id in pairs(rows) do if not reuse[id] then rows[id] = nil end end
+        end
+        for _, block in ipairs(blocks) do collect(block) end
+        if not needed then return end
+        for _, id in ipairs(addon.hudLayout.catalogIDs) do needed[id] = needed[id] == true end
+        addon.hudLayout.WithDraft(needed, function()
+            if needed.showArmor and not addon.forever.enabled then refreshArmor() end
+            for _, def in ipairs(RENDER_BLOCK_DEFS) do
+                if def.masterKey and needed[def.masterKey] then collect(BuildRowBlock(def)) end
+            end
+        end)
+    end
 
     function BuildRenderBlocks(routing)
         if routing then
@@ -25427,10 +25435,10 @@ do
         project()
     end
 
-    function model.PreviewDraft(blocks, routing, layouts, readOnly)
+    function model.PreviewDraft(blocks, routing, layouts, readOnly, base)
         local context = addon.settingsUI.context
         if context and context.refreshReadings and context.frame.activeTabIndex == 1 then
-            context.refreshReadings(blocks)
+            context.refreshReadings(blocks, base, layouts and layouts[1])
         end
         -- Never recreate half-built named frames or interrupt a draft edit
         -- if a client rejects a measurement. A failed redraw can retry.
@@ -25729,7 +25737,7 @@ do
             end
         end
         for _, row in ipairs(excluded) do result[#result + 1] = row end
-        return result, count
+        return result, count, selection
     end
 
     function hud.BuildSituationPreview(parent, cursor, route)
@@ -28960,26 +28968,42 @@ do
             return button
         end
 
-        local present, zeros, sampled = {}, {}, false
-        local function refresh(blocks)
+        local present = {}
+        local function refresh(blocks, base, layout)
             if #results == 0 or not body:IsVisible() then return end
             local causes, changed = {}, false
-            if blocks then
-                wipe(present)
-                wipe(zeros)
-                sampled = true
-            end
             local view = selection()
+            local area, override
             if view then
-                local area = hud.CurrentArea()
-                for _, item in ipairs(hud.PreviewRows(view, area, addon.profileRuntime.ReadCombatState())) do
+                area = hud.CurrentArea()
+                local rows, _, selected = hud.PreviewRows(view, area, addon.profileRuntime.ReadCombatState())
+                override = selected
+                for _, item in ipairs(rows) do
                     causes[item.id] = item
                 end
-                for _, block in ipairs(blocks or {}) do
-                    for _, id in ipairs(block.layoutIDs or {}) do present[id] = true end
-                    for id in pairs(block.labels and block.labels.zeroRows or {}) do zeros[id] = true end
-                    if addon.hudLayout.HasCellText(block.repairStr) then present.showRepairCost = true end
+            end
+            if blocks then
+                local needed, reuse
+                if override then
+                    local rating, percent = view:Get("showRating"), view:Get("showPercentage")
+                    local sameColumns = rating == cached.showRating and percent == cached.showPercentage
+                    for _, row in ipairs(results) do
+                        local master, issue = row.group.masterKey, causes[row.key]
+                        if master and not view:Get(master) and issue and not issue.reason then
+                            local format = layout and layout.formats and layout.formats[row.key]
+                            if base and cached[master] and cached[row.key] and (not addon.hudLayout.IsRated(row.key)
+                                or (sameColumns and format == addon.hudLayout.RowFormat(row.key))) then
+                                -- The draft disabled a section that this tick already measured.
+                                reuse = reuse or {}
+                                reuse[row.key] = true
+                            else
+                                needed = needed or { showRating = rating, showPercentage = percent, hudLayout = layout }
+                                needed[master], needed[row.key] = true, true
+                            end
+                        end
+                    end
                 end
+                hud.ReadPresence(blocks, present, needed, base, reuse)
             end
             for _, row in ipairs(results) do
                 local issue = causes[row.key]
@@ -28989,11 +29013,17 @@ do
                     caption = L("Group off")
                 elseif issue then
                     reason, target, caption = issue.reason, issue.target, issue.caption
-                    if not reason and sampled and not present[row.key] then
-                        if zeros[row.key] and row.group.hideZero then
-                            reason, target = L("Hidden zero") .. " · " .. L("Hide Zero Values"), "zero"
+                    if not reason then
+                        local group, status = row.group, present[row.key]
+                        -- nil is still waiting for a sample after the query changes.
+                        if blocks and status == nil then present[row.key], status = false, false end
+                        local hideZero = group.hideZero and ((override and override[group.hideZeroKey])
+                            or (not override and view:Get(group.hideZeroKey)))
+                        if hideZero and status == "zero" then
+                            reason = L("Hidden zero") .. " · " .. L("Hide Zero Values")
+                            target = override and area or "zero"
                             caption = L("Hidden zero")
-                        else
+                        elseif status == false or (hideZero and status == "partial") then
                             reason = L("No reading")
                         end
                     end
@@ -29019,11 +29049,11 @@ do
 
         -- Store presence only. Restricted values never enter the filter, and
         -- ordinary numeric updates must not reflow the scroll child.
-        context.refreshReadings = function(blocks)
-            if refresh(blocks) and context.refreshHidden then context.refreshHidden() end
+        context.refreshReadings = function(blocks, base, layout)
+            if refresh(blocks, base, layout) and context.refreshHidden then context.refreshHidden() end
         end
         return function(searching, groups, hidden)
-            if not searching then sampled = false end
+            if not searching then wipe(present) end
             alignResults(searching)
             addon.settingsUI.searching = searching and body:IsVisible() or nil
             results = {}
@@ -29034,8 +29064,7 @@ do
                             swatch = row.control.statsProSwatch, maxTextWidth = labelWidth }
                         column[#column + 1] = row.searchSwatch
                     end
-                    if searching and not row.follows and (hidden or row.control:IsShown())
-                        and addon.settingsUI.ReadToggle(row.key) then
+                    if searching and not row.follows and row.searchHit and addon.settingsUI.ReadToggle(row.key) then
                         row.group = group
                         results[#results + 1] = row
                     elseif row.control.statsProReason then row.control.statsProReason:Hide() end
@@ -29641,8 +29670,8 @@ function addon.settingsUI.BuildStatsDiscovery(self, context, cursor, setup)
             for _, row in ipairs(group.rows) do
                 local rowEnabled = not only or (masterOn and addon.settingsUI.ReadToggle(row.key)
                     and (not row.follows or addon.settingsUI.ReadToggle(row.follows)))
-                local rowHit = rowEnabled and (not absent or (row.hiddenReason and self.settingsUI.ReadToggle(row.key)))
-                    and (sectionHit or matches(words, termsFor(row)) or visibleKeys[row.follows])
+                row.searchHit = rowEnabled and (sectionHit or matches(words, termsFor(row)) or visibleKeys[row.follows])
+                local rowHit = row.searchHit and (not absent or (row.hiddenReason and self.settingsUI.ReadToggle(row.key)))
                 if rowHit then
                     visibleRows[#visibleRows + 1] = row
                     visibleKeys[row.key] = true

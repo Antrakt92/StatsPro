@@ -24621,15 +24621,19 @@ do
     eq("profiles.compat.wipe.accept.current_version",
         freshRoot.dbVersion, test.currentDBVersion())
     eq("profiles.compat.wipe.accept.account_default", freshRoot.account.defaultProfileID, "p1")
-    eq("profiles.compat.wipe.accept.next", freshRoot.account.nextProfileID, 2)
+    eq("profiles.compat.wipe.accept.next", freshRoot.account.nextProfileID, 3)
     eq("profiles.compat.wipe.accept.locale", freshRoot.account.forceLocale, "auto")
     near("profiles.compat.wipe.accept.interval", freshRoot.account.updateInterval, 0.5)
-    eq("profiles.compat.wipe.accept.only_p1", next(freshRoot.profiles, "p1"), nil)
-    eq("profiles.compat.wipe.accept.active", freshState.profileID, "p1")
+    local profileCount = 0
+    for _ in pairs(freshRoot.profiles) do profileCount = profileCount + 1 end
+    eq("profiles.compat.wipe.accept.profile_count", profileCount, 2)
+    eq("profiles.compat.wipe.accept.separate_settings",
+        rawequal(freshRoot.profiles.p1.settings, freshRoot.profiles.p2.settings), false)
+    eq("profiles.compat.wipe.accept.active", freshState.profileID, "p2")
     eq("profiles.compat.wipe.accept.current_assignment",
-        freshRoot.characters["Player-1-OPS-A"].specProfiles[73], "p1")
+        freshRoot.characters["Player-1-OPS-A"].specProfiles[73], "p2")
     eq("profiles.compat.wipe.accept.character_default",
-        freshRoot.characters["Player-1-OPS-A"].defaultProfileID, "p1")
+        freshRoot.characters["Player-1-OPS-A"].defaultProfileID, nil)
     eq("profiles.compat.wipe.accept.roles_tank", freshRoot.roleTemplates.TANK, "p1")
     eq("profiles.compat.wipe.accept.roles_healer", freshRoot.roleTemplates.HEALER, "p1")
     eq("profiles.compat.wipe.accept.roles_damage", freshRoot.roleTemplates.DAMAGER, "p1")

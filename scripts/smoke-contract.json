@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "totalAssertions": 75348,
+  "totalAssertions": 75349,
   "suites": [
     {
       "name": "core-panel-persistence",
@@ -39,8 +39,8 @@
     },
     {
       "name": "profile-mutations",
-      "assertions": 4453,
-      "fingerprint": "1d679f72"
+      "assertions": 4454,
+      "fingerprint": "40a84fd5"
     },
     {
       "name": "control-design",

@@ -8984,6 +8984,10 @@ do
             addon.profileRuntime.ClearContextRetryPositions()
             addon.profileRuntime.RequestResolution(false)
         else
+            -- A realm can become readable while the confirmation is open.
+            -- Publish that name only after the replacement has succeeded.
+            local character = freshRoot.characters[addon.profileRuntime.activeGUID]
+            if character then addon.profileRuntime.activeDisplayName = character.displayName end
             addon.profileRuntime.pendingResolution = false
         end
         addon.profileOps.operationCount = addon.profileOps.operationCount + 1
@@ -9654,33 +9658,27 @@ function addon.profileOps.FullWipe(expected)
         local profileID = freshRoot.account.defaultProfileID
         if addon.forever.enabled then
             addon.forever.ClearStarterClassSettings(freshRoot.profiles[profileID].settings)
-            if guid and specID then
-                local settings, failure = addon.profileOps.BuildDefaultSettings()
-                if not settings then return nil, failure or "clone-failed" end
-                local name, reason = addon.profileRuntime.SpecProfileName({
-                    displayName = addon.profileRuntime.activeDisplayName,
-                    specName = addon.profileRuntime.activeSpecName,
-                    specID = specID,
-                }, freshRoot.profiles)
-                if not name then return nil, reason end
-                profileID = addon.profileRuntime.AllocateProfileID(freshRoot.account, freshRoot.profiles)
-                if not profileID then return nil, "id-exhausted" end
-                freshRoot.profiles[profileID] = { name = name, settings = settings }
-            end
         end
         if guid and specID then
-            local character = {
-                defaultProfileID = profileID,
-                specProfiles = { [specID] = profileID },
+            if addon.profileOps.ReadCurrentGUID() ~= guid then return nil, "unsafe-context" end
+            -- Leave the account and role template pristine, just like first
+            -- login. A reset on one spec must not seed other characters.
+            local settings, failure = addon.profileOps.BuildDefaultSettings()
+            if not settings then return nil, failure or "clone-failed" end
+            local context = { guid = guid, specID = specID, displayName = addon.profileRuntime.activeDisplayName,
+                specName = addon.profileRuntime.activeSpecName }
+            addon.profileRuntime.PopulateCharacterMetadata(context)
+            local name, reason = addon.profileRuntime.SpecProfileName(context, freshRoot.profiles)
+            if not name then return nil, reason end
+            profileID = addon.profileRuntime.AllocateProfileID(freshRoot.account, freshRoot.profiles)
+            if not profileID then return nil, "id-exhausted" end
+            freshRoot.profiles[profileID] = { name = name, settings = settings }
+            local previous = oldRoot.characters[guid]
+            freshRoot.characters[guid] = {
+                defaultProfileID = addon.forever.enabled and profileID or nil,
+                specProfiles = { [specID] = profileID }, displayName = context.displayName,
+                classID = context.classID or (previous and previous.classID), lastSeen = context.lastSeen,
             }
-            if addon.dbRuntime.IsCleanType(addon.profileRuntime.activeDisplayName, "string") then
-                character.displayName = addon.profileRuntime.activeDisplayName
-            end
-            if addon.forever.enabled then
-                local previous = oldRoot.characters[guid]
-                character.classID = addon.profileRuntime.ReadPlayerClassID() or (previous and previous.classID)
-            end
-            freshRoot.characters[guid] = character
         end
         if not addon.dbRuntime.ValidateRegistry(freshRoot) then
             return nil, "validate-failed"

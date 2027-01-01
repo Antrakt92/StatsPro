@@ -880,4 +880,65 @@ for _, forever in ipairs({ false, true }) do
     end
 end
 
+-- A reset on Retail should separate this spec from the templates used at first login.
+do
+    local function login(guid, specID, db)
+        local env, addon, test = fixtures.loadStatsPro("enUS", {
+            statsProDB = db, unitGUID = function() return guid end, specIndex = 1, specID = specID,
+            unitFullName = function() return "UnitA", "Realm" end, unitClassToken = "WARRIOR", classID = 1,
+            getSpecializationInfo = function() return specID, specID == 73 and "Protection" or "Arms", "", 0,
+                specID == 73 and "TANK" or "DAMAGER", 1 end,
+        })
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        return env, addon, test
+    end
+    for _, action in ipairs({ "wipe", "reset all" }) do
+        local guid = "Player-1-Protect"
+        local env, addon, test = login(guid, 73)
+        if action == "reset all" then assert(addon.profileOps.EnableAccountWide(addon.dbRuntime.activeProfileID)) end
+        env.SlashCmdList.STATSPRO(action)
+        assert(env.__lastStaticPopup)
+        env.__acceptStaticPopup()
+        local db = env.StatsProDB
+        local id = test.profileState().profileID
+        assert(id ~= db.account.defaultProfileID and addon.profileOps.CountReferences(db, id).total == 1)
+        env.SlashCmdList.STATSPRO("hide")
+        assert(not test.profileState().settings.isVisible)
+        env.__fireEvent("PLAYER_LOGOUT")
+        for _, other in ipairs({ { guid, 71 }, { "Player-1-Other", 73 } }) do
+            local copy = addon.dbRuntime.CloneSerializable(db)
+            local _, _, otherTest = login(other[1], other[2], copy)
+            assert(otherTest.profileState().settings.isVisible, "new assignments must still show their HUD")
+            assert(not copy.profiles[id].settings.isVisible, "the original profile keeps its own preference")
+        end
+    end
+end
+
+-- Confirmation can outlive a partially loaded name or a change of character.
+for _, forever in ipairs({false,true}) do
+    for _, changed in ipairs({false, true}) do
+        local guid, full = "Player-1-Initial", false
+        local env, addon = fixtures.loadStatsPro("enUS", {
+            forever = forever, unitGUID = function() return guid end, specIndex = 1, specID = 73,
+            unitFullName = function() return "Alpha", full and "Realm" or nil end,
+            unitClassToken = "WARRIOR", classID = 1,
+        })
+        env.__fireEvent("PLAYER_ENTERING_WORLD")
+        local root = env.StatsProDB
+        env.SlashCmdList.STATSPRO("wipe")
+        full = true
+        if changed then guid = "Player-1-SomeoneElse" end
+        env.__acceptStaticPopup()
+        if changed then
+            assert(rawequal(env.StatsProDB, root), "a different current character must invalidate confirmation")
+        else
+            local character = env.StatsProDB.characters[guid]
+            assert(not rawequal(env.StatsProDB, root) and character.displayName == "Alpha-Realm")
+            assert(addon.profileRuntime.activeDisplayName == character.displayName, "late realm reflected after commit")
+            addon:OpenConfigMenu()
+            assert(env.StatsProActiveProfileButton.statsProText:GetText():find("Alpha-Realm",1,true))
+        end
+    end
+end
+
 print("Retail and Forever profile transfer, scope, fonts and dialog sizing passed")

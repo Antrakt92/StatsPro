@@ -1044,6 +1044,12 @@ function addon.forever.RefreshClassDefaults(beforeMigration)
         for key, value in pairs(addon.forever.defaults) do defaults[key] = value end
     end
     addon.forever.ApplyHudPresets()
+    if not beforeMigration then
+        -- Re-resolve zone roles from the new class. Revert to base rows
+        -- first so a temporary zone selection cannot become the default.
+        addon.contextHUD.UpdateRows(true)
+        addon.contextHUD.Cache(addon.dbRuntime.GetActiveSettings())
+    end
     return true
 end
 
@@ -19382,10 +19388,10 @@ function addon.presetRuntime.TryPreview(service, presetID, choices, bookmark)
     if not profile or not addon.dbRuntime.IsCleanTable(profile.settings) then
         return false, "missing-profile"
     end
-    local candidate
+    local candidate, replaceRole
     local scope = service
     if choices then
-        candidate, scope = service.BuildWelcomeCandidate(definition, choices, profile.settings)
+        candidate, scope, replaceRole = service.BuildWelcomeCandidate(definition, choices, profile.settings)
     else
         candidate = service.BuildCandidate(definition)
     end
@@ -19403,6 +19409,7 @@ function addon.presetRuntime.TryPreview(service, presetID, choices, bookmark)
         slot = bookmark and bookmark.slot,
         scope = { allowlist = scope.allowlist, markerKey = scope.markerKey },
         choices = choices,
+        replaceRole = replaceRole,
         candidate = candidate,
         baseline = baseline,
         expected = addon.profileUI.CaptureExpected(nil, nil, profileID, true),
@@ -19477,9 +19484,10 @@ function addon.presetRuntime.ApplyPreview(service)
         local settings = addon.presetRuntime.Clone(profile.settings)
         if not settings then return nil, "clone-failed" end
         for key in pairs(scope.allowlist) do
-            -- A first-run style-only preview uses the effective HUD as its
-            -- baseline. Keep inherited values unset when they did not change.
-            if not session.choices or not addon.presetRuntime.ValuesEqual(candidate[key], session.baseline[key]) then
+            -- A replacement role owns its entire stat selection, including
+            -- class defaults on a shared profile. Style-only edits inherit.
+            if not session.choices or (session.replaceRole and addon.hudPresets.allowlist[key])
+                or not addon.presetRuntime.ValuesEqual(candidate[key], session.baseline[key]) then
                 settings[key] = candidate[key]
             end
         end
@@ -19693,7 +19701,8 @@ end
 function addon.hudPresets.BuildWelcomeCandidate(definition, choices, settings)
     local hud, appearance = addon.hudPresets, addon.appearancePresets
     local candidate
-    if definition and definition ~= hud.definitions[hud.CurrentID(settings)] then
+    local replaceRole = definition and definition ~= hud.definitions[hud.CurrentID(settings)]
+    if replaceRole then
         candidate = hud.BuildCandidate(definition)
     else
         candidate = addon.presetRuntime.CapturePayload(hud, settings)
@@ -19715,7 +19724,7 @@ function addon.hudPresets.BuildWelcomeCandidate(definition, choices, settings)
             if not addon.forever.enabled then candidate.showRating = false end
         end
     end
-    if not choices.theme then return candidate, hud end
+    if not choices.theme then return candidate, hud, replaceRole end
     local themeDefinition = appearance.definitions[choices.theme]
     if not themeDefinition then return nil end
     local theme = appearance.BuildCandidate(themeDefinition)
@@ -19725,7 +19734,7 @@ function addon.hudPresets.BuildWelcomeCandidate(definition, choices, settings)
         scope.allowlist[key] = true
         candidate[key] = theme[key]
     end
-    return candidate, scope
+    return candidate, scope, replaceRole
 end
 
 function addon.hudPresets.CombatIsBlocked()

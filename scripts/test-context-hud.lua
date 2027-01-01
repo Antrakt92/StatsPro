@@ -50,6 +50,35 @@ local function has(test, key)
     return false
 end
 
+-- A role chosen for a zone must use the class when identity arrives after
+-- login. Leaving the raid must still recover the base profile.
+do
+    local ready = false
+    local function unitClass() if ready then return "Hunter", "HUNTER", 3 end end
+    local function stat(_, id) return 50, 50 + id end
+    local env, addon, test = fixtures.loadStatsPro("enUS", {
+        forever = true, unitClassToken = "HUNTER", classID = 3,
+        unitGUID = function() return "Player-1-Late" end,
+        foreverAPIs = { UnitClass = unitClass, UnitStat = stat },
+    })
+    env.IsInInstance = function() return true, "raid" end
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local db = test.profileState().settings
+    db.contextRaid = "physical"
+    db.showIntellect, db.showAgility, db.showStrength = true, false, false
+    test.cacheSettings()
+    assert(not addon.forever.classToken and addon:RunUpdateStatsSafe())
+    ready = true
+    env.__fireEvent("UNIT_NAME_UPDATE", "player")
+    addon.profileRuntime.ResolvePending()
+    assert(addon.forever.classToken == "HUNTER" and addon:RunUpdateStatsSafe())
+    assert(has(test, "showAgility") and not has(test, "showStrength"), "Physical must use Agility when the Hunter resolves")
+    env.IsInInstance = function() return false, "none" end
+    assert(addon:RunUpdateStatsSafe())
+    assert(has(test, "showIntellect") and not has(test, "showAgility") and not has(test, "showStrength"),
+        "leaving the raid restores the character's own rows")
+end
+
 for _, forever in ipairs({ false, true }) do
     local state, env, addon, test, ui, db = enter(forever)
     local route, menu = ui.layoutDraft, addon.settingsUI.dropdownMenu

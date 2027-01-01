@@ -755,9 +755,41 @@ for _, forever in ipairs({ false, true }) do
     end
 end
 
+-- A role plus a layout replaces the stat choices. A look alone, or choosing
+-- Keep my stats, must leave inherited class-dependent rows unset.
+for _, choice in ipairs({ "role", "style", "keep" }) do
+    local game, product = fixtures.loadStatsPro("enUS", {
+        forever = true, unitClassToken = "WARRIOR", unitGUID = function() return "Player-1-Setup" end,
+        statsProDB = { dbVersion = 9, showMainStat = true, showDefensive = false, showStamina = true },
+    })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    assert(product.profileOps.EnableAccountWide(product.dbRuntime.activeProfileID))
+    local function attributes()
+        local settings = product.dbRuntime.GetActiveSettings()
+        return settings.showStrength, settings.showIntellect
+    end
+    local strength, intellect = attributes()
+    assert(strength == nil and intellect == nil)
+    game.SlashCmdList.STATSPRO("setup")
+    local view = product.hudPresets.views[1]
+    if choice ~= "style" then click(view.buttons.tank) end
+    view.setExpanded(true)
+    if choice == "keep" then click(view.keepStats) end
+    click(view.mode.grid)
+    click(view.apply)
+    assert(product.dbRuntime.GetActiveSettings().displayMode == "grid")
+    strength, intellect = attributes()
+    if choice == "role" then
+        assert(strength == true and intellect == false, "full setup retains the selected role across classes")
+    else
+        assert(strength == nil and intellect == nil, "layout only preserves inherited values")
+    end
+end
+
 -- A role pinned on Stats must survive a detour through another tab. Older
 -- profiles can carry both clients' flags, including rows absent from the editor.
-for _, forever in ipairs({ false, true }) do
+for _, client in ipairs({ "retail", "forever", "shared" }) do
+    local forever = client ~= "retail"
     for _, collection in ipairs({ false, true }) do
         local function apply(adopt)
             local env, addon, state = fixtures.loadStatsPro("enUS", {
@@ -769,8 +801,7 @@ for _, forever in ipairs({ false, true }) do
                     showDefensive = false, showMeleeCrit = false, showStamina = true, scale = 1.2 },
             })
             env.__fireEvent("PLAYER_ENTERING_WORLD")
-            local shared = forever and not collection
-            if shared then assert(addon.profileOps.EnableAccountWide(addon.dbRuntime.activeProfileID)) end
+            if client == "shared" then assert(addon.profileOps.EnableAccountWide(addon.dbRuntime.activeProfileID)) end
             addon:OpenConfigMenu()
             local hud, context, runtime = addon.hudPresets, addon.settingsUI.context, addon.dbRuntime
             local before, draft = runtime.CloneSerializable(env.StatsProDB), context.layoutDraft
@@ -807,7 +838,7 @@ for _, forever in ipairs({ false, true }) do
             local saved = runtime.CloneSerializable(runtime.GetActiveSettings())
             for key in pairs(hud.allowlist) do saved[key] = state.getDB(key) end
             local role = hud.CurrentID()
-            if shared then
+            if client == "shared" then
                 local sharedID = runtime.activeProfileID
                 env.__fireEvent("PLAYER_LOGOUT")
                 local alt, instance, reader = fixtures.loadStatsPro("enUS", {

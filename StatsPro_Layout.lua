@@ -5028,10 +5028,9 @@ function addon.InstallLayoutEditor(runtime)
             end
             for key in pairs(hud.allowlist) do
                 if known[key] and session.candidate[key] ~= nil then
-                    -- A direct role selection writes even inherited values. Otherwise
-                    -- a shared legacy profile could change primary stat on another class.
-                    -- Collections intentionally apply only their selected changes.
-                    if not session.choices and not addon.dbRuntime.IsCleanType(owner[key], type(session.candidate[key])) then
+                    -- Match Quick Setup even when a role includes a layout or theme.
+                    if (not session.choices or session.replaceRole)
+                        and not addon.dbRuntime.IsCleanType(owner[key], type(session.candidate[key])) then
                         pinRoleDefaults = true
                     end
                     -- A preset changes category defaults, not user exceptions.

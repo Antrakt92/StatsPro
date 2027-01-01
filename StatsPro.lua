@@ -370,6 +370,9 @@ function addon.fontRuntime.RefreshSharedCatalog(force)
     if force or shared.provider ~= rawget(_G, "AntraktFonts") then shared.Refresh() end
     if previousProvider ~= shared.provider or previousRevision ~= shared.revision or previousBaseline ~= shared.baseline.path then
         addon.fontRuntime.probeResults = {}
+        if previousBaseline ~= shared.baseline.path and addon.fontRuntime.configHasNameRegions then
+            addon.fontRuntime.configNameFontPending = true
+        end
         local picker = addon.settingsUI and addon.settingsUI.fontPicker
         if picker then
             picker.cachedFontsList = nil
@@ -13553,7 +13556,7 @@ function addon.settingsUI.HasStylePreview()
         or addon.appearancePresets.session or addon.hudPresets.session
 end
 
-function addon.fontRuntime.SavedFontRetryBlocked()
+function addon.fontRuntime.FontRefreshBlocked()
     local profile = addon.profileRuntime
     return profile.transitioning or profile.suppressIntermediateRefresh or profile.forceReapply
         or profile.BlocksUserWrites() or addon.profileOps.inProgress
@@ -13592,7 +13595,7 @@ function addon.fontRuntime.schedulePendingSavedFontRetry()
     local nextAttempt = runtime.pendingRetryAttempt + 1
     local delay = runtime.pendingRetryDelays[nextAttempt]
     if not delay then return end
-    if runtime.SavedFontRetryBlocked() then return end
+    if runtime.FontRefreshBlocked() then return end
 
     runtime.pendingRetryAttempt = nextAttempt
     runtime.pendingRetryScheduled = true
@@ -13601,7 +13604,7 @@ function addon.fontRuntime.schedulePendingSavedFontRetry()
         if generation ~= runtime.pendingRetryGeneration then return end
         runtime.pendingRetryScheduled = false
         local writableDB = addon.dbRuntime.GetWritableSettings(false)
-        if runtime.SavedFontRetryBlocked() then
+        if runtime.FontRefreshBlocked() then
             -- The regular HUD tick resumes this attempt after the owner releases it.
             runtime.pendingRetryAttempt = nextAttempt - 1
             return
@@ -15833,6 +15836,9 @@ local function UpdateStats()
         and not addon.profileRuntime.CombatBlocksUI() then
         addon.profileUI.RefreshSafe()
     end
+    if addon.sharedFonts.combatPending and not addon.profileRuntime.CombatBlocksUI() then
+        addon.sharedFonts.RequestNotice()
+    end
     addon.contextHUD.Refresh()
     if not addon.hudLayout.comparing then
         addon.fontRuntime.ReconcileProvider()
@@ -16636,14 +16642,9 @@ end
 function addon.fontRuntime.ReconcileCatalogLocale()
     local runtime = addon.fontRuntime
     if not runtime.catalogLocaleDirty then return end
-    local profile = addon.profileRuntime
-    if not isLoaded or addon.dbRuntime.readOnly or addon.profileOps.inProgress
-        or profile.transitioning or profile.suppressIntermediateRefresh
-        or profile.forceReapply or profile.BlocksUserWrites()
-        or profile.CombatBlocksUI()
+    if not isLoaded or addon.dbRuntime.readOnly or runtime.FontRefreshBlocked()
         or (runtime.pendingSavedFont and (runtime.pendingRetryScheduled
-            or runtime.pendingRetryAttempt < #runtime.pendingRetryDelays))
-        or addon.settingsUI.HasStylePreview() then return end
+            or runtime.pendingRetryAttempt < #runtime.pendingRetryDelays)) then return end
 
     -- Consume before applying: callbacks may announce another catalogue generation.
     local generation = runtime.catalogLocaleGeneration

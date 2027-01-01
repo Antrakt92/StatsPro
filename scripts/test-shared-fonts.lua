@@ -204,6 +204,18 @@ for _, forever in ipairs({false,true}) do
     check(not notice:IsShown() and env.StatsProDB.account.sharedFontsNotice==nil,'combat suspends without acknowledging')
     combat=false;env.__fireEvent('PLAYER_REGEN_ENABLED')
     check(notice:IsShown(),'notice resumes on the safe lifecycle event')
+    -- The lifecycle event can precede a clean combat API reading. Never
+    -- acknowledge or reopen the notice until both agree.
+    combat=true;env.__fireEvent('PLAYER_REGEN_DISABLED')
+    env.__fireEvent('PLAYER_REGEN_ENABLED')
+    for _=1,3 do
+        assert(addon:RunUpdateStatsSafe())
+        check(not notice:IsShown(), 'an early combat end event keeps the notice suspended')
+    end
+    combat=false
+    assert(addon:RunUpdateStatsSafe())
+    check(notice:IsShown() and env.StatsProDB.account.sharedFontsNotice==nil,
+        'the first safe sample resumes an unacknowledged notice')
     notice.scripts.OnKeyDown(notice,'ESCAPE')
     check(not notice:IsShown() and env.StatsProDB.account.sharedFontsNotice=='acknowledged','Escape explicitly acknowledges and closes')
     check(notice.propagateKeyboardInput==false,'handled Escape cannot leak into another window')

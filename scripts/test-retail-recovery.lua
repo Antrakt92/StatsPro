@@ -168,12 +168,14 @@ do
     addon:OpenConfigMenu()
     local header = env.StatsProActiveProfileButton.statsProText
     local baseline = addon.sharedFonts.baseline.path
+    local originalUI = test.configFontState().currentFont
     local fallback = header:GetFont()
     local text = header:GetText()
     local first = env.UIParent:CreateFontString()
     assert(test.registerConfigFont(first, 12, nil, "coldNameRows", true))
     assert(fallback and fallback ~= baseline and text:find("Охотник", 1, true),
         "cold names keep a valid font and their original text")
+    assert(test.fontSupports(fallback, "Cyrillic"), "the name stays readable before the provider is ready")
     addon:RunUpdateStatsSafe()
     combat, available = true, true
     env.__flushTimers(1)
@@ -192,7 +194,7 @@ do
     for _ = 1, 12 do addon:RunUpdateStatsSafe(); env.__flushTimers(1) end
     assert(header:GetFont() == baseline and header:GetText() == text,
         "cold names automatically recover the bundled font and original text")
-    assert(test.configFontState().currentFont == fallback, "name recovery preserves the English UI face")
+    assert(test.configFontState().currentFont == originalUI, "name recovery preserves the English UI face")
 end
 do
     local headerSizeReady = false

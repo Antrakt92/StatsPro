@@ -96,6 +96,32 @@ for _, forever in ipairs({ false, true }) do
     assert(writes == 0 and box:GetText() == "Сила" and box:HasFocus(), "font recovery preserves live inputs")
 end
 
+-- A provider that is loaded after Settings also replaces the old fallback.
+for _, forever in ipairs({ false, true }) do
+    local game, product, api = fixtures.loadStatsPro("enUS", { forever = forever, sharedBaseline = false })
+    game.__fireEvent("PLAYER_ENTERING_WORLD")
+    product:OpenConfigMenu()
+    fire(game.StatsProFindSettings, "OnClick")
+    local box = game.StatsProSettingsQuery
+    local typed = "Сила 한글 中文"
+    query(box, typed)
+    local previous, writes = box.SetText, 0
+    box.SetText = function(self, ...)
+        writes = writes + 1
+        return previous(self, ...)
+    end
+    local provider = assert(loadfile("AntraktFontCatalog.lua"))()
+    provider.baseline.path = "Interface\\AddOns\\AntraktFonts\\fonts\\" .. provider.baseline.file
+    provider.baseline.kana = true
+    game.AntraktFonts = { GetCatalog = function() return provider end }
+    game.__fireEvent("ADDON_LOADED", "AntraktFonts")
+    assert(product:RunUpdateStatsSafe())
+    local face = box:GetFont()
+    assert(api.fontSupports(face, "Hans") and api.fontSupports(face, "Hangul")
+        and api.fontSupports(face, "Cyrillic"), "late provider must cover all entered scripts")
+    assert(writes == 0 and box:GetText() == typed and box:HasFocus(), "provider arrival preserves the query")
+end
+
 for _, forever in ipairs({ false, true }) do
     local primaryStat = 4
     local env, addon, test = fixtures.loadStatsPro("enUS", {

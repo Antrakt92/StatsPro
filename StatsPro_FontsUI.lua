@@ -237,6 +237,7 @@ end
 function shared.RequestNotice()
     if not shared.noticeInitialized or (addon.__statsproSmoke and not addon.__testSharedFontsNoticeEnabled) then return end
     shared.RefreshNoticeState()
+    shared.combatPending = nil
     shared.coordinator:RequestShow()
 end
 function shared.PersistAcknowledgement()
@@ -250,7 +251,10 @@ function shared.InitializeNotice()
     shared.noticeRegistered = false
     shared.noticeCallbacks = {
         canShow = function()
-            if addon.profileRuntime.CombatBlocksUI() then return false end
+            if addon.profileRuntime.CombatBlocksUI() then
+                shared.combatPending = true
+                return false
+            end
             if not shared.manualRequest and not addon.dbRuntime.GetWritableRoot(false) then return false end
             shared.noticeHooks = shared.noticeHooks or {}
             local surfaces = { welcome=addon.hudPresets.welcome,

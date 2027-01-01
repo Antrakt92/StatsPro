@@ -3,6 +3,21 @@
 local fixtures = assert(loadfile("scripts/smoke.lua"))("fixtures")
 local function click(button) button:GetScript("OnClick")(button, "LeftButton") end
 
+-- Loading another client in the same process must not rebind the first
+-- client's handlers or leak changes to optional frame methods.
+do
+    local first, retail = fixtures.loadStatsPro("enUS")
+    local second, classic = fixtures.loadStatsPro("ruRU", { forever = true })
+    second.ColorPickerFrame.HookScript = nil
+    first.__fireEvent("PLAYER_ENTERING_WORLD")
+    second.__fireEvent("PLAYER_ENTERING_WORLD")
+    assert(getfenv(retail.OpenConfigMenu) == first and getfenv(classic.OpenConfigMenu) == second)
+    assert(first.ColorPickerFrame.HookScript and not second.ColorPickerFrame.HookScript)
+    assert(first.StatsProDB ~= second.StatsProDB and first.StatsProFrame.scripts ~= second.StatsProFrame.scripts)
+    retail:OpenConfigMenu()
+    assert(first.StatsProConfigFrame:IsVisible() and not second.StatsProConfigFrame)
+end
+
 for _, forever in ipairs({ false, true }) do
     local function loadStatsPro(options)
         options = options or {}

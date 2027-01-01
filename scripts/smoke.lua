@@ -366,6 +366,9 @@ local function utf8VisualUnits(text)
     return units
 end
 
+-- Thousands of regions can belong to one Settings fixture. Share the
+-- stateless methods, keeping values, handlers and overrides per instance.
+local frameMeta = { __index = {} }
 local function makeFrame(name, setFontResult, parent)
     local frame = {
         name = name,
@@ -385,7 +388,16 @@ local function makeFrame(name, setFontResult, parent)
         setFontResult = setFontResult,
         setFontObjectResult = parent and parent.setFontObjectResult or nil,
     }
+    -- Some fixtures remove this optional method to exercise older clients.
+    function frame:HookScript(event, fn)
+        self.hooks[event] = self.hooks[event] or {}
+        self.hooks[event][#self.hooks[event] + 1] = fn
+    end
+    return setmetatable(frame, frameMeta)
+end
 
+do
+    local frame = frameMeta.__index
     function frame:SetSize(w, h) self.width, self.height = w, h end
     function frame:GetWidth() return self.width end
     function frame:GetHeight() return self.height end
@@ -558,10 +570,6 @@ local function makeFrame(name, setFontResult, parent)
     function frame:SetScript(event, fn) self.scripts[event] = fn end
     function frame:GetScript(event) return self.scripts[event] end
     function frame:RegisterForClicks(...) self.registeredClicks = { ... } end
-    function frame:HookScript(event, fn)
-        self.hooks[event] = self.hooks[event] or {}
-        self.hooks[event][#self.hooks[event] + 1] = fn
-    end
     function frame:RegisterEvent(event)
         self.events = self.events or {}
         self.events[event] = true
@@ -671,8 +679,6 @@ local function makeFrame(name, setFontResult, parent)
         region:SetDrawLayer(drawLayer or "ARTWORK", sublevel or 0)
         return region
     end
-
-    return frame
 end
 
 local function makeEnv(locale, opts)
@@ -1383,6 +1389,22 @@ local function makeEnv(locale, opts)
     return env
 end
 
+-- Compile each shipped module from disk once per test process. Reload only
+-- that in-memory copy into a fresh closure so two clients never share an
+-- environment, module state, registered callbacks or saved settings.
+local fixtureCode = {}
+local function fixtureModule(path, env)
+    local code = fixtureCode[path]
+    local chunk
+    if code then
+        chunk = assert(loadstring(code, "@" .. path))
+    else
+        chunk = assert(loadfile(path))
+        fixtureCode[path] = string.dump(chunk)
+    end
+    return setfenv(chunk, env)
+end
+
 local function loadStatsPro(locale, opts)
     local env = makeEnv(locale, opts)
     local addon = {
@@ -1390,13 +1412,9 @@ local function loadStatsPro(locale, opts)
         __testWelcomeEnabled = opts and opts.testWelcomeEnabled == true,
         __testSharedFontsNoticeEnabled = opts and opts.testSharedFontsNotice == true,
     }
-    local layersChunk = assert(loadfile("AntraktWindowLayers.lua"))
-    setfenv(layersChunk, env)
-    layersChunk()
+    fixtureModule("AntraktWindowLayers.lua", env)()
     for _, module in ipairs({ "AntraktFontCatalog.lua", "AntraktFontNotice.lua" }) do
-        local portable = assert(loadfile(module))
-        setfenv(portable, env)
-        portable("StatsPro", addon)
+        fixtureModule(module, env)("StatsPro", addon)
     end
     if opts and (opts.bundledFonts or opts.sharedBaseline) then
         env.AntraktFonts = { GetCatalog = function()
@@ -1410,28 +1428,16 @@ local function loadStatsPro(locale, opts)
         end }
     end
     if opts and opts.sharedProvider then env.AntraktFonts = opts.sharedProvider end
-    do
-        local fontChunk, fontError = loadfile("StatsPro_Fonts.lua")
-        if not fontChunk then error(fontError, 0) end
-        setfenv(fontChunk, env)
-        fontChunk("StatsPro", addon)
-    end
-    local fontUI = assert(loadfile("StatsPro_FontsUI.lua"))
-    setfenv(fontUI, env)
-    fontUI("StatsPro", addon)
+    fixtureModule("StatsPro_Fonts.lua", env)("StatsPro", addon)
+    fixtureModule("StatsPro_FontsUI.lua", env)("StatsPro", addon)
     if opts and opts.forever then
         for key, value in pairs(opts.foreverAPIs or {}) do env[key] = value end
         env.WOW_PROJECT_ID = 18
         env.GetBuildInfo = function() return "1.60.1", "70338", "Oct 10 2026", 16001 end
-        local foreverChunk, foreverError = loadfile("StatsPro_Forever.lua")
-        if not foreverChunk then error(foreverError, 0) end
-        setfenv(foreverChunk, env)
-        foreverChunk("StatsPro", addon)
+        fixtureModule("StatsPro_Forever.lua", env)("StatsPro", addon)
     end
-    setfenv(assert(loadfile("StatsPro_Layout.lua")), env)("StatsPro", addon)
-    local chunk, loadErr = loadfile("StatsPro.lua")
-    if not chunk then error(loadErr, 0) end
-    setfenv(chunk, env)
+    fixtureModule("StatsPro_Layout.lua", env)("StatsPro", addon)
+    local chunk = fixtureModule("StatsPro.lua", env)
     local ok, runtimeErr = pcall(chunk, "StatsPro", addon)
     if not ok then error(runtimeErr, 0) end
     if not addon.__test then

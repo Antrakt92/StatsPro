@@ -4181,8 +4181,14 @@ function addon.InstallLayoutEditor(runtime)
         function route:IsDirty()
             return (readChanges())
         end
-        function route:HasPending()
-            return self:IsDirty() or currentStyle() ~= nil or self.recovery ~= nil
+        -- Combat removes the live preview, but the user still owns its draft.
+        local function pendingTheme()
+            local suspended = route.pausedStyle or route.recovery
+            return currentStyle() or (suspended and suspended.theme)
+        end
+        function route:HasPending(edited)
+            if edited == nil then edited = self:IsDirty() end
+            return edited or self.recovery ~= nil or pendingTheme() ~= nil
         end
         -- One setting per switch, color, panel position or text preference.
         -- A panel layout is one compound value, regardless of drag distance.
@@ -4197,7 +4203,7 @@ function addon.InstallLayoutEditor(runtime)
             for _ in pairs(moves) do count = count + 1 end
             for _ in pairs(textEdits) do count = count + 1 end
             local setup = addon.hudPresets.session
-            local theme = setup and not setup.hover and setup or currentStyle() or (self.recovery and self.recovery.theme)
+            local theme = setup and not setup.hover and setup or pendingTheme()
             if theme then
                 local different = false
                 for field, value in pairs(theme.candidate) do
@@ -5736,7 +5742,7 @@ function addon.InstallLayoutEditor(runtime)
             -- Share this reading within a single paint. Never cache it
             -- across input, profile changes or a later refresh.
             local edited, layoutChanged = readChanges()
-            local dirty = edited or currentStyle() ~= nil or route.recovery ~= nil
+            local dirty = route:HasPending(edited)
             updateActions(dirty, edited, layoutChanged)
             local editing = editor:IsVisible() or model.canvasActive
             if not editing and not nextBlocks and context.refreshAppearance then context.refreshAppearance() end

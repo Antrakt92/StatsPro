@@ -20990,11 +20990,17 @@ function addon.hudPresets.BuildWelcome()
     return frame
 end
 
+function addon.profileRuntime.HasPendingMutationPopup()
+    return addon.wipeRuntime.pending ~= nil or addon.resetRuntime.pending ~= nil
+        or addon.legacyImport.pending ~= nil
+end
+
 function addon.hudPresets.MaybeShowWelcome()
     if addon.__statsproSmoke == true and addon.__testWelcomeEnabled ~= true then
         return false
     end
-    if addon.hudPresets.CombatIsBlocked()
+    if addon.hudPresets.CombatIsBlocked() or addon.smartCompare.open
+        or addon.profileRuntime.HasPendingMutationPopup()
         or (addon.profileUI.operationDialog and addon.profileUI.operationDialog:IsShown()) then return false end
     local root = addon.dbRuntime.Refresh()
     local account = root and rawget(root, "account") or nil
@@ -21034,8 +21040,7 @@ function addon.hudPresets.OpenSetup(collections)
     end
     local root, reason = addon.profileOps.Gate(nil, false)
     if not root then PrintMsg(addon.profileUI.OperationErrorText(reason)); return false end
-    if hud.session or addon.appearancePresets.session or addon.wipeRuntime.pending
-        or addon.resetRuntime.pending or addon.legacyImport.pending then
+    if hud.session or addon.appearancePresets.session or addon.profileRuntime.HasPendingMutationPopup() then
         PrintMsg(L("Apply or cancel the preview first."))
         return false
     end
@@ -24291,13 +24296,15 @@ do
             choice:SetPoint("BOTTOMLEFT", 12 + (index - 1) * 136, 12)
             choice:SetSize(130, 28)
             choice:SetScript("OnClick", function()
-                if not shade:IsVisible() then return end
+                if not shade:IsVisible() or not style.IsControlEnabled(choice) then return end
                 local fn = shade.choose
                 shade:Hide()
                 if index > 1 and fn then fn(index == 3) end
             end)
             choices[index] = choice
         end
+        style.RegisterDraftControl(choices[3])
+        style.RefreshMutationControls()
         shade:SetScript("OnHide", function(control)
             control.choose = nil
             if control:IsShown() then control:Hide() end

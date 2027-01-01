@@ -45,6 +45,66 @@ for _, overlay in ipairs({ false, true }) do
     assert(env.StatsProConfigFrame:IsShown(), "right-click resumes outside combat")
 end
 
+-- A paused theme still belongs to the editor. Closing Settings must offer
+-- the same choice as before combat, without applying the saved preview.
+for _, discard in ipairs({ false, true }) do
+    local combat = false
+    local env, addon = loadStatsPro("enUS", { inCombatLockdown = function() return combat end })
+    local function click(button) button:GetScript("OnClick")(button, "LeftButton") end
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    addon:OpenConfigMenu()
+    local ui = addon.settingsUI.context
+    local draft, themes = ui.layoutDraft, addon.appearancePresets
+    ui.switchToTab(3)
+    ui.setGallery(true)
+    click(themes.ui.buttons.arcane)
+    local count = draft:ChangeCount()
+    assert(count > 0 and draft:HasPending() and not draft:IsDirty())
+    combat = true
+    env.__fireEvent("PLAYER_REGEN_DISABLED")
+    addon:RunUpdateStatsSafe()
+    assert(not themes.session and draft.pausedStyle and draft:HasPending()
+        and draft:ChangeCount() == count, "suspending the theme must preserve the draft")
+    if discard then env.SlashCmdList.STATSPRO("") else env[ui.escapeGuard.target]:Hide() end
+    assert(ui.frame:IsVisible() and ui.prompt:IsVisible())
+    assert(not addon.settingsDesign.IsControlEnabled(env.StatsProSettingsPrimary))
+    click(env.StatsProSettingsPrimary)
+    assert(ui.prompt:IsVisible() and draft:HasPending(), "a blocked Apply keeps the prompt open")
+    click(discard and env.StatsProSettingsSecondary or env.StatsProSettingsStay)
+    assert(not ui.prompt:IsVisible())
+    combat = false
+    env.__fireEvent("PLAYER_REGEN_ENABLED")
+    if discard then
+        assert(not ui.frame:IsVisible() and not draft.pausedStyle and not themes.session)
+    else
+        assert(ui.frame:IsVisible() and themes.session.presetID == "arcane" and draft:ChangeCount() == count)
+        env[ui.escapeGuard.target]:Hide()
+        assert(ui.prompt:IsVisible() and addon.settingsDesign.IsControlEnabled(env.StatsProSettingsPrimary))
+        click(env.StatsProSettingsPrimary)
+        assert(not ui.frame:IsVisible() and not draft:HasPending())
+    end
+end
+
+-- A first-run timer must yield to the task opened by the player.
+for _, command in ipairs({ "compare", "reset", "wipe", "import" }) do
+    local env, addon = loadStatsPro("enUS", { testWelcomeEnabled = true,
+        unitGUID = function() return "Player-Welcome" end, specIndex = 1, specID = 73 })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    if command == "import" then env.SwiftStatsDB = { fontSize = 22 } end
+    env.SlashCmdList.STATSPRO(command)
+    local function active()
+        if command == "compare" then return addon.smartCompare.open end
+        return env.__lastStaticPopup
+    end
+    local dialog = assert(active())
+    env.__flushTimers(.6)
+    local welcome = addon.hudPresets.welcome
+    assert(dialog == active() and not (welcome and welcome:IsShown()), "welcome interrupts " .. command)
+    assert(env.StatsProDB.account.quickSetupSeen == false)
+    if command == "compare" then addon.smartCompare.Reset() else env.__cancelStaticPopup() end
+    assert(addon.hudPresets.MaybeShowWelcome() and addon.hudPresets.welcome:IsShown())
+end
+
 -- Combat entry cancels old confirmation dialogs. Reissuing the command
 -- before the lockdown API catches up must not open another one.
 for _, damaged in ipairs({ false, true }) do

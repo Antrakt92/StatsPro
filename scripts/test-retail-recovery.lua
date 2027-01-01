@@ -3354,6 +3354,91 @@ if not forever then
 end
 
 if not forever then
+    -- PLAYER_SPECIALIZATION_CHANGED can arrive before both the zero-delay
+    -- lookup and the first confirmation would see a different spec.
+    local spec, failure, reads = 62, nil, 0
+    local env, addon, test = loadStatsPro("enUS", {
+        unitClassToken = "MAGE", unitGUID = function() return "Player-1-SPEC-LAG" end,
+        getSpecialization = function()
+            if failure == "no-index" then return nil end
+            return spec - 61
+        end,
+        getSpecializationInfo = function(index)
+            reads = reads + 1
+            if failure == "error" then error("temporarily unavailable") end
+            if failure == "nil" then return nil end
+            if failure == "restricted" then return -8 end
+            return index + 61, "Mage", nil, nil, "DAMAGER", 4
+        end,
+        issecretvalue = function(value) return value == -8 end,
+        statsProDB = { isVisible = true },
+    })
+    env.__fireEvent("PLAYER_ENTERING_WORLD")
+    local ticker
+    for _, frame in ipairs(env.__frames) do
+        if frame.scripts and frame.scripts.OnUpdate then ticker = frame; break end
+    end
+    local function step(elapsed)
+        ticker.scripts.OnUpdate(ticker, elapsed)
+        env.__flushTimers(elapsed)
+    end
+    local function signal()
+        env.__fireEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
+        env.__flushTimers(0)
+        step(.12)
+    end
+    local first = test.profileState().profileID
+    spec = 63
+    signal()
+    local second = test.profileState().profileID
+    assert(first ~= second)
+    spec = 62
+    signal()
+    signal()
+    for _ = 1, 8 do
+        env.__fireEvent("COMBAT_RATING_UPDATE")
+        step(.01)
+    end
+    spec = 63
+    step(.5)
+    assert(test.profileState().profileID == second and addon.critRuntime.specID == 63,
+        "an apparently unchanged ID must settle on the actual specialization")
+    env.SlashCmdList.STATSPRO("hide")
+    local profiles = env.StatsProDB.profiles
+    assert(profiles[first].settings.isVisible and not profiles[second].settings.isVisible)
+    signal()
+    for _ = 1, 10 do step(.5) end
+    local settled = reads
+    for _ = 1, 5 do step(.5) end
+    assert(reads == settled, "the settled hidden HUD must stop querying specialization")
+    spec = 62
+    for _, problem in ipairs({ "nil", "error", "restricted", "changed" }) do
+        failure = problem
+        env.SlashCmdList.STATSPRO("show")
+        assert(not profiles[second].settings.isVisible, "write during " .. problem .. " spec lookup")
+    end
+    failure = nil
+    step(.5)
+    assert(test.profileState().profileID == first and addon.critRuntime.specID == 62,
+        "a hidden HUD must also switch to the new profile")
+    for _, problem in ipairs({ "no-index", "error" }) do
+        failure = problem
+        signal()
+        env.__flushTimers(1)
+        if problem == "error" then
+            assert(addon.profileRuntime.contextRetryCount == 3 and not addon.profileRuntime.contextRetryToken,
+                "exercise recovery after the last scheduled retry")
+        else
+            assert(test.profileState().profileID ~= first, "confirm the temporary no-spec fallback")
+        end
+        failure = nil
+        for _ = 1, 6 do step(.5) end
+        assert(test.profileState().profileID == first and not addon.profileRuntime.pendingResolution
+            and not addon.profileRuntime.BlocksUserWrites(), "restore original spec after " .. problem)
+    end
+end
+
+if not forever then
     local spec = 62
     local specReady = true
     local restricted = false

@@ -6348,6 +6348,23 @@ function addon.profileUI.BuildViewModel(includeRegistryDetails, includeActiveSco
     return model
 end
 
+-- An event can precede a *readable* spec change by more than one update.
+-- A write needs a confirmed match, even after the bounded follow-ups.
+-- An ambiguous result also wakes the existing reconciliation path.
+function addon.profileRuntime.SpecWriteBlocked()
+    local crit, profile = addon.critRuntime, addon.profileRuntime
+    if not crit.specWatchElapsed then return false end
+    local idx = SafeGetSpecIndex()
+    local id = idx and SafeGetSpecInfo(idx)
+    if SAFE_NUM.IsCleanFiniteNumber(id) then
+        if id == profile.activeSpecID then return false end
+    elseif not profile.activeContextValid then
+        return false
+    end
+    crit.specIdentityDirty = true
+    return true
+end
+
 function addon.profileRuntime.BlocksUserWrites()
     return addon.profileRuntime.capacityFallback or (not addon.profileRuntime.transitioning
         and (addon.profileRuntime.pendingResolution
@@ -7242,6 +7259,10 @@ function addon.dbRuntime.GetWritableSettings(showGuidance, key)
     addon.dbRuntime.Refresh()
     if addon.dbRuntime.registryReady and not addon.dbRuntime.readOnly
         and not addon.profileRuntime.BlocksUserWrites() then
+        if not addon.profileRuntime.transitioning and addon.profileRuntime.SpecWriteBlocked() then
+            if showGuidance then PrintMsg(L("Waiting for a safe profile context.")) end
+            return nil
+        end
         return addon.dbRuntime.GetSettingStore(key)
     end
     if addon.dbRuntime.readOnly or not addon.dbRuntime.registryReady then
@@ -8647,7 +8668,7 @@ function addon.profileOps.Gate(expected, internal, allowCapacityCleanup)
     end
     if runtime.capacityFallback and not allowCapacityCleanup then return nil, "profile-capacity" end
     if runtime.pendingResolution or runtime.scheduledToken ~= nil
-        or runtime.noSpecRetryToken ~= nil or runtime.contextRetryToken ~= nil then
+        or runtime.noSpecRetryToken ~= nil or runtime.contextRetryToken ~= nil or runtime.SpecWriteBlocked() then
         return nil, "pending"
     end
     if not addon.profileOps.CheckExpected(root, expected) then return nil, "stale" end
@@ -14479,6 +14500,7 @@ do
         end
         runtime.specIdentityDirty = false
         runtime.specRecheckDelay = nil
+        runtime.specWatchElapsed = nil
         if runtime.specID then
             runtime.InvalidateArmorFallback()
             addon.archonTargets.InvalidateComparisonCache()
@@ -14497,19 +14519,24 @@ do
         if previousSpecID == nil or (specID ~= nil and specID ~= previousSpecID) then return end
 
         -- An unreadable or apparently unchanged ID can outlast the first deferred profile read.
-        -- Recheck once on the existing ticker, keeping the fallback hidden until then.
+        -- Restore same-spec fallbacks after the first confirmation. Follow
+        -- up for two seconds without adding timers or holding caches.
         runtime.specIdentityDirty = true
         runtime.specRecheckDelay = 0.1
+        runtime.specWatchElapsed = 0
     end
 
     function addon.critRuntime.ReconcileObservedSpec(force)
         local crit = addon.critRuntime
         local previousSpecID = crit.specID
+        local recovering = crit.specWatchElapsed and crit.specIdentityDirty and not crit.specRecheckDelay
         local specID = crit.RefreshSpecIdentity(force)
-        if not previousSpecID or not specID or specID == previousSpecID then return end
+        if not previousSpecID or not specID or (specID == previousSpecID and not recovering) then return end
         local profile = addon.profileRuntime
-        -- A fresh change can arrive after the first profile callback or its retry budget.
-        if specID ~= profile.activeSpecID and not profile.scheduledToken then
+        -- Even the original ID may need rebinding after a transient no-spec
+        -- fallback or an exhausted lookup. Never restart an active retry.
+        if (specID ~= profile.activeSpecID or (recovering and profile.pendingResolution))
+            and not profile.scheduledToken and not profile.contextRetryToken and not profile.noSpecRetryToken then
             profile.RequestResolution(false)
         end
     end
@@ -15802,6 +15829,9 @@ local function UpdateStats()
     end
 
     local showHUD = cached.isVisible ~= false
+    if not addon.forever.enabled and (showHUD or addon.critRuntime.specWatchElapsed) then
+        addon.critRuntime.ReconcileObservedSpec(false)
+    end
     if not showHUD then
         addon.smartCompare.Reset()
         addon.focus.Stop()
@@ -15820,7 +15850,6 @@ local function UpdateStats()
     end
 
     if not addon.forever.enabled then
-        addon.critRuntime.ReconcileObservedSpec(false)
         -- Keep the Armor API chain out of the ticker when its row is hidden.
         if cached.showDefensive and cached.showArmor then
             addon.hudLayout.RefreshArmor()
@@ -15979,6 +16008,14 @@ CreateFrame("Frame"):SetScript("OnUpdate", function(self, elapsed)
         crit.specRecheckDelay = crit.specRecheckDelay - elapsed
         if crit.specRecheckDelay <= 0 then
             crit.specRecheckDelay = nil
+            crit.ReconcileObservedSpec(true)
+        end
+    elseif crit.specWatchElapsed and crit.specWatchElapsed < 2 then
+        -- Forced redraws can occur every frame. Sample at most twice a
+        -- second, and keep the write guard until the spec actually changes.
+        local previous = crit.specWatchElapsed
+        crit.specWatchElapsed = previous + elapsed
+        if math.floor(previous * 2) ~= math.floor(crit.specWatchElapsed * 2) then
             crit.ReconcileObservedSpec(true)
         end
     end

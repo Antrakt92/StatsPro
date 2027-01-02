@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.10 - 02-Jan-2027 — Archon stat target refresh
+
+- Updated Retail Mythic+ and raid stat targets from the January 2 Archon check.
+
 ## 2.5.9 - 01-Jan-2027 — HUD, profile and repair fixes
 
 - Updated Retail Mythic+ and raid stat targets from the January 1 Archon check.
